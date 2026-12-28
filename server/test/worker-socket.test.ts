@@ -1,7 +1,7 @@
 // Remote worker sockets: a connection that never says hello with a valid key is dropped after the hello deadline,
 // whatever else it sends; a paired worker that answers pings stays. On the other side, the worker program gives up a
 // server that goes silent, pauses its converter when the server says so, stands between the two with its relay, lets its
-// converters go on while the connection is gone, and has them give way to the other programs of its computer.
+// converters go on while the connection is gone, has them give way to the other programs of its computer, and says how that one is.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -24,10 +24,13 @@ type Line = import('./film-fake.ts').Line;
 const { ask, body, filmJob } = await import('./film-jobs.ts');
 const { WebSocket, WebSocketServer } = await import('ws');
 const { pauseBefore, raiseToNormal } = await import('../src/worker/main.ts');
+const { Guest } = await import('../src/worker/guest.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { belowNormal } = await import('../src/util/lowPriority.ts');
 type WorkerTiming = (typeof import('../src/worker/main.ts'))['workerTiming'];
 type RelayTiming = (typeof import('../src/worker/relay.ts'))['relayTiming'];
+type GuestTiming = (typeof import('../src/worker/guest.ts'))['guestTiming'];
+type GuestState = import('../src/services/workers/protocol.ts').GuestState;
 
 workerSocketTiming.pingMs = 50;
 workerSocketTiming.quietMs = 400;
@@ -230,7 +233,7 @@ interface Link {
   converter: Socket | null;
   closed: boolean;
   /** What the worker has said. */
-  heard: { type: string; detecting?: boolean; runs?: string[]; startId?: string; cardTests?: boolean; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null; waitsFor?: string | null; again?: boolean }[];
+  heard: { type: string; detecting?: boolean; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: boolean; why?: string; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null; waitsFor?: string | null; again?: boolean }[];
 }
 /** What the server says to an upload. */
 interface Refusal { status: number; error: string; message: string }
@@ -241,12 +244,15 @@ interface Refusal { status: number; error: string; message: string }
  */
 const WORKER = `
   const o = JSON.parse(process.env.WORKER_TEST);
-  // It also takes a word from the test: its clock is put forward, as after a sleep, or back; it is held up; a signal has come.
+  // It also takes a word from the test: its clock is put forward, as after a sleep, or back; it is held up; other programs leave
+  // more of the memory free, or less; a signal has come.
   const real = Date.now;
   let ahead = 0;
   Date.now = () => real() + ahead;
-  process.on('message', ({ sleptMs = 0, heldUpMs = 0, signal }) => {
+  let memory = o.freeMemory;
+  process.on('message', ({ sleptMs = 0, heldUpMs = 0, freeMemory = memory, signal }) => {
     ahead += sleptMs;
+    memory = freeMemory;
     for (const till = performance.now() + heldUpMs; performance.now() < till; );
     if (signal) process.emit(signal);
   });
@@ -274,6 +280,14 @@ const WORKER = `
       setTimeout(() => (options.all ? found(null, [{ address, family }]) : found(null, address, family)), o.nameMs ?? 0);
     };
   }
+  if (o.from) {
+    // (Only the control connection comes by here: what goes out by node:http doesn't.)
+    const { default: net } = await import('node:net');
+    const { connect } = net;
+    net.connect = (options) => connect({ ...options, localAddress: o.from });
+  }
+  if (memory) (await import('node:os')).default.freemem = () => memory;
+  if (o.guest) Object.assign((await import('./src/worker/guest.ts')).guestTiming, o.guest);
   if (o.relay) Object.assign((await import('./src/worker/relay.ts')).relayTiming, o.relay);
   if (o.answer) Object.assign((await import('./src/services/pauseControl.ts')).answerTiming, o.answer);
   if (o.report) (await import('./src/services/transcoder.ts')).setDetectReport(o.report);
@@ -326,9 +340,10 @@ function workerProgram(data: string, base: string, key: string, wants: object, e
  * those of this computer (it says each time that it asks for them), and `cardsMs`: how long that takes a program; `reportTo`: where
  * the server sends such a report on to; `hangs`: the encoder at which they hang; `tries`: what comes out of a test on the card that this
  * argument names (it says each time what it tries, and there is no converter then); `priority`: the one it is started with, if not the
- * usual one (it says which it has got).
+ * usual one (it says which it has got); `data`: the folder of a program before it, as after a restart; `freeMemory`: so many bytes are
+ * free at its computer, and `guest`: how often it looks at that and says so (guestTiming); `from`: the address that its connection has there.
  */
-async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; nameMs?: number; busy?: number[]; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string; tries?: Record<string, object>; priority?: number }) {
+async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; nameMs?: number; busy?: number[]; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string; tries?: Record<string, object>; priority?: number; data?: string; freeMemory?: number; guest?: Partial<GuestTiming>; from?: string }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
@@ -336,12 +351,15 @@ async function program(o: { handshake?: (n: number) => boolean | Promise<boolean
   const reports: ((() => void) & { report: HwDetectReport })[] = [];
   /** The uploads that have come whole, as "T0/seg0.ts". */
   const uploads: string[] = [];
+  /** The address that each request for a film and each upload came from. */
+  const from: (string | undefined)[] = [];
   const server = http.createServer((req, res) => {
     if (req.url!.endsWith('/workers/report') && o.reportTo) return void res.writeHead(307, { location: o.reportTo }).end();
     if (req.url!.endsWith('/workers/report')) {
       let body = '';
       return void req.on('data', (d) => (body += d)).on('end', () => reports.push(Object.assign(() => void res.end('{}'), JSON.parse(body))));
     }
+    from.push(req.socket.remoteAddress);
     const upload = req.url!.split('/workers/out/')[1];
     if (upload) {
       return void req.resume().on('end', async () => {
@@ -372,7 +390,7 @@ async function program(o: { handshake?: (n: number) => boolean | Promise<boolean
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://${o.name ?? '127.0.0.1'}:${(server.address() as AddressInfo).port}`;
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-silence-'));
+  const data = o.data ?? fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-silence-'));
   const fakeLog = path.join(data, 'fake.jsonl');
   const wants = { ...o, timing: { silenceMs: SILENCE, ...o.timing }, converter: FAKE, fake: o.fake && { FAKE_LOG: fakeLog, ...o.fake } };
   const { p, said, ended } = workerProgram(data, base, 'vw_a-key-for-this-test', wants, { ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}), ...o.env });
@@ -392,8 +410,8 @@ async function program(o: { handshake?: (n: number) => boolean | Promise<boolean
   const log = () => (fs.existsSync(fakeLog) ? fs.readFileSync(fakeLog, 'utf8') : '').split('\n').filter((l) => l.endsWith('}')).map((l) => JSON.parse(l) as Line);
   /** The keys that they have read. */
   const keys = () => log().flatMap((l) => l.key ?? []);
-  return { pid: p.pid!, links, reports, uploads, started, log, keys, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send({ sleptMs: ms }), said, base,
-    heldUp: (ms: number) => p.send({ heldUpMs: ms }), kill: () => p.kill('SIGKILL'),
+  return { pid: p.pid!, links, reports, uploads, from, started, log, keys, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send({ sleptMs: ms }), said, base, data,
+    heldUp: (ms: number) => p.send({ heldUpMs: ms }), freeMemory: (bytes: number) => p.send({ freeMemory: bytes }), kill: () => p.kill('SIGKILL'),
     /** As the system does it. (Windows has no signals to send: there the program gets what Node makes of Ctrl+C and of a closed window.) */
     signal: (name: NodeJS.Signals) => (process.platform === 'win32' ? p.send({ signal: name }) : p.kill(name)),
     /** How many connections it has to the server, of whatever kind. */
@@ -921,6 +939,15 @@ test('the converter\'s film comes from the address that the connection has reach
   const { w, link } = await converting({ name: 'server.test', fake: { FAKE_PART_MS: '200', FAKE_READS: '1' } });
   await w.until('the film to be asked for', () => link.converter !== null);
   await w.until('a part', () => w.uploads.length > 0);
+  signal(link, 0, 'SIGKILL');
+  await w.until('its end', () => about(link, 0, 'job.exit').length === 1);
+});
+
+test('the converter\'s film and its parts go out from the address that the connection has at this computer, and the hello says so', { skip: process.platform === 'darwin' && 'macOS has only 127.0.0.1' }, async () => {
+  const { w, link } = await converting({ from: '127.0.0.2', fake: { FAKE_PART_MS: '200', FAKE_READS: '1' } });
+  assert.deepEqual([link.raw.remoteAddress, link.heard[0].oneAddress], ['127.0.0.2', true]);
+  await w.until('the film to be asked for, and a part', () => link.converter !== null && w.uploads.length > 0);
+  assert.deepEqual([...new Set(w.from)], ['127.0.0.2']);
   signal(link, 0, 'SIGKILL');
   await w.until('its end', () => about(link, 0, 'job.exit').length === 1);
 });
@@ -1582,6 +1609,103 @@ test('the worker program is ended hard in mid-film: its converter is gone soon a
 });
 
 /* ------------------------ the person at that computer --------------------- */
+
+/** What the worker has said about its computer since its hello. */
+const guests = (link: Link) => link.heard.filter((m) => m.type === 'guest').map((m) => m.guest!);
+const noMemory = process.platform === 'darwin' && 'on macOS a worker doesn\'t say how much memory is free';
+
+test('pause is kept over a restart of the worker, and the next hello says it', async () => {
+  const first = await program(usual);
+  const link = await hello(first, 0);
+  assert.equal(link.heard[0].guest!.paused, false);
+  say(link, { type: 'pause', on: true });
+  await first.until('its answer', () => guests(link).length > 0);
+  assert.deepEqual(guests(link).map((g) => g.paused), [true]);
+  link.raw.destroy();
+  assert.equal((await hello(first, 1)).heard[0].guest!.paused, true, 'on the next connection');
+  // Ended hard: once it has answered, nothing is left to be done.
+  first.kill();
+  await first.ended;
+
+  const second = await program({ ...usual, data: first.data });
+  const again = await hello(second, 0);
+  assert.equal(again.heard[0].guest!.paused, true, 'after a restart');
+  // It answers also when that changes nothing.
+  for (const on of [true, false]) say(again, { type: 'pause', on });
+  await second.until('its answers', () => guests(again).length > 1);
+  assert.deepEqual(guests(again).map((g) => g.paused), [true, false]);
+  second.kill();
+  await second.ended;
+
+  const third = await program({ ...usual, data: first.data });
+  assert.equal((await hello(third, 0)).heard[0].guest!.paused, false, 'after the next one');
+  third.kill();
+  await third.ended;
+});
+
+test('paused goes out at once, free memory only when it has changed by a quarter, and not again before its time is over', { skip: noMemory }, async () => {
+  const restMs = 2000;
+  const w = await program({ ...usual, freeMemory: 8e9, guest: { lookMs: 20, restMs } });
+  const link = await hello(w, 0);
+  const at: number[] = [];
+  link.ws!.on('message', (m: Buffer) => void (JSON.parse(String(m)).type === 'guest' && at.push(Date.now())));
+  const { guest } = link.heard[0];
+  assert.deepEqual(guest, { paused: false, battery: false, inUse: false, onlyWhenUnused: false, fullScreen: false, free: null, freeMemory: 8e9 });
+  w.freeMemory(6.1e9);
+  await sleep(300);
+  assert.deepEqual(guests(link), []);
+  w.freeMemory(6e9);
+  await w.until('a word about it', () => at.length === 1);
+  w.freeMemory(3e9);
+  await w.until('the next one', () => at.length === 2);
+  assert.ok(at[1] - at[0] > restMs - 500, `after ${at[1] - at[0]} ms`);
+
+  w.freeMemory(9e9);
+  await sleep(200);
+  assert.equal(at.length, 2, 'it has to wait');
+  say(link, { type: 'pause', on: true });
+  await w.until('its answer', () => at.length === 3);
+  assert.ok(at[2] - at[1] < restMs - 500, `after ${at[2] - at[1]} ms`);
+  await sleep(restMs + 300);
+  assert.deepEqual(guests(link), [{ ...guest, freeMemory: 6e9 }, { ...guest, freeMemory: 3e9 }, { ...guest, paused: true, freeMemory: 9e9 }], 'the answer had all there was to say');
+});
+
+test('free memory is unknown on macOS, whose figure leaves out what the system would give back at once', (t) => {
+  t.mock.method(os, 'freemem', () => 8e9);
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  t.after(() => void Object.defineProperty(process, 'platform', platform));
+  const freeOn = (value: string) => {
+    Object.defineProperty(process, 'platform', { ...platform, value });
+    const guest = new Guest(() => {});
+    guest.close();
+    return guest.state.freeMemory;
+  };
+  assert.deepEqual(['linux', 'win32', 'darwin'].map(freeOn), [8e9, 8e9, null]);
+});
+
+test('an older server: guest, oneAddress and why do no harm', { skip: noMemory }, async () => {
+  const { w, link } = await converting({ ...upToDate(), fake: WORKS, freeMemory: 8e9, guest: { lookMs: 20 } });
+  welcome(link);
+  // All that such a server reads is there as before.
+  const { type, version, host, platform, arch, runs, cardTests } = link.heard[0] as Link['heard'][number] & Record<string, unknown>;
+  assert.deepEqual([type, typeof version, host, platform, arch, runs, cardTests], ['hello', 'string', os.hostname(), process.platform, process.arch, [], true]);
+  await goesOn(w);
+  w.freeMemory(2e9);
+  await w.until('a word that it doesn\'t know', () => guests(link).length > 0);
+  await goesOn(w);
+  assert.deepEqual([w.links.length, w.started.length, ends(link)], [1, 1, []]);
+  w.signal('SIGINT');
+  assert.ok(await within(w.ended, 5000), 'it still runs');
+  assert.deepEqual([link.heard.at(-1)!.type, ends(link)], ['goodbye', []]);
+});
+
+test('Ctrl+C says why', async () => {
+  const w = await program(usual);
+  const link = await hello(w, 0);
+  w.signal('SIGINT');
+  assert.ok(await within(w.ended, 4000), 'it still runs');
+  assert.deepEqual(link.heard.at(-1), { type: 'goodbye', why: 'stop' });
+});
 
 test('a worker\'s converter gives way to other programs, the worker itself doesn\'t', async () => {
   const { w, link } = await converting({ fake: WORKS });

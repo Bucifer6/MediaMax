@@ -94,6 +94,8 @@ class Line {
 class Shared {
   /** Of the control connection, the last one there was. null: the system looks up the server's name. */
   address: string | null = null;
+  /** The address that this computer has on it: the server can hold a worker to one. null: the system chooses. */
+  from: string | null = null;
   private bytes = 0;
 
   /** @param runs those that are open. */
@@ -103,7 +105,11 @@ class Shared {
     const url = new URL(this.server + path);
     const secure = url.protocol === 'https:';
     // Only the address is put in: the name that the server is asked under, and that its certificate must have, stays its own.
-    const request = (secure ? https : http).request(url, { method, headers, agent: false, ...(this.address !== null && { lookup: always(this.address) }) });
+    const request = (secure ? https : http).request(url, { method, headers, agent: false, ...(this.address !== null && { lookup: always(this.address) }), ...(this.from !== null && { localAddress: this.from }) });
+    // This computer no longer has that address. The next try goes without it, and the next control connection brings another.
+    request.on('error', (e: NodeJS.ErrnoException) => {
+      if (e.code === 'EADDRNOTAVAIL') this.from = null;
+    });
     return new Line(request, secure ? 'secureConnect' : 'connect', on);
   }
 
@@ -126,11 +132,10 @@ class Shared {
   }
 }
 
-/** Every name has this address. */
+/** Every name has this address. (Said a moment later, as the system does: over https Node can't take a line that fails while it is being made.) */
 const always = (address: string): net.LookupFunction => (_name, options, found) => {
   const family = net.isIP(address);
-  if (options.all) found(null, [{ address, family }]);
-  else found(null, address, family);
+  process.nextTick(() => (options.all ? found(null, [{ address, family }]) : found(null, address, family)));
 };
 
 /** What the server says to a request. `code` and `message` are the words of its own refusals; a proxy before it has others. */
@@ -579,9 +584,12 @@ export class Relay {
     return run;
   }
 
-  /** The control connection is new (its address), or lost (null): requests under way begin again. */
-  newLine(address: string | null): void {
-    this.shared.address = address ?? this.shared.address;
+  /**
+   * The control connection is new (the server's address), or lost (null: what was known of it stays), and requests under way begin again.
+   * @param from this computer's address on the new one: requests go out from it. Without it the system chooses.
+   */
+  newLine(address: string | null, from: string | null = null): void {
+    if (address !== null) [this.shared.address, this.shared.from] = [address, from];
     for (const run of this.runs) run.newLine();
   }
 

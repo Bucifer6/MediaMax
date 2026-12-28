@@ -83,6 +83,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   const base = trimBase(server);
   const { converterSpawn, ffmpegVersionString, getDetectReport } = await import('../services/transcoder.js');
   const { detectHardware, onHardwareTest, testCard, watchHardware } = await import('../services/hwdetect.js');
+  const { Guest } = await import('./guest.js');
   /** Tells the server that this is another start of the program, and not only another connection. */
   const startId = newId();
   interface Job {
@@ -146,6 +147,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   const send = (m: WorkerToServer) => {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
   };
+  const guest = new Guest((state) => send({ type: 'guest', guest: state }));
 
   const postReport = async (newest: HwDetectReport) => {
     waiting = newest;
@@ -352,6 +354,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
         break;
       }
       case 'ping': send({ type: 'pong' }); break;
+      case 'pause': guest.paused = m.on === true; break;
       case 'detect':
         if (!m.card) void detect(true);
         // (Without a name for it there is nothing to look up.)
@@ -395,6 +398,8 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     let heardAt: number | null = null;
     /** Where the server is: its name can have several addresses, and get others. */
     let address: string | null = null;
+    /** Where this computer is on this connection: it can have several as well. */
+    let from: string | null = null;
     /** Why it has failed, as far as this side can tell. */
     let failed = '';
     /** This connection is over, however that was found out. Only once: a socket that was given up can still close, much later. */
@@ -461,14 +466,17 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     }, Math.min(workerTiming.quietMs, workerTiming.silenceMs) / 10);
     // (The socket itself keeps the program going.)
     silence.unref();
-    // (Node's own client doesn't tell it.)
-    sock.on('upgrade', (answer) => void (address = answer.socket.remoteAddress ?? null));
+    // (Node's own client doesn't tell them.)
+    sock.on('upgrade', ({ socket }) => {
+      address = socket.remoteAddress ?? null;
+      from = socket.localAddress ?? null;
+    });
     sock.on('open', () => {
       if (ws !== sock) return;
       clearTimeout(opening);
       heardAt = Date.now();
-      relay.newLine(address);
-      send({ type: 'hello', key, version: config.version, host: os.hostname(), platform: process.platform, arch: process.arch, ffmpegVersion: ffmpegVersionString(), serverUrl: base, detecting, runs: [...jobs.keys()], startId, cardTests: true });
+      relay.newLine(address, from);
+      send({ type: 'hello', key, version: config.version, host: os.hostname(), platform: process.platform, arch: process.arch, ffmpegVersion: ffmpegVersionString(), serverUrl: base, detecting, runs: [...jobs.keys()], startId, cardTests: true, guest: guest.state, oneAddress: true });
     });
     sock.on('message', (data) => {
       if (ws !== sock) return;
@@ -488,7 +496,8 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     stopped = true;
     clearTimeout(reconnect);
     endWatch?.();
-    send({ type: 'goodbye' });
+    guest.close();
+    send({ type: 'goodbye', why: 'stop' });
     for (const jobId of held.keys()) letGo(jobId);
     for (const { p } of jobs.values()) p.kill('SIGKILL');
     // What the converters had finished is still sent. Nothing else is waited for: a hardware test, or a program that is being asked

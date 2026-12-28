@@ -64,6 +64,8 @@ async function serverWith(film = FILM) {
     ready: Promise.resolve() as Promise<unknown>,
     /** Every request, by its method and path. */
     requests: [] as string[],
+    /** The address that each of them came from. */
+    from: [] as (string | undefined)[],
     /** The range that each request for the film has asked for. `if`: only when it is still the same film. */
     asked: [] as string[],
     /** Every upload that has come whole, and how it was answered. */
@@ -122,6 +124,7 @@ async function serverWith(film = FILM) {
 
   const server = http.createServer((req, res) => {
     s.requests.push(`${req.method} ${req.url}`);
+    s.from.push(req.socket.remoteAddress);
     const kind = req.url!.includes('/media/') ? 'film' : 'uploads';
     s.underWay[kind]++;
     res.on('close', () => s.underWay[kind]--);
@@ -673,6 +676,48 @@ test('it goes to the address of the control connection, under the server\'s own 
   assert.deepEqual(asked, Array(2).fill(`a-name-nobody-knows.invalid:${port}/vibe${API}/media/${MEDIA}`));
 });
 
+/** A second address of this computer. */
+const ANOTHER = '127.0.0.2';
+const noOther = process.platform === 'darwin' && 'macOS has only 127.0.0.1';
+
+test('requests go out from the address of the control line', { skip: noOther }, async () => {
+  const server = await serverWith();
+  const { relay, run, get, put } = await relayTo(server.url);
+  /** Where the server sees the film and an upload come from. */
+  const from = async () => {
+    server.from.length = 0;
+    assert.ok((await get()).body.equals(FILM));
+    await put('seg0.ts', 'x');
+    await run.sent();
+    return server.from;
+  };
+  relay.newLine('127.0.0.1', ANOTHER);
+  assert.deepEqual(await from(), [ANOTHER, ANOTHER]);
+  // That connection is lost: its address stays the last one known.
+  relay.newLine(null);
+  assert.deepEqual(await from(), [ANOTHER, ANOTHER]);
+  relay.newLine('127.0.0.1', '127.0.0.1');
+  assert.deepEqual(await from(), ['127.0.0.1', '127.0.0.1']);
+  // One that doesn't say: the address of the connection before is no part of it.
+  relay.newLine('127.0.0.1', ANOTHER);
+  relay.newLine('127.0.0.1');
+  assert.deepEqual(await from(), ['127.0.0.1', '127.0.0.1']);
+});
+
+test('an address that is gone: requests go out without it, and the next control line brings a new one', { skip: noOther }, async () => {
+  const server = await serverWith();
+  const { relay, run, get, put, over } = await relayTo(server.url);
+  // (It is set aside for examples, so no computer has it.)
+  relay.newLine('127.0.0.1', '192.0.2.1');
+  const [film] = await Promise.all([get(), put('seg0.ts', 'x')]);
+  await run.sent();
+  assert.ok(film.body.equals(FILM));
+  assert.deepEqual([server.from, over()], [['127.0.0.1', '127.0.0.1'], []]);
+  relay.newLine('127.0.0.1', ANOTHER);
+  assert.ok((await get()).body.equals(FILM));
+  assert.equal(server.from.at(-1), ANOTHER);
+});
+
 test('https: the certificate has to be the one for the server\'s name, wherever that is', async () => {
   const { key, cert } = certificateFor('vibe.invalid');
   const asked: unknown[] = [];
@@ -698,6 +743,22 @@ test('https: the certificate has to be the one for the server\'s name, wherever 
   void wrong.get();
   await until('three tries under the other name', () => connections >= 3);
   assert.equal(asked.length, 1, 'not one for another name');
+});
+
+test('https: requests go out without an address that is gone there as well', async () => {
+  const { key, cert } = certificateFor('vibe.invalid');
+  const trusted = tls.getCACertificates('default');
+  cleanup.push(() => tls.setDefaultCACertificates(trusted));
+  tls.setDefaultCACertificates([...trusted, cert]);
+  const from: unknown[] = [];
+  const { port } = await listens(https.createServer({ key, cert }, (req, res) => {
+    from.push(req.socket.remoteAddress);
+    res.end('the film');
+  }));
+  const { relay, get, over } = await relayTo(`https://vibe.invalid:${port}`);
+  relay.newLine('127.0.0.1', '192.0.2.1');
+  assert.equal(String((await get()).body), 'the film');
+  assert.deepEqual([from, over()], [['127.0.0.1'], []]);
 });
 
 test('opening a line has its own, shorter limit', async () => {
