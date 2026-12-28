@@ -310,6 +310,11 @@ export function avoid(input: string, key: string, why: string, o: { slow?: true 
   avoided.push({ input, key, why, slow: !!o.slow, at: Date.now() });
 }
 
+/** A film is still open: the machines that were too slow for it go on being avoided, however long it plays. */
+export function keepAvoiding(input: string): void {
+  for (const a of avoided) if (a.slow && a.input === input && recent(a)) a.at = Date.now();
+}
+
 const reasons = (input: string, key: string) => avoided.filter((a) => a.input === input && (a.key === key || a.key === cardsOf(workerOf(key))) && recent(a));
 /** Why this film avoids a machine; null: it may use it. */
 export const avoidedIn = (input: string, key: string): string | null => reasons(input, key)[0]?.why ?? null;

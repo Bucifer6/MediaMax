@@ -61,7 +61,7 @@ test('server text (notifications, Wrapped, tasks…) is in every catalogue', () 
  * have a test of their own below that notices a gap.)
  */
 const IN_EVERY_CATALOGUE = [
-  'admin.sessionText.convertedBy',
+  'admin.sessionText.convertedBy', 'admin.sessionText.movedTooSlow', 'admin.sessionText.movedTooSlowHere',
   'admin.targets.balancing.automatic', 'admin.targets.balancing.automatic.hint',
   ...Object.keys(en).filter((k) => k.startsWith('player.reason.')),
 ];
@@ -238,11 +238,11 @@ test('transcode reasons: every form the server writes is translated; unknown tex
 
 test('every note a film\'s conversion can have is translated', async () => {
   const { filmNotes } = await import('../src/services/transcoder.ts');
-  const { startsSmaller, smaller, ...plain } = filmNotes;
+  const { startsSmaller, smaller, movedTooSlow, ...plain } = filmNotes;
   const from4k = smaller(2160, 1440, { width: 3840, height: 2160 });
   // (Who converts it is written in sessionDetails.ts. People choose their computers' names.)
   const computers = ['Garage PC', 'Office: upstairs/2'];
-  const notes = [...Object.values(plain), smaller(1080, 720, {}), from4k, ...computers.map((name) => `Converted by ${name}`)];
+  const notes = [...Object.values(plain), smaller(1080, 720, {}), from4k, ...computers.flatMap((name) => [`Converted by ${name}`, movedTooSlow(name)])];
   const line = startsSmaller({ tooMuch: 1080, size: 720 });
   // (One with sizes in it needs a line of its own above.)
   assert.ok(notes.every((n) => typeof n === 'string'), 'a new note is written with values in it: add it to this test');
@@ -260,7 +260,7 @@ test('every note a film\'s conversion can have is translated', async () => {
       assert.match(text, /1440p.*4K/, `${code}: a size is missing or in the wrong place`);
       if (wrong) assert.doesNotMatch(text, wrong, `${code}: 4K reads wrong`);
     }
-    for (const name of computers) assert.ok(core.translateFilmNote(`Converted by ${name}`, t).includes(name), `${code}: "${name}" isn't whole`);
+    for (const name of computers) for (const n of [`Converted by ${name}`, movedTooSlow(name)]) assert.ok(core.translateFilmNote(n, t).includes(name), `${code}: "${name}" isn't whole`);
     assert.equal(core.translateFilmNote('something new', t), 'something new');
   }
   for (const n of notes) assert.equal(core.translateFilmNote(n, tEn), n, 'English reads exactly as the server wrote it');

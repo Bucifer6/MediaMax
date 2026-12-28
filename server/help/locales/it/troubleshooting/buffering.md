@@ -67,6 +67,8 @@ Amministratori: ecco che cosa significano le note in **Amministrazione → Panor
 | *"Parte in 720p: questo server non riusciva a stare al passo in 1080p"* | Un film precedente era troppo per il server in 1080p, quindi questo è partito da una risoluzione più bassa. |
 | *"Il file viene letto più lentamente di quanto viene riprodotto: controlla il disco o la condivisione di rete"* | Il file del film arriva troppo lentamente. Un'immagine più piccola non aiuterebbe, quindi la risoluzione resta la stessa. Controlla il disco, la condivisione di rete o lo spazio cloud in cui si trova. |
 | *"Il 4K HDR è troppo per il processore di questo server: attiva l'accelerazione hardware"* | Il processore è troppo lento per questo film e il server non ha altro da cambiare. Serve una GPU. |
+| *"Spostato da Garage PC: era troppo lento per questo film"* | Un altro computer convertiva questo film, ma il computer o la sua connessione andava troppo lentamente. Il film continua dove viene convertito più in fretta. |
+| *"Spostato da questo server: era troppo lento per questo film"* | Questo server era troppo lento per il film, che continua dove viene convertito più in fretta, di solito su un altro computer. |
 
 Che cosa aiuta:
 

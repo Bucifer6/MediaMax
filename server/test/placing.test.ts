@@ -7,7 +7,7 @@ import type { Leaving, ResolvedTarget } from '../src/services/gpuSelect.ts';
 import type { Question } from '../src/services/share.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 
-const { figuresMatter, inRuleOrder, lastChoices, memoryNeeds, notNow, noteChoice, question, toSpareAt } = await import('../src/services/placing.ts');
+const { fasterInList, figuresMatter, inRuleOrder, lastChoices, memoryNeeds, notNow, noteChoice, question, toSpareAt } = await import('../src/services/placing.ts');
 const { db } = await import('../src/db.ts');
 const { jobLoad } = await import('../src/services/gpuSelect.ts');
 const { getSettings } = await import('../src/services/settings.ts');
@@ -118,6 +118,19 @@ test('a film that is playing goes to a helper that does it badly rather than now
   const offered = helper(t, 'A', [processor({ fullHd: 0.8 })]).entries();
   const goes = (playing?: boolean) => inRuleOrder(offered, { opts: FULL_HD, room: 'yes', playing }).map(({ entry }) => entry);
   assert.deepEqual([goes(), goes(false), goes(true)], [[], [], offered]);
+});
+
+test('by a list a film that is too slow goes to the next one that does it well enough and so much faster, by the plain figures also where nothing else is', (t) => {
+  thisServer(t, [FOUR_CORES]);
+  const entries = Object.entries({ A: 0.9, B: 1.2, C: 1.6 }).map(([name, fullHd]) => helper(t, name, [processor({ fullHd })]).entries()[0]);
+  const [a, b, c] = entries;
+  const goes = (now: number, rest = entries) => fasterInList(rest, now, { opts: FULL_HD, playing: true, room: 'no' });
+  // (Of A nothing is known but its figure, and that is below 1.0.)
+  assert.deepEqual([goes(0.5), goes(0.96), goes(0.97), goes(1.28), goes(1.29)], [b, b, c, c, null]);
+  assert.deepEqual([goes(0.5, [c, b]), goes(0.5, [a]), goes(0.5, [])], [c, null, null]);
+  takesPlace(t, b);
+  assert.equal(goes(0.5), c, 'with a film there already B would have 0.6 left');
+  assert.equal(goes(0.5, [ofServer()[0]])?.workerId, null, 'this server too, at its limit or not');
 });
 
 test('a helper is looked up once for one question, however many devices and films it has', (t) => {

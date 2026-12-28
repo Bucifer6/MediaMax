@@ -138,6 +138,8 @@ const FILM_NOTES: ReasonRule[] = [
   [/^Picture lowered to (.+): this server could not convert (.+) as fast as it plays$/, 'admin.sessionText.smallerPicture', (m) => ({ now: m[1], before: m[2] })],
   [/^Reading the file is slower than playback: check the disk or network share$/, 'admin.sessionText.slowReading', () => ({})],
   [/^4K HDR is too much for this server's processor: turn on hardware conversion$/, 'admin.sessionText.hdrTooMuch', () => ({})],
+  [/^Moved from this server: it was too slow for this film$/, 'admin.sessionText.movedTooSlowHere', () => ({})],
+  [/^Moved from (.+): it was too slow for this film$/, 'admin.sessionText.movedTooSlow', (m) => ({ computer: m[1] })],
   [/^Converted by (.+)$/, 'admin.sessionText.convertedBy', (m) => ({ computer: m[1] })],
 ];
 

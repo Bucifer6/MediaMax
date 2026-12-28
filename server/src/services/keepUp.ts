@@ -1,9 +1,9 @@
 /**
  * Keeping up with the film. A conversion that is slower than its film plays makes the player stop again and again. How far
  * a run falls behind is measured part by part (DelayMeter), and when a player runs short because of that, the converter
- * goes on with a faster setting, and if that isn't enough with a smaller picture (nextStep). It never goes back during a
- * film: each step is a new run, and going back would bring the trouble back. What a film has shown is remembered instead
- * (SpeedMemory), and the next ones begin with it.
+ * goes on with a faster setting, and if that isn't enough at another machine, or with a smaller picture (nextStep). It never goes
+ * back during a film: each step is a new run, and going back would bring the trouble back. What a film has shown is remembered
+ * instead (SpeedMemory), and the next ones begin with it.
  * Pure, but for that memory: TranscodeJob measures the parts, gathers the facts, and acts on the answer.
  */
 import type { ConverterWord, TranscodeVideoCodec } from '@mediamax/shared';
@@ -107,6 +107,8 @@ export type Step =
   | { do: 'nothing' }
   /** Go on with FASTER_PRESET, or let the next film begin with it. */
   | { do: 'faster' } | { do: 'faster-next-film' }
+  /** Go on at another machine, with everything else as it is. */
+  | { do: 'move' }
   /** Go on with a smaller picture, or let the next film begin with it. */
   | { do: 'smaller'; height: number } | { do: 'smaller-next-film'; height: number }
   /** Find out whether the file can be read fast enough; it can't. */
@@ -116,16 +118,24 @@ export type Step =
 export interface KeepUpView {
   /** A processor converts the picture, with the film's own speed setting. Else there is nothing to make faster. */
   cpu: boolean;
-  /** It is converted on a worker, or comes from an address (a provider's film): a connection can be what is slow then. */
-  remote: boolean;
-  /** Its worker says that the run mostly waits for the network: how fast the converter is doesn't show then, and nothing here would help. */
-  slowLine: boolean;
+  /**
+   * What the worker that converts it says its run mostly waits for; null: it is converted here. With 'network' it is the line that is slow: how
+   * fast the converter is doesn't show then. 'unknown': an older worker, or one that hasn't said it yet, so it can be either.
+   */
+  worker: 'converter' | 'network' | 'unknown' | null;
+  /** It comes from an address (a provider's film): that connection can be what is slow. */
+  address: boolean;
+  /** Another machine would take it now and is so much faster, and it can go on there without a stop. */
+  elsewhere: boolean;
   /** The film's speed setting. */
   preset: string;
   fmp4: boolean;
   /** It has gone over to FASTER_PRESET. */
   faster: boolean;
-  /** DelayMeter: behind(1.1), behind(1), average(16) and, since the last step, averageUpTo(160). */
+  /**
+   * DelayMeter: behind(1.1), behind(1), average(16) and, since the last step, averageUpTo(160). (With a slow line the last three are of the meter
+   * that also counts the time in which that holds things up.)
+   */
   behind11: number;
   behind10: number;
   average16s: number | null;
@@ -203,13 +213,23 @@ const smallerLeft = (v: KeepUpView): number | null =>
   (v.stepsDown >= STEPS_DOWN || (onlyNext(v) && v.learned.height !== null) ? null : smallerHeight(v.height));
 
 /**
- * As fast as it can be, and still slower than the film: lately, and on the whole, so that one hard scene doesn't make the
- * picture small of a film that the server manages. And its player runs short, though others have made room if they could.
- * (Never when it can be a connection that is slow: from here that looks the same, and a smaller picture wouldn't help. So no worker's
- * film counts as too slow, whatever the worker says it waits for.)
+ * It gets on more slowly than it plays: lately, and on the whole, so that one hard scene doesn't make the picture small of a film that
+ * its machine manages, nor take it from there. And its player runs short, though others have made room if they could.
  */
-const tooSlow = (v: KeepUpView): boolean =>
-  !hasFaster(v) && !v.remote && v.short && v.roomTried && v.behind10 >= STEP_DELAY_S && [v.average16s, v.average160s].every((speed) => speed !== null && speed < 1);
+const fallsBehind = (v: KeepUpView): boolean =>
+  v.short && v.roomTried && v.behind10 >= STEP_DELAY_S && [v.average16s, v.average160s].every((speed) => speed !== null && speed < 1);
+
+/**
+ * It can be a connection that is slow, and from here that looks the same. (No worker's film counts as too much for its converter, whatever the
+ * worker says.)
+ */
+const overConnection = (v: KeepUpView): boolean => v.worker !== null || v.address;
+
+/** As fast as it can be, and still too slow. (Never when it can be a connection: a smaller picture wouldn't help then.) */
+const tooSlow = (v: KeepUpView): boolean => !hasFaster(v) && !overConnection(v) && fallsBehind(v);
+
+/** Another machine takes it, and that would help whatever is slow: not where nobody knows what that is, nor for an address, which is as slow for everybody. */
+const mayMove = (v: KeepUpView): boolean => v.elsewhere && v.worker !== 'unknown' && !v.address;
 
 /** Only when the file is read fast enough is it the picture's fault. null: it is. */
 function readingFirst(v: KeepUpView): Step | null {
@@ -222,13 +242,13 @@ const canChange = (v: KeepUpView): boolean => !v.fmp4 || v.preset === SAME_HEADE
 
 /** What to do about a conversion that doesn't keep up. */
 export function nextStep(v: KeepUpView): Step {
-  if (v.slowLine) return NOTHING;
-  if (hasFaster(v)) {
+  // (With a slow line a faster converter would only wait longer. And where the next film is to have that setting, this one can still move.)
+  if (v.worker !== 'network' && hasFaster(v) && (canChange(v) || !v.learned.faster)) {
     if (!(v.short || v.asksWithoutReports) || v.behind11 < STEP_DELAY_S) return NOTHING;
-    if (canChange(v)) return { do: 'faster' };
-    // (Nothing more in this film: first of all the next one shows how far that gets.)
-    return v.learned.faster ? NOTHING : { do: 'faster-next-film' };
+    return { do: canChange(v) ? 'faster' : 'faster-next-film' };
   }
+  if (mayMove(v) && fallsBehind(v)) return readingFirst(v) ?? { do: 'move' };
+  // (A film that would need the faster setting gets no smaller picture: first of all the next one shows how far that gets.)
   const height = smallerLeft(v);
   if (height === null || !tooSlow(v)) return NOTHING;
   return readingFirst(v) ?? { do: onlyNext(v) ? 'smaller-next-film' : 'smaller', height };
@@ -245,20 +265,22 @@ export function tooMuch(v: KeepUpView): Step | { do: 'too-much' } {
 
 /**
  * What a player in Auto is told of its converter with each part, for it chooses the size itself and can't see why it runs short.
- * Not `slow` when it can be a connection, or when the file is read too slowly: a smaller size wouldn't help then. `mayGrow`:
- * the next larger size is none that was too much here (fits).
+ * `helping` also when the film is about to go on at another machine: it does that in its size, if the player waits. Not `slow` when it can
+ * be a connection, or when the file is read too slowly: a smaller size wouldn't help then. `mayGrow`: the next larger size is none that
+ * was too much here (fits).
  */
 export function converterWord(v: KeepUpView, mayGrow: boolean): ConverterWord | null {
+  const moves = mayMove(v) && v.reading !== 'slow';
   // No faster setting comes that would be worth waiting for, and nobody knows how fast the converter is. (Well ahead it is fast enough.)
-  if (v.slowLine && !v.ahead) return null;
+  if (v.worker === 'network' && !v.ahead) return moves ? 'helping' : null;
   if (!v.helped && !v.seemsSlower) return mayGrow ? 'free' : null;
   if (v.ahead) return null;
-  if (v.helped || (hasFaster(v) && canChange(v))) return 'helping';
-  return v.remote || v.reading === 'slow' ? null : 'slow';
+  if (v.helped || moves || (hasFaster(v) && canChange(v))) return 'helping';
+  return overConnection(v) || v.reading === 'slow' ? null : 'slow';
 }
 
 /** The player in Auto goes on with a smaller size, and its converter is why. A connection only looks like that from the player's side. */
-export const wasTooMuch = (v: KeepUpView): boolean => v.slower && !v.helped && !v.ahead && v.short && !v.remote;
+export const wasTooMuch = (v: KeepUpView): boolean => v.slower && !v.helped && !v.ahead && v.short && !overConnection(v);
 
 /**
  * The player in Auto goes on with a smaller size: what the next films need if that was because of the converter. It has seen

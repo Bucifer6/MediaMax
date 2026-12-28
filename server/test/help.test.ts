@@ -96,10 +96,10 @@ async function inEveryLanguage(slug: string) {
 
 test('what the player and the dashboard say about a slow server is quoted word for word, in every language', async () => {
   const { filmNotes } = await import('../src/services/transcoder.ts');
-  const { startsSmaller, smaller, ...plain } = filmNotes;
+  const { startsSmaller, smaller, movedTooSlow, ...plain } = filmNotes;
   const line = startsSmaller({ tooMuch: 1080, size: 720 });
   for (const { code, body, t } of await inEveryLanguage('buffering')) {
-    for (const note of [...Object.values(plain), smaller(1080, 720, {})]) {
+    for (const note of [...Object.values(plain), smaller(1080, 720, {}), movedTooSlow('Garage PC')]) {
       const text = i18nCore.translateFilmNote(note, t);
       assert.ok(body.includes(text), `${code}/buffering: "${text}" is not explained`);
     }
@@ -141,7 +141,7 @@ test('the help says what stays in use on Windows while a film is watched: its fi
 test('the help says with which presets the faster setting can wait until the next film', async () => {
   const { nextStep } = await import('../src/services/keepUp.ts');
   const slow = {
-    cpu: true, remote: false, fmp4: true, faster: false, behind11: 30, behind10: 30, average16s: 0.5, average160s: 0.5, short: true, asksWithoutReports: false,
+    cpu: true, worker: null, address: false, elsewhere: false, fmp4: true, faster: false, behind11: 30, behind10: 30, average16s: 0.5, average160s: 0.5, short: true, asksWithoutReports: false,
     roomTried: true, reading: 'fine', midFilm: true, adaptive: false, height: 1080, stepsDown: 0, learned: { faster: false, height: null },
   } as const;
   assert.deepEqual(['veryfast', 'faster', 'fast', 'medium'].map((preset) => nextStep({ ...slow, preset }).do), ['faster', 'faster-next-film', 'faster-next-film', 'faster-next-film']);

@@ -18,11 +18,11 @@ import { lookAt } from '../util/onDisk.js';
 import { redactUrl } from '../util/redact.js';
 import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
-import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, onlyTooSlowIn, placeMade, reportArrived, suspect } from './cardsAside.js';
+import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, keepAvoiding, onlyTooSlowIn, placeMade, reportArrived, suspect } from './cardsAside.js';
 import { freesPlace, roomHere } from './conversionLimit.js';
 import type { FilmWork } from './deviceSpeed.js';
 import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, isFull, jobLoad, makersOf, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, takersByRule, whyNothingNew, type Chain, type ChainDeps, type Leaving, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
-import { candidates, comesLast, filmUsesRule, inPlaceOf, inRuleOrder, mayHelp, notNow, noteChoice, toSpareAt, whyThere, type FilmFacts } from './placing.js';
+import { candidates, comesLast, fasterByRule, fasterInList, filmUsesRule, inPlaceOf, inRuleOrder, mayHelp, notNow, noteChoice, toSpareAt, whyThere, type FilmFacts } from './placing.js';
 import { kindOf, type Kind, type Place } from './share.js';
 import { LAST_WORDS } from './workers/protocol.js';
 import { useOf } from './workers/helpers.js';
@@ -178,7 +178,9 @@ export interface MachineMemory {
   /** Another computer has converted it, one that may help. */
   helped: boolean;
 }
-const hasFailedOn = ({ failedOn }: MachineMemory, key: string) => [...failedOn].some((k) => (k.endsWith(':') ? key.startsWith(k) : key === k));
+/** Whether a device is this one, or one of this computer (cardsOf). */
+const isAt = (key: string, at: string) => (at.endsWith(':') ? key.startsWith(at) : key === at);
+const hasFailedOn = ({ failedOn }: MachineMemory, key: string) => [...failedOn].some((at) => isAt(key, at));
 /** Whether the computer of an entry is there. This server always is. */
 const isReachable = ({ workerId }: ResolvedTarget) => !workerId || workerOnline(workerId);
 const kindAt = ({ hw, workerId }: ResolvedTarget) => kindOf({ card: hw !== 'none', workerId });
@@ -1219,12 +1221,15 @@ interface FilmState {
   readonly notes: Map<'speed' | 'disk' | 'moved', string>;
   /** How far its runs fall behind the film, as long as they work in one way: TranscodeJob.way of the latest one. */
   readonly speed: DelayMeter;
+  /** The same, but the time in which its line holds things up counts as well: how the film gets on there, whatever the converter could do. */
+  readonly all: DelayMeter;
   way: string;
   /**
    * The PC has slept, the server stood still, or its worker was gone or waited for the network, since the part now being made was
-   * begun: how long the converter takes for it, nobody knows.
+   * begun: how long the converter takes for it, nobody knows. `untimedAll`: the same for `all`, so not because of the network.
    */
   untimed: boolean;
+  untimedAll: boolean;
   /**
    * Its worker is back, and what it made meanwhile still comes in, one part after the other: how long each of those took nobody knows
    * either. It is the time when the last of them came, or when the worker was seen to be gone. null: that is over.
@@ -1246,16 +1251,18 @@ interface FilmState {
   stepsDown: number;
   /**
    * Making room, for as long as it is too slow and asks for that (chooseStep): since when, since when nobody could (null:
-   * just now somebody did), and when it last asked. `smallerAfter`: that has been tried, and the picture gets smaller when
-   * this part is finished (keepUp).
+   * just now somebody did), and when it last asked. `smallerAfter`: that has been tried, and the picture gets smaller, or the film
+   * goes on elsewhere, when this part is finished (keepUp).
    */
   room: { readonly since: number; readonly nobodySince: number | null; readonly askedAt: number; readonly smallerAfter: number | null } | null;
+  /** Whether somebody would take it from here, as it was when that was last asked (goesElsewhere). null: nobody has been asked. */
+  elsewhere: { readonly is: boolean; readonly askedAt: number } | null;
   /** Whether the film's file can be read fast enough (testReading): since when that is known, and what ends the test. */
   reading: { readonly is: KeepUpView['reading']; readonly at: number; readonly stop: AbortController | null };
   /** What the next film should begin with, as far as this one has found out. */
   readonly learned: { faster: boolean; height: number | null };
   /** A step has ended the run (keepUp). Why the next one begins; and the converter before it, for as long as that has to be waited for. */
-  nextWhy: 'faster' | 'smaller' | null;
+  nextWhy: 'faster' | 'smaller' | 'move' | null;
   leaving: ProcLike | null;
   /** Its machine can't go on with it (lookAtMachine): why, for how long, and the first part somebody has asked for since that isn't there. */
   gone: { why: Gone; ms: number; lookedAt: number; missing: { n: number; ms: number } | null } | null;
@@ -1290,6 +1297,8 @@ const LONG_ROOM_MS = 60_000;
 const ASKS_AGAIN_MS = 30_000;
 /** How far past a run's newest part a film's file is tested: what the converter has just read, or is about to, would come out of memory. */
 const READ_AHEAD_S = 60;
+/** Whether somebody would take a film that is too slow is asked again after this long at the earliest: that takes a look at all devices. */
+const ELSEWHERE_AGAIN_MS = 5000;
 /** A file that was read too slowly is tested again after this long at the earliest. */
 const READ_AGAIN_MS = 5 * 60_000;
 /** How far past a run's newest part to look for new ones, again from each one found. */
@@ -1424,9 +1433,9 @@ export class TranscodeJob {
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, sinceFirstMs: 0, stoodMs: 0, heardAt: undefined, stuck: opts.stuckMemory ?? new Map(), machines: opts.machineMemory ?? { failedOn: new Set(), leftKind: null, helped: false }, fileTest: null, failedLate: false,
       rule: new RetryRule(), failedRun: 0, short: new Map(), whole: new Set(), device: '', shown: -1, nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(),
-      speed: new DelayMeter(seconds), way: '', untimed: false, comingIn: null, faster: !!opts.faster, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
+      speed: new DelayMeter(seconds), all: new DelayMeter(seconds), way: '', untimed: false, untimedAll: false, comingIn: null, faster: !!opts.faster, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
       spare: new DelayMeter(seconds), among: '', lent: true, gaveBack: false,
-      room: null, reading: { is: 'untested', at: 0, stop: null }, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
+      room: null, elsewhere: null, reading: { is: 'untested', at: 0, stop: null }, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
       gone: null, trying: null, lastWords: '', startAgain: false,
     } : null;
     if (opts.faster) this.film?.notes.set('speed', filmNotes.faster);
@@ -2179,8 +2188,10 @@ export class TranscodeJob {
       this.note(this.film, 'moved', note);
     }
     this.dropUnsent();
-    this.chain = [e, ...this.chain.filter((t) => t !== e)];
-    this.switchTo(0);
+    // (Those that it has left behind in a list stay behind: furtherDown.)
+    const before = this.chain.slice(0, this.chainPos);
+    this.chain = [...before, e, ...this.chain.slice(before.length).filter((t) => t !== e)];
+    this.switchTo(before.length);
   }
 
   /** The film has had to leave this machine. A skip takes it back to one of such a kind, when that does it comfortably. */
@@ -2368,7 +2379,8 @@ export class TranscodeJob {
    * The one place that chooses where a film goes on: the first machine further down the list that is there, takes it (offered) and where it
    * simply can, else the first that may write the same header. None after one that wrote another: a second try would only cost time. A card
    * that was set aside since the film began counts only when there is no other machine, and a worker's entry that is full by now comes after
-   * all others (fullThere). (It changes nothing in the list: while a film waits for its worker it is asked every half second.)
+   * all others (fullThere), those where the film was too slow right before them (tooSlowThere). (It changes nothing in the list: while a film waits
+   * for its worker it is asked every half second.)
    */
   private nextMachine(f: FilmState): NextMachine | null {
     if (f.gone?.why === 'header') return null;
@@ -2378,8 +2390,10 @@ export class TranscodeJob {
     const inUse = offered.filter((pos) => !deviceAside(this.chain[pos]));
     const among = inUse.some((i) => this.couldTake(this.chain[i])) ? inUse : offered;
     const full = this.fullThere(among);
-    const later = there.filter((i) => full.includes(i) || !offered.includes(i));
-    for (const pos of [...among.filter((i) => !full.includes(i)), ...full]) {
+    const open = among.filter((i) => !full.includes(i));
+    const slow = this.tooSlowThere(open);
+    const later = there.filter((i) => full.includes(i) || slow.includes(i) || !offered.includes(i));
+    for (const pos of [...open.filter((i) => !slow.includes(i)), ...slow, ...full]) {
       const how = this.goesOnAt(this.chain[pos]);
       if (how === 'no') continue;
       const next = { pos, how, passed: later.filter((i) => i < pos && this.goesOnAt(this.chain[i]) !== 'no') };
@@ -2406,6 +2420,17 @@ export class TranscodeJob {
     if (!theirs.length) return [];
     const [, facts] = this.factsNow();
     return theirs.filter((pos) => isFull(this.chain[pos], facts));
+  }
+
+  /**
+   * Which of these places in the list the film avoids since it was too slow there: as long as another one does it well enough. (Where films go by what
+   * everybody has to spare the list is made like that already: gpuSelect.ts chainByRule.)
+   */
+  private tooSlowThere(places: number[]): number[] {
+    const slow = places.filter((pos) => onlyTooSlowIn(this.opts.input, this.chain[pos].physicalKey));
+    if (!slow.length || this.byRule) return [];
+    const others = places.filter((pos) => !slow.includes(pos)).map((pos) => this.chain[pos]);
+    return fasterInList(others, 0, filmFacts(this.optionsNow(), this.asPlaying(this.entry))) ? slow : [];
   }
 
   /** Whose work and place don't count when this film looks for its next machine. (By its id too: a film that nobody watches has no `film`.) */
@@ -2613,7 +2638,7 @@ export class TranscodeJob {
   }
 
   /** The one place a film's run begins. */
-  private beginRun(f: FilmState, from: number, stopBefore: number | null, why: 'first' | 'fallback' | 'skip' | 'next' | 'gap' | 'stuck' | 'retry' | 'faster' | 'smaller') {
+  private beginRun(f: FilmState, from: number, stopBefore: number | null, why: 'first' | 'fallback' | 'skip' | 'next' | 'gap' | 'stuck' | 'retry' | 'faster' | 'smaller' | 'move') {
     // (A run that ended was looked at then.)
     if (f.begun && !this.exited) this.cutShort(f);
     this.partsStay(f);
@@ -2634,12 +2659,11 @@ export class TranscodeJob {
     f.parts.emptyAt = f.emptySince = null;
     f.over = f.gapSince = null;
     f.partMs = f.quietMs = f.slowestMs = f.sinceFirstMs = f.stoodMs = 0;
-    f.untimed = false;
+    f.untimed = f.untimedAll = false;
     f.comingIn = null;
     f.nextWhy = null;
     // How fast it was on another device, or with another setting, says nothing about this run.
-    if (f.way === this.way) f.speed.newRun();
-    else f.speed.reset();
+    for (const meter of [f.speed, f.all]) if (f.way === this.way) meter.newRun(); else meter.reset();
     f.way = this.way;
     f.stopBefore = stopBefore;
     f.made = f.shown = from - 1;
@@ -2700,6 +2724,7 @@ export class TranscodeJob {
   private step() {
     const f = this.film;
     if (!f?.begun || this.killed) return;
+    keepAvoiding(this.opts.input);
     this.takeInParts(f);
     this.lookForPlenty(f);
     this.checkDisk(f);
@@ -2763,8 +2788,10 @@ export class TranscodeJob {
     f.partMs += worked;
     f.quietMs += worked;
     if (f.made >= this.startNumber) f.sinceFirstMs += worked;
-    const unknown = away || this.proc?.waitsFor === 'network' || Date.now() - TranscodeJob.tickedAt > STOOD_STILL_MS;
+    const lost = away || Date.now() - TranscodeJob.tickedAt > STOOD_STILL_MS;
+    const unknown = lost || this.slowLine;
     f.untimed ||= unknown;
+    f.untimedAll ||= lost;
     if (away) f.comingIn = now;
     if (f.over) f.parts.refresh();
     const first = f.made + 1;
@@ -2784,9 +2811,11 @@ export class TranscodeJob {
         f.speed.part(f.partMs, count);
         if (!f.lent) f.spare.part(f.partMs, count);
       }
+      if (!f.untimedAll && first > this.startNumber) f.all.part(f.partMs, count);
       if (f.comingIn !== null) f.comingIn = now;
       // The one being made now was begun in that time as well.
       f.untimed = unknown || f.comingIn !== null;
+      f.untimedAll = lost || f.comingIn !== null;
       f.lent = false;
       f.partMs = f.quietMs = 0;
       f.stuck.delete(this.entry.physicalKey);
@@ -3474,7 +3503,7 @@ export class TranscodeJob {
 
   /**
    * The run is slower than the film plays, and its player feels that: end it, and let the next one go on with the faster
-   * setting, or then with a smaller picture, at the first missing part (chooseRun). Not when there will be another run
+   * setting, or then at another machine or with a smaller picture, at the first missing part (chooseRun). Not when there will be another run
    * anyway: the player is somewhere else then, and may have more in hand in a moment. Nor when the next run would not begin
    * right after this one's newest part, or when a part between that and the latest request is missing and nobody waits for
    * it: that request can be another player's, one of several whose first is still on its way here, or for a place the player
@@ -3495,13 +3524,14 @@ export class TranscodeJob {
     // This can be decided in the middle of a part (NO_ROOM_MS, the disk's answer). One that is more than half done is there
     // sooner than one begun again, and its player may be standing still for it. The step comes right after it then: by the
     // time that the player asks for the next one, that can be more than half done as well.
-    if (step.do === 'smaller' && f.partMs > (f.limits.seconds * 1000) / f.speed.averageUpTo(16)! / 2) {
+    const pace = this.paceOf(f);
+    if ((step.do === 'smaller' || step.do === 'move') && f.partMs > (f.limits.seconds * 1000) / pace.averageUpTo(16)! / 2) {
       if (f.room) f.room = { ...f.room, smallerAfter: f.made + 1 };
       return;
     }
-    const over16s = `${f.speed.averageUpTo(16)?.toFixed(2)}x`;
-    const measured = step.do === 'faster' || step.do === 'faster-next-film' ? `${over16s}, ${f.speed.behind(1.1).toFixed(1)} s behind`
-      : `${over16s} over 16 s, ${f.speed.averageUpTo(160)?.toFixed(2)}x in all, ${f.speed.behind(1).toFixed(1)} s behind`;
+    const over16s = `${pace.averageUpTo(16)?.toFixed(2)}x`;
+    const measured = step.do === 'faster' || step.do === 'faster-next-film' ? `${over16s}, ${pace.behind(1.1).toFixed(1)} s behind`
+      : `${over16s} over 16 s, ${pace.averageUpTo(160)?.toFixed(2)}x in all, ${pace.behind(1).toFixed(1)} s behind`;
     const say = (what: string, more = '') => log.debug(`Conversion ${this.id}: ${what} (${measured})${more}`);
     switch (step.do) {
       case 'test-reading': return this.testReading(f);
@@ -3519,6 +3549,13 @@ export class TranscodeJob {
       case 'too-much':
         say('4K HDR is too much for this processor, and there is no smaller picture left');
         return this.note(f, 'speed', filmNotes.tooMuch);
+      case 'move': {
+        const next = this.fasterMachine(f);
+        // (In the last seconds another film can have got that place.)
+        if (!next) return void (f.elsewhere = { is: false, askedAt: filmTiming.now() });
+        say(`goes on elsewhere from part ${f.made + 1} on`);
+        return this.leaveTooSlow(f, proc, next);
+      }
       case 'faster':
         f.faster = true;
         say(`faster setting from part ${f.made + 1} on`);
@@ -3537,6 +3574,85 @@ export class TranscodeJob {
     this.waitUntilGone(f, proc);
   }
 
+  /** What holds the run up most of the time is the line to its worker, as that says. */
+  private get slowLine(): boolean {
+    return this.proc?.waitsFor === 'network';
+  }
+
+  /** What shows how the film gets on: with a slow line that is how fast its parts come, not how fast the converter is. */
+  private paceOf(f: FilmState): DelayMeter {
+    return this.slowLine ? f.all : f.speed;
+  }
+
+  /** Where a film is that gets on too slowly: at this device, or with a slow line at any of that computer (cardsOf). */
+  private get slowPlace(): string {
+    const { workerId, physicalKey } = this.entry;
+    return this.slowLine ? cardsOf(workerId) : physicalKey;
+  }
+
+  /**
+   * Whether anybody asks if a film that is too slow could go on elsewhere: only where films go by what everybody has to spare, or while its list has an
+   * entry on another computer. So a server alone does what it always did, also with two cards. And not with one header for all parts, for then the player
+   * would have to start again.
+   */
+  private get asksElsewhere(): boolean {
+    return !this.oneHeader && (this.byRule || this.chain.some(({ workerId }) => workerId));
+  }
+
+  /** Whether somebody would take the film now, as of some seconds ago at most (fasterMachine). */
+  private goesElsewhere(f: FilmState): boolean {
+    const now = filmTiming.now();
+    if (!f.elsewhere || now - f.elsewhere.askedAt >= ELSEWHERE_AGAIN_MS) f.elsewhere = { is: !!this.fasterMachine(f), askedAt: now };
+    return f.elsewhere.is;
+  }
+
+  /**
+   * Who takes the film from the place where it gets on too slowly: somebody that does it well enough, and so much faster than it gets on now (share.ts
+   * shareLimits.move). By what everybody has to spare, or the next one of its list. Nobody that it avoids, nor another device behind the same slow line.
+   * Whether this server is below its limit isn't asked.
+   */
+  private fasterMachine(f: FilmState): { entry: ResolvedTarget; place: Place | null } | null {
+    const now = this.paceOf(f).averageUpTo(16);
+    if (now === null) return null;
+    const { slowPlace } = this;
+    const asked = this.asPlaying(this.entry);
+    const film = filmFacts(this.optionsNow(), asked);
+    const [request, facts] = this.factsNow(asked);
+    const could = (e: ResolvedTarget) => !isAt(e.physicalKey, slowPlace) && this.canTakeOver(e);
+    if (this.byRule) return fasterByRule(takersByRule(getSettings().transcoding, request, facts).filter(could), now, film);
+    const further = this.offered([...this.furtherDown()]).map((i) => this.chain[i]);
+    const entry = fasterInList(further.filter((e) => could(e) && !isFull(e, facts) && !deviceAside(e) && !facts.avoided!(e.physicalKey)), now, film);
+    return entry && { entry, place: null };
+  }
+
+  /**
+   * The film goes on at this machine, for its own is too slow. Nothing has failed there, but the film avoids that place from now on. And the films that
+   * stay there have more of it for themselves: what was measured before says nothing about that, so none of them follows before it has shown it anew.
+   */
+  private leaveTooSlow(f: FilmState, proc: ProcLike, { entry, place }: { entry: ResolvedTarget; place: Place | null }) {
+    const { entry: from, slowPlace, slowLine } = this;
+    const computer = from.workerId && workerName(from.workerId);
+    f.nextWhy = 'move';
+    f.elsewhere = null;
+    this.endRun(f, 'for a faster machine');
+    this.waitUntilGone(f, proc);
+    avoid(this.opts.input, slowPlace, 'it was too slow there', { slow: true });
+    for (const job of TranscodeJob.films) if (job !== this && isAt(job.entry.physicalKey, slowPlace)) job.measureAnew();
+    this.places = new Map(place ? [[entry, place]] : []);
+    this.goTo(entry, `${whyThere(place, null)}, ${slowLine ? `the line to ${computer}` : from.label} is too slow`, computer ? filmNotes.movedTooSlow(computer) : filmNotes.movedTooSlowHere);
+    // (Its next run can be some moments away. Whoever is looked at next sees its place there.)
+    this.takePlace(this.entry);
+  }
+
+  /** From now on the film has more of its machine than before: only what it makes from the next part on shows how it gets on. */
+  private measureAnew() {
+    const { film: f } = this;
+    if (!f) return;
+    f.speed.reset();
+    f.all.reset();
+    f.untimed = f.untimedAll = true;
+  }
+
   /**
    * What a player in Auto is told with a part of this size (keepUp.ts converterWord). `larger`: how high the picture is in the next
    * larger one, null when there is none.
@@ -3549,7 +3665,12 @@ export class TranscodeJob {
       const { running } = conversionsOn(device, who);
       return fits(size, who.largest ?? null) && fits(size, speedMemory.level(device, workKind(this.opts, this.hw, this.codec), running).height);
     };
-    return converterWord(this.keepUpView(f, who), larger !== null && mayGrow());
+    const view = this.keepUpView(f, who);
+    const grows = larger !== null && mayGrow();
+    const word = (elsewhere: boolean) => converterWord({ ...view, elsewhere }, grows);
+    // Whether it goes on elsewhere is asked as soon as it seems too slow: its player has to know that before it runs short.
+    const asks = word(true) !== word(false) && this.paceOf(f).seemsSlower && this.asksElsewhere;
+    return word(asks && this.goesElsewhere(f));
   }
 
   /**
@@ -3681,8 +3802,10 @@ export class TranscodeJob {
     };
     const view = this.keepUpView(f, who);
     // Whether others have made room is only asked when everything depends on that, for it takes a look at all films. (Between
-    // two parts nobody runs short for a moment. And while the file is being tested the time goes on.)
-    const otherwise = { ...view, short: true, reading: view.reading === 'testing' ? 'fine' as const : view.reading };
+    // two parts nobody runs short for a moment. And while the file is being tested the time goes on. That somebody takes the film is
+    // taken for granted until then, or one on a slow line would never ask for room.)
+    const { asksElsewhere } = this;
+    const otherwise = { ...view, short: true, elsewhere: asksElsewhere, reading: view.reading === 'testing' ? 'fine' as const : view.reading };
     const depends = choose({ ...otherwise, roomTried: true }).do !== choose(otherwise).do;
     const now = filmTiming.now();
     const { room } = f;
@@ -3695,7 +3818,10 @@ export class TranscodeJob {
     // again. (But not for a viewer who has gone back since.)
     const due = smallerAfter !== null && f.asked >= smallerAfter;
     const tried = now - (nobodySince ?? now) >= NO_ROOM_MS || now - since >= LONG_ROOM_MS;
-    return choose({ ...view, short: view.short || due, roomTried: tried || due });
+    const found = { ...view, short: view.short || due, roomTried: tried || due };
+    const [stays, goes] = [choose(found), choose({ ...found, elsewhere: asksElsewhere })];
+    // Last of all: only when everything else speaks for it somebody is asked to take the film.
+    return goes.do !== stays.do && this.goesElsewhere(f) ? goes : stays;
   }
 
   /** Ask the disk whether it is fast enough for this film. The next looks go on without the answer. */
@@ -3716,10 +3842,11 @@ export class TranscodeJob {
     const waitedOn = this.open(f).length > 0;
     const now = filmTiming.now();
     const { is, at } = f.reading;
+    const pace = this.paceOf(f);
     return {
-      cpu: this.presetCounts, remote: f.remote || !path.isAbsolute(input), slowLine: this.proc?.waitsFor === 'network',
+      cpu: this.presetCounts, worker: f.remote ? this.proc?.waitsFor ?? 'unknown' : null, address: !path.isAbsolute(input),
       preset: this.preset, fmp4: this.segmentType === 'fmp4', faster: f.faster,
-      behind11: f.speed.behind(1.1), behind10: f.speed.behind(1), average16s: f.speed.average(16), average160s: f.speed.averageUpTo(160),
+      behind11: f.speed.behind(1.1), behind10: pace.behind(1), average16s: pace.average(16), average160s: pace.averageUpTo(160),
       seemsSlower: f.speed.seemsSlower, slower: f.speed.slower,
       helped: f.nextWhy === 'faster' || (f.faster && !this.opts.faster && f.speed.measured.film < SURE_FILM_S),
       ahead: this.lead(f) > 1, short: runningShort(waitedOn, who.hand.value(now)), asksWithoutReports: waitedOn && !who.hand.reports,
@@ -3727,8 +3854,8 @@ export class TranscodeJob {
       // (fMP4 has one stream header for the whole film, and the size is in that.)
       midFilm: who.midFilm && this.segmentType === 'mpegts',
       reading: is === 'slow' && now - at >= READ_AGAIN_MS ? 'untested' : is,
-      // (Asked only when it matters: see chooseStep.)
-      roomTried: false,
+      // (Asked only when it matters: see chooseStep, and converterWord.)
+      roomTried: false, elsewhere: false,
     };
   }
 
@@ -4187,6 +4314,9 @@ export const filmNotes = {
   startsSmaller: ({ tooMuch, size }: Beginning, [before, now] = twoHeights(tooMuch, size, {})) => `Starting at ${now}: this server could not keep up at ${before}`,
   slowReading: 'Reading the file is slower than playback: check the disk or network share',
   tooMuch: '4K HDR is too much for this server\'s processor: turn on hardware conversion',
+  /** The film goes on elsewhere: it has left a computer that helps, or this server. */
+  movedTooSlow: (computer: string) => `Moved from ${computer}: it was too slow for this film`,
+  movedTooSlowHere: 'Moved from this server: it was too slow for this film',
 } as const;
 
 /**

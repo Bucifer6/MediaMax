@@ -4,8 +4,8 @@
  * computers are from workers/helpers.ts. All of that is known here: no computer is asked anything.
  *
  * Which devices can take a film at all is for gpuSelect.ts to say (buildChain). It gets from here what stands for choice (candidates), who takes
- * no film just now (notNow) and the order (inRuleOrder), or whether a film that is playing goes elsewhere (inPlaceOf); and where the list decides, what a
- * helper can carry (toSpareAt) and who comes last.
+ * no film just now (notNow) and the order (inRuleOrder), or whether a film that is playing goes elsewhere (inPlaceOf, fasterByRule); and where the list
+ * decides, what a helper can carry (toSpareAt), who comes last, and who takes a film that is too slow where it is (fasterInList).
  *
  * This file, deviceSpeed.ts and transcoder.ts need each other, so nothing of theirs is called while the modules load.
  */
@@ -13,7 +13,7 @@ import type { HwDetectReport, ServerSettings, TranscodeTarget } from '@mediamax/
 import { logger } from '../util/log.js';
 import { filmSpeed, speedReport, type FilmWork } from './deviceSpeed.js';
 import { configuredTargets, devicesOf, mbpsOf, newOn, worksOn, type Chain, type Leaving, type ResolvedTarget } from './gpuSelect.js';
-import { atSkip, inOrder, toSpare, type DeviceNow, type Here, type Line, type Place, type Question } from './share.js';
+import { atLeast, atSkip, fasterPlace, inOrder, shareLimits, toSpare, type DeviceNow, type Here, type Line, type Place, type Question } from './share.js';
 import { filmMbps, filmWork, workKind, type TranscodeOptions } from './transcoder.js';
 import { chosenToHelp, helperNow, helpers, useOf } from './workers/helpers.js';
 
@@ -129,6 +129,25 @@ export function inPlaceOf(own: ResolvedTarget, others: ResolvedTarget[], here: O
   const id = 'where it is';
   const place = atSkip({ ...here, id }, question([{ ...own, entryId: id }, ...others], film));
   return place && { entry: others.find((e) => e.entryId === place.id)!, place };
+}
+
+/**
+ * Where a film goes that gets on too slowly, `now` times as fast as it plays (share.ts fasterPlace), and what it has to spare there. null: nobody does
+ * it well enough and so much faster. `others`: who could take it now, without the place where it is too slow.
+ */
+export function fasterByRule(others: ResolvedTarget[], now: number, film: FilmFacts): { entry: ResolvedTarget; place: Place } | null {
+  const place = fasterPlace('where it is', now, question(others, film));
+  return place && { entry: others.find((e) => e.entryId === place.id)!, place };
+}
+
+/**
+ * The same by a list: the next one there that does it well enough and so much faster. `rest`: those that have room, in the order of the list. (Also where
+ * nothing else is it goes by the device's figures, not as in toSpareAt: what the film gets on with now is no guess.)
+ */
+export function fasterInList(rest: ResolvedTarget[], now: number, film: FilmFacts): ResolvedTarget | null {
+  const asked = question(rest, film);
+  const least = Math.max(shareLimits.enough, shareLimits.move * now);
+  return rest.find((_, i) => atLeast(toSpare(asked.devices[i], asked).all, least)) ?? null;
 }
 
 /* ------------------------------- what was chosen ------------------------------- */

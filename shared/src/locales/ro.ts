@@ -6820,6 +6820,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.smallerPicture': 'Imagine micșorată la {now}: serverul nu a putut converti la {before} în ritmul redării',
   'admin.sessionText.slowReading': 'Fișierul se citește mai încet decât se redă: verifică discul sau partajarea de rețea',
   'admin.sessionText.hdrTooMuch': '4K HDR este prea mult pentru procesorul acestui server: activează accelerarea hardware',
+  'admin.sessionText.movedTooSlow': 'Mutat de pe {computer}: era prea lent pentru acest film',
+  'admin.sessionText.movedTooSlowHere': 'Mutat de pe acest server: era prea lent pentru acest film',
   'admin.sessionText.hardware': 'Accelerare hardware: {name}',
   'admin.sessionText.software': 'Software (procesor)',
   'admin.sessionText.convertedBy': 'Convertit de {computer}',

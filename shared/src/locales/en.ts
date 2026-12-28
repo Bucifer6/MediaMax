@@ -6967,6 +6967,8 @@ export const en = {
   'admin.sessionText.smallerPicture': 'Picture lowered to {now}: this server could not convert {before} as fast as it plays',
   'admin.sessionText.slowReading': 'Reading the file is slower than playback: check the disk or network share',
   'admin.sessionText.hdrTooMuch': '4K HDR is too much for this server\'s processor: turn on hardware conversion',
+  'admin.sessionText.movedTooSlow': 'Moved from {computer}: it was too slow for this film',
+  'admin.sessionText.movedTooSlowHere': 'Moved from this server: it was too slow for this film',
   'admin.sessionText.hardware': 'Hardware: {name}',
   'admin.sessionText.software': 'Software (CPU)',
   'admin.sessionText.convertedBy': 'Converted by {computer}',

@@ -1,18 +1,22 @@
 // Film jobs whose converter is a stand-in: it makes a part when the test says so, by a clock that the test moves. For the tests of
-// keeping up with the film (keep-up-job, keep-up-memory). The jobs themselves: film-jobs.ts.
+// keeping up with the film (keep-up-job, keep-up-auto, keep-up-memory). Also the converters of a computer that helps. The jobs themselves: film-jobs.ts.
 import { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { HwMethodResult } from '@mediamax/shared';
 import type { DelayMeter } from '../src/services/keepUp.ts';
 import { conversionTest } from '../src/services/pauseControl.ts';
 import { disk } from '../src/services/readTest.ts';
 import type { FilmFor } from '../src/services/room.ts';
 import { TranscodeJob, converterSpawn, filmTiming, type TranscodeOptions } from '../src/services/transcoder.ts';
+import { setUse } from '../src/services/workers/helpers.ts';
+import * as reg from '../src/services/workers/registry.ts';
+import { report } from './computers.ts';
 import { option, sleep, until } from './film-fake.ts';
-import { filmJob, listOf, type Job } from './film-jobs.ts';
+import { filmJob, listOf, workerJob, type Job } from './film-jobs.ts';
 
 /**
  * The film's clock, moved by the test. (It goes on from one test to the next: room.ts remembers the last minute.) And how far the
@@ -90,6 +94,21 @@ export function standIns() {
   };
   return runs;
 }
+/** A computer that may help, with these devices. What its converters do, and what their runs wait for, is for the test to say as well. */
+export async function helping(name: string, methods: HwMethodResult[]) {
+  const { job: _none, ...w } = await workerJob(name, {}, { runs: [] });
+  const { id } = w.worker;
+  reg.saveReport(id, reg.normaliseReport(report(methods))!);
+  setUse(id, 'auto');
+  /** The film's latest run there, counted from 1. */
+  const runOf = (job: Job) => w.starts().findLastIndex((m) => m.jobId.startsWith(`${job.id}.`)) + 1;
+  return {
+    ...w, id, name, methods,
+    says: (job: Job, waitsFor: 'network' | 'converter') => reg.onWorkerMessage(id, { type: 'job.alive', jobId: w.starts()[runOf(job) - 1].jobId, waitsFor }),
+    /** A part of the film is finished there, and has arrived. */
+    part: (job: Job, n: number) => w.put(n, `part ${n} from ${name}`.padEnd(300, '.'), runOf(job)),
+  };
+}
 /** What a player says about itself. `inHand`: how many seconds of film it has left. */
 export class Hand {
   startedAt = time.clock;
@@ -138,6 +157,8 @@ export const settled = (job: Job) => until('the next run', () => !job.exited, 30
 /** Ask for a part that isn't there; it is let be when the test ends. */
 export const asksFor = (job: Job, n: number) => void job.waitForSegment(n).catch(() => {});
 export const meter = (job: Job) => (job as unknown as { film: { speed: DelayMeter } }).film.speed;
+/** The one that also counts the time in which the line to a worker holds things up. */
+export const meterOfAll = (job: Job) => (job as unknown as { film: { all: DelayMeter } }).film.all;
 /** The one that shows whether it has plenty to spare. */
 export const spare = (job: Job) => (job as unknown as { film: { spare: DelayMeter } }).film.spare;
 export const near = (a: number | null, b: number, what: string) => assert.ok(a !== null && Math.abs(a - b) < 0.01, `${what}: ${a}, not ${b}`);

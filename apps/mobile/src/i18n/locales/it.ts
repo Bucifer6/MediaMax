@@ -6561,6 +6561,8 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.smallerPicture': 'Immagine ridotta a {now}: questo server non riusciva a convertire in {before} al ritmo della riproduzione',
   'admin.sessionText.slowReading': 'Il file viene letto più lentamente di quanto viene riprodotto: controlla il disco o la condivisione di rete',
   'admin.sessionText.hdrTooMuch': 'Il 4K HDR è troppo per il processore di questo server: attiva l\'accelerazione hardware',
+  'admin.sessionText.movedTooSlow': 'Spostato da {computer}: era troppo lento per questo film',
+  'admin.sessionText.movedTooSlowHere': 'Spostato da questo server: era troppo lento per questo film',
   'admin.sessionText.hardware': 'Accelerazione hardware: {name}',
   'admin.sessionText.software': 'Software (CPU)',
   'admin.sessionText.convertedBy': 'Convertito da {computer}',

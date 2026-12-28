@@ -25,11 +25,12 @@ const { getSettings, updateSettings } = await import('../src/services/settings.t
 const { disk } = await import('../src/services/readTest.ts');
 const { littleInHand } = await import('../src/services/room.ts');
 const { filmTiming } = await import('../src/services/transcoder.ts');
+const { processor, thisServer } = await import('./computers.ts');
 const { REMOVE, sleep, until } = await import('./film-fake.ts');
 const { FilmInHand } = await import('../src/services/filmInHand.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { FILM, FMP4, cleanup, said, sourceFile, workerJob } = await import('./film-jobs.ts');
-const { BIG, Hand, QUICKEST, allLook, filmOf, pass, settled, sharedDisk, short, sizes, standIns } = await import('./film-stand-in.ts');
+const { BIG, Hand, QUICKEST, allLook, filmOf, helping, pass, settled, sharedDisk, short, sizes, standIns } = await import('./film-stand-in.ts');
 
 const CPU = 'local:cpu';
 const KIND: WorkKind = { codec: 'h264', above1080: false, hdr: false, burnIn: false };
@@ -56,7 +57,8 @@ function auto(o: Partial<TranscodeOptions> = {}, hand: PlayerHand = short(), man
   const words: (ConverterWord | null)[] = [];
   let next = 0;
   /** The next parts, in this size and at this many times the film's speed. What was said with each of them. */
-  const gets = async (id: number, count: number, speed: number) => {
+  const gets = async (id: number, count: number, speed: number, first = next) => {
+    next = first;
     for (const end = next + count; next < end; next++) {
       const part = m.segment(id, next);
       const job = m.activeJob as Job;
@@ -384,6 +386,50 @@ test('a converter that keeps up: only that a larger size is fine, and not in the
   assert.deepEqual(new Set(await it.gets(0, 20, 1.05)), new Set([null]));
   assert.deepEqual(new Set(await it.gets(1, 20, 1.05)), new Set(['free']));
   assert.deepEqual(known(), NOTHING);
+});
+
+for (const [waitsFor, what] of [['converter', 'a slow helper'], ['network', 'a helper with a slow line']] as const) {
+  test(`Auto on ${what}: the player waits, and the film moves in its size`, async (t) => {
+    sharedDisk();
+    const its = processor({ fullHd: 5 });
+    const pc = await helping('PC', [its]);
+    thisServer(t, [processor({ fullHd: 2.5 })]);
+    const it = auto();
+    const job = it.job();
+    assert.equal(job.entry.workerId, pc.id);
+    pc.says(job, waitsFor);
+    const words: (ConverterWord | null)[] = [];
+    let n = 0;
+    while (job.entry.workerId && n < 20) {
+      const part = it.m.segment(0, n);
+      for (let gone = 0; gone < 4000 / 0.8 && job.entry.workerId; gone += 500) {
+        pass(500);
+        await sleep(1);
+      }
+      if (!job.entry.workerId) break;
+      await pc.part(job, n++);
+      allLook();
+      if (!job.entry.workerId) break;
+      await part;
+      words.push(it.m.converterWord(0));
+    }
+    assert.deepEqual([it.job() === job, job.entry.workerId, pc.starts().length], [true, null, 1]);
+    // (A run's first part isn't measured, and one says nothing yet.)
+    assert.deepEqual(words.slice(0, 4), [null, null, 'helping', 'helping']);
+    assert.ok(!words.includes('slow'));
+    assert.deepEqual(new Set(await it.gets(0, 6, 1.3, n)), new Set([null]));
+    assert.deepEqual([sizes(it.runs), job.info!.height, known(`worker:${pc.id}:cpu`)], [[[n, 'superfast', 0]], 1080, NOTHING]);
+  });
+}
+
+test('Auto on a server that is too slow, and nobody is there who would do better: the player is told so, as without other computers', async (t) => {
+  sharedDisk();
+  const pc = await helping('PC', [processor({ fullHd: 0.5 })]);
+  thisServer(t, [processor({ fullHd: 2.5 })]);
+  const it = auto();
+  assert.equal(it.job().entry.workerId, null);
+  assert.deepEqual(await it.gets(0, 4, 0.9), [null, null, 'slow', 'slow']);
+  assert.deepEqual(pc.starts(), []);
 });
 
 /* ----------------------------------- through the server ---------------------------------- */
