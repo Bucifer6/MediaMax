@@ -21,7 +21,7 @@ import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.j
 import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, placeMade, reportArrived, suspect } from './cardsAside.js';
 import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, jobLoad, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, type ChainDeps, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
 import { LAST_WORDS } from './workers/protocol.js';
-import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
+import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerGuest, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { goneLimits, whatNow, type Gone } from './filmAway.js';
 import { formOf, judgeHeader, takesHeaderPerPart, type FilmForm, type HeaderMemory } from './filmForm.js';
 import { RetryRule, firstFinished, firstMissing, leadOf, listedParts, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
@@ -740,7 +740,7 @@ function workerCaps(report: HwDetectReport | null): NonNullable<NonNullable<Buil
 /** What is known of the devices of all entries now: this server's detect results and load, and the workers'. */
 const deviceFacts = (): ChainDeps => ({
   report: getDetectReport(),
-  workerReport, workerOnline, workerName,
+  workerReport, workerOnline, workerName, workerPaused: (id) => !!workerGuest(id)?.paused,
   codecWorks: (rt, c) => (rt.workerId ? workerEncoderWorks(rt.hw, c, rt.method, workerReport(rt.workerId)) : encoderWorksOn(rt.hw, c, rt.method)),
   load: jobLoad.view(), aside: (_key, rt) => deviceAside(rt),
 });

@@ -4,7 +4,7 @@ import type { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { CreatedTranscodeWorker, HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
 import { requireAdmin, requireAdminDevice } from '../http.js';
-import { badRequest, notFound, unauthorized } from '../util/errors.js';
+import { HttpError, badRequest, notFound, unauthorized } from '../util/errors.js';
 import { sendFileRange } from './playback.js';
 import { logActivity } from '../services/activity.js';
 import { cardsAsideInfo } from '../services/cardsAside.js';
@@ -12,7 +12,7 @@ import { methodFor } from '../services/gpuSelect.js';
 import { getSettings } from '../services/settings.js';
 import { anotherCardFor, workerEncoderWorks } from '../services/transcoder.js';
 import {
-  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerPaired, workerReport, type RemoteProcess, type Upload,
+  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, pauseWorker, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerOnline, workerPaired, workerReport, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
 import { OUTPUT_FILE, uploadLimit, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 import { noRoom } from '../util/freeSpace.js';
@@ -259,11 +259,19 @@ export default async function workerRoutes(app: FastifyInstance) {
     return { ...created, worker: withCards(created.worker) };
   });
 
-  app.patch<{ Params: { id: string }; Body: { name?: string } }>('/admin/workers/:id', async (req): Promise<TranscodeWorkerInfo> => {
+  /** Rename a worker, pause it or let it go on: what isn't given stays as it is, and so does all of it when it can't be paused. */
+  app.patch<{ Params: { id: string }; Body: { name?: string; paused?: boolean } }>('/admin/workers/:id', async (req): Promise<TranscodeWorkerInfo> => {
     requireAdmin(req);
-    const w = renameWorker(req.params.id, String(req.body?.name ?? ''));
-    if (!w) throw notFound('No such worker');
-    return withCards(w);
+    const { id } = req.params;
+    const { name, paused } = req.body ?? {};
+    if (!workerPaired(id)) throw notFound('No such worker');
+    if (paused !== undefined) {
+      if (typeof paused !== 'boolean') throw badRequest('paused: true or false expected');
+      if (!workerOnline(id)) throw new HttpError(409, 'The worker is offline', 'worker_offline');
+      if (!pauseWorker(id, paused)) throw new HttpError(409, 'This worker is too old to be paused: update Vibe on that computer', 'worker_too_old');
+    }
+    if (typeof name === 'string') renameWorker(id, name);
+    return withCards(listWorkers().find((w) => w.id === id)!);
   });
 
   app.delete<{ Params: { id: string } }>('/admin/workers/:id', async (req) => {

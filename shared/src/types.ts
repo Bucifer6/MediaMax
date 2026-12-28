@@ -2109,6 +2109,10 @@ export interface TranscodeWorkerInfo {
   cardsAside?: CardAsideInfo[];
   detecting: boolean;
   activeJobs: number;
+  /** Somebody has paused it, there or in Admin: it gets no new films. As it last said, also while it is away. Missing: it can't be paused. */
+  paused?: boolean;
+  /** Since when it hasn't been there, and what its computer or the worker was about to do, if it has said so. Missing: it is there, or that isn't known. */
+  gone?: { why: 'sleep' | 'shutdown' | 'update' | 'stop' | null; at: string };
 }
 
 /** Answer to creating a worker: the pairing key is shown once. */

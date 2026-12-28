@@ -8,7 +8,7 @@ import type { TranscodeWorkerInfo } from '@mediamax/shared';
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { rewriteArgsForWorker, validateWorkerArgs, withCudaIndex, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
-const { buildArgs } = await import('../src/services/transcoder.ts');
+const { buildArgs, firstTarget } = await import('../src/services/transcoder.ts');
 const { getKv, getSettings, updateSettings } = await import('../src/services/settings.ts');
 
 const BASE = 'http://192.168.1.10:8096';
@@ -264,6 +264,207 @@ test('a worker\'s hello is brought into shape: whatever it says, the pages get t
     reg.detach(worker.id, send);
     reg.deleteWorker(worker.id);
   }
+});
+
+/** A paired worker with a line, which is gone again at the end of the test. `hello`: what it says besides the usual. */
+function online(t: { after(f: () => void): void }, name: string, hello: object = {}) {
+  const { worker: { id } } = reg.createWorker(name);
+  const sent: any[] = [];
+  const send = (m: any) => void sent.push(m);
+  const comes = (more = hello) => reg.attach(id, { type: 'hello', version: 't', host: 'pc', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: BASE, ...more }, send, () => {});
+  const leaves = () => reg.detach(id, send);
+  const info = (from = reg) => from.listWorkers().find((w) => w.id === id)!;
+  t.after(() => {
+    leaves();
+    reg.deleteWorker(id);
+  });
+  comes();
+  return { id, sent, comes, leaves, info, says: (m: object) => reg.onWorkerMessage(id, m as Parameters<typeof reg.onWorkerMessage>[1]) };
+}
+/** What this version of the worker program says about a computer on which all is well. */
+const GUEST = { paused: false, battery: false, inUse: false, onlyWhenUnused: false, fullScreen: false, free: null, freeMemory: 8e9 };
+/** Films go to a worker's processor first, and which computer gets the next one (null: this server). */
+function filmsGoTo(t: { after(f: () => void): void }, id: string) {
+  reg.saveReport(id, reg.normaliseReport({ ffmpeg: { encoders: ['libx264'] }, methods: [] })!);
+  t.after(() => void updateSettings({ transcoding: { mode: 'basic', hwAccel: 'none', targets: [], softwareFallback: true } as any }));
+  updateSettings({ transcoding: { mode: 'advanced', softwareFallback: true, targets: [{ id: 'theirs', enabled: true, hwAccel: 'none', workerId: id }] } as any });
+  return () => firstTarget(opts({ input: path.resolve('/media/film.mkv') })).workerId;
+}
+
+test('what a worker says about its computer: each thing is a yes, a figure that can be true, or not known, whatever it sends', (t) => {
+  const all = { paused: true, battery: true, inUse: true, onlyWhenUnused: true, fullScreen: true, free: 0.5, freeMemory: 1e9 };
+  const nothing = { paused: false, battery: false, inUse: false, onlyWhenUnused: false, fullScreen: false, free: null, freeMemory: null };
+  const cases: [unknown, object][] = [
+    [all, all],
+    [{ paused: 'yes', battery: 1, inUse: {}, onlyWhenUnused: 'true', fullScreen: null, free: 7, freeMemory: NaN }, nothing],
+    [{ free: -0.1, freeMemory: -1 }, nothing],
+    [{ free: NaN, freeMemory: Infinity }, nothing],
+    [{ free: '0.5', freeMemory: '8' }, nothing],
+    [{ free: 0, freeMemory: 0 }, { ...nothing, free: 0, freeMemory: 0 }],
+    [{ free: 1 }, { ...nothing, free: 1 }],
+    [{ ...all, ...Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`more${i}`, 'xxx'])) }, all],
+  ];
+  const w = online(t, 'Odd guest');
+  for (const [guest, expected] of cases) {
+    w.comes({ guest });
+    assert.deepEqual(reg.workerGuest(w.id), expected, 'in its hello');
+    w.comes({ guest: GUEST });
+    w.says({ type: 'guest', guest });
+    assert.deepEqual(reg.workerGuest(w.id), expected, 'and when it changes');
+  }
+  assert.doesNotMatch(JSON.stringify(getKv('transcodeWorkers', [])), /xxx/, 'nothing else is kept');
+  for (const guest of ['paused', 5, true, null, undefined]) {
+    w.comes({ guest });
+    assert.equal(reg.workerGuest(w.id), null, `${guest} in its hello says nothing`);
+    w.says({ type: 'guest', guest: all });
+    w.says({ type: 'guest', guest });
+    assert.deepEqual(reg.workerGuest(w.id), all, `${guest} later changes nothing`);
+  }
+  // A line that has been replaced says nothing about the worker any more, and one that is gone neither.
+  reg.onWorkerMessage(w.id, { type: 'guest', guest: GUEST }, () => {});
+  assert.deepEqual(reg.workerGuest(w.id), all);
+  w.leaves();
+  assert.equal(reg.workerGuest(w.id), null);
+});
+
+test('a worker keeps to one address only when it says so, and that holds while its line is gone', (t) => {
+  const w = online(t, 'One address');
+  for (const [oneAddress, expected] of [[undefined, false], ['yes', false], [1, false], [true, true]] as const) {
+    w.comes({ oneAddress });
+    assert.equal(reg.workerOneAddress(w.id), expected, String(oneAddress));
+  }
+  w.leaves();
+  assert.equal(reg.workerOneAddress(w.id), true);
+  assert.equal(reg.workerOneAddress('nobody'), false);
+});
+
+test('a hello without `guest`: nothing is known of its computer, and it takes films', (t) => {
+  const w = online(t, 'Older');
+  const next = filmsGoTo(t, w.id);
+  assert.equal(reg.workerGuest(w.id), null);
+  assert.ok(!('paused' in w.info()));
+  assert.equal(next(), w.id);
+});
+
+test('why a worker is gone and since when: kept over a restart of the server, and forgotten when it is back', async (t) => {
+  const w = online(t, 'Comes and goes', { guest: GUEST });
+  assert.ok(!('gone' in w.info()));
+  const cases: [object, string | null][] = [
+    [{ why: 'sleep' }, 'sleep'], [{ why: 'shutdown' }, 'shutdown'], [{ why: 'update' }, 'update'], [{ why: 'stop' }, 'stop'],
+    // An older one doesn't say, and what we don't know is as good as nothing.
+    [{}, null], [{ why: 'toString' }, null], [{ why: ['sleep'] }, null],
+  ];
+  for (const [said, why] of cases) {
+    const before = Date.now();
+    w.says({ type: 'goodbye', ...said });
+    const { gone } = w.info();
+    assert.equal(gone!.why, why, JSON.stringify(said));
+    assert.ok(before <= Date.parse(gone!.at) && Date.parse(gone!.at) <= Date.now() && gone!.at.endsWith('Z'), gone!.at);
+    // Its line closes a moment later: that is no news.
+    w.leaves();
+    assert.deepEqual(w.info().gone, gone);
+    w.comes();
+    assert.ok(!('gone' in w.info()), 'it is back');
+  }
+  // A new line in the place of the old one: it was there all the time.
+  w.comes();
+  assert.ok(!('gone' in w.info()));
+  w.says({ type: 'guest', guest: { ...GUEST, paused: true } });
+  w.leaves();
+  assert.equal(w.info().gone!.why, null, 'the line broke');
+  const restarted: typeof reg = await import('../src/services/workers/registry.ts?gone');
+  assert.notEqual(restarted.listWorkers, reg.listWorkers);
+  assert.deepEqual([w.info(restarted).gone, w.info(restarted).paused], [w.info().gone, true]);
+});
+
+test('others hear when a worker comes or goes, and when there is something new about its computer', (t) => {
+  const w = online(t, 'Heard of', { guest: GUEST });
+  const heard: unknown[] = [];
+  const stop = reg.onWorkerChange(() => void heard.push(reg.workerOnline(w.id) && reg.workerGuest(w.id)));
+  t.after(stop);
+  /** What is heard while this happens, in the state in which it leaves the worker. */
+  const during = (happens: () => unknown) => {
+    heard.length = 0;
+    happens();
+    return [...heard];
+  };
+  const [paused, less] = [{ ...GUEST, paused: true }, { ...GUEST, freeMemory: 4e9 }];
+  assert.deepEqual(during(() => w.says({ type: 'guest', guest: GUEST })), [], 'nothing new');
+  assert.deepEqual(during(() => w.says({ type: 'guest', guest: less })), [less]);
+  assert.deepEqual(during(() => reg.pauseWorker(w.id, true)), [{ ...less, paused: true }]);
+  assert.deepEqual(during(() => w.says({ type: 'guest', guest: { ...less, paused: true } })), [], 'its answer to that');
+  assert.deepEqual(during(() => w.says({ type: 'goodbye', why: 'stop' })), [false]);
+  assert.deepEqual(during(w.leaves), []);
+  assert.deepEqual(during(() => w.comes({ guest: paused })), [paused]);
+  assert.deepEqual(during(w.leaves), [false]);
+  w.comes();
+  assert.deepEqual(during(() => reg.deleteWorker(w.id)), [false]);
+  stop();
+  const other = online(t, 'Not heard of');
+  assert.deepEqual(during(other.leaves), []);
+});
+
+test('an admin pauses a worker: that counts at once, before it has answered, and its own word comes last', async (t) => {
+  const { buildApp } = await import('../src/app.ts');
+  const { createUser, issueToken } = await import('../src/services/auth.ts');
+  const app = await buildApp();
+  t.after(() => app.close());
+  const signedIn = async (username: string, isAdmin: boolean) => {
+    const { id } = await createUser({ username, password: 'pw-123456', isAdmin });
+    return issueToken(id, { deviceId: id, deviceName: 'Browser', platform: 'web' } as Parameters<typeof issueToken>[1]).token;
+  };
+  const [admin, viewer] = [await signedIn('admin-who-pauses', true), await signedIn('viewer-who-pauses', false)];
+  const patch = async (id: string, payload: object, token = admin) => {
+    const r = await app.inject({ method: 'PATCH', url: `/api/v1/admin/workers/${id}`, headers: { authorization: `Bearer ${token}` }, payload });
+    const { error, name, paused } = r.json();
+    return r.statusCode === 200 ? { name, paused } : `${r.statusCode} ${error}`;
+  };
+  const w = online(t, 'Living room', { guest: GUEST });
+  const next = filmsGoTo(t, w.id);
+  assert.deepEqual([w.info().paused, next()], [false, w.id]);
+
+  assert.deepEqual(await patch(w.id, { paused: true }), { name: 'Living room', paused: true });
+  assert.deepEqual(w.sent.at(-1), { type: 'pause', on: true });
+  assert.deepEqual([w.info().online, next()], [true, null]);
+  // Somebody there has let it go on before it heard of that.
+  w.says({ type: 'guest', guest: GUEST });
+  assert.deepEqual([w.info().paused, next()], [false, w.id]);
+  // And pauses it there; an admin lets it go on.
+  w.says({ type: 'guest', guest: { ...GUEST, paused: true } });
+  assert.deepEqual([w.info().paused, next()], [true, null]);
+  assert.deepEqual(await patch(w.id, { paused: false }), { name: 'Living room', paused: false });
+  assert.deepEqual([w.sent.at(-1), next()], [{ type: 'pause', on: false }, w.id]);
+
+  // A name alone, both at once, and neither.
+  assert.deepEqual(await patch(w.id, { name: ' Kitchen ' }), { name: 'Kitchen', paused: false });
+  assert.deepEqual(await patch(w.id, { name: 'Hall', paused: true }), { name: 'Hall', paused: true });
+  assert.deepEqual(await patch(w.id, {}), { name: 'Hall', paused: true });
+
+  // Refused: then nothing has changed, the name neither, and the worker hears nothing.
+  const { length } = w.sent;
+  assert.equal(await patch(w.id, { name: 'Mine', paused: false }, viewer), '403 forbidden');
+  assert.equal(await patch(w.id, { name: 'Attic', paused: 'no' }), '400 bad_request');
+  assert.equal(await patch('nobody', { paused: false }), '404 not_found');
+  assert.deepEqual([w.info().name, w.info().paused, w.sent.length], ['Hall', true, length]);
+  w.says({ type: 'goodbye', why: 'sleep' });
+  assert.equal(await patch(w.id, { name: 'Attic', paused: false }), '409 worker_offline');
+  w.leaves();
+  assert.equal(await patch(w.id, { name: 'Attic', paused: false }), '409 worker_offline');
+  assert.deepEqual([w.info().name, w.info().paused, w.sent.length], ['Hall', true, length], 'as it last said');
+  w.comes({});
+  assert.equal(await patch(w.id, { name: 'Attic', paused: true }), '409 worker_too_old');
+  assert.deepEqual([w.info().name, w.info().paused, w.sent.filter((m) => m.type === 'pause').length], ['Hall', undefined, 3]);
+});
+
+test('a paused worker gets no new film, nor does its processor in the place of a card; one whose header it wrote goes on there', () => {
+  const paused = { ...deps(true), workerPaused: (id: string) => id === 'w1' };
+  const { chain, skipped, left } = buildChain(t(true), req(), paused);
+  assert.deepEqual([chain.map((e) => e.entryId), skipped, left], [['software'], ['Office PC · RTX 4070: paused'], []]);
+  assert.deepEqual(buildChain({ ...t(true), softwareFallback: false }, req(), paused).chain.map((e) => e.entryId), ['software'], 'and with CPU fallback off');
+  const aside = { aside: (key: string) => key.startsWith('worker:w1:pnp:') };
+  const machines = (d: Parameters<typeof buildChain>[2]) => buildChain(t(true), req(), d).chain.map((e) => e.physicalKey);
+  assert.deepEqual([machines({ ...deps(true), ...aside }), machines({ ...paused, ...aside })], [['worker:w1:cpu', 'local:cpu'], ['local:cpu']]);
+  assert.deepEqual(buildChain(t(true), req(), { ...paused, wroteHeader: (e) => e.entryId === 'w' }).chain.map((e) => e.entryId), ['w', 'software']);
 });
 
 test('a restarted remote job gets a new run id; the old run\'s exit does not end the new one', () => {
@@ -1539,6 +1740,21 @@ test('goodbye: nothing new is started there, and its runs know it', async () => 
   assert.equal(run.away, 'goodbye');
   w.returns();
   assert.deepEqual([run.away, reg.workerOnline(w.worker.id), w.welcomes().at(-1).runs], [null, true, [{ jobId, do: 'pause' }]]);
+});
+
+test('a worker that is paused goes on with the film that it has, also after a skip', async () => {
+  const w = await workerJob('Paused shed', {}, { runs: [] });
+  w.job.start(0);
+  const run = procOf(w.job);
+  reg.onWorkerMessage(w.worker.id, { type: 'guest', guest: { ...GUEST, paused: true } });
+  assert.equal(reg.workerGuest(w.worker.id)!.paused, true);
+  assert.deepEqual([run.exited, run.away], [false, null]);
+  assert.equal(await w.put(0, by('first')), 200);
+  const waiting = skipTo(w, 500);
+  await until('its run there', () => w.starts().length === 2);
+  assert.equal(await w.put(500, by('second')), 200);
+  await waiting;
+  assert.deepEqual([made(w, 0), made(w, 500)], ['first', 'second']);
 });
 
 test('the answer comes before anything else on the new line, and still says `partReports`', async () => {

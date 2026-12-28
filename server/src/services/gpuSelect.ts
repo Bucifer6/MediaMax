@@ -354,6 +354,8 @@ export interface ChainDeps {
   workerReport?: (workerId: string) => HwDetectReport | null;
   workerOnline?: (workerId: string) => boolean;
   workerName?: (workerId: string) => string;
+  /** Whether somebody has paused a worker: it takes no new films then. */
+  workerPaused?: (workerId: string) => boolean;
   /** This build has the encoder and it passed the detect step, for this resolved device. */
   codecWorks: (t: Omit<ResolvedTarget, 'codec'>, codec: TranscodeVideoCodec) => boolean;
   load: LoadView;
@@ -374,6 +376,9 @@ function leftOut(rt: Omit<ResolvedTarget, 'codec'>, { aside, avoided }: ChainDep
   if (aside?.(rt.physicalKey, rt)) return 'set aside until it passes its test again';
   return avoided?.(rt.physicalKey) ? 'this film has just failed there' : null;
 }
+
+/** Whether an entry gets nothing new because its computer is paused. The film whose header it wrote goes on there (ChainDeps.wroteHeader). */
+const pausedThere = (t: ResolvedTarget, { workerPaused, wroteHeader }: ChainDeps): boolean => !!t.workerId && !!workerPaused?.(t.workerId) && !wroteHeader?.(t);
 
 /**
  * The entries to try for a new transcode, in order (Basic mode: the configured method, then the CPU). `left`: those that are for it and
@@ -407,7 +412,7 @@ function matchingEntries(t: Transcoding, r: SelectionRequest, deps: ChainDeps, s
     if (why) {
       skipped.push(`${rt.label}: ${why}`);
       const processor = standsIn.has(rt.workerId) ? null : processorInPlaceOf(t, target.id, r, deps);
-      if (processor && !leftOut(processor, deps)) {
+      if (processor && !leftOut(processor, deps) && !pausedThere(processor, deps)) {
         standsIn.add(rt.workerId);
         entries.push(processor);
       }
@@ -415,6 +420,7 @@ function matchingEntries(t: Transcoding, r: SelectionRequest, deps: ChainDeps, s
     }
     const found = rt && typeof rt !== 'string' ? ableTo(rt, target, r, deps) : rt;
     if (typeof found === 'string') skipped.push(found);
+    else if (found && pausedThere(found, deps)) skipped.push(`${found.label}: paused`);
     else if (found) entries.push(found);
   }
   return entries;
@@ -443,8 +449,9 @@ function ableTo(rt: Omit<ResolvedTarget, 'codec'>, target: TranscodeTarget, r: S
 
 /**
  * Whether the films of an entry go to a graphics card of the list, if this entry's own card is set aside or it is a processor: to one that
- * isn't set aside, passed its test and is on a computer that is there. It has to be there for all of them (each of its conditions is one of
- * this entry's too), and for a processor's it has to come first in the list. How many films it has just now doesn't matter.
+ * isn't set aside, passed its test and is on a computer that is there and not paused. It has to be there for all of them (each of its
+ * conditions is one of this entry's too), and for a processor's it has to come first in the list. How many films it has just now doesn't
+ * matter.
  */
 export function cardTakesFilmsOf(t: Transcoding, entryId: string, deps: ChainDeps): boolean {
   const all = configuredTargets(t);

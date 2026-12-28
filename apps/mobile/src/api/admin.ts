@@ -100,6 +100,7 @@ export function adminApi(api: MediaMaxClient) {
     damagedDelete: (itemIds: string[]) => api.post<import('./types').DamagedDeleteResult>('/damaged/delete', { itemIds }, { timeoutMs: 120000 }),
     workers: () => api.get<import('./types').TranscodeWorkerInfo[]>('/admin/workers'),
     pairWorker: (name: string) => api.post<import('./types').CreatedTranscodeWorker>('/admin/workers', { name }),
+    updateWorker: (id: string, body: { name?: string; paused?: boolean }) => api.patch<import('./types').TranscodeWorkerInfo>(`/admin/workers/${enc(id)}`, body),
     detectWorker: (id: string) => api.post<Ok>(`/admin/workers/${enc(id)}/detect`),
     removeWorker: (id: string) => api.del<Ok>(`/admin/workers/${enc(id)}`),
     subtitleProviders: () => api.get<import('./types').SubtitleProviderInfo[]>('/admin/subtitles/providers'),
