@@ -1,7 +1,8 @@
 /**
  * How fast a device converts a film: in times its playing speed, when it is alone there. A hardware test measures each device with one
  * kind of film or two (HwSpeed). All other kinds are worked out from that, and a device without a figure gets an assumed one.
- * It is answered from memory, at once.
+ * It is answered at once, from the last report that is stored here: no computer is asked. (That of a helper is read from the database
+ * at every call.)
  */
 import type { HwSpeed, SpeedFigure } from '@mediamax/shared';
 import { cardsOf } from './cardsAside.js';
@@ -22,8 +23,8 @@ export interface FilmWork extends WorkKind {
   sourceKbps: number | null;
 }
 
-/** (Its method too: an Intel card has two of them under one key.) */
-export type Device = Pick<ResolvedTarget, 'physicalKey' | 'hw' | 'workerId'>;
+/** `hw`: an Intel card has two methods under one key. `method`: the card that is there now, which `physicalKey` can't always say (keyOf). */
+export type Device = Pick<ResolvedTarget, 'physicalKey' | 'hw' | 'workerId'> & Partial<Pick<ResolvedTarget, 'method'>>;
 
 export const speedFactors = {
   /** What another kind of film makes of a processor's Full HD figure. A film that is several of these takes them all. */
@@ -45,7 +46,7 @@ export const speedFactors = {
     fasterSettingAbove1080Hdr: 1.1,
   },
   highBitrateKbps: { upTo1080: 30_000, above1080: 80_000 },
-  /** The same for a card. `above1080`: only without a figure of its own. */
+  /** The same for a card. `above1080`: only without a figure of its own, or where that can be too low (onCard). */
   card: { above1080: 0.25, fast: 0.5 },
   /** For a device without a figure. `threads`: of a processor that doesn't say how many it has. */
   assumed: { perThread: 0.5, threads: 4, processorAtMost: 4, card: 4, cardAbove1080: 2 },
@@ -70,8 +71,9 @@ function onProcessor(fullHd: number | null, threads: number | null, w: FilmWork)
 
 function onCard(fullHd: number | null, hdr4k: number | null, toneMapsOnCard: boolean, w: FilmWork): number {
   const { card, assumed } = speedFactors;
-  // (With its tone mapping on the processor the 4K HDR figure says little about 4K without HDR: far too low.)
-  const above1080 = (w.hdr || toneMapsOnCard ? hdr4k : null) ?? (fullHd === null ? assumed.cardAbove1080 : fullHd * card.above1080);
+  const fromFullHd = fullHd === null ? assumed.cardAbove1080 : fullHd * card.above1080;
+  // (With its tone mapping on the processor the 4K HDR figure can be far too low for 4K without HDR. Too high it isn't: that is less work.)
+  const above1080 = w.hdr || toneMapsOnCard ? hdr4k ?? fromFullHd : Math.max(hdr4k ?? 0, fromFullHd);
   return (w.above1080 ? above1080 : fullHd ?? assumed.card) * (w.fast ? card.fast : 1);
 }
 
@@ -88,10 +90,13 @@ function threadsOf(deviceName: string | null | undefined): number | null {
   return threads === undefined ? null : Number(threads);
 }
 
+/** A device's key in its computer's report. An entry that was made for a card that has been replaced still has the old one's in `physicalKey`. */
+const keyOf = (d: Device, platform: string) => (d.method ? methodDeviceKey(d.method, platform) : d.physicalKey.slice(cardsOf(d.workerId).length));
+
 /** How fast this device converts such a film, by its computer's last hardware report. (Not by `fps` there: that is a clean picture's, which is far easier.) */
 export function filmSpeed(device: Device, work: FilmWork): number {
   const report = device.workerId ? workerReport(device.workerId) : getDetectReport(false);
-  const its = report?.methods.find((m) => m.hwAccel === device.hw && cardsOf(device.workerId) + methodDeviceKey(m, report.platform) === device.physicalKey);
+  const its = report?.methods.find((m) => m.hwAccel === device.hw && methodDeviceKey(m, report.platform) === keyOf(device, report.platform));
   // (Where none is known to work it counts as done by the processor.)
   const toneMap = its?.toneMapping.path ?? 'software';
   return workedOut(its?.speed, { processor: device.hw === 'none', threads: threadsOf(its?.deviceName), toneMapsOnCard: toneMap !== 'software' }, work);

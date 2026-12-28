@@ -74,7 +74,8 @@ const ON_CARD: [string, HwSpeed, boolean, Partial<FilmWork>, number][] = [
   ['4K HDR, 50 pictures/s', figures(10, 3), true, { ...FOUR_K_HDR, fast: true }, 1.5],
   ['4K HDR, tone mapping on the processor', figures(10, 3), false, FOUR_K_HDR, 3],
   ['4K without HDR', figures(10, 3), true, FOUR_K, 3],
-  ['4K without HDR, tone mapping on the processor', figures(10, 3), false, FOUR_K, 2.5],
+  ['4K without HDR, tone mapping on the processor', figures(10, 3), false, FOUR_K, 3],
+  ['4K without HDR, slow tone mapping on the processor', figures(10, 2), false, FOUR_K, 2.5],
   ['4K HDR, not measured', figures(10), true, FOUR_K_HDR, 2.5],
   ['4K HDR, its test failed', figures(10, null), true, FOUR_K_HDR, 2.5],
   ['4K without HDR, not measured', figures(10), true, FOUR_K, 2.5],
@@ -93,6 +94,10 @@ test('no figure: a processor goes by its threads, a card counts 4, and 2 above 1
     for (const toneMapsOnCard of [true, false]) isAbout(workedOut(none, card(toneMapsOnCard), film(FOUR_K)), 2, '4K without HDR');
     isAbout(workedOut(none, card(), film({ ...FOUR_K_HDR, fast: true })), 1, '4K HDR, 50 pictures/s');
   }
+});
+
+test('a card with a figure for 4K HDR alone, tone mapping on the processor: 4K without HDR counts no less, and 2 at least', () => {
+  for (const [hdr4k, expected] of [[3, 3], [1, 2]] as const) isAbout(workedOut(figures(null, hdr4k), card(false), film(FOUR_K)), expected, `4K HDR at ${hdr4k}`);
 });
 
 /* ---------------------------------- little known, or nonsense ---------------------------------- */
@@ -160,18 +165,43 @@ test('a card with two methods: each has its own figures, and its own way of tone
   const intel = { deviceKey: 'pci:0000:00:02.0', deviceName: 'Intel UHD 770' };
   const r = report(
     cpu('CPU (Core i5, 4 threads)', { speed: figures(2.4) }),
-    method({ hwAccel: 'vaapi', ...intel, speed: figures(10, 3), toneMapping: { path: 'software', tried: [] } }),
+    method({ hwAccel: 'vaapi', ...intel, speed: figures(10, 2), toneMapping: { path: 'software', tried: [] } }),
     method({ hwAccel: 'qsv', ...intel, speed: figures(14, 6), toneMapping: { path: 'qsv', tried: [] } }),
     method({ hwAccel: 'nvenc', gpuIndex: 0, deviceName: 'RTX 3060', speed: figures(20, 8), toneMapping: { path: 'libplacebo', tried: [] } }),
-    method({ hwAccel: 'nvenc', gpuIndex: 1, deviceName: 'GTX 1650', speed: figures(16, 5) }),
+    method({ hwAccel: 'nvenc', gpuIndex: 1, deviceName: 'GTX 1650', speed: figures(16, 3) }),
   );
   setDetectReport(r);
   const speeds = (d: ReturnType<typeof deviceOf>) => [film(), film(FOUR_K_HDR), film(FOUR_K)].map((work) => filmSpeed(d, work));
-  assert.deepEqual(speeds(deviceOf('vaapi', r, { deviceKey: intel.deviceKey })), [10, 3, 2.5]);
+  assert.deepEqual(speeds(deviceOf('vaapi', r, { deviceKey: intel.deviceKey })), [10, 2, 2.5]);
   assert.deepEqual(speeds(deviceOf('qsv', r, { deviceKey: intel.deviceKey })), [14, 6, 6]);
   // (Without a device key they go by their place.)
   assert.deepEqual(speeds(deviceOf('nvenc', r, { gpuIndex: 0 })), [20, 8, 8]);
-  assert.deepEqual(speeds(deviceOf('nvenc', r, { gpuIndex: 1 })), [16, 5, 4], 'no way of tone mapping is known');
+  assert.deepEqual(speeds(deviceOf('nvenc', r, { gpuIndex: 1 })), [16, 3, 4], 'no way of tone mapping is known');
+});
+
+test('an entry made for a card that was replaced goes by the figures of the card that is there now', () => {
+  const s = getSettings().transcoding;
+  /** What the film's entry stands for, and what its card does with a Full HD film and a 4K HDR one. */
+  const entry = (r: HwDetectReport, o: { hwAccel: HwMethodResult['hwAccel']; deviceKey: string; gpuIndex?: number; vaapiDevice?: string }) => {
+    setDetectReport(r);
+    const device = resolveTarget({ id: 'e', enabled: true, ...o }, r, s, r.platform);
+    return [device.physicalKey, filmSpeed(device, film()), filmSpeed(device, film(FOUR_K_HDR))];
+  };
+  // Windows: the key names the card's model. It still names the old one, and the entry goes by its place.
+  const windows = { ...report(
+    method({ hwAccel: 'nvenc', gpuIndex: 0, deviceName: 'NVIDIA GeForce GTX 1650', deviceKey: 'pnp:1650', speed: figures(16, 5) }),
+    method({ hwAccel: 'nvenc', gpuIndex: 1, deviceName: 'NVIDIA GeForce RTX 4070', deviceKey: 'pnp:4070', speed: figures(25, 8) }),
+  ), platform: 'win32' };
+  assert.deepEqual(entry(windows, { hwAccel: 'nvenc', deviceKey: 'pnp:2060', gpuIndex: 1 }), ['local:pnp:2060', 25, 8]);
+  // Linux: the key names the slot.
+  const node = '/dev/dri/renderD128';
+  const linux = (deviceKey?: string) => ({ ...report(method({ hwAccel: 'vaapi', device: node, deviceKey, deviceName: 'Intel Arc A380', speed: figures(12, 4) })), platform: 'linux' });
+  assert.deepEqual(entry(linux('pci:0000:03:00.0'), { hwAccel: 'vaapi', deviceKey: 'pci:0000:01:00.0', vaapiDevice: node }), ['local:pci:0000:01:00.0', 12, 4]);
+  assert.deepEqual(entry(linux(), { hwAccel: 'vaapi', deviceKey: 'pci:0000:01:00.0', vaapiDevice: node }), ['local:pci:0000:01:00.0', 12, 4], 'a report without device keys');
+  // An entry from before there was a report knows no method: its own key counts.
+  setDetectReport(windows);
+  const early = resolveTarget({ id: 'e', enabled: true, hwAccel: 'nvenc', deviceKey: 'pnp:4070', gpuIndex: 1 }, null, s, 'win32');
+  assert.deepEqual([early.method, filmSpeed(early, film())], [null, 25]);
 });
 
 test('a helper\'s device goes by its own report, and one that nothing is known of counts all the same', () => {
