@@ -55,6 +55,7 @@ import { createNumberEntry, matchDisplayFor, useNativeRemoteKeys } from './remot
 import { ChannelBanner } from './ChannelBanner';
 import { BANNER_MS, SURF_TUNE_MS, channelLabel, matchNumber, stepChannel, surfList } from './surf';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { loadSubtitle, type SubtitleLoad } from './subtitleLoad';
 import { activeCues, parseVtt, type Cue } from './vtt';
 import { applySyncMap, cleanCueText, hdrActive, hdrControlsOpacity, hdrSubtitleColor, pickAudio, pickSubtitle, shouldAutoSkip, visibleSubtitles, type SyncMap } from './playerPrefs';
 import { formatSubDelay, nudgeSubDelay, SUB_DELAY_STEP, subtitleLift, subtitleLook, syncMovedKind } from './subtitleStyle';
@@ -197,6 +198,10 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const [cues, setCues] = useState<Cue[]>([]);
   /** Subtitle delay (ms; positive = later), as the web player's Sync & delay. Server subtitles only. */
   const [subDelayMs, setSubDelayMs] = useState(() => (target.kind === 'vod' ? subDelays.get(target.itemId) ?? 0 : 0));
+  const subDelayRef = useRef(subDelayMs);
+  subDelayRef.current = subDelayMs;
+  /** The server subtitle being loaded: told about skips. */
+  const subLoad = useRef<SubtitleLoad | null>(null);
   /** AutoSync results per server subtitle track (index → time map), applied to the cue times. */
   const [syncMaps, setSyncMaps] = useState<Record<number, SyncMap | null>>({});
   const syncMap = sub.kind === 'server' ? syncMaps[sub.track.index] ?? null : null;
@@ -1253,37 +1258,22 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       setCues([]);
       return;
     }
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let delay = 2000;
-    // A track inside the video file is extracted as it is read: show what is there now and fetch again until the
-    // server says it is complete, instead of waiting minutes for a long file to be read to the end.
-    const base = api.withAuthQuery(sub.track.url);
-    const url = `${base}${base.includes('?') ? '&' : '?'}partial=1`;
-    const round = () => {
-      fetch(url, { headers: api.headersFor(url) })
-        .then(async (r) => {
-          // An error reply (404, 401, a failed conversion…) is not a subtitle file: never parse its body as VTT.
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          const complete = r.headers.get('X-Subtitle-Complete') !== '0';
-          const txt = await r.text();
-          if (!alive) return;
-          setCues(parseVtt(txt));
-          if (!complete) {
-            timer = setTimeout(round, delay);
-            delay = Math.min(10000, delay * 1.5);
-          }
-        })
-        .catch(() => {
-          if (!alive) return;
-          setCues([]);
-          flash(tx('app.videoPlayerScreen.subtitlesCouldNotBe'));
-        });
-    };
-    round();
+    const url = api.withAuthQuery(sub.track.url);
+    const load = loadSubtitle({
+      url,
+      headers: api.headersFor(url),
+      // Of the line that is due: with a delay, one from before the picture's place.
+      positionMs: () => (resumeAt() ?? 0) - subDelayRef.current,
+      onText: (vtt) => setCues(parseVtt(vtt)),
+      onError: () => {
+        setCues([]);
+        flash(tx('app.videoPlayerScreen.subtitlesCouldNotBe'));
+      },
+    });
+    subLoad.current = load;
     return () => {
-      alive = false;
-      if (timer) clearTimeout(timer);
+      load.stop();
+      subLoad.current = null;
     };
   }, [sub, api, player, flash]);
 
@@ -1415,6 +1405,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
       const d = durRef.current;
       const target = Math.max(0, d > 0 ? Math.min(ms, d - 1000) : ms);
       lastStartRef.current = target;
+      subLoad.current?.moved();
       const pi = infoRef.current;
       if (castingRef.current) {
         castSeekRef.current(target);
