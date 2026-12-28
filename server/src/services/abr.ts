@@ -18,7 +18,7 @@ import type { ConverterWord, HlsRendition, StreamingSettings, TranscodeVideoCode
 import { getSettings } from './settings.js';
 import { TranscodeJob, settleForm, targetHeight, type StuckMemory, type TranscodeOptions } from './transcoder.js';
 import type { HeaderMemory } from './filmForm.js';
-import { hasRoom, jobLoad } from './gpuSelect.js';
+import { hasRoom, jobLoad, type Leaving } from './gpuSelect.js';
 import { logger } from '../util/log.js';
 import { HttpError, notFound } from '../util/errors.js';
 
@@ -448,11 +448,14 @@ export async function renditionRequest(m: RenditionManager, file: string, query:
 
 /* ------------------------- wiring for playback.ts ------------------------- */
 
-export function createRenditionManager(sessionId: string, base: TranscodeOptions, ladder: HlsRendition[], startRendition: number, startSegment: number, hooks: { onActiveChange?: (job: RenditionJob) => void; masterAudio?: MasterAudio | null } = {}): RenditionManager {
+/** `hooks.leaving`: what this start replaces (transcoder.ts chainFor). */
+export function createRenditionManager(sessionId: string, base: TranscodeOptions, ladder: HlsRendition[], startRendition: number, startSegment: number, hooks: { onActiveChange?: (job: RenditionJob) => void; masterAudio?: MasterAudio | null; leaving?: Leaving } = {}): RenditionManager {
   const s = getSettings().transcoding;
   const st = streamingSettings();
   const durationSec = base.durationSec ?? 0;
-  const form = base.form ?? settleForm(base);
+  // Only the first quality replaces anything. (After that it is let go: it knows the sessions that are over then.)
+  let { leaving } = hooks;
+  const form = base.form ?? settleForm(base, leaving);
   /**
    * The latest job of each rendition, also when it was stopped because the player had left it: whether it had to take the
    * faster setting holds for the next one as well. (That would only have to fall behind first, once more.)
@@ -481,7 +484,8 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
         ...base, form: filmStaysH264() ? { ...form, codec: 'h264' } : form, filmStaysH264, headerMemory: headers.get(r.id), stuckMemory,
         bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
         smaller: base.smaller && { ...base.smaller, height: r.height! },
-      });
+      }, leaving);
+      leaving = undefined;
       latest.set(r.id, job);
       return job;
     },

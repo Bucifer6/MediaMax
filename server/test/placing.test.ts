@@ -7,7 +7,7 @@ import type { Leaving, ResolvedTarget } from '../src/services/gpuSelect.ts';
 import type { Question } from '../src/services/share.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 
-const { figuresMatter, inRuleOrder, memoryNeeds, notNow, question } = await import('../src/services/placing.ts');
+const { figuresMatter, inRuleOrder, memoryNeeds, notNow, question, toSpareAt } = await import('../src/services/placing.ts');
 const { db } = await import('../src/db.ts');
 const { jobLoad } = await import('../src/services/gpuSelect.ts');
 const { getSettings } = await import('../src/services/settings.ts');
@@ -85,6 +85,17 @@ test('the asking film\'s own work isn\'t there for it, nor what ends with this s
     const q = ask([its], FULL_HD, leaving);
     assert.deepEqual([speeds(q), q.lines.get(a.id), q.serverLine], [[[4.8, Array(films).fill(work[0])]], used(films), used(films)], `${films} left`);
   }
+});
+
+test('what a helper could carry where a list decides: the asking film\'s own work isn\'t there for it, nor what ends with this start', (t) => {
+  const [its] = helper(t, 'A', [processor({ fullHd: 1.6 })]).entries();
+  const film = {} as TranscodeOptions['film'];
+  const spare = (leaving?: Leaving) => rounded(toSpareAt(its, { opts: FULL_HD, leaving, room: 'yes' }));
+  assert.equal(spare(), Infinity, 'its first one it can have');
+  takesPlace(t, its, { ...FULL_HD, film });
+  const ends = takesPlace(t, its);
+  const ending = (id: string) => id === ends;
+  assert.deepEqual([spare(), spare({ film }), spare({ ending }), spare({ film, ending })], [0.53, 0.8, 0.8, Infinity]);
 });
 
 test('the kind of film is asked of each device by itself, and a film that is there counts by its own', (t) => {

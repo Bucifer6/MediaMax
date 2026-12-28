@@ -372,9 +372,10 @@ export const jobLoad = {
     running.set(jobId, { ...v, since: before?.physicalKey === v.physicalKey ? before.since : performance.now() });
   },
   delete: (jobId: string) => void running.delete(jobId),
-  view: (): LoadView => ({
-    entry: (id) => [...running.values()].filter((v) => v.entryId === id).length,
-    physical: (k) => [...running.values()].filter((v) => v.physicalKey === k || v.limitKey === k).length,
+  /** `leaving`: whose places count as free. */
+  view: (leaving: Leaving = {}): LoadView => ({
+    entry: (id) => staying(leaving).filter((v) => v.entryId === id).length,
+    physical: (k) => staying(leaving).filter((v) => v.physicalKey === k || v.limitKey === k).length,
   }),
   /** Running jobs per entry id (admin dashboard). */
   counts: (): Record<string, number> => {
@@ -417,8 +418,8 @@ export function conversionsOn(physicalKey: string, film: object, ending: (jobId:
 
 /**
  * Whose work is left out when a machine is chosen for a film: all qualities of this film, the jobs (by id) that end with this start,
- * and the sessions that it replaces, for what is counted by session. Work isn't: worksOn and mbpsOf go by `film` and `ending` alone, so
- * `ending` has to know the jobs of those sessions as well (playback.ts endingWith).
+ * and the sessions that it replaces, for what is counted by session. Work and places aren't: worksOn, mbpsOf and jobLoad.view go by `film` and
+ * `ending` alone, so `ending` has to know the jobs of those sessions as well (playback.ts endingWith).
  */
 export interface Leaving { film?: object; ending?: (jobId: string) => boolean; sessions?: Set<string> }
 

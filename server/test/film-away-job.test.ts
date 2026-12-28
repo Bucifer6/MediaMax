@@ -1,9 +1,10 @@
 // A film whose worker is gone: it goes on there when the worker is back in time, moves to the next machine before its player runs
 // dry, or its player starts again. The worker is played by the test (film-jobs.ts workerJob), and this server's converter is the fake
 // one. The rule by itself: film-away.test.ts; what the registry does with the runs: remote-workers.test.ts.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HlsRendition, ServerSettings } from '@mediamax/shared';
+import type { ResolvedTarget } from '../src/services/gpuSelect.ts';
 import type { FilmFor } from '../src/services/room.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 
@@ -17,9 +18,9 @@ const { getSettings, updateSettings } = await import('../src/services/settings.t
 const { filmTiming, firstTarget } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { helper, processor, report, takesPlace } = await import('./computers.ts');
+const { card, helper, processor, report, takesPlace } = await import('./computers.ts');
 const { fakeConverter, until } = await import('./film-fake.ts');
-const { CARD, FILM, FMP4, START_AGAIN, answered, ask, body, cleanup, filmJob, from, left, listOf, open, pass, player, said, skip, still, stillWaits, take, workerJob } = await import('./film-jobs.ts');
+const { CARD, FILM, FMP4, START_AGAIN, answered, ask, body, cleanup, filmJob, from, hurry, left, listOf, open, pass, player, said, skip, still, stillWaits, take, workerJob } = await import('./film-jobs.ts');
 
 type Shed = Awaited<ReturnType<typeof workerJob>>;
 const procOf = (job: object) => (job as { proc: InstanceType<typeof reg.RemoteProcess> }).proc;
@@ -550,6 +551,115 @@ test('CPU fallback off, two workers, and the second one is full when the film be
   assert.deepEqual([job.entry.entryId, places()], ['first', [1, 1]]);
   first.goodbye();
   assert.deepEqual([job.entry.entryId, places(), job.busy, job.failed], ['second', [0, 2], true, null]);
+});
+
+/** Until the end of the test, or until this is called, another film is at this device, which can carry no more than one. */
+function isFull(t: TestContext, at: ResolvedTarget) {
+  const other = takesPlace(t, at);
+  return () => jobLoad.delete(other);
+}
+const OPENS = 'Error while opening encoder';
+const listOfJob = (job: object) => (job as { chain: ResolvedTarget[] }).chain.map((e) => e.entryId);
+
+test('a worker is full when the film has to move, and has room when the next machine fails: the film goes on there', async (t) => {
+  set({ mode: 'advanced', balancing: 'priority', softwareFallback: false });
+  hurry();
+  const [second] = helper(t, 'Second', [processor({ fullHd: 1 })]).entries();
+  const { job, ...first } = await workerJob('First', { film: player() }, { runs: [] });
+  Object.assign(job, { chain: [job.entry, second, CARD] });
+  const fake = fakeConverter(() => ({ FAKE_FAIL_AT: 0, FAKE_MESSAGE: OPENS }));
+  const hasRoom = isFull(t, second);
+  job.start(0);
+  assert.equal(await first.put(0, by('first', 0)), 200);
+  first.goodbye();
+  assert.equal(job.entry.entryId, 'card');
+  hasRoom();
+  void open(job, 1);
+  await until('the film to leave the card', () => job.entry.entryId !== 'card' || !!job.failed);
+  assert.deepEqual([job.entry.entryId, job.failed, job.busy, fake.runs.length], [second.entryId, null, true, 1]);
+});
+
+for (const [what, ends] of [['is lost as well', (w: Shed) => w.goodbye()], ['fails', (w: Shed) => {
+  w.say(`${OPENS}\n`);
+  w.exit(1);
+}]] as const) {
+  test(`two workers are full when the film has to move, and the one that takes it ${what}: it goes to the one of them that has room by then, at once`, async (t) => {
+    set({ mode: 'advanced', balancing: 'priority', softwareFallback: false });
+    still();
+    const [second, third] = ['Second', 'Third'].map((name) => helper(t, name, [processor({ fullHd: 1 })]).entries()[0]);
+    const fourth = await workerJob('Fourth', {}, { runs: [] });
+    const { job, ...first } = await workerJob('First', { film: player() }, { runs: [] });
+    Object.assign(job, { chain: [job.entry, second, fourth.job.entry, third] });
+    const [secondHasRoom] = [second, third].map((e) => isFull(t, e));
+    job.start(0);
+    assert.equal(await first.put(0, by('first', 0)), 200);
+    first.goodbye();
+    assert.deepEqual([job.entry.entryId, listOfJob(job), fourth.first()], ['Fourth', ['First', 'Fourth', third.entryId, second.entryId], [1]]);
+    secondHasRoom();
+    ends(fourth);
+    assert.deepEqual([job.entry.entryId, listOfJob(job), fourth.starts().length, job.failed], [second.entryId, ['First', 'Fourth', second.entryId, third.entryId], 1, null]);
+  });
+}
+
+test('a worker is full when the film has to move, and couldn\'t go on with it anyway: it isn\'t kept for later', async (t) => {
+  set({ mode: 'advanced', balancing: 'priority' });
+  // (A card writes another header than the processors.)
+  const [second] = helper(t, 'Second', [card({ fullHd: 1 })]).entries();
+  const { w } = await playing({ seconds: 8, ...FMP4, next: [second, softwareTarget()] });
+  isFull(t, second);
+  w.goodbye();
+  assert.deepEqual([w.job.entry.entryId, listOfJob(w.job)], [SOFTWARE_ENTRY, ['Garage', second.entryId, SOFTWARE_ENTRY]]);
+});
+
+for (const [what, who] of [['a film', () => player()], ['one that nobody watches', () => undefined]] as const) {
+  test(`the next entry is the same device of a worker, which can carry just this one: ${what} goes on there`, async (t) => {
+    set({ mode: 'advanced', balancing: 'priority' });
+    still();
+    const pc = helper(t, 'Twice in the list', [processor({ fullHd: 1 })]);
+    const [its] = pc.entries();
+    fakeConverter();
+    const job = filmJob({ film: who() });
+    Object.assign(job, { chain: [its, { ...its, entryId: 'again' }, softwareTarget()] });
+    job.start(0);
+    const { jobId } = procOf(job);
+    reg.onWorkerMessage(pc.id, { type: 'job.stderr', jobId, data: `${OPENS}\n` });
+    reg.onWorkerMessage(pc.id, { type: 'job.exit', jobId, code: 1, signal: null });
+    assert.equal(job.entry.entryId, 'again');
+  });
+}
+
+test('the next worker in the list is full while the film only waits for its own, and has room when that is lost: it keeps its turn', async (t) => {
+  set({ mode: 'advanced', balancing: 'priority' });
+  const [second] = helper(t, 'Second', [processor({ fullHd: 1 })]).entries();
+  const { w, fake } = await playing({ seconds: 100, next: [second, CARD, softwareTarget()] });
+  const hasRoom = isFull(t, second);
+  w.leaves();
+  pass(30_000);
+  assert.deepEqual([w.job.entry.entryId, listOfJob(w.job)], ['Garage', ['Garage', second.entryId, 'card', SOFTWARE_ENTRY]]);
+  hasRoom();
+  pass(31_000);
+  assert.deepEqual([w.job.entry.entryId, fake.begun], [second.entryId, 0]);
+});
+
+test('NVIDIA\'s limit is reached at a worker, and one of its two cards fails: the film goes on at the other one, for its own place there is free', async (t) => {
+  set({ mode: 'advanced', balancing: 'priority' });
+  hurry();
+  const pc = helper(t, 'Two cards', [card({ fullHd: 100 }), card({ key: 'pci:2', gpuIndex: 1, fullHd: 100 })]);
+  const [one, two] = pc.entries().map((e) => ({ ...e, softwareDecode: false }));
+  const goesTo = () => {
+    const job = filmJob({ film: player() });
+    Object.assign(job, { chain: [one, two, softwareTarget()], hw: 'nvenc' });
+    job.start(0);
+    const { jobId } = procOf(job);
+    reg.onWorkerMessage(pc.id, { type: 'job.stderr', jobId, data: `${OPENS}\n` });
+    reg.onWorkerMessage(pc.id, { type: 'job.exit', jobId, code: 1, signal: null });
+    return job.entry.entryId;
+  };
+  fakeConverter();
+  for (let n = 0; n < 11; n++) takesPlace(t, one);
+  assert.equal(goesTo(), two.entryId);
+  // (That one is still there, so with the next film it would be thirteen.)
+  assert.equal(goesTo(), SOFTWARE_ENTRY);
 });
 
 test('from a helper\'s processor to a card here: the place is the card\'s at once, and the helper\'s line is free', async () => {

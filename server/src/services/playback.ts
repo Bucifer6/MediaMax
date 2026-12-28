@@ -18,7 +18,7 @@ import { diskSilent, lookAt } from '../util/onDisk.js';
 import { TranscodeJob, basicCardAside, dirsBeingRemoved, encoderWorks, encoderWorksOn, entriesLeft, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, settleForm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
 import { workerGuest, workerOnline, workerReport } from './workers/registry.js';
 import { deviceAside, onCardChange } from './cardsAside.js';
-import { configuredTargets, conversionsOn, entryCodec, resolveTarget } from './gpuSelect.js';
+import { configuredTargets, conversionsOn, entryCodec, resolveTarget, type Leaving } from './gpuSelect.js';
 import { FASTER_PRESET, beginning, cutToSize, isAsFast, speedMemory } from './keepUp.js';
 import { conversionTest } from './pauseControl.js';
 import { chooseVideoCodec } from './hwaccel.js';
@@ -1222,14 +1222,13 @@ const filmFor = (ctx: AuthContext, req: PlaybackRequest | PlaybackPrepareRequest
  * shown that this is too much for that device (keepUp.ts speedMemory). Here and not in the plan, which is kept for later
  * starts, and by which Play finds what was prepared.
  */
-function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string): { opts: TranscodeOptions } & Pick<SpawnedJob, 'ladder' | 'startRendition' | 'note'> {
+function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string, leaving: Leaving): { opts: TranscodeOptions } & Pick<SpawnedJob, 'ladder' | 'startRendition' | 'note'> {
   const { ladder, startRendition } = plan;
   const asPlanned = { opts, ladder, startRendition, note: null };
-  const target = opts.film && conversionTest.keepUp ? firstTarget(opts) : undefined;
+  const target = opts.film && conversionTest.keepUp ? firstTarget(opts, leaving) : undefined;
   if (!target) return asPlanned;
   const kind = workKind(opts, target.hw, target.codec);
-  // (What this device is playing ends with this start. For a prepared one: with Play.)
-  const { running } = conversionsOn(target.physicalKey, opts.film!, endingWith(replacedSessionIds(opts.film!.viewer)));
+  const { running } = conversionsOn(target.physicalKey, opts.film!, leaving.ending);
   const { faster: needsFaster, height } = speedMemory.level(target.physicalKey, kind, running);
   const faster = needsFaster && !isAsFast(opts.preset ?? getSettings().transcoding.preset);
   const source = { width: opts.sourceWidth, height: opts.sourceHeight };
@@ -1250,14 +1249,16 @@ function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string): { opt
 function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, id = newId()): SpawnedJob {
   // (In a copy: the plan is kept for the next start. Sound alone and muted trailer previews are nobody's film.)
   const planned = isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!;
+  // What this device is playing ends with this start, so it doesn't count when the machine is chosen. (For a prepared one: it ends with Play.)
+  const leaving: Leaving = { ending: endingWith(replacedSessionIds(who.viewer, { preview: !!plan.preview })) };
   // Its form comes first, so that levelFor looks up what is remembered of the machine that gets the film.
-  const settled = plan.decision.method === 'transcode' && !plan.isAudioOnly ? { ...planned, form: settleForm(planned) } : planned;
-  const { opts, ladder, startRendition, note } = levelFor(plan, settled, id);
+  const settled = plan.decision.method === 'transcode' && !plan.isAudioOnly ? { ...planned, form: settleForm(planned, leaving) } : planned;
+  const { opts, ladder, startRendition, note } = levelFor(plan, settled, id, leaving);
   const holder: { s: PlaySession | null } = { s: null };
   if (plan.ladder.length > 1) {
     const startSegment = startPart(plan, startMs, getSettings().transcoding.segmentSeconds);
     const abr = createRenditionManager(id, opts, ladder, startRendition ?? ladder[0].id, startSegment, {
-      masterAudio: masterAudioFor(plan.decision.audio, plan.audio),
+      masterAudio: masterAudioFor(plan.decision.audio, plan.audio), leaving,
       onActiveChange: (j) => {
         if (!holder.s) return;
         holder.s.job = j as TranscodeJob;
@@ -1271,7 +1272,7 @@ function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, id = newId(
   // Remux writes a growing EVENT playlist starting from ffmpeg's startSec. Seeking to 0s and letting the player jump
   // to startMs fails because the EVENT playlist only has ~4-8 s at start; start ffmpeg at startMs and report streamStartMs.
   const jobOpts = isRemuxResume ? { ...opts, startSec: startMs / 1000 } : opts;
-  const job = new TranscodeJob(id, jobOpts);
+  const job = new TranscodeJob(id, jobOpts, leaving);
   const startSegment = startPart(plan, startMs, job.segmentSeconds);
   job.start(startSegment);
   return { job, abr: null, holder, startSegment, streamStartMs: isRemuxResume ? startMs : 0, ladder, startRendition, note };

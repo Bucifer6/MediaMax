@@ -2183,13 +2183,13 @@ test('a card that fails late twice in one film is left the second time', async (
   assert.deepEqual([from(fake), job.entry.entryId, avoidedIn(OPTIONS.input, SECOND)], [[0, 2, 4, 6], 'twin', null], 'the next one gets a second try of its own');
 });
 
-for (const here of [[], [entry('b', { softwareDecode: false })]]) {
-  test(`a worker's card fails: ${here.length ? 'the next card is tried, then ' : ''}its processor goes on, then this server`, NVENC, async (t) => {
+for (const [here, limit] of [[[], {}], [[entry('b', { softwareDecode: false })], {}], [[], { maxJobs: 1 }]] as [Partial<TranscodeTarget>[], Partial<TranscodeTarget>][]) {
+  test(`a worker's card${limit.maxJobs ? ', whose entry takes one film,' : ''} fails: ${here.length ? 'the next card is tried, then ' : ''}its processor goes on, then this server`, NVENC, async (t) => {
     const fake = fakeConverter(cardsDo(FAILS));
     const w = computer(t);
     w.comes();
     reg.saveReport(w.id, report([method()]));
-    set(t, advanced([entry('a', { workerId: w.id, softwareDecode: false }), ...here]), HERE);
+    set(t, advanced([entry('a', { workerId: w.id, softwareDecode: false, ...limit }), ...here]), HERE);
     const job = filmJob();
     const starts = () => w.asked.filter((m) => m.type === 'job.start');
     const fails = () => {

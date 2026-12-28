@@ -1,7 +1,7 @@
 // What this server manages is remembered: a film that couldn't keep up lets the next ones begin with the faster setting or a
 // smaller picture. The memory by itself, what films learn and forget (with stand-in converters, film-stand-in.ts), and what
 // Play and a prepared start make of it. The steps in the middle of a film: keep-up.test.ts and keep-up-job.test.ts.
-import { after, afterEach, test } from 'node:test';
+import { after, afterEach, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -22,7 +22,7 @@ const { buildApp } = await import('../src/app.ts');
 const { config } = await import('../src/config.ts');
 const { db } = await import('../src/db.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
-const { conversionsOn, jobLoad, otherConversion } = await import('../src/services/gpuSelect.ts');
+const { conversionsOn, jobLoad, otherConversion, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { getSession, registerSession, stopAllSessions, warmSlots, warmTuning } = await import('../src/services/playback.ts');
 const live = await import('../src/services/livetv/livetv.ts');
@@ -32,6 +32,7 @@ const { buildLadder } = await import('../src/services/abr.ts');
 const { loadDetectReport, setDetectReport } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
+const { card: theirCard, helper, processor } = await import('./computers.ts');
 const { REMOVE, sleep, until } = await import('./film-fake.ts');
 const { FMP4, cleanup, onCard, said, workerJob } = await import('./film-jobs.ts');
 const { Hand, QUICKEST, allLook, asksFor, from, midFilm, pass, plays, playsOn, settled, sharedDisk, short, sizes, spare, standIns, watched } = await import('./film-stand-in.ts');
@@ -1106,6 +1107,62 @@ test('the remembered speed is looked up for the machine that gets the film', asy
       nothingPlays();
     }
   }
+});
+
+/** The list has a worker's device that can carry one film and no second, and after that this server's processor. Answers the device's key. */
+function oneAtTheAttic(t: TestContext, its = processor({ fullHd: 1.6 }), o: object = {}, conditions = {}) {
+  const { id, entries } = helper(t, 'Attic', [its]);
+  cleanup.push(() => updateSettings({ transcoding: { ...usualTranscoding, mode: 'basic', targets: [], preferredCodecs: ['h264'], allowHevcEncoding: false } }));
+  updateSettings({ transcoding: {
+    ...usualTranscoding, mode: 'advanced', balancing: 'priority', softwareFallback: true, ...o, targets: [{ id: 'attic', enabled: true, hwAccel: its.hwAccel, deviceKey: its.deviceKey, workerId: id, conditions }],
+  } });
+  return entries()[0].physicalKey;
+}
+const atTheAttic = () => jobLoad.view().entry('attic');
+
+for (const adaptive of [false, true]) {
+  test(`what a start replaces doesn't count at a worker that couldn't carry one more film${adaptive ? ', in Auto' : ''}`, async (t) => {
+    standIns();
+    oneAtTheAttic(t);
+    const [d, another] = [device(), device()];
+    const [one, two] = [title(), title()];
+    const at = async (who: typeof d, film: string, o: Partial<PlaybackRequest> = {}) => (await who.play(film, { adaptive, ...o })).job.entry.entryId;
+    assert.deepEqual([await at(d, one), await at(d, two), atTheAttic()], ['attic', 'attic', 1], 'the next film');
+    const smaller = { adaptive: false, deviceProfile: { ...deviceProfile, maxBitrate: 3000 } };
+    assert.deepEqual([await at(d, two, { startMs: 600_000 }), await at(d, two, smaller), atTheAttic()], ['attic', 'attic', 1], 'the same film from another place, and in another quality');
+    await d.prepare(one, { adaptive });
+    assert.deepEqual([await at(d, one), atTheAttic()], ['attic', 1], 'a prepared one');
+    // Another player's film replaces nothing there.
+    assert.deepEqual([await at(another, one), atTheAttic()], [SOFTWARE_ENTRY, 1]);
+    if (!adaptive) return;
+    const { session } = await d.play(two, { adaptive });
+    void session.abr!.segment(1, 0).catch(() => {});
+    assert.deepEqual([session.abr!.activeId, (session.abr!.activeJob as Job).entry.entryId], [1, 'attic'], 'the next quality');
+  });
+}
+
+test('the next film begins in the form and at the level of the worker that had the last one', async (t) => {
+  standIns();
+  const key = oneAtTheAttic(t, theirCard({ fullHd: 1.6 }), { preferredCodecs: ['hevc', 'h264'], allowHevcEncoding: true }, { codecs: ['hevc'] });
+  speedMemory.learn(key, { ...KIND, codec: 'hevc' }, { height: 720 }, 1, 1080);
+  const d = device();
+  for (const film of ['the first', 'the next']) {
+    const it = await d.play(title(), { deviceProfile: { ...deviceProfile, videoCodecs: ['hevc'] } });
+    assert.deepEqual([it.job.entry.entryId, it.job.opts.form, lines(it)], ['attic', { codec: 'hevc', segmentType: 'fmp4' }, [[LINE], [LINE]]], film);
+  }
+});
+
+test('a muted preview replaces no film, so what its device plays counts at a worker', async (t) => {
+  standIns();
+  oneAtTheAttic(t);
+  const d = device();
+  const trailer = title();
+  db.run("UPDATE items SET type = 'video', parent_id = ?, extra = ? WHERE id = ?", title(), JSON.stringify({ extraType: 'trailer' }), trailer);
+  const previewAt = async () => (await d.play(trailer, { preview: true })).job.entry.entryId;
+  assert.deepEqual([await previewAt(), await previewAt(), atTheAttic()], ['attic', 'attic', 1], 'it replaces the last preview');
+  stopAllSessions();
+  await d.play(title());
+  assert.deepEqual([await previewAt(), atTheAttic()], [SOFTWARE_ENTRY, 1]);
 });
 
 test('fMP4 with a slower setting, which can\'t change in the middle of a film: the next film begins with the faster one', async () => {
