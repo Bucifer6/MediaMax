@@ -10,6 +10,7 @@ const det = await import('../src/services/hwdetect.ts');
 const { transcodeCodecFor } = await import('../src/services/playback.ts');
 const { forgetCards } = await import('../src/services/cardsAside.ts');
 const { updateSettings } = await import('../src/services/settings.ts');
+const { FULL_HD } = await import('./computers.ts');
 
 const DEV = '/dev/dri/renderD128';
 const T = (hw: HwAccel, platform = 'linux', gpuIndex = 0) => ({ hw, platform, vaapiDevice: DEV, gpuIndex });
@@ -276,12 +277,12 @@ test('codec choice from device profiles', () => {
 
 test('transcodeCodecFor uses settings and the real web/mobile profiles', () => {
   updateSettings({ transcoding: { hwAccel: 'none', preferredCodecs: ['hevc', 'h264'], allowHevcEncoding: true, allowAv1Encoding: false } as any });
-  assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] }), 'h264'); // CPU only
+  assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] }, FULL_HD), 'h264'); // CPU only
   updateSettings({ transcoding: { hwAccel: 'vaapi' } as any });
   // HEVC when this ffmpeg build has hevc_vaapi (no detect report yet, so the encoder is assumed to work).
-  assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc', 'vp9'] }), hasEncoder('hevc_vaapi') ? 'hevc' : 'h264');
-  assert.equal(transcodeCodecFor({ videoCodecs: ['h264'] }), 'h264');
-  assert.equal(transcodeCodecFor(undefined), 'h264');
+  assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc', 'vp9'] }, FULL_HD), hasEncoder('hevc_vaapi') ? 'hevc' : 'h264');
+  assert.equal(transcodeCodecFor({ videoCodecs: ['h264'] }, FULL_HD), 'h264');
+  assert.equal(transcodeCodecFor(undefined, FULL_HD), 'h264');
   updateSettings({ transcoding: { hwAccel: 'none' } as any });
 });
 

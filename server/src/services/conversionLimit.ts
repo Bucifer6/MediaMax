@@ -37,9 +37,10 @@ export function takesOver(sessions: Set<string>): () => void {
 /**
  * Whether something that counts here ends with a start. Then the start isn't refused, also when there is no room below the limit: the server can
  * stand above it, and this one adds nothing. Each place is given away once: what these sessions free is no longer there for this start as far
- * as others, which end them too, have it already.
+ * as others, which end them too, have it already. (`leaving.kept`: one of them has ended before and doesn't count any more, but its place is still
+ * the device's.)
  */
 export function freesPlace(leaving: Leaving): boolean {
   const given = [...starting].filter((ids) => [...ids].some((id) => leaving.sessions?.has(id))).length;
-  return conversionsHere(leaving) + given < conversionsHere();
+  return conversionsHere(leaving) + given < conversionsHere() + (leaving.kept ? 1 : 0);
 }

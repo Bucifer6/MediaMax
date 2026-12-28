@@ -337,7 +337,7 @@ test('while nobody knows which card an entry means, one that is set aside counts
   fakeConverter();
   const where = () => {
     const { entry } = filmJob();
-    return [entry.hw, entry.physicalKey, transcodeCodecFor(TAKES_HEVC)];
+    return [entry.hw, entry.physicalKey, transcodeCodecFor(TAKES_HEVC, OPTIONS)];
   };
   const HERE_CPU = ['none', 'local:cpu', 'h264'];
   const part = (o: Partial<HwDetectReport> = { incomplete: true, part: true }) => report([method(TO_COME)], o);
@@ -593,7 +593,7 @@ async function withFilms(t: TestContext, durationMs: number, deviceProfile: obje
 
 test('no HEVC is planned for a card that is set aside, also not from a kept plan', NVENC, async (t) => {
   const profile = { videoCodecs: ['h264', 'hevc'], containers: ['mp4'], audioCodecs: ['aac'] };
-  const planned = () => transcodeCodecFor(profile);
+  const planned = () => transcodeCodecFor(profile, OPTIONS);
   const both = report([method(), method({ id: 'nvenc:1', gpuIndex: 1, deviceKey: 'pci:b' })]);
   set(t, { ...advanced([entry('a'), entry('b')]), ...HEVC }, both);
   assert.equal(planned(), 'hevc');

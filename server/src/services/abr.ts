@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import type { ConverterWord, HlsRendition, StreamingSettings, TranscodeVideoCodec } from '@mediamax/shared';
 import { getSettings } from './settings.js';
+import { freesPlace, roomHere } from './conversionLimit.js';
 import { TranscodeJob, settleForm, targetHeight, type StuckMemory, type TranscodeOptions } from './transcoder.js';
 import type { HeaderMemory } from './filmForm.js';
 import { hasRoom, jobLoad } from './gpuSelect.js';
@@ -225,7 +226,10 @@ export interface RenditionManagerOptions {
   /** Encoders this session may run at once (1 = restart-style switching). */
   maxActive: number;
   idleMs: number;
-  createJob: (id: string, r: HlsRendition) => RenditionJob;
+  /** `room`: what `roomHere` said. */
+  createJob: (id: string, r: HlsRendition, room?: boolean) => RenditionJob;
+  /** Whether this server has room for the film below its limit. Asked before an earlier rendition ends for the new one: the film's place can go with it. */
+  roomHere?: () => boolean;
   /** May one more encoder start now, beside those at work? Asked while the manager is being made, too. */
   canStartExtra?: () => boolean;
   codecs?: (r: HlsRendition) => string | null;
@@ -293,6 +297,7 @@ export class RenditionManager {
     if ((r.height ?? 0) < (this.rendition(this.activeId)?.height ?? 0)) this.activeJob?.leftForSmaller?.();
     let e = this.entries.get(id);
     if (!e) {
+      const room = this.o.roomHere?.();
       // Budget: stop least-recently-used renditions first.
       const extraAllowed = this.o.canStartExtra ? this.o.canStartExtra() : true;
       const limit = extraAllowed ? this.o.maxActive : 1;
@@ -302,7 +307,7 @@ export class RenditionManager {
         old.job.stop();
         this.entries.delete(oid);
       }
-      e = { job: this.o.createJob(`${this.o.sessionId}-r${id}-${++incarnation}`, r), lastUsed: this.now(), started: false, served: 0 };
+      e = { job: this.o.createJob(`${this.o.sessionId}-r${id}-${++incarnation}`, r, room), lastUsed: this.now(), started: false, served: 0 };
       this.entries.set(id, e);
     }
     if (!e.started) {
@@ -448,12 +453,16 @@ export async function renditionRequest(m: RenditionManager, file: string, query:
 
 /* ------------------------- wiring for playback.ts ------------------------- */
 
-/** `base.chain`: who was chosen for this start (transcoder.ts chooseMachine). It is for the first quality; each further one chooses when it begins. */
+/**
+ * `base.chain`: who was chosen for this start (transcoder.ts chooseMachine). It is for the first quality; each further one chooses when it begins. That
+ * asks for the limit as well: by a list the film would come back here otherwise, from the computer that it went to since this server was full.
+ */
 export function createRenditionManager(sessionId: string, base: TranscodeOptions, ladder: HlsRendition[], startRendition: number, startSegment: number, hooks: { onActiveChange?: (job: RenditionJob) => void; masterAudio?: MasterAudio | null } = {}): RenditionManager {
   const s = getSettings().transcoding;
   const st = streamingSettings();
   const durationSec = base.durationSec ?? 0;
   let { chain } = base;
+  const { film } = base;
   const form = base.form ?? settleForm(base);
   /**
    * The latest job of each rendition, also when it was stopped because the player had left it: whether it had to take the
@@ -477,10 +486,12 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
     // The old quality and the new one, while the player changes over.
     maxActive: 2,
     idleMs: Math.max(5, st.renditionIdleSeconds) * 1000,
+    // (Without the film itself: where it has its place here already it keeps that.)
+    roomHere: film && (() => freesPlace({ film }) || roomHere({ film })),
     // The same settings for the playlists and for every rendition, also one that is started after they were changed.
-    createJob: (id, r) => {
+    createJob: (id, r, room) => {
       const job = new TranscodeJob(id, {
-        ...base, chain, form: filmStaysH264() ? { ...form, codec: 'h264' } : form, filmStaysH264, headerMemory: headers.get(r.id), stuckMemory,
+        ...base, chain, room: latest.size ? room : undefined, form: filmStaysH264() ? { ...form, codec: 'h264' } : form, filmStaysH264, headerMemory: headers.get(r.id), stuckMemory,
         bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
         smaller: base.smaller && { ...base.smaller, height: r.height! },
       });

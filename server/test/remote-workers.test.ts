@@ -518,6 +518,7 @@ test('a worker that reconnects before its old socket closes: the old connection\
 
 test('the playback codec choice judges a worker\'s entry by that worker\'s own encoders, and only while it is online and not paused', async () => {
   const { transcodeCodecFor } = await import('../src/services/playback.ts');
+  const { FULL_HD } = await import('./computers.ts');
   const { worker } = reg.createWorker('Mac');
   // (A film in HEVC could go on there.)
   const { worker: twin } = reg.createWorker('Another Mac');
@@ -529,17 +530,17 @@ test('the playback codec choice judges a worker\'s entry by that worker\'s own e
   updateSettings({ transcoding: { mode: 'advanced', allowHevcEncoding: true, preferredCodecs: ['hevc', 'h264'], softwareFallback: true, targets: [worker, twin].map(({ id }) => ({ id: `mac-${id}`, enabled: true, hwAccel: 'videotoolbox', deviceKey: 'apple', workerId: id })) } as any });
   const send = () => {};
   try {
-    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'h264', 'offline worker: not counted');
+    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any, FULL_HD), 'h264', 'offline worker: not counted');
     const comes = (id: string) => reg.attach(id, { type: 'hello', version: 't', host: 'mac', platform: 'darwin', arch: 'arm64', ffmpegVersion: 'x', serverUrl: BASE }, send, () => {});
     comes(worker.id);
-    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'h264', 'one worker by itself: nobody could go on with its film in HEVC');
+    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any, FULL_HD), 'h264', 'one worker by itself: nobody could go on with its film in HEVC');
     comes(twin.id);
-    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'hevc', "the Macs' VideoToolbox HEVC, though this server's ffmpeg has none");
+    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any, FULL_HD), 'hevc', "the Macs' VideoToolbox HEVC, though this server's ffmpeg has none");
     const says = (paused: boolean) => [worker, twin].forEach(({ id }) => reg.onWorkerMessage(id, { type: 'guest', guest: { ...GUEST, paused } }));
     says(true);
-    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'h264', 'paused: they get no new film');
+    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any, FULL_HD), 'h264', 'paused: they get no new film');
     says(false);
-    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'hevc', 'they go on');
+    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any, FULL_HD), 'hevc', 'they go on');
   } finally {
     for (const { id } of [worker, twin]) {
       reg.detach(id, send);

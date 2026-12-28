@@ -20,7 +20,7 @@ import { logActivity } from '../activity.js';
 import { homeHooks } from '../items.js';
 import { TranscodeJob, type InputFailure } from '../transcoder.js';
 import { countEncoders, freesPlace, roomHere, takesOver } from '../conversionLimit.js';
-import { assertCanStartSession, encoderLoad, getSession, leavingWith, reclaimWarmTranscodes, registerSession, replacedSessionIds, wasPlaying, type PlaySession } from '../playback.js';
+import { assertCanStartSession, encoderLoad, getSession, leftBehind, reclaimWarmTranscodes, registerSession, replacedSessionIds, wasPlaying, type PlaySession } from '../playback.js';
 import { liveDetails, type ClientHints } from '../sessionDetails.js';
 import { isLocalAddress } from '../dlna.js';
 import { bitrateCaps, streamingSettings } from '../abr.js';
@@ -1584,9 +1584,10 @@ async function playChannelOn(
   let shared = liveShared(key);
   // One more encoder is refused like a film's transcode when the server runs as many as it may (this device's own
   // stream, which this one replaces, doesn't count). It can stand above that number: then a start still has room that
-  // replaces a conversion, and so has a channel that is re-encoded for this device already.
-  const own = replacedSessionIds(ctx.deviceRowId, { multiview: base.multiview });
-  const leaving = leavingWith(own);
+  // replaces a conversion, also one that the player has just ended, and so has a channel that is re-encoded for this
+  // device already.
+  const leaving = leftBehind(ctx.deviceRowId, { multiview: base.multiview });
+  const own = leaving.sessions;
   const encoderFull = () => !roomHere(leaving) && !freesPlace(leaving) && !wasPlaying(ctx.deviceRowId, channelId);
   if (fallback && 'rank' in fallback) {
     // The viewer's own job first (it may have started meanwhile), then the nearest quality at or below its own, then
@@ -1663,10 +1664,12 @@ async function playChannelOn(
   let s: PlaySession;
   try {
     await sh.ready;
+    // (A device that was put on somebody else's quality, since nothing had room for its own, still needs a place for
+    // its own: `reencoded` says no.)
     s = registerSession({
       ...base, method: 'live', job: null,
       details: reencode ? det('HLS (re-encoded)', `Video re-encoded to progressive H.264 (${sh.job.opts.maxHeight ?? 1080}p, ${sh.job.opts.bitrate} kbps) for this player, shared with other viewers who need it`) : det('HLS (remux)', 'Remuxed to HLS, shared with other viewers of this channel'),
-      onStop: release, shared: { jobId: sh.job.id, viewers: () => sh.refs, reencoded: reencode },
+      onStop: release, shared: { jobId: sh.job.id, viewers: () => sh.refs, reencoded: reencode && !fallback },
     });
   } catch (e) {
     // Startup failed or the session was refused: give the reference back (the job and upstream must not leak).

@@ -705,12 +705,16 @@ test('Automatic, CPU fallback off: this server\'s processor takes a film only wh
 });
 
 /** The chain by a rule that takes everybody in the order in which they are offered, or whom it `takes`. */
-const byRule = (t: T, o: Partial<Parameters<typeof buildChain>[2]> = {}, takes: (e: ResolvedTarget) => boolean = () => true, r: Partial<Parameters<typeof conditionsMatch>[1]> = {}) => {
+const wholeByRule = (t: T, o: Partial<Parameters<typeof buildChain>[2]> = {}, takes: (e: ResolvedTarget) => boolean = () => true, r: Partial<Parameters<typeof conditionsMatch>[1]> = {}) => {
   const its = madeReport([card(), card({ key: 'pci:2', gpuIndex: 1 }), processor()]);
-  const { chain, refused } = buildChain(t, req({ remoteOk: true, ...r }), {
+  return buildChain(t, req({ remoteOk: true, ...r }), {
     report: its, workerReport: () => its, workerOnline: () => true, workerName: () => 'A', codecWorks: (rt, c) => !!rt.method?.encode[c].works || rt.entryId === SOFTWARE_ENTRY, load: load({}), platform: 'linux',
     byRule: (offered) => offered.filter(takes), ...o,
   });
+};
+/** Who is in it, and whether a new film is refused. */
+const byRule = (...asked: Parameters<typeof wholeByRule>) => {
+  const { chain, refused } = wholeByRule(...asked);
   return [chain.map((e) => e.entryId), refused];
 };
 const listed = (targets: Partial<TranscodeTarget>[], softwareFallback = true) => base(automatic(targets, { softwareFallback }) as Partial<T>);
@@ -955,6 +959,28 @@ for (const [how, o] of [['a list', { byRule: undefined }], ['the rule', { byRule
     assert.deepEqual(byRule(listed(targets.slice(1)), nobody), [['software'], true]);
   });
 }
+
+test('what is out of the ordinary about the first of a chain: above the limit, full, nobody else, or only for the header', () => {
+  const t = listed([{ id: 'theirs', workerId: 'w1', maxJobs: 1 }, { id: 'here', maxJobs: 1 }], false);
+  const full = { load: load({ here: 1, theirs: 1 }) };
+  const [away, wrote] = [{ workerOnline: () => false }, { wroteHeader: (e: ResolvedTarget) => e.entryId === 'theirs' }];
+  const theirs = listed([{ id: 'theirs', workerId: 'w1', maxJobs: 1 }], false);
+  const cases: [string, T, Partial<Parameters<typeof buildChain>[2]>, string | null, string | null][] = [
+    ['room for all', t, {}, null, null],
+    ['this server is at its limit, the other computer has room', t, { room: false }, null, null],
+    ['neither has any', t, { room: false, load: load({ theirs: 1 }) }, 'aboveLimit', 'aboveLimit'],
+    ['nobody can, and this server is at its limit', theirs, { room: false, ...away }, 'aboveLimit', 'aboveLimit'],
+    // (Full ones are at the end of a list. The rule isn't asked about them.)
+    ['all are full', t, full, 'full', 'nobody'],
+    ['the only one is full', theirs, full, 'full', 'nobody'],
+    ['nobody can', theirs, away, 'nobody', 'nobody'],
+    ['the entry that wrote the header is full', theirs, { ...full, ...wrote }, null, null],
+  ];
+  for (const [what, list, o, byList, rule] of cases) {
+    assert.deepEqual([wholeByRule(list, { ...o, byRule: undefined }).odd, wholeByRule(list, o).odd], [byList, rule], what);
+  }
+  assert.equal(wholeByRule(theirs, { ...full, ...wrote }, () => false).odd, 'header', 'the rule gives it to nobody');
+});
 
 test('no room below this server\'s limit, by a list: the entry that wrote the header keeps its place, and the way of balancing holds among those with room and those without', () => {
   const order = (o: Partial<Parameters<typeof buildChain>[2]>, balancing: T['balancing'] = 'priority') => {

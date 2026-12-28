@@ -345,6 +345,7 @@ test('a film that was prepared on another computer takes no place here, and keep
 
 type Player = ReturnType<typeof device>;
 const SMALLER_CHANNEL = { measuredBandwidth: 6000 };
+const TILE = { multiview: true };
 /** What a device has here, and what its viewer goes on to. `same`: it is given that already. */
 const goingOn: { to: string; same?: boolean; has: (d: Player, id: string) => Promise<PlaybackInfo | null>; next: (d: Player, id: string) => Promise<PlaybackInfo | null> }[] = [
   { to: 'the next episode', has: (d) => d.asks(title()), next: (d) => d.asks(title()) },
@@ -384,6 +385,152 @@ for (const { to, same = false, has, next } of goingOn) {
   });
 }
 
+/* ---------------------------------- above the limit, the player ends the old session first ---------------------------------- */
+
+/** As Vibe's own players do before they ask for the next title or channel. */
+const ends = (d: Player, { sessionId }: PlaybackInfo) => d.send('DELETE', `playback/sessions/${sessionId}`);
+/** This server above its limit of one, with somebody's film; the player of this device has just ended its own. */
+async function endedAbove(t: TestContext) {
+  server(t, 1);
+  fakeConverter();
+  const d = device();
+  const old = (await d.asks(title()))!;
+  twoMore(t);
+  await ends(d, old);
+  assert.equal(encoderLoad(), 2);
+  return d;
+}
+
+for (const { to, same, has, next } of goingOn) {
+  if (same) continue;
+  test(`${to}, above the limit, and the player has ended what it had here: nobody else got its place, so the device keeps that for its next start`, async (t) => {
+    server(t, 1);
+    fakeConverter();
+    const [d, id] = [device(), channel()];
+    const old = (await has(d, id))!;
+    twoMore(t);
+    await ends(d, old);
+    assert.deepEqual([getSession(old.sessionId), encoderLoad()], [undefined, 2]);
+    assert.equal(await next(device(), id), null, 'another device gets nothing by that');
+    assert.ok(await next(d, id));
+    assert.equal(encoderLoad(), 3, 'no more than before');
+  });
+}
+
+test('the place that a device keeps is for one start: a second one that adds a conversion is refused', async (t) => {
+  const d = await endedAbove(t);
+  assert.ok(await d.watches(channel(), TILE));
+  assert.equal(encoderLoad(), 3);
+  assert.equal(await d.watches(channel(), TILE), null);
+  assert.equal(await d.asks(title('trailer'), { preview: true }), null);
+});
+
+for (const [what, o] of [['channels', {}], ['multiview tiles', TILE]] as const) {
+  test(`several ${what} asked for at once: one gets the place that the device keeps`, async (t) => {
+    const d = await endedAbove(t);
+    const got = await Promise.all([channel(), channel(), channel()].map((id) => d.watches(id, o)));
+    assert.deepEqual(got.map(Boolean), [true, false, false]);
+    assert.equal(encoderLoad(), 3);
+  });
+}
+
+test('the first start takes the place that a device keeps, whether it needs it or not', async (t) => {
+  const d = await endedAbove(t);
+  const direct = (await d.asks(title(), { deviceProfile: { videoCodecs: ['vc1'], containers: ['mkv'], audioCodecs: ['eac3'] } }))!;
+  assert.equal(direct.method, 'direct');
+  assert.equal(await d.asks(title()), null);
+  assert.equal(encoderLoad(), 2);
+});
+
+test('a session that another start has replaced leaves no place to keep', async (t) => {
+  server(t, 1);
+  fakeConverter();
+  const d = device();
+  await d.asks(title());
+  twoMore(t);
+  await d.asks(title());
+  assert.equal(encoderLoad(), 3);
+  assert.equal(await d.asks(title('trailer'), { preview: true }), null);
+});
+
+for (const [seconds, keeps] of [[59, true], [61, false]] as const) {
+  test(`${seconds} s after its film has ended a device ${keeps ? 'still has' : 'no longer has'} the place`, async (t) => {
+    const d = await endedAbove(t);
+    const { now: clock } = filmTiming;
+    t.after(() => void (filmTiming.now = clock));
+    filmTiming.now = () => clock() + seconds * 1000;
+    assert.equal(!!(await d.asks(title())), keeps);
+  });
+}
+
+test('the server was exactly at its limit when a session ended, so somebody else could take the place: the device keeps none', async (t) => {
+  server(t, 2);
+  fakeConverter();
+  const [d, somebodyElse] = [device(), device()];
+  await device().asks(title());
+  const old = (await d.asks(title()))!;
+  assert.equal(await somebodyElse.asks(title()), null);
+  await ends(d, old);
+  assert.ok(await somebodyElse.asks(title()));
+  assert.equal(await d.asks(title()), null);
+});
+
+test('a device whose film was on another computer keeps no place here', async (t) => {
+  const { d, session } = await fullServer(t);
+  twoMore(t);
+  await ends(d, { sessionId: session.id } as PlaybackInfo);
+  // (Else the next one would go there.)
+  takesPlace(t, session.job!.entry);
+  assert.equal(await d.asks(title()), null);
+});
+
+test('a channel that doesn\'t start leaves the device the place that it keeps', async (t) => {
+  server(t, 1);
+  fakeConverter((run) => (run === 2 ? { FAKE_FAIL_AT: 0 } : {}));
+  const d = device();
+  const old = (await d.watches(channel()))!;
+  twoMore(t);
+  await ends(d, old);
+  await assert.rejects(playChannel(d.ctx, channel(), { reencode: 'always' }, '127.0.0.1'), { code: 'stream_failed' });
+  assert.ok(await d.watches(channel()));
+  assert.equal(encoderLoad(), 3);
+});
+
+test('a channel that is still starting has the place that the player leaves behind it', async (t) => {
+  server(t, 1);
+  fakeConverter(() => ({ FAKE_PART_MS: 500 }));
+  const d = device();
+  const old = (await d.watches(channel()))!;
+  twoMore(t);
+  const starting = d.watches(channel(), TILE);
+  await until('it is at work', () => encoderLoad() === 4);
+  await ends(d, old);
+  assert.equal(await d.watches(channel(), TILE), null);
+  assert.ok(await starting);
+  assert.equal(await d.watches(channel(), TILE), null);
+  assert.equal(encoderLoad(), 3);
+});
+
+/* ---------------------------------- above the limit, channels ---------------------------------- */
+
+test('a device that was put on somebody else\'s quality of a channel, for the server is full, is refused its own until there is room', async (t) => {
+  server(t, 1);
+  fakeConverter();
+  const [d, other, id] = [device(), device(), channel()];
+  const theirs = (await other.watches(id))!;
+  assert.equal(theirs.maxBitrate, 8000);
+  for (const when of ['the first time', 'when it asks again']) {
+    assert.equal((await d.watches(id, SMALLER_CHANNEL))!.maxBitrate, 8000, when);
+    assert.equal(encoderLoad(), 1, when);
+  }
+  assert.equal(wasPlaying(d.ctx.deviceRowId, id), false);
+  // Now it is the only one who watches that, so its place is free with the start.
+  await ends(other, theirs);
+  assert.equal((await d.watches(id, SMALLER_CHANNEL))!.maxBitrate, 4000);
+  assert.equal(encoderLoad(), 1);
+  assert.equal(wasPlaying(d.ctx.deviceRowId, id), true);
+});
+
 test('another quality of a channel that somebody else goes on watching, above the limit: not refused, there is one more then', async (t) => {
   server(t, 1);
   fakeConverter();
@@ -397,7 +544,6 @@ test('another quality of a channel that somebody else goes on watching, above th
 });
 
 // (A channel's session is there when it has a picture. Until then the device still has what it had before.)
-const TILE = { multiview: true };
 for (const [what, o] of [['channels', {}], ['multiview tiles', TILE]] as const) {
   for (const [where, limit, others] of [['on a full server', 3, true], ['above the limit', 1, true], ['where the device has the only place', 1, false]] as const) {
     test(`several ${what} asked for at once ${where}: one takes the place of what the device has here`, async (t) => {

@@ -11,7 +11,7 @@
 import type { HwDetectReport, ServerSettings, TranscodeTarget } from '@mediamax/shared';
 import { logger } from '../util/log.js';
 import { filmSpeed, speedReport, type FilmWork } from './deviceSpeed.js';
-import { configuredTargets, devicesOf, mbpsOf, newOn, worksOn, type Leaving, type ResolvedTarget } from './gpuSelect.js';
+import { configuredTargets, devicesOf, mbpsOf, newOn, worksOn, type Chain, type Leaving, type ResolvedTarget } from './gpuSelect.js';
 import { inOrder, toSpare, type DeviceNow, type Line, type Place, type Question } from './share.js';
 import { filmMbps, filmWork, workKind, type TranscodeOptions } from './transcoder.js';
 import { chosenToHelp, helperNow, helpers, useOf } from './workers/helpers.js';
@@ -115,8 +115,13 @@ interface Choice { at: string; id: string; to: string; toSpare: number | null; w
 const KEPT = 50;
 const choices: Choice[] = [];
 
-/** Why the rule gives a film to this place. null: it wasn't the rule that chose. */
-export const whyThere = (place: Place | null): string => (place ? { 3: 'comfortable', 4: 'well enough', 5: 'the best that is left' }[place.step] : 'by the settings');
+const ODD = { aboveLimit: 'above the limit', full: 'on a full entry', nobody: 'nobody else takes it', header: 'for the header that its player has' };
+/**
+ * Why a conversion goes to the first of its list. `place`: what the rule says of that one; null: it wasn't the rule that chose. `odd`: what is out of
+ * the ordinary about it (gpuSelect.ts Chain). `goesAhead`: why it isn't refused, where another one would be.
+ */
+export const whyThere = (place: Place | null, odd: Chain['odd'], goesAhead: string | null = null): string =>
+  [odd ? ODD[odd] : place ? { 3: 'comfortable', 4: 'well enough', 5: 'the best that is left' }[place.step] : 'by the settings', goesAhead].filter(Boolean).join(', ');
 
 /** Somebody has chosen who gets a conversion (by its job's id): one line in the log for each choice. */
 export function noteChoice(id: string, e: ResolvedTarget, why: string, place: Place | null = null): void {

@@ -17,8 +17,9 @@
  *      this server's, and so do those left out by 1. when there is nothing else. Not those on a computer that is never to help or takes
  *      no such film just now: when only such are left, this server's processor has the film, as when that computer is away. When only
  *      full ones of workers are left a new film is refused; one that is playing goes there.
- * While this server is at its limit (ChainDeps.room, which only a start says: transcoder.ts chooseMachine), its own devices, the CPU too, stand
- * behind all others that have room. A film that would begin on one of them is refused, unless it was playing already or frees a place here.
+ * While this server is at its limit (ChainDeps.room, which only a start says, transcoder.ts chooseMachine, and a further quality in Auto), its own
+ * devices, the CPU too, stand behind all others that have room. A film that would begin on one of them is refused, unless it was playing already or
+ * frees a place here.
  * Where films go to whoever has most to spare (placing.ts), and a film is one that another computer could convert, steps 2 and 3 are
  * that rule's instead (chainByRule): then this server's processor is one device among others, and helpers' devices stand for choice in
  * Basic mode too.
@@ -113,6 +114,8 @@ export interface ResolvedTarget {
 export interface LoadView {
   entry: (entryId: string) => number;
   physical: (key: string) => number;
+  /** For a start: those of an entry that go on beside it. Missing: all of them do. */
+  goingOn?: (entryId: string) => number;
 }
 
 /* ------------------------------ entries ------------------------------ */
@@ -297,9 +300,14 @@ function decodeFails(m: HwMethodResult | null, r: Pick<SelectionRequest, 'source
 
 /* ------------------------------ balancing ----------------------------- */
 
-/** Whether an entry can take one more: by its own limit, and by that of its card or of the PC's cards together. */
+/**
+ * Whether an entry can take one more: by its own limit, and by that of its card or of the PC's cards together. What a start replaces isn't in its
+ * way at a worker's own limit: nobody is turned away because of their own film. The driver goes on counting it until its converter has ended. (The
+ * entries of this server count it too.)
+ */
 export function hasRoom(e: ResolvedTarget, load: LoadView): boolean {
-  return (e.maxJobs == null || load.entry(e.entryId) < e.maxJobs) && (e.physicalLimit == null || load.physical(e.limitKey ?? e.physicalKey) < e.physicalLimit);
+  const films = (e.workerId && load.goingOn) || load.entry;
+  return (e.maxJobs == null || films(e.entryId) < e.maxJobs) && (e.physicalLimit == null || load.physical(e.limitKey ?? e.physicalKey) < e.physicalLimit);
 }
 
 /**
@@ -423,9 +431,10 @@ export function conversionsOn(physicalKey: string, film: object, ending: (jobId:
 /**
  * Whose work is left out when a machine is chosen for a film: all qualities of this film, the jobs (by id) that end with this start,
  * and the sessions that it replaces, for what is counted by session. Work and places aren't: worksOn, mbpsOf and jobLoad.view go by `film` and
- * `ending` alone, so `ending` has to know the jobs of those sessions as well (playback.ts endingWith).
+ * `ending` alone, so `ending` has to know the jobs of those sessions as well (playback.ts endingWith). `kept`: one of the sessions has ended already,
+ * and its device still has the place that it had on this server (playback.ts keptPlaces).
  */
-export interface Leaving { film?: object; ending?: (jobId: string) => boolean; sessions?: Set<string> }
+export interface Leaving { film?: object; ending?: (jobId: string) => boolean; sessions?: Set<string>; kept?: boolean }
 
 const staying = ({ film, ending }: Leaving): RunningJob[] => [...running].filter(([id, job]) => !(film && job.film === film) && !ending?.(id)).map(([, job]) => job);
 
@@ -547,7 +556,12 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
   const chain = planChain(entries, deps.load, advanced ? t.balancing ?? 'priority' : 'priority', software, t.maxConcurrent, deps);
   // (A worker's full ones are the last of all.)
   const [first] = chain;
-  return { chain: first ? chain : [softwareTarget()], skipped, left, refused: !first ? deps.room === false : first.workerId ? isFull(first, deps) : noRoomHere(first, deps) };
+  const above = first ? noRoomHere(first, deps) : deps.room === false;
+  const full = !!first && isFull(first, deps);
+  return {
+    chain: first ? chain : [softwareTarget()], skipped, left, refused: above || (full && !!first.workerId),
+    odd: above ? 'aboveLimit' : !first ? 'nobody' : full ? 'full' : null,
+  };
 }
 
 /**
@@ -557,7 +571,14 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
 export const makersOf = (t: Transcoding, r: SelectionRequest, deps: ChainDeps): ResolvedTarget[] =>
   matchingEntries(t, { ...r, sourceCodec: null, tenBit: false }, { ...deps, aside: undefined, avoided: undefined }, [], false);
 
-interface Chain { chain: ResolvedTarget[]; skipped: string[]; left: ResolvedTarget[]; refused: boolean }
+export interface Chain {
+  chain: ResolvedTarget[]; skipped: string[]; left: ResolvedTarget[]; refused: boolean;
+  /**
+   * What is out of the ordinary about the first one (for the log: placing.ts whyThere): this server goes above its limit with it; it is full; nobody
+   * takes the film, so this server's processor was put in; or nobody but the entry that wrote its header. null: nothing.
+   */
+  odd: 'aboveLimit' | 'full' | 'nobody' | 'header' | null;
+}
 
 /** This server's processor, where it may take what nobody else takes. */
 const lastResort = (t: Transcoding): ResolvedTarget | null => (t.mode !== 'advanced' || t.softwareFallback !== false ? softwareTarget() : null);
@@ -592,16 +613,17 @@ function chainByRule(t: Transcoding, r: SelectionRequest, deps: ChainDeps, byRul
     });
     const order = byRule(offered);
     const takes = [...order, ...wrote.filter((e) => !order.includes(e))];
-    return { takes, behind: offered.filter((e) => noRoomHere(e, deps) && !takes.includes(e)) };
+    return { order, takes, behind: offered.filter((e) => noRoomHere(e, deps) && !takes.includes(e)) };
   };
   const first = ask(unavoided, skipped);
   // (Asked again about the same devices the rule would say the same.)
   const avoids = all.some((e) => !unavoided.some((x) => x.entryId === e.entryId && x.physicalKey === e.physicalKey));
-  const { takes, behind } = first.takes.length || !avoids ? first : ask(all);
+  const { order, takes, behind } = first.takes.length || !avoids ? first : ask(all);
   const chain = [...takes, ...behind];
+  const above = takes.length ? noRoomHere(takes[0], deps) : deps.room === false;
   return {
     chain: chain.length ? chain : [softwareTarget()], skipped, left: unavoided.filter((e) => e !== software),
-    refused: takes.length ? noRoomHere(takes[0], deps) : all.length > 0 || deps.room === false,
+    refused: above || (!takes.length && all.length > 0), odd: above ? 'aboveLimit' : !takes.length ? 'nobody' : !order.length ? 'header' : null,
   };
 }
 

@@ -122,6 +122,16 @@ const where = ({ job }: { job: TranscodeJob | null }) => {
   const { workerId, hw } = job!.entry;
   return `${workerId ? workerName(workerId) : 'here'} ${hw}`;
 };
+type Session = Awaited<ReturnType<ReturnType<typeof device>['asks']>>;
+/** The same, or null: it was refused. */
+const goesTo = (session: Session) => session && where(session);
+/** The player of a film in Auto goes on to a quality that it hasn't had yet. */
+function changesQuality({ abr }: NonNullable<Session>) {
+  const held = abr!.heldRenditions();
+  const next = abr!.ladder.find((r) => !held.includes(r.id))!.id;
+  void abr!.segment(next, 0).catch(() => {});
+  assert.equal(abr!.activeId, next);
+}
 
 /* ---------------------------------- who converts ---------------------------------- */
 
@@ -208,6 +218,55 @@ test('a computer that does one film comfortably keeps its viewer for the next ep
   }
 });
 
+for (const balancing of ['priority', 'least-busy', 'proportional', 'automatic'] as const) {
+  for (const softwareFallback of [true, false]) {
+    test(`a computer that takes one film goes on with its viewer: what a start replaces isn't in its way (${balancing}, CPU fallback ${softwareFallback ? 'on' : 'off'})`, async (t) => {
+      fakeConverter();
+      const pc = helper(t, 'PC', [processor({ fullHd: 5 })]);
+      thisServer(t, [processor({ fullHd: 2.5 })], { maxConcurrent: 1, segmentSeconds: 4, ...list(balancing, { id: 'pc', workerId: pc.id, maxJobs: 1, ...CPU }), softwareFallback });
+      for (const others of [0, 1]) {
+        filmsHere(t, others);
+        const same = title();
+        for (const [what, first, next] of [['the next title', title(), title()], ['the same title again', same, same]]) {
+          const d = device();
+          const got = [goesTo(await d.asks(first)), goesTo(await d.asks(next))];
+          assert.deepEqual(got, ['PC none', 'PC none'], `${what}, ${others} here`);
+          assert.equal(goesTo(await device().asks(title())), softwareFallback && !others ? 'here none' : null, `another viewer, ${others} here`);
+          stopAllSessions();
+        }
+      }
+    });
+  }
+}
+
+test('NVIDIA\'s limit counts the film that a start replaces: its place is free only when its converter has ended', async (t) => {
+  fakeConverter();
+  const pc = helper(t, 'PC', [card({ fullHd: 100 })]);
+  thisServer(t, [processor()], { segmentSeconds: 4, ...list('priority', { id: 'pc', workerId: pc.id, maxJobs: 12 }) });
+  const d = device();
+  assert.equal(where(await d.plays(title())), 'PC nvenc');
+  for (let n = 0; n < 11; n++) takesPlace(t, { ...pc.entries()[0], entryId: 'pc' });
+  assert.equal(where(await d.plays(title())), 'here none');
+});
+
+test('an entry of this server with a limit of its own counts the film that a start replaces, as ever', NVENC, async (t) => {
+  fakeConverter();
+  thisServer(t, [card({ fullHd: 10 }), processor()], { maxConcurrent: 5, segmentSeconds: 4, ...list('priority', { id: 'card', maxJobs: 1 }) });
+  const d = device();
+  assert.deepEqual([where(await d.plays(title())), where(await d.plays(title()))], ['here nvenc', 'here none']);
+});
+
+test('a film is prepared at no computer that takes one and has it: what the viewer is playing goes on there until Play', async (t) => {
+  fakeConverter();
+  const pc = helper(t, 'PC', [processor({ fullHd: 5 })]);
+  thisServer(t, [processor()], { segmentSeconds: 4, ...list('priority', { id: 'pc', workerId: pc.id, maxJobs: 1, ...CPU }), softwareFallback: false });
+  const [d, next] = [device(), title()];
+  await d.plays(title());
+  assert.equal((await d.prepares(next)).reason, 'busy');
+  assert.equal(pc.runs.length, 1);
+  assert.equal(where(await d.plays(next)), 'PC none');
+});
+
 /* ---------------------------------- the limit ---------------------------------- */
 
 for (const way of WAYS) {
@@ -274,16 +333,20 @@ for (const way of WAYS) {
     fakeConverter();
     const pc = twoComputers(t, way);
     const [another, same] = [title(), title()];
-    for (const [what, first, next] of [['the next episode', title(), another], ['the same film again', same, same]]) {
+    for (const [what, first, next, endsFirst] of [['the next episode', title(), another, false], ['the next episode, and the player has ended this one', title(), another, true], ['the same film again', same, same, false]] as const) {
       pc.is({ paused: true });
       const d = device();
-      assert.equal(where(await d.plays(first)), 'here none');
+      const session = await d.plays(first);
+      assert.equal(where(session), 'here none');
       const others = [1, 2].map(() => takesPlace(t, softwareTarget()));
       assert.equal(encoderLoad(), 3);
-      assert.equal(where(await d.plays(next)), 'here none', `${what}, while that takes no films`);
+      if (endsFirst) stopSession(session.id);
+      const got = await d.asks(next);
+      assert.equal(goesTo(got), 'here none', `${what}, while that takes no films`);
       assert.equal(encoderLoad(), 3);
       pc.is({});
-      assert.equal(where(await d.plays(next)), 'PC none', what);
+      if (endsFirst) stopSession(got!.id);
+      assert.equal(goesTo(await d.asks(next)), 'PC none', what);
       assert.equal(encoderLoad(), 2);
       stopAllSessions();
       others.forEach((id) => jobLoad.delete(id));
@@ -338,15 +401,35 @@ test('limit 1, a card in the list: the next episode stays on the card', NVENC, a
   assert.equal(await device().asks(title()), null, 'the server is at its limit');
 });
 
-test('in Auto the choice of the start is for the first quality; a further one goes by the list as ever, which doesn\'t ask for the limit', async (t) => {
+for (const way of WAYS) {
+  test(`${way}: this server is at its limit, so a film in Auto went to another computer: its further qualities go there as well, and here only when that takes none; it is never refused`, async (t) => {
+    fakeConverter();
+    // (So fast that a film stays here as long as there is room.)
+    const pc = twoComputers(t, way, card({ fullHd: 10 }), 50);
+    filmsHere(t, 1);
+    const session = await device().plays(title(), { adaptive: true });
+    assert.deepEqual([where(session), encoderLoad()], ['PC nvenc', 1]);
+    changesQuality(session);
+    assert.deepEqual([where(session), encoderLoad()], ['PC nvenc', 1]);
+    pc.is({ paused: true });
+    changesQuality(session);
+    assert.deepEqual([where(session), encoderLoad()], ['here none', 2]);
+    // It has its place here now.
+    pc.is({});
+    changesQuality(session);
+    assert.deepEqual([where(session), encoderLoad()], ['here none', 2]);
+  });
+}
+
+test('above its limit this server keeps a film in Auto at another quality, also on a card that takes one film, where the quality before has to end first', NVENC, async (t) => {
   fakeConverter();
-  twoComputers(t, 'a list');
-  filmsHere(t, 1);
+  const pc = helper(t, 'PC', [processor({ fullHd: 5 })]);
+  thisServer(t, [card({ fullHd: 10 }), processor()], { maxConcurrent: 1, segmentSeconds: 4, ...list('priority', { id: 'card', maxJobs: 1 }, { id: 'pc', workerId: pc.id, ...CPU }) });
   const session = await device().plays(title(), { adaptive: true });
-  assert.equal(where(session), 'PC none');
-  const next = session.abr!.ladder.find((r) => r.id !== session.abr!.activeId)!.id;
-  void session.abr!.segment(next, 0).catch(() => {});
-  assert.deepEqual([session.abr!.activeId, where(session)], [next, 'here none']);
+  assert.equal(where(session), 'here nvenc');
+  filmsHere(t, 1);
+  changesQuality(session);
+  assert.deepEqual([where(session), encoderLoad()], ['here nvenc', 2]);
 });
 
 /* ---------------------------------- this server's processor as the last one ---------------------------------- */
@@ -385,6 +468,9 @@ test('Automatic, CPU fallback off: a film that was playing goes to the only comp
   takesPlace(t, pc.entries()[0]);
   assert.equal(await d.asks(title()), null, 'another film');
   assert.equal(where(await d.plays(id)), 'PC none');
+  const session = await d.plays(id, { adaptive: true });
+  changesQuality(session);
+  assert.equal(where(session), 'PC none', 'another quality of it');
 });
 
 test('above its limit this server gives a film that goes on here to whichever of its devices has most to spare', NVENC, async (t) => {
@@ -441,6 +527,34 @@ test('each choice is in the log once, with who gets the film and why; what is ke
   await d.watches(channel());
   assert.notEqual(lastChoices().at(-1)!.id, before, 'so is a channel');
   assert.doesNotMatch(JSON.stringify(lastChoices()), /Business|share-\d|film\.mkv/);
+});
+
+test('the log says when nobody who has room takes a film, and why it goes ahead all the same', async (t) => {
+  fakeConverter();
+  const goes = async (d: ReturnType<typeof device>, id: string) => [goesTo(await d.asks(id)), lastChoices().at(-1)!.why];
+  for (const way of WAYS) {
+    twoComputers(t, way).is({ paused: true });
+    const [d, id] = [device(), title()];
+    await d.plays(id);
+    const others = [1, 2].map(() => takesPlace(t, softwareTarget()));
+    assert.deepEqual(await goes(d, id), ['here none', 'above the limit, it was playing'], way);
+    assert.deepEqual(await goes(d, title()), ['here none', 'above the limit, it has a place here'], way);
+    stopAllSessions();
+    others.forEach((film) => jobLoad.delete(film));
+  }
+  for (const balancing of ['priority', 'automatic'] as const) {
+    const pc = helper(t, 'PC', [processor({ fullHd: 5 })]);
+    thisServer(t, [processor()], { maxConcurrent: 5, ...list(balancing, { id: 'pc', workerId: pc.id, maxJobs: 1, ...CPU }), softwareFallback: false });
+    const [d, id] = [device(), title()];
+    await d.plays(id);
+    const another = takesPlace(t, { ...pc.entries()[0], entryId: 'pc' });
+    assert.deepEqual(await goes(d, id), balancing === 'priority' ? ['PC none', 'on a full entry, it was playing'] : ['here none', 'nobody else takes it, it was playing'], balancing);
+    stopAllSessions();
+    jobLoad.delete(another);
+    pc.leaves();
+    assert.deepEqual(await goes(device(), title()), ['here none', 'nobody else takes it'], balancing);
+    stopAllSessions();
+  }
 });
 
 /* ---------------------------------- the plan ---------------------------------- */
@@ -527,6 +641,23 @@ for (const way of ['Basic', 'a list'] as const) {
 }
 
 /* ---------------------------------- a prepared film ---------------------------------- */
+
+test('a film isn\'t prepared when there is no free slot, or too soon after the last one: then nobody is asked who would convert it', async (t) => {
+  t.after(() => void (warmTuning.minIntervalMs = 0));
+  fakeConverter();
+  const pc = helper(t, 'PC', [processor()], { guest: { paused: true } });
+  thisServer(t, [processor()], { maxConcurrent: 100, ...list('priority', { id: 'pc', workerId: pc.id, ...CPU }) });
+  /** Each choice says that this computer is left out. */
+  const asked = () => recentLogLines(5000).filter((l) => l.includes('Transcoding entries skipped')).length;
+  const before = asked();
+  const [d, other] = [device(), device()];
+  assert.equal((await d.prepares(title())).warm, 'job');
+  assert.equal(asked(), before + 1);
+  warmTuning.minIntervalMs = 60_000;
+  assert.deepEqual([(await d.prepares(title())).reason, asked()], ['capacity', before + 1], 'too soon');
+  assert.equal((await other.prepares(title())).warm, 'job');
+  assert.deepEqual([(await device().prepares(title())).reason, asked()], ['capacity', before + 2], 'both slots are taken');
+});
 
 test('this server gets a film of its own between a prepared start and Play: one that another computer makes is taken over, one that was made here begins anew at that computer', async (t) => {
   fakeConverter();

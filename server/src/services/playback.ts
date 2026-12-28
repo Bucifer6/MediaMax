@@ -19,7 +19,7 @@ import { TranscodeJob, basicCardAside, chooseMachine, dirsBeingRemoved, encoderW
 import { onHelperChange } from './workers/helpers.js';
 import { deviceAside, onCardChange } from './cardsAside.js';
 import { conversionsOn, filmsHere, type Leaving, type ResolvedTarget } from './gpuSelect.js';
-import { noteChoice, usesRule, whyThere } from './placing.js';
+import { noteChoice, usesRule } from './placing.js';
 import { FASTER_PRESET, beginning, cutToSize, isAsFast, speedMemory } from './keepUp.js';
 import { conversionsHere, countEncoders, freesPlace, roomHere } from './conversionLimit.js';
 import { conversionTest } from './pauseControl.js';
@@ -79,7 +79,10 @@ export interface PlaySession {
   historyId: number | null;
   /** Live sessions may hold an upstream provider connection. */
   onStop?: () => void;
-  /** A live channel's conversion, which others may be watching too: it ends with the last of them. `reencoded`: its picture too. */
+  /**
+   * A live channel's conversion, which others may be watching too: it ends with the last of them. `reencoded`: its picture too, in the quality that this
+   * viewer asked for.
+   */
   shared?: { jobId: string; viewers: () => number; reencoded?: boolean };
   /** Live multiview tile: several may run side by side on one device. */
   multiview?: boolean;
@@ -213,15 +216,38 @@ countEncoders('sessions', (except, without) => {
   }).length;
 });
 /** What a start leaves behind that ends these sessions. */
-export const leavingWith = (ids: Set<string>): Leaving => ({ ending: endingWith(ids), sessions: ids });
+const leavingWith = (ids: Set<string>) => ({ ending: endingWith(ids), sessions: ids });
+/**
+ * What a start on this device leaves behind: the sessions that it replaces (`opts`: replacedSessionIds). And one that has ended before, while the device
+ * keeps its place.
+ */
+export function leftBehind(deviceRowId: string, opts?: Parameters<typeof replacedSessionIds>[1]): Leaving & { sessions: Set<string> } {
+  const leaving = leavingWith(replacedSessionIds(deviceRowId, opts));
+  const kept = keptPlaces.get(deviceRowId);
+  if (!kept || !isRecent(kept.endedAt)) return leaving;
+  leaving.sessions.add(kept.session);
+  return { ...leaving, kept: true };
+}
 /** Encoders at work on this server now, leaving out what ends with the `except` sessions. */
 export const encoderLoad = (except?: Set<string>) => conversionsHere(except && leavingWith(except));
 
 /** The last film or channel that was converted for a device, and when that session ended (by filmTiming.now). */
 const lastFilms = new Map<string, { id: string; endedAt: number }>();
-/** How long it goes on counting as playing: many players end their session right before they start the film again. */
+/**
+ * The place on this server that a device keeps, by the session that had it. Vibe's own players end their session before they ask for the next title or
+ * channel. When the server stands so far above its limit that nobody else gets room by that, the place is still the device's: for one start, the next one.
+ */
+const keptPlaces = new Map<string, { session: string; endedAt: number }>();
+/** How long both go on after the end: many players end their session right before they start the film again. */
 const STILL_PLAYING_MS = 60_000;
-const MAX_LAST_FILMS = 1000;
+const isRecent = (endedAt: number) => filmTiming.now() - endedAt < STILL_PLAYING_MS;
+const MAX_REMEMBERED = 1000;
+/** For so many devices. (The one that has been there the longest is the first to go.) */
+function remember<T>(of: Map<string, T>, deviceRowId: string, what: T) {
+  of.delete(deviceRowId);
+  of.set(deviceRowId, what);
+  if (of.size > MAX_REMEMBERED) of.delete(of.keys().next().value!);
+}
 /** A film, or a channel that is re-encoded. */
 const convertsFilm = (s: PlaySession) => !s.preview && (converts(s) ? s.job.opts.hasVideo : !!s.shared?.reencoded);
 /** The title or the channel that it plays. */
@@ -231,17 +257,7 @@ const playedId = (s: PlaySession) => s.itemId ?? s.channelId;
 export function wasPlaying(deviceRowId: string, id: string): boolean {
   if ([...sessions.values()].some((s) => s.ctx.deviceRowId === deviceRowId && playedId(s) === id && convertsFilm(s))) return true;
   const last = lastFilms.get(deviceRowId);
-  return last?.id === id && filmTiming.now() - last.endedAt < STILL_PLAYING_MS;
-}
-
-function rememberFilm(s: PlaySession) {
-  const id = playedId(s);
-  const { deviceRowId } = s.ctx;
-  if (!id) return;
-  // (The one that has been there the longest is the first to go.)
-  lastFilms.delete(deviceRowId);
-  lastFilms.set(deviceRowId, { id, endedAt: filmTiming.now() });
-  if (lastFilms.size > MAX_LAST_FILMS) lastFilms.delete(lastFilms.keys().next().value!);
+  return last?.id === id && isRecent(last.endedAt);
 }
 
 let broadcastTimer: NodeJS.Timeout | null = null;
@@ -286,6 +302,8 @@ export function assertCanStartSession(ctx: AuthContext, remoteAddr: string | nul
 
 export function registerSession(s: Omit<PlaySession, 'id' | 'startedAt' | 'lastActivity' | 'historyId' | 'state' | 'positionMs'> & { positionMs?: number }): PlaySession {
   assertCanStartSession(s.ctx, s.remoteAddr, !!s.multiview);
+  // The place that the device has kept goes with this start, whether that needed it or not.
+  keptPlaces.delete(s.ctx.deviceRowId);
   if (s.preview) {
     // Previews only replace an earlier preview on this device and stay out of history, stats and integrations.
     for (const old of [...sessions.values()]) if (old.preview && old.ctx.deviceRowId === s.ctx.deviceRowId) stopSession(old.id, 'replaced', false);
@@ -317,8 +335,14 @@ export function registerSession(s: Omit<PlaySession, 'id' | 'startedAt' | 'lastA
 export function stopSession(id: string, reason = 'stopped', notify = true) {
   const s = sessions.get(id);
   if (!s) return;
+  const { deviceRowId } = s.ctx;
+  const endedAt = filmTiming.now();
+  const leaving = leavingWith(new Set([id]));
+  // (What replaces a session has its place.)
+  if (reason !== 'replaced' && freesPlace(leaving) && !roomHere(leaving)) remember(keptPlaces, deviceRowId, { session: id, endedAt });
   sessions.delete(id);
-  if (convertsFilm(s)) rememberFilm(s);
+  const played = playedId(s);
+  if (played && convertsFilm(s)) remember(lastFilms, deviceRowId, { id: played, endedAt });
   forgetThroughput(id);
   // (With several qualities `job` is the one that is played, which has to be the last: RenditionManager.stop.)
   s.abr?.stop();
@@ -684,16 +708,11 @@ export function outputMaxHeight(p: Pick<DeviceProfile, 'maxWidth' | 'maxHeight' 
   return limits.length ? Math.max(2, Math.floor(Math.min(...limits) / 2) * 2) : null;
 }
 
-/** What is said of a film when nobody says which. */
-const ANY_FILM: TranscodeOptions = {
-  input: path.resolve('/film'), startSec: 0, durationSec: 3600, mode: 'transcode', audioIndex: null, audioCopy: false, videoCopy: false, hasVideo: true, bitrate: 0, maxHeight: null, sourceHeight: null, sourceCodec: null, hdr: false,
-};
-
 /**
  * Output codec for a transcode: HEVC/AV1 with the hardware encoder when the client plays it (see chooseVideoCodec). `film`: what is to
  * be converted, for the entries that are only there for some films. `headerPerPart`: its player takes a header with each part of it.
  */
-export function transcodeCodecFor(profile: DeviceProfile | undefined, film = ANY_FILM, headerPerPart = false) {
+export function transcodeCodecFor(profile: DeviceProfile | undefined, film: TranscodeOptions, headerPerPart = false) {
   const t = getSettings().transcoding;
   const base = { clientCodecs: profile?.videoCodecs ?? DEFAULT_PROFILE.videoCodecs, preferred: t.preferredCodecs ?? ['h264'], allowHevc: t.allowHevcEncoding ?? false, allowAv1: t.allowAv1Encoding ?? false };
   if (t.mode !== 'advanced' && !usesRule(t)) return basicCardAside(t) ? 'h264' : chooseVideoCodec({ ...base, hw: t.hwAccel, codecWorks: (c) => encoderWorks(t.hwAccel, c) });
@@ -1267,7 +1286,7 @@ const filmFor = (ctx: AuthContext, req: PlaybackRequest | PlaybackPrepareRequest
 const optionsFor = (plan: PlaybackPlan, who: FilmFor): TranscodeOptions => (isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!);
 
 /** What this device is playing ends with a start, so it doesn't count when the machine is chosen. (For a prepared one: it ends with Play.) */
-const replacedBy = (plan: PlaybackPlan, device: string): Leaving => leavingWith(replacedSessionIds(device, { preview: !!plan.preview }));
+const replacedBy = (plan: PlaybackPlan, device: string) => leftBehind(device, { preview: !!plan.preview });
 
 /**
  * What a film begins with, at the machine that was chosen for it (`opts.chain`) and with as many running as there would be: earlier ones may have
@@ -1301,7 +1320,7 @@ function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string, leavin
 /** `chosen`: who makes it (chooseMachine), and the form that comes of it; null: there is no picture to convert. */
 function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, chosen: Chosen | null, id: string): SpawnedJob {
   const planned = optionsFor(plan, who);
-  if (chosen) noteChoice(id, chosen.chain[0], whyThere(chosen.place), chosen.place);
+  if (chosen) noteChoice(id, chosen.chain[0], chosen.why, chosen.place);
   const { opts, ladder, startRendition, note } = levelFor(plan, chosen ? { ...planned, form: chosen.form, chain: chosen.chain } : planned, id, replacedBy(plan, who.viewer));
   const holder: { s: PlaySession | null } = { s: null };
   if (plan.ladder.length > 1) {
@@ -1427,20 +1446,21 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   }
   const device = ctx.deviceRowId;
   if (warmSlots.refresh(device, warmKey(plan))) return { method, warm: 'job', reason: null, expiresInMs: WARM_TTL_MS };
+  // A client flicking through items (TV focus) must not churn encoders: one new warm job per device per second. (Said before anybody asks who
+  // would make it.)
+  const slotFree = warmSlots.hasRoom(device);
+  if (!slotFree || Date.now() - (lastWarmSpawn.get(device) ?? 0) < warmTuning.minIntervalMs) return decisionOnly('capacity');
   const kind = method === 'transcode' ? 'transcode' : 'remux';
   // From here on there is no `await` until it has its place.
   const [who, id] = [filmFor(ctx, req), newId()];
   const picture = kind === 'transcode' && !toItsEnd.isAudioOnly;
-  const chosen = picture ? chooseMachine(id, optionsFor(toItsEnd, who), { leaving: replacedBy(toItsEnd, device) }) : null;
+  const chosen = picture ? chooseMachine(id, optionsFor(toItsEnd, who), { leaving: replacedBy(toItsEnd, device), prepared: true }) : null;
   const room = canWarm(kind, {
     runningTranscodes: encoderLoad(), warmTranscodes: warmSlots.transcodeCount(device),
-    maxConcurrent: getSettings().transcoding.maxConcurrent, slotFree: warmSlots.hasRoom(device), elsewhere: !!chosen?.chain[0].workerId,
+    maxConcurrent: getSettings().transcoding.maxConcurrent, slotFree, elsewhere: !!chosen?.chain[0].workerId,
   });
   if (!room.ok) return decisionOnly(room.reason);
   if (picture && !chosen) return decisionOnly('busy');
-  // A client flicking through items (TV focus) must not churn encoders: one new warm job per device per second.
-  const last = lastWarmSpawn.get(device) ?? 0;
-  if (Date.now() - last < warmTuning.minIntervalMs) return decisionOnly('capacity');
   lastWarmSpawn.set(device, Date.now());
   if (lastWarmSpawn.size > 1000) for (const [k, t] of lastWarmSpawn) if (t < Date.now() - 60_000) lastWarmSpawn.delete(k);
   // Stop the device's previous warm job before the new encoder starts.
@@ -1555,7 +1575,8 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
   if (decision.method === 'transcode') {
     // This device's current transcode (previous episode, another title) is replaced by this one: it doesn't count. And a film
     // that is already playing is never refused: the server goes above its limit then. A start that frees a place
-    // here adds nothing: it goes ahead too, however far above the limit the server is.
+    // here adds nothing: it goes ahead too, however far above the limit the server is, also when the player has ended
+    // what it had here a moment ago (keptPlaces).
     const leaving = replacedBy(plan, ctx.deviceRowId);
     const playing = !preview && wasPlaying(ctx.deviceRowId, itemId);
     const roomForIt = playing || roomHere(leaving) || freesPlace(leaving);
