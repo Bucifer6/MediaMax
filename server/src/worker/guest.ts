@@ -6,6 +6,9 @@ import os from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { getKv, setKv } from '../services/settings.js';
 import type { GuestState } from '../services/workers/protocol.js';
+import { logger } from '../util/log.js';
+
+const log = logger('worker');
 
 /** lookMs: how often it looks at the free memory. restMs: what changes all the time is said again only after so long. (Tests change them.) */
 export const guestTiming = { lookMs: 30_000, restMs: 5000 };
@@ -37,8 +40,13 @@ export class Guest {
   }
 
   set paused(on: boolean) {
-    this.now = { ...this.now, paused: on };
-    setKv(PAUSED, on);
+    // (Stored first: what this program would have forgotten after a restart doesn't count before it either.)
+    try {
+      setKv(PAUSED, on);
+      this.now = { ...this.now, paused: on };
+    } catch (e) {
+      log.warn(`Whether this computer is paused could not be stored, so it stays as it was: ${(e as Error).message}`);
+    }
     this.say();
   }
 

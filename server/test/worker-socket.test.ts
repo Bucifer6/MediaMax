@@ -26,6 +26,7 @@ const { WebSocket, WebSocketServer } = await import('ws');
 const { pauseBefore, raiseToNormal } = await import('../src/worker/main.ts');
 const { Guest } = await import('../src/worker/guest.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
+const { db } = await import('../src/db.ts');
 const { belowNormal } = await import('../src/util/lowPriority.ts');
 type WorkerTiming = (typeof import('../src/worker/main.ts'))['workerTiming'];
 type RelayTiming = (typeof import('../src/worker/relay.ts'))['relayTiming'];
@@ -1641,6 +1642,26 @@ test('pause is kept over a restart of the worker, and the next hello says it', a
   assert.equal((await hello(third, 0)).heard[0].guest!.paused, false, 'after the next one');
   third.kill();
   await third.ended;
+});
+
+test('a pause that can\'t be stored doesn\'t count: the server hears so, and the log says why', (t) => {
+  const said: boolean[] = [];
+  const guest = new Guest((state) => void said.push(state.paused));
+  t.after(() => guest.close());
+  const lines = () => recentLogLines(5000).filter((l) => l.includes(' worker: ') && l.includes('paused'));
+  const before = lines().length;
+  const full = t.mock.method(db, 'upsert', () => {
+    throw new Error('database or disk is full');
+  });
+  guest.paused = true;
+  assert.deepEqual([guest.state.paused, said], [false, [false]]);
+  assert.equal(lines().length, before + 1);
+  assert.match(lines().at(-1)!, /\[WARN\] worker: .*: database or disk is full$/);
+  full.mock.restore();
+  guest.paused = true;
+  assert.deepEqual([guest.state.paused, said, lines().length], [true, [false, true], before + 1]);
+  // (The next tests begin with a computer that isn't paused.)
+  guest.paused = false;
 });
 
 test('paused goes out at once, free memory only when it has changed by a quarter, and not again before its time is over', { skip: noMemory }, async () => {

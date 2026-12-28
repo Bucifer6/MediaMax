@@ -62,7 +62,8 @@ export type WorkerToServer =
    * ended meanwhile. Missing: an older worker, whose runs all end with the line.
    * `startId`: another one at each start of the program, the same when it only connects again. `cardTests`: it can test a single card.
    * `guest`: how its computer is doing. Missing: an older worker, of which that isn't known.
-   * `oneAddress`: all it asks for its runs comes from the address that this line has at its computer. Older ones leave that to the system.
+   * `oneAddress`: all it asks for its runs comes from the address that this line has at its computer. The exception: when a request can't go
+   * out from that one, the system chooses the address for some seconds (relay.ts `withoutMs`). Older ones always leave it to the system.
    */
   | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: true }
   | { type: 'job.started'; jobId: string }

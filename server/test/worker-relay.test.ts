@@ -679,6 +679,8 @@ test('it goes to the address of the control connection, under the server\'s own 
 /** A second address of this computer. */
 const ANOTHER = '127.0.0.2';
 const noOther = process.platform === 'darwin' && 'macOS has only 127.0.0.1';
+/** An address that this computer doesn't have. (All of these are set aside for examples, but a virtual machine can have one of them all the same.) */
+const NOWHERE = ['192.0.2.1', '198.51.100.1', '203.0.113.1'].find((address) => !Object.values(os.networkInterfaces()).flat().some((own) => own?.address === address));
 
 test('requests go out from the address of the control line', { skip: noOther }, async () => {
   const server = await serverWith();
@@ -704,18 +706,53 @@ test('requests go out from the address of the control line', { skip: noOther }, 
   assert.deepEqual(await from(), ['127.0.0.1', '127.0.0.1']);
 });
 
-test('an address that is gone: requests go out without it, and the next control line brings a new one', { skip: noOther }, async () => {
+// (The system has another word for the second: a line to an IPv4 address never goes out from an IPv6 one.)
+for (const [what, address] of [['is gone', NOWHERE], ['can\'t be used for a line to the server', '::1']] as const) {
+  test(`an address that ${what}: requests go out without it, and the next control line brings a new one`, { skip: noOther }, async () => {
+    const server = await serverWith();
+    const { relay, run, get, put, over } = await relayTo(server.url);
+    relay.newLine('127.0.0.1', address);
+    const both = Promise.all([get(), put('seg0.ts', 'x')]);
+    await until('the film and the upload', () => server.requests.length === 2);
+    const [film] = await both;
+    await run.sent();
+    assert.ok(film.body.equals(FILM));
+    assert.deepEqual([server.from, over()], [['127.0.0.1', '127.0.0.1'], []]);
+    relay.newLine('127.0.0.1', ANOTHER);
+    assert.ok((await get()).body.equals(FILM));
+    assert.equal(server.from.at(-1), ANOTHER);
+  });
+}
+
+test('an address that is away for a moment: requests go out without it for some time, and then from it again, on the same control line', { skip: noOther }, async (t) => {
+  let away = true;
+  /** How often a request was to go out from it. */
+  let tries = 0;
+  const { request } = http;
+  t.mock.method(http, 'request', (url: URL, o: http.RequestOptions) => {
+    if (o.localAddress !== ANOTHER) return request(url, o);
+    tries++;
+    return request(url, { ...o, localAddress: away ? NOWHERE : ANOTHER });
+  });
+  relayTiming.withoutMs = 60_000;
   const server = await serverWith();
-  const { relay, run, get, put, over } = await relayTo(server.url);
-  // (It is set aside for examples, so no computer has it.)
-  relay.newLine('127.0.0.1', '192.0.2.1');
-  const [film] = await Promise.all([get(), put('seg0.ts', 'x')]);
-  await run.sent();
-  assert.ok(film.body.equals(FILM));
-  assert.deepEqual([server.from, over()], [['127.0.0.1', '127.0.0.1'], []]);
+  const { relay, get } = await relayTo(server.url);
   relay.newLine('127.0.0.1', ANOTHER);
-  assert.ok((await get()).body.equals(FILM));
-  assert.equal(server.from.at(-1), ANOTHER);
+  /** Where the server sees the film come from, and the tries until then. */
+  const film = async () => {
+    assert.ok((await get()).body.equals(FILM));
+    return [server.from.at(-1), tries];
+  };
+  assert.deepEqual([await film(), await film()], [['127.0.0.1', 1], ['127.0.0.1', 1]]);
+  away = false;
+  assert.deepEqual(await film(), ['127.0.0.1', 1], 'it is there again, but not asked for yet');
+  relayTiming.withoutMs = 0;
+  assert.deepEqual(await film(), [ANOTHER, 2]);
+  // As if it had been missed just now.
+  relayTiming.withoutMs = 60_000;
+  assert.deepEqual(await film(), ['127.0.0.1', 2]);
+  relay.newLine('127.0.0.1', ANOTHER);
+  assert.deepEqual(await film(), [ANOTHER, 3], 'on a new line at once');
 });
 
 test('https: the certificate has to be the one for the server\'s name, wherever that is', async () => {
@@ -756,7 +793,7 @@ test('https: requests go out without an address that is gone there as well', asy
     res.end('the film');
   }));
   const { relay, get, over } = await relayTo(`https://vibe.invalid:${port}`);
-  relay.newLine('127.0.0.1', '192.0.2.1');
+  relay.newLine('127.0.0.1', NOWHERE);
   assert.equal(String((await get()).body), 'the film');
   assert.deepEqual([from, over()], [['127.0.0.1'], []]);
 });
