@@ -17,9 +17,9 @@
  *      this server's, and so do those left out by 1. when there is nothing else. Not those on a computer that is never to help or takes
  *      no such film just now: when only such are left, this server's processor has the film, as when that computer is away. When only
  *      full ones of workers are left a new film is refused; one that is playing goes there.
- * While this server is at its limit (ChainDeps.room, which only a start says, transcoder.ts chooseMachine, and a further quality in Auto), its own
- * devices, the CPU too, stand behind all others that have room. A film that would begin on one of them is refused, unless it was playing already or
- * frees a place here.
+ * While this server is at its limit (ChainDeps.room, which only a start says, transcoder.ts chooseMachine, a further quality in Auto, and a film that
+ * goes on by what everybody has to spare, TranscodeJob.asPlaying), its own devices, the CPU too, stand behind all others that have room. A film that
+ * would begin on one of them is refused, unless it was playing already or frees a place here.
  * Where films go to whoever has most to spare (placing.ts), and a film is one that another computer could convert, steps 2 and 3 are
  * that rule's instead (chainByRule): then this server's processor is one device among others, and helpers' devices stand for choice in
  * Basic mode too.
@@ -522,10 +522,11 @@ export interface ChainDeps {
 const noRoomHere = (e: ResolvedTarget, { room, wroteHeader }: Pick<ChainDeps, 'room' | 'wroteHeader'>): boolean => room === false && !e.workerId && !wroteHeader?.(e);
 
 /** Why a device isn't offered now, although it could do this one; null: it is. */
-function leftOut(rt: Omit<ResolvedTarget, 'codec'>, { aside, avoided, without }: ChainDeps): string | null {
+function leftOut(rt: Omit<ResolvedTarget, 'codec'>, { aside, avoided, tooSlow, without }: ChainDeps): string | null {
   if (aside?.(rt.physicalKey, rt)) return 'set aside until it passes its test again';
   if (without?.(rt.physicalKey)) return 'this film can\'t go on there';
-  return avoided?.(rt.physicalKey) ? 'this film has just failed there' : null;
+  if (!avoided?.(rt.physicalKey)) return null;
+  return tooSlow?.(rt.physicalKey) ? 'this film was too slow there' : 'this film has just failed there';
 }
 
 /**
@@ -536,6 +537,12 @@ export function whyNothingNew(t: ResolvedTarget, { neverHelps, workerPaused, not
   if (!t.workerId || wroteHeader?.(t)) return null;
   if (neverHelps?.(t.workerId)) return 'is never to help';
   return workerPaused?.(t.workerId) ? 'paused' : notNow?.(t) ?? null;
+}
+
+/** Whether this entry of a list takes the film only since it wrote the header that the player has: it is full, at this server's limit, or gets nothing new. */
+function onlyForHeader(e: ResolvedTarget, deps: ChainDeps): boolean {
+  const others = { ...deps, wroteHeader: undefined };
+  return !!deps.wroteHeader?.(e) && (isFull(e, others) || noRoomHere(e, others) || whyNothingNew(e, others) !== null);
 }
 
 /**
@@ -567,7 +574,7 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
   const full = !!first && isFull(first, deps);
   return {
     chain: first ? chain : [softwareTarget()], skipped, left, refused: above || (full && !!first.workerId),
-    odd: above ? 'aboveLimit' : !first ? 'nobody' : full ? 'full' : null,
+    odd: above ? 'aboveLimit' : !first ? 'nobody' : full ? 'full' : onlyForHeader(first, deps) ? 'header' : null,
   };
 }
 
@@ -582,7 +589,8 @@ export interface Chain {
   chain: ResolvedTarget[]; skipped: string[]; left: ResolvedTarget[]; refused: boolean;
   /**
    * What is out of the ordinary about the first one (for the log: placing.ts whyThere): this server goes above its limit with it; it is full; nobody
-   * takes the film, so this server's processor was put in; or nobody but the entry that wrote its header. null: nothing.
+   * takes the film, so this server's processor was put in; or only the entry that wrote its header takes it, which it would do for no other film.
+   * null: nothing.
    */
   odd: 'aboveLimit' | 'full' | 'nobody' | 'header' | null;
 }

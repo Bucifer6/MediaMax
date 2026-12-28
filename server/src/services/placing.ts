@@ -107,12 +107,14 @@ export function question(offered: ResolvedTarget[], { opts, leaving, playing, ro
   };
 }
 
-/** What a device has to spare with this film on it as well. Infinity while nothing else is there: whatever it is, it can have one film. */
-export function toSpareAt(e: ResolvedTarget, film: FilmFacts): number {
-  if (!worksOn(e.physicalKey, film.leaving).length) return Infinity;
+/** What a device has to spare with this film on it as well, by its figures. */
+export function figureAt(e: ResolvedTarget, film: FilmFacts): number {
   const asked = question([e], film);
   return toSpare(asked.devices[0], asked).all;
 }
+
+/** The same for a list. Infinity while nothing else is there: whatever it is, it can have one film. */
+export const toSpareAt = (e: ResolvedTarget, film: FilmFacts): number => (worksOn(e.physicalKey, film.leaving).length ? figureAt(e, film) : Infinity);
 
 /** Everybody who would take the film, best first, with what each has to spare then. None: it is refused. */
 export function inRuleOrder(offered: ResolvedTarget[], film: FilmFacts): { entry: ResolvedTarget; place: Place }[] {
@@ -152,7 +154,7 @@ export function fasterInList(rest: ResolvedTarget[], now: number, film: FilmFact
 
 /* ------------------------------- what was chosen ------------------------------- */
 
-/** Which device got a conversion, when, and why. `toSpare`: with that conversion on it, by the rule; null: nobody asked for that. Never a film's title. */
+/** Which device got a conversion, when, and why. `toSpare`: with that conversion on it; null: nobody asked for that. Never a film's title. */
 interface Choice { at: string; id: string; to: string; toSpare: number | null; why: string }
 const KEPT = 50;
 const choices: Choice[] = [];
@@ -166,7 +168,7 @@ export const whyThere = (place: Place | null, odd: Chain['odd'], goesAhead: stri
   [odd ? ODD[odd] : place ? { 3: 'comfortable', 4: 'well enough', 5: 'the best that is left' }[place.step] : 'by the settings', goesAhead].filter(Boolean).join(', ');
 
 /** Somebody has chosen who gets a conversion (by its job's id): one line in the log for each choice. */
-export function noteChoice(id: string, e: ResolvedTarget, why: string, place: Place | null = null): void {
+export function noteChoice(id: string, e: ResolvedTarget, why: string, place: Pick<Place, 'toSpare'> | null = null): void {
   log.debug(`Conversion ${id}: goes to ${e.label}${place ? `, ${place.toSpare.toFixed(2)} to spare` : ''} (${why})`);
   choices.push({ at: new Date().toISOString(), id, to: e.label, toSpare: place?.toSpare ?? null, why });
   if (choices.length > KEPT) choices.shift();

@@ -68,7 +68,7 @@ Administratori: iată ce înseamnă notele din **Administrare → Prezentare gen
 | *"Fișierul se citește mai încet decât se redă: verifică discul sau partajarea de rețea"* | Fișierul filmului vine prea încet. O imagine mai mică nu ar ajuta, așa că rezoluția rămâne aceeași. Verifică discul, partajarea de rețea sau spațiul din cloud pe care se află. |
 | *"4K HDR este prea mult pentru procesorul acestui server: activează accelerarea hardware"* | Procesorul este prea lent pentru filmul acesta, iar serverul nu mai are ce să schimbe. E nevoie de o placă video. |
 | *"Mutat de pe Garage PC: era prea lent pentru acest film"* | Alt computer convertea acest film, dar computerul sau conexiunea lui mergea prea încet. Filmul continuă acolo unde este convertit mai repede. |
-| *"Mutat de pe acest server: era prea lent pentru acest film"* | Acest server era prea lent pentru film, care continuă acolo unde este convertit mai repede, de obicei pe alt computer. |
+| *"Mutat de pe acest server: era prea lent pentru acest film"* | Acest server era prea lent pentru film, care continuă pe alt computer, care îl convertește mai repede. |
 
 Ce ajută:
 

@@ -102,11 +102,18 @@ export async function helping(name: string, methods: HwMethodResult[]) {
   setUse(id, 'auto');
   /** The film's latest run there, counted from 1. */
   const runOf = (job: Job) => w.starts().findLastIndex((m) => m.jobId.startsWith(`${job.id}.`)) + 1;
+  /** The parts that each run has sent, with their lengths. */
+  const made: Record<number, Record<number, number>> = {};
   return {
     ...w, id, name, methods,
     says: (job: Job, waitsFor: 'network' | 'converter') => reg.onWorkerMessage(id, { type: 'job.alive', jobId: w.starts()[runOf(job) - 1].jobId, waitsFor }),
-    /** A part of the film is finished there, and has arrived. */
-    part: (job: Job, n: number) => w.put(n, `part ${n} from ${name}`.padEnd(300, '.'), runOf(job)),
+    /** A part of the film is finished there, and has arrived; and then the run's list, which has it. */
+    part: async (job: Job, n: number) => {
+      const run = runOf(job);
+      await w.put(n, `part ${n} from ${name}`.padEnd(300, '.'), run);
+      (made[run] ??= {})[n] = job.segmentSeconds;
+      await w.put('list', listOf(made[run]), run);
+    },
   };
 }
 /** What a player says about itself. `inHand`: how many seconds of film it has left. */

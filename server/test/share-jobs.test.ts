@@ -27,7 +27,7 @@ const { encoderLoad, getSession, stopAllSessions, stopSession, transcodeCodecFor
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const { chooseMachine } = await import('../src/services/transcoder.ts');
 const { setUse } = await import('../src/services/workers/helpers.ts');
-const { workerName } = await import('../src/services/workers/registry.ts');
+const { onWorkerMessage, workerName } = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { FULL_HD, card, helper, processor, takesPlace, thisServer } = await import('./computers.ts');
 const { REMOVE, fakeConverter, lacking, until } = await import('./film-fake.ts');
@@ -935,19 +935,22 @@ test('moved twice in a row: the third machine is measured from nothing', async (
   assert.deepEqual([where(session), measured()], ['C none', 0]);
 });
 
-test('Automatic, CPU fallback off, and only other computers in the list: when the last one is lost the film goes on here, also above the limit', async (t) => {
-  fakeConverter();
-  const [a, b] = processors(t, { A: 9, B: 7 });
-  house(t, 'Automatic', [], [a, b], { softwareFallback: false, maxConcurrent: 1 });
-  filmsHere(t, 1);
-  const d = device();
-  const session = await d.plays(title());
-  a.leaves();
-  assert.equal(where(session), 'B none');
-  b.leaves();
-  assert.equal(where(session), 'here none');
-  assert.equal(await d.gets(session, 'seg0.ts'), 200);
-});
+for (const [what, others, why] of [['also above the limit', 1, 'above the limit'], ['for nobody else takes it', 0, 'nobody else takes it']] as const) {
+  test(`Automatic, CPU fallback off, and only other computers in the list: when the last one is lost the film goes on here, ${what}`, async (t) => {
+    fakeConverter();
+    const [a, b] = processors(t, { A: 9, B: 7 });
+    house(t, 'Automatic', [], [a, b], { softwareFallback: false, maxConcurrent: 1 });
+    filmsHere(t, others);
+    const d = device();
+    const session = await d.plays(title());
+    a.leaves();
+    assert.equal(where(session), 'B none');
+    b.leaves();
+    assert.equal(where(session), 'here none');
+    assert.equal(choicesOf(session).at(-1), `Software (CPU) (${why}, in the place of B · ${CPU_NAME})`);
+    assert.equal(await d.gets(session, 'seg0.ts'), 200);
+  });
+}
 
 /* ---------------------------------- a skip ---------------------------------- */
 
@@ -1046,10 +1049,23 @@ for (const way of BY_RULE) {
     b.is({ paused: true });
     a.leaves();
     assert.deepEqual([where(session), encoderLoad()], ['here none', 2]);
+    assert.match(choicesOf(session).at(-1)!, /CPU.*, 4\.50 to spare \(above the limit, in the place of A · /);
     b.is({ paused: false });
     assert.deepEqual([skips(session), encoderLoad()], ['B none', 1]);
   });
 }
+
+test('a skip has taken a film to another computer, and then somebody chooses another way of balancing: when that computer fails the film leaves it, and doesn\'t get it again further down the list', async (t) => {
+  fakeConverter();
+  const [a, b] = processors(t, { A: 9, B: 7 });
+  house(t, 'Automatic', [processor({ fullHd: 2.5 })], [a, b]);
+  const session = await device().plays(title());
+  a.is({ paused: true });
+  assert.equal(skips(session), 'B none');
+  settingsNow({ balancing: 'priority' });
+  b.fails('A damaged place');
+  assert.deepEqual([where(session), b.runs.length], ['here none', 1]);
+});
 
 test('somebody changes the settings while films play: nothing ends or moves by that, and the next skip goes by the new ones', async (t) => {
   fakeConverter();
@@ -1160,6 +1176,94 @@ for (const way of BY_RULE) {
     pc.comes();
     assert.equal(skips(session), 'PC nvenc');
   });
+
+  for (const [what, is, goesOn, runs] of [['is paused by now: it goes on here', { paused: true }, 'here none', 1], ['still takes films: it goes on there', {}, 'PC nvenc', 2]] as const) {
+    test(`${way}: the player of a film in Auto goes back to a quality that is still held, and that begins a run again; the computer that converted it ${what}`, async (t) => {
+      fakeConverter();
+      const pc = helper(t, 'PC', [card({ fullHd: 20 })], { use: 'auto' });
+      house(t, way, [processor({ fullHd: 2.5 })], [pc]);
+      const session = await device().plays(title(), { adaptive: true });
+      const { abr } = session;
+      const first = abr!.activeId;
+      await sends(pc, 0, 1, 2);
+      pc.is({ paused: true });
+      changesQuality(session);
+      assert.equal(where(session), 'here none');
+      pc.is(is);
+      pass(6000);
+      assert.ok(abr!.heldRenditions().includes(first));
+      void abr!.segment(first, 3).catch(() => {});
+      assert.deepEqual([where(session), pc.runs.length], [goesOn, runs]);
+      if (goesOn === 'here none') assert.match(choicesOf(session).at(-1)!, /2\.50 to spare \(comfortable, for another quality\)$/);
+      // (Asked once: from now on the film stays where it is.)
+      pc.is({ paused: false });
+      pass(5000);
+      assert.equal(where(session), goesOn);
+    });
+  }
+
+  test(`${way}: the player of a film in Auto is back at a quality while its run is still at work, at a computer that is paused by now: it goes on there, also when that run ends later on`, async (t) => {
+    fakeConverter();
+    const pc = helper(t, 'PC', [card({ fullHd: 20 })], { use: 'auto' });
+    house(t, way, [processor({ fullHd: 2.5 })], [pc]);
+    const session = await device().plays(title(), { adaptive: true });
+    const { abr } = session;
+    const first = abr!.activeId;
+    await sends(pc, 0, 1, 2);
+    void abr!.segment(first, 3).catch(() => {});
+    pc.is({ paused: true });
+    changesQuality(session);
+    assert.equal(where(session), 'here none');
+    void abr!.segment(first, 3).catch(() => {});
+    assert.deepEqual([where(session), session.job!.exited, pc.runs.length], ['PC nvenc', false, 1]);
+    // (Something else there has ended it, which is no failure.)
+    onWorkerMessage(pc.id, { type: 'job.exit', jobId: pc.runs[0].jobId, code: null, signal: 'SIGKILL' });
+    assert.deepEqual([where(session), pc.runs.length], ['PC nvenc', 2]);
+  });
+
+  test(`${way}, one stream header for each quality: back at one whose parts have come without it, at a computer that is paused by now: here it begins with the part that its player asks for`, async (t) => {
+    fakeConverter();
+    const pc = helper(t, 'PC', [card({ fullHd: 20 })], { use: 'auto' });
+    house(t, way, [processor({ fullHd: 2.5 })], [pc]);
+    const d = device();
+    const session = await d.plays(title(), { ...ONE_HEADER, adaptive: true });
+    const { abr } = session;
+    const first = abr!.activeId;
+    await sends(pc, 0, 1);
+    pc.is({ paused: true });
+    changesQuality(session);
+    pass(6000);
+    const next = d.gets(session, `r${first}_seg0.m4s`);
+    await until('the player to be back', () => abr!.activeId === first && !session.job!.exited);
+    assert.equal(where(session), 'here none');
+    assert.equal(await next, 200);
+    const runs = recentLogLines(5000).flatMap((l) => (l.includes(`Conversion ${session.job!.id}: run from `) ? [l.slice(l.indexOf('run from '))] : []));
+    assert.deepEqual(runs, ['run from part 0 (first)', 'run from part 0 (skip)'], 'what has come from there is gone, so it isn\'t gone on from');
+  });
+
+  for (const [what, sent, goesOn] of [['its player has that: it goes on there all the same', true, 'PC nvenc'], ['its player has none yet: it begins anew here', false, 'here none']] as const) {
+    test(`${way}, one stream header for each quality: back at one that is still held, at a computer that is paused and too busy by now, and ${what}`, async (t) => {
+      fakeConverter();
+      const pc = helper(t, 'PC', [card({ fullHd: 8 })], { use: 'auto' });
+      house(t, way, [processor({ fullHd: 2.5 })], [pc]);
+      const d = device();
+      const session = await d.plays(title(), { ...ONE_HEADER, adaptive: true });
+      const { abr } = session;
+      const first = abr!.activeId;
+      await sends(pc, 'init.mp4', 0, 1);
+      if (sent) assert.deepEqual([await d.gets(session, `r${first}_init.mp4`), await d.gets(session, `r${first}_seg0.m4s`)], [200, 200]);
+      pc.is({ paused: true });
+      changesQuality(session);
+      assert.equal(where(session), 'here none');
+      othersAt(t, pc.entries()[0], 5);
+      pass(6000);
+      const next = d.gets(session, `r${first}_seg2.m4s`);
+      await until('the player to be back', () => abr!.activeId === first && !session.job!.exited);
+      assert.deepEqual([where(session), pc.runs.length, choicesOf(session).length], [goesOn, sent ? 2 : 1, sent ? 0 : 1], 'and nobody has sent it anywhere else in between');
+      if (sent) await sends(pc, 'init.mp4', 2);
+      assert.deepEqual([await next, await d.gets(session, `r${first}_init.mp4`), session.job!.failed], [200, 200, null]);
+    });
+  }
 
   test(`${way}: a film in Auto waits for a computer, and its next quality begins at another one's card: it is at such a machine again, so where a later skip has put it, there it stays`, async (t) => {
     fakeConverter();
@@ -1301,7 +1405,69 @@ test('a film has to leave a computer for a reason that is no failure: a note say
   assert.equal(skips(session), 'here none');
   pc.is({ paused: false });
   skips(session);
-  assert.deepEqual(said(), ['PC nvenc', ['Moved from PC'], null]);
+  assert.deepEqual(said(), ['PC nvenc', undefined, null], 'it is back, so that is over');
+});
+
+const notesOf = ({ job }: Playing) => job!.info!.notes ?? [];
+test('the dashboard says where a film has moved from as long as it isn\'t back there, however it gets back', async (t) => {
+  fakeConverter(() => ({ FAKE_FAIL_AT: 2, FAKE_MESSAGE: 'A damaged place' }));
+  const [pc, other] = processors(t, { PC: 9, Other: 7 });
+  house(t, 'Basic', [processor({ fullHd: 2.5 })], [pc, other]);
+  const session = await device().plays(title());
+  const goesTo = (e: ResolvedTarget, note?: string) => (session.job as unknown as Goes).goTo(e, 'for a reason', note);
+  const [atPc, atOther] = [pc, other].map((x) => x.entries()[0]);
+  const now = () => [where(session), notesOf(session)];
+  goesTo(atOther, 'Moved from PC');
+  goesTo(softwareTarget());
+  assert.deepEqual(now(), ['here none', ['Moved from PC']], 'on to a third computer');
+  goesTo(atPc, 'Moved from this server');
+  assert.deepEqual(now(), ['PC none', ['Moved from this server']], 'the last one counts');
+  pc.is({ paused: true });
+  other.is({ paused: true });
+  pc.leaves();
+  assert.equal(where(session), 'here none');
+  assert.deepEqual(notesOf(session), [], 'that computer is lost, and the film is back here');
+  goesTo(atOther, 'Moved from this server');
+  goesTo(softwareTarget(), 'Moved from Other');
+  assert.equal(skips(session), 'here none');
+  assert.deepEqual(notesOf(session), ['Moved from Other']);
+  other.is({ paused: false });
+  await until('it to fail here', () => session.job!.entry.workerId !== null || !!session.job!.failed);
+  assert.deepEqual(now(), ['Other none', []], 'it has failed here');
+});
+
+test('a film leaves a device for another one of the same computer: the dashboard says nothing of it, but it has had to leave a better kind of machine', async (t) => {
+  fakeConverter();
+  const pc = helper(t, 'PC', [card({ fullHd: 20 }), processor({ fullHd: 9 })], { use: 'auto' });
+  const other = helper(t, 'Other', [processor({ fullHd: 5 })], { use: 'auto' });
+  house(t, 'Basic', [processor({ fullHd: 2.5 })], [pc, other]);
+  const session = await device().plays(title());
+  assert.equal(where(session), 'PC nvenc');
+  const itsProcessor = pc.entries().find((e) => e.hw === 'none')!;
+  const goesTo = (e: ResolvedTarget, note: string) => (session.job as unknown as Goes).goTo(e, 'for a reason', note);
+  goesTo(itsProcessor, 'Moved from PC');
+  assert.deepEqual([where(session), notesOf(session)], ['PC none', []]);
+  assert.equal(skips(session), 'PC nvenc', 'a skip takes it back to a card');
+  // What was said before that is still true.
+  goesTo(softwareTarget(), 'Moved from PC');
+  goesTo(other.entries()[0], 'Moved from this server');
+  goesTo(other.entries()[0], 'Moved from Other');
+  assert.deepEqual([where(session), notesOf(session)], ['Other none', ['Moved from this server']]);
+});
+
+test('a film in Auto has moved to another computer in one quality and is back in the next one: the first quality, which is still held, says nothing of it any more', async (t) => {
+  fakeConverter();
+  const pc = helper(t, 'PC', [card({ fullHd: 20 })], { use: 'auto' });
+  house(t, 'Basic', [processor({ fullHd: 2.5 })], [pc]);
+  const session = await device().plays(title(), { adaptive: true });
+  const first = session.abr!.activeId;
+  (session.job as unknown as Goes).goTo(softwareTarget(), 'for a reason', 'Moved from PC');
+  assert.deepEqual([where(session), notesOf(session)], ['here none', ['Moved from PC']]);
+  changesQuality(session);
+  assert.equal(where(session), 'PC nvenc');
+  pc.is({ paused: true });
+  void session.abr!.segment(first, 0).catch(() => {});
+  assert.deepEqual([session.abr!.activeId, where(session), notesOf(session)], [first, 'here none', []]);
 });
 
 /* ---------------------------------- a conversion of unknown length ---------------------------------- */

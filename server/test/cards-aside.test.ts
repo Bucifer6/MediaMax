@@ -268,6 +268,7 @@ test('what a film has just had to leave is left out in the same way, also a proc
   const [GPU, ITS_CPU] = ['worker:w1:pci:gpu', 'worker:w1:cpu'];
   assert.deepEqual(list(t, [], { avoided: [GPU] }), [ON_B, ['gpu', 'none', ITS_CPU], LAST]);
   assert.deepEqual(buildChain(t, wants(), facts([], [], [GPU])).skipped, ['Garage · NVIDIA GeForce RTX 3060: this film has just failed there']);
+  assert.deepEqual(buildChain(t, wants(), { ...facts([], [], [GPU]), tooSlow: () => true }).skipped, ['Garage · NVIDIA GeForce RTX 3060: this film was too slow there']);
   for (const [aside, avoided] of [[[], [GPU, ITS_CPU]], [[GPU], [ITS_CPU]]]) assert.deepEqual(list(t, aside, { avoided }), [ON_B, LAST]);
   // As long as there is another one: the last resort always is.
   const all = [GPU, ITS_CPU, 'local:pci:b', 'local:cpu'];

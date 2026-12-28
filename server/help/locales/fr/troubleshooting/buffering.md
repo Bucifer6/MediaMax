@@ -68,7 +68,7 @@ Administrateurs : voici ce que signifient les notes de **Administration → Vue 
 | *"Le fichier arrive trop lentement pour la lecture : vérifiez le disque ou le partage réseau"* | Le fichier du film arrive trop lentement. Une image plus petite n’y changerait rien, donc la résolution reste la même. Vérifiez le disque, le partage réseau ou l’espace cloud où il se trouve. |
 | *"La 4K HDR est trop lourde pour le processeur de ce serveur : activez l’accélération matérielle"* | Le processeur est trop lent pour ce film et le serveur ne peut plus rien changer. Il faut un GPU. |
 | *"Déplacé depuis Garage PC : trop lent pour ce film"* | Un autre ordinateur convertissait ce film, mais l’ordinateur ou sa connexion allait trop lentement. Le film continue là où il est converti plus vite. |
-| *"Déplacé depuis ce serveur : trop lent pour ce film"* | Ce serveur était trop lent pour le film, qui continue là où il est converti plus vite, en général sur un autre ordinateur. |
+| *"Déplacé depuis ce serveur : trop lent pour ce film"* | Ce serveur était trop lent pour le film, qui continue sur un autre ordinateur qui le convertit plus vite. |
 
 Ce qui aide :
 

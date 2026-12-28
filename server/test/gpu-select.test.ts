@@ -982,7 +982,8 @@ for (const [how, o] of [['a list', { byRule: undefined }], ['the rule', { byRule
 test('what is out of the ordinary about the first of a chain: above the limit, full, nobody else, or only for the header', () => {
   const t = listed([{ id: 'theirs', workerId: 'w1', maxJobs: 1 }, { id: 'here', maxJobs: 1 }], false);
   const full = { load: load({ here: 1, theirs: 1 }) };
-  const [away, wrote] = [{ workerOnline: () => false }, { wroteHeader: (e: ResolvedTarget) => e.entryId === 'theirs' }];
+  const wroteIt = (id: string) => ({ wroteHeader: (e: ResolvedTarget) => e.entryId === id });
+  const [away, wrote] = [{ workerOnline: () => false }, wroteIt('theirs')];
   const theirs = listed([{ id: 'theirs', workerId: 'w1', maxJobs: 1 }], false);
   const cases: [string, T, Partial<Parameters<typeof buildChain>[2]>, string | null, string | null][] = [
     ['room for all', t, {}, null, null],
@@ -993,7 +994,13 @@ test('what is out of the ordinary about the first of a chain: above the limit, f
     ['all are full', t, full, 'full', 'nobody'],
     ['the only one is full', theirs, full, 'full', 'nobody'],
     ['nobody can', theirs, away, 'nobody', 'nobody'],
-    ['the entry that wrote the header is full', theirs, { ...full, ...wrote }, null, null],
+    // (Here the rule gives the film to that one all the same.)
+    ['the entry that wrote the header is full', theirs, { ...full, ...wrote }, 'header', null],
+    ['it is full by what its device can carry', listed([{ id: 'theirs', workerId: 'w1' }], false), { ...wrote, toSpare: () => 0.5 }, 'header', null],
+    ['its computer takes no films just now', theirs, { ...wrote, notNow: () => 'takes no films just now' }, 'header', null],
+    ['it is this server\'s, which is at its limit', t, { room: false, load: load({ theirs: 1 }), ...wroteIt('here') }, 'header', null],
+    ['it has room as well', t, { room: true, ...wrote }, null, null],
+    ['the one that wrote it isn\'t the first', t, { room: false, ...wroteIt('here') }, null, null],
   ];
   for (const [what, list, o, byList, rule] of cases) {
     assert.deepEqual([wholeByRule(list, { ...o, byRule: undefined }).odd, wholeByRule(list, o).odd], [byList, rule], what);

@@ -22,7 +22,7 @@ import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, kee
 import { freesPlace, roomHere } from './conversionLimit.js';
 import type { FilmWork } from './deviceSpeed.js';
 import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, isFull, jobLoad, makersOf, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, takersByRule, whyNothingNew, type Chain, type ChainDeps, type Leaving, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
-import { candidates, comesLast, fasterByRule, fasterInList, filmUsesRule, inPlaceOf, inRuleOrder, mayHelp, notNow, noteChoice, toSpareAt, whyThere, type FilmFacts } from './placing.js';
+import { candidates, comesLast, fasterByRule, fasterInList, figureAt, filmUsesRule, inPlaceOf, inRuleOrder, mayHelp, notNow, noteChoice, toSpareAt, whyThere, type FilmFacts } from './placing.js';
 import { kindOf, type Kind, type Place } from './share.js';
 import { LAST_WORDS } from './workers/protocol.js';
 import { useOf } from './workers/helpers.js';
@@ -1138,6 +1138,8 @@ interface FilmState {
   readonly waiting: Set<{ n: number; readonly since: number }>;
   /** false: a quality the player has left. */
   wanted: boolean;
+  /** Its player is back at this quality, which had no run at work then, and none has begun since: that one is asked about as after a skip (chooseRun). */
+  isBack: boolean;
   /** Back to this quality, but no part asked for yet: `asked` is where the player left it, not where it is now. */
   placeUnknown: boolean;
   /** It has been started. */
@@ -1199,7 +1201,7 @@ interface FilmState {
   failedRun: number;
   /** Parts that were cut short: how long they were the last time, and whether they have stayed (cutShort). */
   readonly short: Map<number, { seconds: number; kept: boolean }>;
-  /** Last parts of earlier runs that are known to be whole (beginRun). Of any other nobody can tell any more. */
+  /** Last parts of earlier runs that are known to be whole (beginRun, endRunToMove). Of any other nobody can tell any more. */
   readonly whole: Set<number>;
   /** The device of the latest run, and up to which part that has shown what it can make (partsStay). */
   device: string;
@@ -1219,6 +1221,8 @@ interface FilmState {
   fullLogged: boolean;
   /** See TranscodeInfo.notes: one about each thing there is something to say about. */
   readonly notes: Map<'speed' | 'disk' | 'moved', string>;
+  /** The computer that the note `moved` names; null: this server. */
+  movedFrom: string | null;
   /** How far its runs fall behind the film, as long as they work in one way: TranscodeJob.way of the latest one. */
   readonly speed: DelayMeter;
   /** The same, but the time in which its line holds things up counts as well: how the film gets on there, whatever the converter could do. */
@@ -1353,6 +1357,8 @@ export class TranscodeJob {
   private readonly passedOver = new Set<ResolvedTarget>();
   /** What those in the list have to spare, as of when the film last looked for another machine by that. */
   private places: ReadonlyMap<ResolvedTarget, Place> = new Map();
+  /** What was out of the ordinary then about the first of them (gpuSelect.ts Chain). */
+  private oddFirst: { readonly entry: ResolvedTarget; readonly odd: Chain['odd'] } | null = null;
   private toneMapOverride: ToneMapPath | null | 'auto' = 'auto';
   /** 'auto' after the chosen tone-mapping curve failed: the path's default curve. */
   private toneMapAlgorithmOverride: ToneMapAlgorithm | undefined;
@@ -1428,11 +1434,11 @@ export class TranscodeJob {
     this.film = isFilm(opts) ? {
       settings, limits: filmTiming.limits(seconds), parts: new PartStore(this.dir, this.segmentExt),
       planned: partsIn(opts.durationSec!), total: partsIn(Math.min(opts.durationSec!, end ?? Infinity)), endKnown: end !== null,
-      asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(),
+      asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, isBack: false, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(),
       headers: new Set(), headerToCome: new Map(), headerOf: null, lostThere: 0, headerMissed: false, makers: new Map(), fits: new Map(),
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, sinceFirstMs: 0, stoodMs: 0, heardAt: undefined, stuck: opts.stuckMemory ?? new Map(), machines: opts.machineMemory ?? { failedOn: new Set(), leftKind: null, helped: false }, fileTest: null, failedLate: false,
-      rule: new RetryRule(), failedRun: 0, short: new Map(), whole: new Set(), device: '', shown: -1, nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(),
+      rule: new RetryRule(), failedRun: 0, short: new Map(), whole: new Set(), device: '', shown: -1, nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(), movedFrom: null,
       speed: new DelayMeter(seconds), all: new DelayMeter(seconds), way: '', untimed: false, untimedAll: false, comingIn: null, faster: !!opts.faster, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
       spare: new DelayMeter(seconds), among: '', lent: true, gaveBack: false,
       room: null, elsewhere: null, reading: { is: 'untested', at: 0, stop: null }, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
@@ -1449,8 +1455,7 @@ export class TranscodeJob {
     this.chain = own?.chain ?? (encodes && opts.chain ? [...opts.chain] : [softwareTarget()]);
     let why = own ? whyThere(own.places.get(this.chain[0]) ?? null, own.odd, own.refused && room !== undefined ? WAS_PLAYING : null) : '';
     if (from && this.worksAt(from)) {
-      // (As long as this quality's player has no header, the film can go on anywhere.)
-      const next = this.betterPlace(from, !this.oneHeader || !this.sentBy);
+      const next = this.betterPlace(from);
       const goesTo = next?.entry ?? from;
       this.chain = [this.chain.find((e) => sameEntry(e, goesTo)) ?? goesTo, ...this.chain.filter((e) => !sameEntry(e, goesTo))];
       why = next ? `${whyThere(next.place, null)}, for another quality` : 'where the film is';
@@ -2170,7 +2175,8 @@ export class TranscodeJob {
       log.warn(`Transcode ${this.logName}: ${this.fallbackReason}`);
     }
     const place = this.places.get(next) ?? null;
-    noteChoice(this.id, next, `${whyThere(place, null)}, in the place of ${from.label}`, place);
+    const odd = this.oddFirst?.entry === next ? this.oddFirst.odd : null;
+    noteChoice(this.id, next, `${whyThere(place, odd)}, in the place of ${from.label}`, place);
     this.hadToLeave(from);
     this.dropUnsent();
     this.switchTo(pos);
@@ -2178,20 +2184,30 @@ export class TranscodeJob {
 
   /**
    * On to this machine since the film does better there, not since anything has failed: nobody is warned, and what the dashboard said of a failure
-   * before that is over. `why` is for the log. `note` is for the dashboard, when the film had to leave its machine: a skip has none. Starts nothing.
+   * before that is over. `why` and `place` (what the film has to spare there) are for the log. `note`: the film had to leave its machine, which a skip
+   * never says. The dashboard gets that only when the film goes to another computer: it names the one that has it no more. Starts nothing.
    */
-  private goTo(e: ResolvedTarget, why: string, note?: string): void {
-    noteChoice(this.id, e, why, this.places.get(e) ?? null);
+  private goTo(e: ResolvedTarget, why: string, note?: string, place: Pick<Place, 'toSpare'> | null = this.places.get(e) ?? null): void {
+    noteChoice(this.id, e, why, place);
     this.fallbackReason = null;
     if (note && this.film) {
+      const { workerId } = this.entry;
       this.hadToLeave(this.entry);
-      this.note(this.film, 'moved', note);
+      if (e.workerId !== workerId) {
+        this.film.movedFrom = workerId;
+        this.note(this.film, 'moved', note);
+      }
     }
     this.dropUnsent();
-    // (Those that it has left behind in a list stay behind: furtherDown.)
+    // (Those that it has left behind in a list stay behind: furtherDown. The same entry can be there as it was looked up at another time.)
     const before = this.chain.slice(0, this.chainPos);
-    this.chain = [...before, e, ...this.chain.slice(before.length).filter((t) => t !== e)];
+    this.chain = [...before, e, ...this.chain.slice(before.length).filter((t) => !sameEntry(t, e))];
     this.switchTo(before.length);
+  }
+
+  /** The film is at this computer, or was a moment ago: that it has moved from there (goTo) is over. */
+  private isBackAt({ workerId }: ResolvedTarget) {
+    if (this.film?.notes.has('moved') && this.film.movedFrom === workerId) this.note(this.film, 'moved', null);
   }
 
   /** The film has had to leave this machine. A skip takes it back to one of such a kind, when that does it comfortably. */
@@ -2204,6 +2220,7 @@ export class TranscodeJob {
    * machine, and nobody else says so: the job of the quality before only waited for it, and moves no more once its player has left it (lookAtMachine).
    */
   tookOver(from: ResolvedTarget) {
+    this.isBackAt(from);
     if (this.film && !this.worksAt(from) && kindAt(from) < kindAt(this.entry)) this.hadToLeave(from);
   }
 
@@ -2220,8 +2237,9 @@ export class TranscodeJob {
     this.gpuOverlayOverride = undefined;
     this.decodeOverride = cpuDecode ? false : undefined;
     if (this.film) {
-      this.film.headerMissed = this.film.failedLate = false;
+      this.film.headerMissed = this.film.failedLate = this.film.isBack = false;
       this.film.lostThere = 0;
+      this.isBackAt(this.entry);
     }
   }
 
@@ -2253,18 +2271,28 @@ export class TranscodeJob {
     const asked = this.asPlaying(entry);
     const without = (key: string) => key === entry.physicalKey || asked.without!(key);
     const places = new Map<ResolvedTarget, Place>();
-    const { chain } = buildChain(getSettings().transcoding, ...this.factsNow({ ...asked, without, places }));
+    const { chain, odd } = buildChain(getSettings().transcoding, ...this.factsNow({ ...asked, without, places }));
     // (This server's processor is put in when nobody takes a film, wherever that has failed.)
     this.chain = [entry, ...chain.filter((e) => !without(e.physicalKey))];
     this.chainPos = 0;
     this.places = places;
+    this.oddFirst = { entry: chain[0], odd };
+  }
+
+  /**
+   * It can go on elsewhere without a stop, whoever that is: not with one header for all parts. In Auto such a quality can as long as its player has no
+   * header of it.
+   */
+  private get movesFreely(): boolean {
+    return !this.oneHeader || (!!this.opts.adaptive && !this.sentBy);
   }
 
   /**
    * The converter begins anew, after a skip or for another quality, and the film is at `own`: where it goes on instead, by what everybody has to
-   * spare (share.ts atSkip). null: there. Never at a machine that it avoids. `movesFreely`: it can go on elsewhere without a stop.
+   * spare (share.ts atSkip). null: there. Never at a machine that it avoids.
    */
-  private betterPlace(own: ResolvedTarget, movesFreely: boolean): { entry: ResolvedTarget; place: Place } | null {
+  private betterPlace(own: ResolvedTarget): { entry: ResolvedTarget; place: Place } | null {
+    const { movesFreely } = this;
     const { leftKind } = this.film!.machines;
     const asked = this.asPlaying(own);
     const [request, facts] = this.factsNow(asked);
@@ -2276,13 +2304,17 @@ export class TranscodeJob {
     return inPlaceOf(own, takers.filter((e) => !sameEntry(e, own) && this.canTakeOver(e)), { takesNew, movedAway, movesFreely }, filmFacts(this.optionsNow(), asked));
   }
 
-  /** Before the run that begins after a skip: whether the film goes on elsewhere from now on. (With one header for all parts it would have to stop.) */
-  private moveAtSkip(): void {
-    if (!this.byRule || this.oneHeader) return;
-    const next = this.betterPlace(this.entry, true);
-    if (!next) return;
+  /**
+   * Before the run that begins after a skip, or when the player is back at this quality (`when`, for the log): whether the film goes on elsewhere from now
+   * on. Then what has been made can be gone (dropUnsent).
+   */
+  private moveAtSkip(when: string): boolean {
+    if (!this.byRule || !this.movesFreely) return false;
+    const next = this.betterPlace(this.entry);
+    if (!next) return false;
     this.places = new Map([[next.entry, next.place]]);
-    this.goTo(next.entry, `${whyThere(next.place, null)}, after a skip`);
+    this.goTo(next.entry, `${whyThere(next.place, null)}, ${when}`);
+    return true;
   }
 
   /** The places further down the list. Not the last resort after this server's CPU as an entry of its own: that is the same one again. */
@@ -2647,7 +2679,7 @@ export class TranscodeJob {
     if (this.filmStaysH264) this.codec = 'h264';
     log.debug(`Conversion ${this.id}: run from part ${from}${stopBefore !== null ? ` to ${stopBefore - 1}` : ''} (${why})`);
     f.begun = true;
-    f.done = false;
+    f.done = f.isBack = false;
     f.lookedAt = filmTiming.now();
     if (why === 'skip') f.lastSkipAt = f.lookedAt;
     // A provider may allow one connection at a time.
@@ -3524,9 +3556,14 @@ export class TranscodeJob {
     // This can be decided in the middle of a part (NO_ROOM_MS, the disk's answer). One that is more than half done is there
     // sooner than one begun again, and its player may be standing still for it. The step comes right after it then: by the
     // time that the player asks for the next one, that can be more than half done as well.
+    // (And one whose machine the film leaves has to be known to be whole.)
     const pace = this.paceOf(f);
-    if ((step.do === 'smaller' || step.do === 'move') && f.partMs > (f.limits.seconds * 1000) / pace.averageUpTo(16)! / 2) {
-      if (f.room) f.room = { ...f.room, smallerAfter: f.made + 1 };
+    const partTakesMs = (f.limits.seconds * 1000) / pace.averageUpTo(16)!;
+    const after = step.do !== 'smaller' && step.do !== 'move' ? null
+      : f.partMs > partTakesMs / 2 ? f.made + 1
+      : step.do === 'move' && this.newestMayBeShort(f, Math.min(DOUBT_MS, partTakesMs / 4)) ? f.made : null;
+    if (after !== null) {
+      if (f.room) f.room = { ...f.room, smallerAfter: after };
       return;
     }
     const over16s = `${pace.averageUpTo(16)?.toFixed(2)}x`;
@@ -3574,6 +3611,20 @@ export class TranscodeJob {
     this.waitUntilGone(f, proc);
   }
 
+  /**
+   * Before the run is ended since the film goes on elsewhere: whether its newest part can still turn out to have been cut short. Its converter can have
+   * ended in the middle of it, and the list that says so comes right after the part. Once the run is over nothing of a worker's list is taken any more.
+   * After `ms` that list is lost, and as the run goes on the part is whole.
+   */
+  private newestMayBeShort(f: FilmState, ms = DOUBT_MS): boolean {
+    return f.made >= this.startNumber && f.partMs < ms && this.newestListed(f) < f.made;
+  }
+
+  /** End the run since the film goes on elsewhere, once newestMayBeShort says no: its newest part is whole then, unless its list has said that it isn't. */
+  private endRunToMove(f: FilmState, why: string) {
+    if (!this.endRun(f, why) && f.made >= this.startNumber) f.whole.add(f.made);
+  }
+
   /** What holds the run up most of the time is the line to its worker, as that says. */
   private get slowLine(): boolean {
     return this.proc?.waitsFor === 'network';
@@ -3592,8 +3643,8 @@ export class TranscodeJob {
 
   /**
    * Whether anybody asks if a film that is too slow could go on elsewhere: only where films go by what everybody has to spare, or while its list has an
-   * entry on another computer. So a server alone does what it always did, also with two cards. And not with one header for all parts, for then the player
-   * would have to start again.
+   * entry on another computer. So without *Automatic* a server alone does what it always did, also with two cards; with it a film can go from one card to the
+   * other. And not with one header for all parts, for then the player would have to start again.
    */
   private get asksElsewhere(): boolean {
     return !this.oneHeader && (this.byRule || this.chain.some(({ workerId }) => workerId));
@@ -3609,9 +3660,9 @@ export class TranscodeJob {
   /**
    * Who takes the film from the place where it gets on too slowly: somebody that does it well enough, and so much faster than it gets on now (share.ts
    * shareLimits.move). By what everybody has to spare, or the next one of its list. Nobody that it avoids, nor another device behind the same slow line.
-   * Whether this server is below its limit isn't asked.
+   * Whether this server is below its limit isn't asked. `why`: as for whyThere.
    */
-  private fasterMachine(f: FilmState): { entry: ResolvedTarget; place: Place | null } | null {
+  private fasterMachine(f: FilmState): { entry: ResolvedTarget; place: Pick<Place, 'toSpare'>; why: string } | null {
     const now = this.paceOf(f).averageUpTo(16);
     if (now === null) return null;
     const { slowPlace } = this;
@@ -3619,27 +3670,29 @@ export class TranscodeJob {
     const film = filmFacts(this.optionsNow(), asked);
     const [request, facts] = this.factsNow(asked);
     const could = (e: ResolvedTarget) => !isAt(e.physicalKey, slowPlace) && this.canTakeOver(e);
-    if (this.byRule) return fasterByRule(takersByRule(getSettings().transcoding, request, facts).filter(could), now, film);
+    if (this.byRule) {
+      const next = fasterByRule(takersByRule(getSettings().transcoding, request, facts).filter(could), now, film);
+      return next && { ...next, why: whyThere(next.place, null) };
+    }
     const further = this.offered([...this.furtherDown()]).map((i) => this.chain[i]);
     const entry = fasterInList(further.filter((e) => could(e) && !isFull(e, facts) && !deviceAside(e) && !facts.avoided!(e.physicalKey)), now, film);
-    return entry && { entry, place: null };
+    return entry && { entry, place: { toSpare: figureAt(entry, film) }, why: whyThere(null, null) };
   }
 
   /**
    * The film goes on at this machine, for its own is too slow. Nothing has failed there, but the film avoids that place from now on. And the films that
    * stay there have more of it for themselves: what was measured before says nothing about that, so none of them follows before it has shown it anew.
    */
-  private leaveTooSlow(f: FilmState, proc: ProcLike, { entry, place }: { entry: ResolvedTarget; place: Place | null }) {
+  private leaveTooSlow(f: FilmState, proc: ProcLike, { entry, place, why }: NonNullable<ReturnType<TranscodeJob['fasterMachine']>>) {
     const { entry: from, slowPlace, slowLine } = this;
     const computer = from.workerId && workerName(from.workerId);
     f.nextWhy = 'move';
     f.elsewhere = null;
-    this.endRun(f, 'for a faster machine');
+    this.endRunToMove(f, 'for a faster machine');
     this.waitUntilGone(f, proc);
     avoid(this.opts.input, slowPlace, 'it was too slow there', { slow: true });
     for (const job of TranscodeJob.films) if (job !== this && isAt(job.entry.physicalKey, slowPlace)) job.measureAnew();
-    this.places = new Map(place ? [[entry, place]] : []);
-    this.goTo(entry, `${whyThere(place, null)}, ${slowLine ? `the line to ${computer}` : from.label} is too slow`, computer ? filmNotes.movedTooSlow(computer) : filmNotes.movedTooSlowHere);
+    this.goTo(entry, `${why}, ${slowLine ? `the line to ${computer}` : from.label} is too slow`, computer ? filmNotes.movedTooSlow(computer) : filmNotes.movedTooSlowHere, place);
     // (Its next run can be some moments away. Whoever is looked at next sees its place there.)
     this.takePlace(this.entry);
   }
@@ -3908,6 +3961,7 @@ export class TranscodeJob {
     if (!f.gone && f.nextWhy && this.awaited(f) && nextRun({ ...this.runView(f), running: true }, has, f.limits).do === 'nothing') {
       return this.beginRun(f, f.made + 1, firstFinished(has, f.made + 1, f.total), f.nextWhy);
     }
+    let asked = false;
     for (;;) {
       const view = this.runView(f);
       const wanted = wantedPart(view, has, f.limits);
@@ -3943,7 +3997,11 @@ export class TranscodeJob {
       if (f.rule.failing && (wanted !== next.from || f.rule.state(view.now) !== 'try')) return;
       // (A skip is one after a step too: others that follow count from it.)
       const why = f.rule.failing ? 'retry' : next.why === 'skip' ? 'skip' : f.nextWhy ?? next.why;
-      if (why === 'skip') this.moveAtSkip();
+      // (Once: when the film has moved, what is there now is looked at again. After a failure it is moveFilm that says who goes on.)
+      if (!asked && why !== 'retry' && (why === 'skip' || f.isBack)) {
+        asked = true;
+        if (this.moveAtSkip(why === 'skip' ? 'after a skip' : 'for another quality')) continue;
+      }
       this.beginRun(f, next.from, next.stopBefore, why);
       return;
     }
@@ -4038,6 +4096,7 @@ export class TranscodeJob {
     if (!on) return this.step();
     // Back to it: the first request for a part says where to go on. (The one for the init segment comes before that.)
     f.placeUnknown = true;
+    f.isBack = this.exited;
     // (What has passed since it was left has counted in the other quality.)
     f.quietMs = 0;
   }

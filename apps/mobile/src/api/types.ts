@@ -38,9 +38,9 @@ export const LEGACY_HEADER_PREFIX = 'X-MediaMax-';
  */
 export const CONVERTER_HEADER = 'X-Kinora-Converter';
 /**
- * `helping`: the converter is slower than the film, but a faster setting is still to come, or has only just come: a smaller size
- * isn't needed yet. `slow`: it is, and nothing makes it faster at this size. `free`: nothing the server knows speaks against
- * the next larger size.
+ * `helping`: the converter is slower than the film, but a faster setting is still to come, or has only just come, or the film is
+ * about to go on at another machine: a smaller size isn't needed yet. `slow`: it is, and nothing makes it faster at this size.
+ * `free`: nothing the server knows speaks against the next larger size.
  */
 export type ConverterWord = 'helping' | 'slow' | 'free';
 

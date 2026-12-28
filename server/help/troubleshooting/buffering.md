@@ -68,7 +68,7 @@ Admins: this is what the notes on **Admin → Overview** mean. The *Starting at*
 | *"Reading the file is slower than playback: check the disk or network share"* | The film's file comes in too slowly. A smaller picture wouldn't help, so the size stays. Check the disk, network share or cloud drive that it is on. |
 | *"4K HDR is too much for this server's processor: turn on hardware conversion"* | The processor is too slow for this film, and there is nothing left that the server could change. It takes a GPU. |
 | *"Moved from Garage PC: it was too slow for this film"* | Another computer converted this film, but it or its connection was too slow. The film goes on where it is converted faster. |
-| *"Moved from this server: it was too slow for this film"* | This server was too slow for the film, which goes on where it is converted faster, as a rule at another computer. |
+| *"Moved from this server: it was too slow for this film"* | This server was too slow for the film, which goes on at another computer that converts it faster. |
 
 What helps:
 
