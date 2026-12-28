@@ -25,8 +25,21 @@ export function conversionsHere(leaving: Leaving = {}): number {
 
 export const roomHere = (leaving?: Leaving): boolean => conversionsHere(leaving) < getSettings().transcoding.maxConcurrent;
 
+/** The starts that have a place here but no picture yet, which takes a channel seconds: the sessions that each of them ends when it has one. */
+const starting = new Set<Set<string>>();
+
+/** A start has a place here from now on, and ends these sessions later. To be called back when it has done so, or has failed. */
+export function takesOver(sessions: Set<string>): () => void {
+  starting.add(sessions);
+  return () => void starting.delete(sessions);
+}
+
 /**
  * Whether something that counts here ends with a start. Then the start isn't refused, also when there is no room below the limit: the server can
- * stand above it, and this one adds nothing.
+ * stand above it, and this one adds nothing. Each place is given away once: what these sessions free is no longer there for this start as far
+ * as others, which end them too, have it already.
  */
-export const freesPlace = (leaving: Leaving): boolean => conversionsHere(leaving) < conversionsHere();
+export function freesPlace(leaving: Leaving): boolean {
+  const given = [...starting].filter((ids) => [...ids].some((id) => leaving.sessions?.has(id))).length;
+  return conversionsHere(leaving) + given < conversionsHere();
+}

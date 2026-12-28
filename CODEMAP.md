@@ -416,7 +416,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   films, for the dashboard.
 - A film that is already playing is never refused (`wasPlaying`: converted for this device now, or within the last 60 s): the server goes above its
   limit then. Nobody who has a place here is to lose it by that: a start that frees one isn't refused either (`conversionLimit.ts freesPlace`: the
-  next episode, another channel), `wasPlaying` knows a re-encoded channel like a film (for another quality of it), and Play To remembers for each
+  next episode, another channel). Each place is given away once: a start that waits for its picture before its session replaces the old one (Live TV)
+  says so with `takesOver`. `wasPlaying` knows a re-encoded channel like a film (for another quality of it), and Play To remembers for each
   title of its session that the device has had a conversion of it (`QueueEntry.converted`: only the first one can be refused). Test for all:
   `conversion-limit.test.ts`, `instant-play.test.ts`, `livetv-followups.test.ts`, `renderers.test.ts`.
 - Watch out: `DeviceProfile.maxWidth` / `maxHeight` are DECODE limits: `decide()` refuses direct play AND remux past

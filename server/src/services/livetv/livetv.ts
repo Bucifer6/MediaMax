@@ -19,7 +19,7 @@ import { events, bus } from '../events.js';
 import { logActivity } from '../activity.js';
 import { homeHooks } from '../items.js';
 import { TranscodeJob, type InputFailure } from '../transcoder.js';
-import { countEncoders, freesPlace, roomHere } from '../conversionLimit.js';
+import { countEncoders, freesPlace, roomHere, takesOver } from '../conversionLimit.js';
 import { assertCanStartSession, encoderLoad, getSession, leavingWith, reclaimWarmTranscodes, registerSession, replacedSessionIds, wasPlaying, type PlaySession } from '../playback.js';
 import { liveDetails, type ClientHints } from '../sessionDetails.js';
 import { isLocalAddress } from '../dlna.js';
@@ -1640,6 +1640,9 @@ async function playChannelOn(
     shared = created;
   }
   const sh = shared;
+  // The first one on a re-encode takes a place. What the device had before stays until the picture is there, and no
+  // other start gets its place meanwhile.
+  const settled = !sh.job.opts.videoCopy && sh.refs <= 0 ? takesOver(own) : null;
   // Counted before waiting, so a channel still starting is never taken for a warm one and stopped.
   sh.refs++;
   const release = () => {
@@ -1669,6 +1672,8 @@ async function playChannelOn(
     // Startup failed or the session was refused: give the reference back (the job and upstream must not leak).
     release();
     throw e;
+  } finally {
+    settled?.();
   }
   liveJobBySession.set(s.id, sh.job);
   // A re-encode says its bitrate, so the phone and TV apps can ask for a lower one after repeated stalls. Not catch-up:

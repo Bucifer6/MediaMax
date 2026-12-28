@@ -396,6 +396,102 @@ test('another quality of a channel that somebody else goes on watching, above th
   assert.equal(encoderLoad(), 4);
 });
 
+// (A channel's session is there when it has a picture. Until then the device still has what it had before.)
+const TILE = { multiview: true };
+for (const [what, o] of [['channels', {}], ['multiview tiles', TILE]] as const) {
+  for (const [where, limit, others] of [['on a full server', 3, true], ['above the limit', 1, true], ['where the device has the only place', 1, false]] as const) {
+    test(`several ${what} asked for at once ${where}: one takes the place of what the device has here`, async (t) => {
+      server(t, limit);
+      fakeConverter();
+      const d = device();
+      await d.watches(channel());
+      if (others) twoMore(t);
+      const before = encoderLoad();
+      const got = await Promise.all([channel(), channel(), channel(), channel()].map((id) => d.watches(id, o)));
+      assert.deepEqual(got.map(Boolean), [true, false, false, false]);
+      assert.equal(encoderLoad(), before);
+    });
+  }
+}
+
+test('from two tiles to a channel, above the limit: each of the two places goes to one start', async (t) => {
+  server(t, 2);
+  fakeConverter();
+  const d = device();
+  for (const id of [channel(), channel()]) await d.watches(id, TILE);
+  twoMore(t);
+  assert.equal(encoderLoad(), 4);
+  const got = await Promise.all([channel(), channel(), channel()].map((id) => d.watches(id)));
+  assert.deepEqual(got.map(Boolean), [true, true, false]);
+  assert.equal(encoderLoad(), 3, 'the last one took the place of the one before');
+});
+
+test('a channel that was kept warm takes the place too', async (t) => {
+  server(t, 1);
+  fakeConverter();
+  const [d, warm] = [device(), channel()];
+  for (const id of [warm, channel()]) await d.watches(id);
+  assert.equal(encoderLoad(), 1, 'nobody watches the first one any more');
+  const got = await Promise.all([warm, channel()].map((id) => d.watches(id, TILE)));
+  assert.deepEqual(got.map(Boolean), [true, false]);
+  assert.equal(encoderLoad(), 1);
+});
+
+for (const [what, first] of [
+  ['the channel that somebody else watches', (d: Player, id: string) => d.watches(id)],
+  ['a channel that is only copied', (d: Player) => d.watches(channel(), { reencode: undefined, forceHls: true })],
+] as const) {
+  test(`${what} needs no place, above the limit: what is asked for next takes the one of what the device has here`, async (t) => {
+    server(t, 2);
+    fakeConverter();
+    const [d, id] = [device(), channel()];
+    await d.watches(channel());
+    await device().watches(id);
+    twoMore(t);
+    assert.equal(encoderLoad(), 4);
+    const got = await Promise.all([first(d, id), d.watches(channel())]);
+    assert.deepEqual(got.map(Boolean), [true, true]);
+    assert.ok(encoderLoad() <= 4, 'no more than before');
+  });
+}
+
+test('two devices ask for another channel at the same moment, above the limit: each takes its own place', async (t) => {
+  server(t, 2);
+  fakeConverter();
+  const both = [device(), device()];
+  for (const d of both) await d.watches(channel());
+  twoMore(t);
+  const got = await Promise.all(both.map((d) => d.watches(channel())));
+  assert.deepEqual(got.map(Boolean), [true, true]);
+  assert.equal(encoderLoad(), 4);
+});
+
+test('a film asked for while a channel is still starting, above the limit: it gets the place once the channel has it', async (t) => {
+  server(t, 1);
+  fakeConverter(() => ({ FAKE_PART_MS: 500 }));
+  const d = device();
+  await d.watches(channel());
+  twoMore(t);
+  const starting = d.watches(channel());
+  await until('it is at work', () => encoderLoad() === 4);
+  assert.equal(await d.asks(title()), null);
+  assert.ok(await starting);
+  assert.ok(await d.asks(title()));
+  assert.equal(encoderLoad(), 3);
+});
+
+test('a channel that doesn\'t start gives the place back', async (t) => {
+  server(t, 1);
+  fakeConverter((run) => (run === 2 ? { FAKE_FAIL_AT: 0 } : {}));
+  const d = device();
+  const { sessionId } = (await d.watches(channel()))!;
+  twoMore(t);
+  await assert.rejects(playChannel(d.ctx, channel(), { reencode: 'always' }, '127.0.0.1'), { code: 'stream_failed' });
+  assert.ok(getSession(sessionId), 'the old one is still there');
+  assert.ok(await d.watches(channel()));
+  assert.equal(encoderLoad(), 3);
+});
+
 test('a channel counts as playing like a film, while it is re-encoded for this device', async (t) => {
   server(t, 100);
   fakeConverter();
