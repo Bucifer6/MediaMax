@@ -1,0 +1,152 @@
+/**
+ * What is known of each computer that helps this server, answered at once and without asking it: whether somebody has chosen when it is to
+ * help (stored), whether it takes films now, and whether it gets one only when nobody else does it comfortably.
+ *
+ * registry.ts, which knows the workers and their lines, needs this file as well. So nothing of it is called while the modules load.
+ */
+import type { UseIt } from '@mediamax/shared';
+import { logger } from '../../util/log.js';
+import { mbpsOf } from '../gpuSelect.js';
+import { getKv, setKv } from '../settings.js';
+import { listWorkers, onWorkerChange, workerGuest, workerOnline, workerPaired } from './registry.js';
+
+const log = logger('workers');
+
+/* ----------------------------- what is chosen ---------------------------- */
+
+const KV = 'workerComputers';
+/** By worker id. (A later version can have stored more there, and it stays.) */
+interface Stored { format: 1; choices: Record<string, { use: UseIt }> }
+const stored = (): Partial<Stored> => getKv<Partial<Stored> | null>(KV, null) ?? {};
+
+const USES: readonly unknown[] = ['auto', 'busy', 'never'] satisfies UseIt[];
+export const isUse = (v: unknown): v is UseIt => USES.includes(v);
+
+/** When a computer is to help, as somebody has chosen it. null: not chosen yet. */
+export function useOf(id: string): UseIt | null {
+  const use = stored().choices?.[id]?.use;
+  return isUse(use) ? use : null;
+}
+
+/** false: no such computer. */
+export function setUse(id: string, use: UseIt): boolean {
+  if (!workerPaired(id)) return false;
+  const now = stored();
+  setKv(KV, { format: 1, ...now, choices: { ...now.choices, [id]: { ...now.choices?.[id], use } } });
+  lookForChanges();
+  return true;
+}
+
+/* --------------------------------- losses -------------------------------- */
+
+/**
+ * A computer that was lost so many times `withinMs` gets films only when nobody else does them comfortably, until `untilMs` have gone by
+ * without another loss.
+ */
+export const lossLimits = { times: 3, withinMs: 3_600_000, untilMs: 3_600_000 };
+
+/** By worker id: when its last losses were (performance.now), and what ends it when they were too many. Only in memory: a restart of the server is no loss. */
+const losses = new Map<string, { at: number[]; often?: NodeJS.Timeout }>();
+
+/** A computer's line has broken, and it hadn't said goodbye. (registry.ts, which says so here, tells of the change right after.) */
+export function noteLoss(id: string): void {
+  const { times, withinMs, untilMs } = lossLimits;
+  const before = losses.get(id);
+  const at = [...(before?.at ?? []), performance.now()].slice(-times);
+  let often: NodeJS.Timeout | undefined;
+  if (before?.often || (at.length === times && at[times - 1] - at[0] <= withinMs)) {
+    clearTimeout(before?.often);
+    often = setTimeout(() => {
+      losses.delete(id);
+      lookForChanges();
+    }, untilMs).unref();
+  }
+  losses.set(id, { at, often });
+}
+
+/** A computer was removed: what was chosen for it goes, and so do its losses. (registry.ts tells of the change.) */
+export function forgetHelper(id: string): void {
+  clearTimeout(losses.get(id)?.often);
+  losses.delete(id);
+  const now = stored();
+  if (!now.choices?.[id]) return;
+  const { [id]: _removed, ...choices } = now.choices;
+  setKv(KV, { ...now, choices });
+}
+
+/* ------------------------------ how it is now ----------------------------- */
+
+export interface HelperNow {
+  use: UseIt | null;
+  reachable: boolean;
+  /** It is there, and nothing at that computer speaks against a new film. (Whether it is to help at all is `use`.) */
+  takesNew: boolean;
+  /** Why it gets a film only when nobody else does it comfortably: the first of these that holds. null: it needn't wait for that. */
+  onlyWhenBusy: 'lostOften' | 'fullScreen' | 'chosen' | null;
+  /** The share of its processor that other programs leave for films. 1 also when that isn't known. */
+  free: number;
+  /** In bytes; null: not known. */
+  freeMemory: number | null;
+}
+
+/** (An older worker says nothing about its computer: it takes films.) */
+export function helperNow(id: string): HelperNow {
+  const use = useOf(id);
+  const reachable = workerOnline(id);
+  const guest = workerGuest(id);
+  return {
+    use, reachable,
+    takesNew: reachable && !(guest?.paused || guest?.battery || (guest?.inUse && guest.onlyWhenUnused)),
+    onlyWhenBusy: losses.get(id)?.often ? 'lostOften' : guest?.fullScreen ? 'fullScreen' : use === 'busy' ? 'chosen' : null,
+    free: guest?.free ?? 1, freeMemory: guest?.freeMemory ?? null,
+  };
+}
+
+/** The computers that may help in Basic mode: somebody has chosen that, and they can be reached or still have a film. */
+export function helpers(): string[] {
+  return Object.keys(stored().choices ?? {}).filter((id) => {
+    const use = useOf(id);
+    // (Every film needs something of its line.)
+    return (use === 'auto' || use === 'busy') && (workerOnline(id) || mbpsOf(id) > 0);
+  });
+}
+
+/* --------------------------------- changes -------------------------------- */
+
+const listeners = new Set<() => void>();
+/** What they have been told of. null: nobody has asked to hear anything yet. */
+let told: string | null = null;
+
+/** What is known of the computers, but for what changes all the time. (Of one that was only paired there is nothing to say yet.) */
+const known = () => JSON.stringify(listWorkers().flatMap(({ id }) => {
+  const { free: _free, freeMemory: _freeMemory, ...now } = helperNow(id);
+  return now.use || now.reachable || now.onlyWhenBusy ? [{ id, ...now }] : [];
+}));
+
+/**
+ * Hear when something in `helperNow` has changed for any computer, but not of its free share and memory, nor that the last film of one that is
+ * away has ended (helpers). Call what this answers to hear no more.
+ */
+export function onHelperChange(fn: () => void): () => void {
+  if (told === null) {
+    told = known();
+    onWorkerChange(lookForChanges);
+  }
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+}
+
+/** What goes wrong when one of them hears it is its own affair: the others hear it as well. */
+function lookForChanges(): void {
+  if (told === null) return;
+  const now = known();
+  if (now === told) return;
+  told = now;
+  for (const hear of listeners) {
+    try {
+      hear();
+    } catch (e) {
+      log.warn(`Something about a computer that helps has changed, and what goes by that could not follow: ${(e as Error).message}`);
+    }
+  }
+}

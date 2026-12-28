@@ -24,6 +24,8 @@ const { lbFetch } = await import('../src/services/listenbrainz.ts');
 const { escapeFilterPath } = await import('../src/services/transcoder.ts');
 const { caddyfile, DEFAULT_NETWORK } = await import('../src/services/network.ts');
 const { deviceInputArgs } = await import('../src/routes/renderers.ts');
+const { createWorker, deleteWorker } = await import('../src/services/workers/registry.ts');
+const { useOf } = await import('../src/services/workers/helpers.ts');
 const { setWsRecheckMs } = await import('../src/routes/ws.ts');
 const { db } = await import('../src/db.ts');
 
@@ -106,6 +108,16 @@ test('remote worker endpoints refuse unknown keys and job tokens', async () => {
   assert.equal((await call('POST', '/api/v1/workers/report', { 'x-worker-key': 'vw_wrong' })).statusCode, 401);
   // Without the WebSocket upgrade the socket route is not served at all.
   assert.notEqual((await call('GET', '/api/v1/workers/connect?key=vw_wrong')).statusCode, 200);
+});
+
+test('whether a computer is to help convert is chosen by an admin alone', async () => {
+  const { worker: { id } } = createWorker('Sec PC');
+  const choose = async (headers = {}) => {
+    const { statusCode } = await app.inject({ method: 'PATCH', url: `/api/v1/admin/workers/${id}`, headers, payload: { use: 'auto' } });
+    return [statusCode, useOf(id)];
+  };
+  assert.deepEqual([await choose(), await choose(bearer(viewerTok)), await choose(bearer(adminTok))], [[401, null], [403, null], [200, 'auto']]);
+  deleteWorker(id);
 });
 
 test('route table: admin areas refuse a signed-in non-admin', async () => {

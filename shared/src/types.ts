@@ -2085,6 +2085,9 @@ export interface CardAsideInfo {
   processor: boolean;
 }
 
+/** When another computer is to help convert: whenever it does that best, only when nobody else does it comfortably, or not at all. */
+export type UseIt = 'auto' | 'busy' | 'never';
+
 /**
  * A remote transcoding worker: another computer running `vibe worker`, whose GPUs transcode for this server. It connects
  * to the server, reads media over HTTP and uploads the stream back (Admin → Transcoding → Remote workers).
@@ -2113,6 +2116,13 @@ export interface TranscodeWorkerInfo {
   paused?: boolean;
   /** Since when it hasn't been there, and what its computer or the worker was about to do, if it has said so. Missing: it is there, or that isn't known. */
   gone?: { why: 'sleep' | 'shutdown' | 'update' | 'stop' | null; at: string };
+  /** What an administrator has chosen; null: nothing yet. (Older servers don't say.) */
+  use?: UseIt | null;
+  /**
+   * Why it gets films only when nobody else does them comfortably, whatever is chosen: it was lost several times within an hour, or a
+   * full-screen program is running there. null: it doesn't come last, or only because that is chosen. (Older servers don't say.)
+   */
+  last?: 'lostOften' | 'fullScreen' | null;
 }
 
 /** Answer to creating a worker: the pairing key is shown once. */

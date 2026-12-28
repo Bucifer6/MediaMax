@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { CreatedTranscodeWorker, HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
+import type { CreatedTranscodeWorker, HwDetectReport, TranscodeWorkerInfo, UseIt } from '@mediamax/shared';
 import { requireAdmin, requireAdminDevice } from '../http.js';
 import { HttpError, badRequest, notFound, unauthorized } from '../util/errors.js';
 import { sendFileRange } from './playback.js';
@@ -11,6 +11,7 @@ import { cardsAsideInfo } from '../services/cardsAside.js';
 import { methodFor } from '../services/gpuSelect.js';
 import { getSettings } from '../services/settings.js';
 import { anotherCardFor, workerEncoderWorks } from '../services/transcoder.js';
+import { isUse, setUse } from '../services/workers/helpers.js';
 import {
   attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, pauseWorker, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerOnline, workerPaired, workerReport, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
@@ -259,18 +260,23 @@ export default async function workerRoutes(app: FastifyInstance) {
     return { ...created, worker: withCards(created.worker) };
   });
 
-  /** Rename a worker, pause it or let it go on: what isn't given stays as it is, and so does all of it when it can't be paused. */
-  app.patch<{ Params: { id: string }; Body: { name?: string; paused?: boolean } }>('/admin/workers/:id', async (req): Promise<TranscodeWorkerInfo> => {
+  /**
+   * Rename a worker, choose whether it is to help, pause it or let it go on: what isn't given stays as it is, and so does all of it when
+   * it can't be paused.
+   */
+  app.patch<{ Params: { id: string }; Body: { name?: string; use?: UseIt; paused?: boolean } }>('/admin/workers/:id', async (req): Promise<TranscodeWorkerInfo> => {
     requireAdmin(req);
     const { id } = req.params;
-    const { name, paused } = req.body ?? {};
+    const { name, use, paused } = req.body ?? {};
     if (!workerPaired(id)) throw notFound('No such worker');
+    if (use !== undefined && !isUse(use)) throw badRequest('use: auto, busy or never expected');
     if (paused !== undefined) {
       if (typeof paused !== 'boolean') throw badRequest('paused: true or false expected');
       if (!workerOnline(id)) throw new HttpError(409, 'The worker is offline', 'worker_offline');
       if (!pauseWorker(id, paused)) throw new HttpError(409, 'This worker is too old to be paused: update Vibe on that computer', 'worker_too_old');
     }
     if (typeof name === 'string') renameWorker(id, name);
+    if (use !== undefined) setUse(id, use);
     return withCards(listWorkers().find((w) => w.id === id)!);
   });
 

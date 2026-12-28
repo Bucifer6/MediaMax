@@ -11,6 +11,7 @@
  * its return attach() says of each run whether it goes on. Everything else ends with the line, like all runs of an older worker.
  *
  * What a worker says about its computer (workerGuest) is known while it is there; whether it is paused, and why it is gone, is stored.
+ * What follows from that for its films, whether it is to help at all and how often it was lost: helpers.ts.
  *
  * A card of a worker that is set aside (cardsAside.ts) is tested there, when the server says so: requestCardTest.
  */
@@ -26,6 +27,7 @@ import { getKv, setKv } from '../settings.js';
 import { noRoom } from '../../util/freeSpace.js';
 import { newId } from '../../util/ids.js';
 import { logger } from '../../util/log.js';
+import { forgetHelper, helperNow, noteLoss } from './helpers.js';
 import { rewriteArgsForWorker, type GuestState, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
 
 const log = logger('workers');
@@ -77,12 +79,14 @@ const update = (id: string, patch: Partial<WorkerRecord>) => save(records().map(
 function info(r: WorkerRecord): TranscodeWorkerInfo {
   const c = connections.get(r.id);
   const h = c?.hello ?? r.hello;
+  const { use, onlyWhenBusy } = helperNow(r.id);
   return {
     id: r.id, name: r.name, online: workerOnline(r.id), createdAt: r.createdAt, lastSeenAt: c ? new Date().toISOString() : r.lastSeenAt,
     host: h?.host || null, platform: h?.platform || null, arch: h?.arch || null, version: h?.version || null, ffmpegVersion: h?.ffmpegVersion ?? null,
     serverUrl: h?.serverUrl ?? null, report: r.report, detecting: !!c?.detecting,
     activeJobs: [...remoteJobs.values()].filter((j) => j.workerId === r.id && !j.exited).length,
     ...(h?.guest ? { paused: h.guest.paused } : {}), ...(r.gone ? { gone: r.gone } : {}),
+    use, last: onlyWhenBusy === 'chosen' ? null : onlyWhenBusy,
   };
 }
 
@@ -154,6 +158,7 @@ export function deleteWorker(id: string): boolean {
   if (!worker) return false;
   save(before.filter((r) => r !== worker));
   forgetCards(`worker:${id}:`);
+  forgetHelper(id);
   const c = connections.get(id);
   connections.delete(id);
   endCardQuestions(id);
@@ -169,9 +174,10 @@ export function deleteWorker(id: string): boolean {
       run.release('its computer was removed');
     }
   }
+  speedMemory.clear(`worker:${id}:`);
   c?.close(true);
   if (c) log.info(`Worker ${worker.name} disconnected: it was removed`);
-  if (c && !c.leaving) tellWatchers();
+  tellWatchers();
   return true;
 }
 
@@ -188,7 +194,7 @@ export function workerForKey(key: string | null | undefined): WorkerRecord | nul
 /* ----------------------------- connections ---------------------------- */
 
 const watchers = new Set<() => void>();
-/** Hear when a worker has come or gone, or something about its computer is new (workerGuest). Call what this answers to hear no more. */
+/** Hear when a worker has come, gone or been removed, or something about its computer is new (workerGuest). Call what this answers to hear no more. */
 export function onWorkerChange(fn: () => void): () => void {
   watchers.add(fn);
   return () => void watchers.delete(fn);
@@ -289,7 +295,9 @@ export function attach(id: string, said: Hello, send: Connection['send'], close:
   const hello = helloOf(said);
   // (Asked before this hello takes the place of its last one. An older worker doesn't say.)
   const started = !!hello.startId && hello.startId !== records().find((r) => r.id === id)?.hello?.startId;
-  connections.get(id)?.close();
+  const old = connections.get(id);
+  if (old && !old.leaving) noteLoss(id);
+  old?.close();
   endCardQuestions(id);
   connections.set(id, { send, close, hello, detecting: !!hello.detecting, keepsRuns: !!named, leaving: false });
   update(id, { hello, lastSeenAt: new Date().toISOString(), gone: undefined });
@@ -319,7 +327,10 @@ export function detach(id: string, send: Connection['send']): void {
   connections.delete(id);
   update(id, { lastSeenAt: new Date().toISOString() });
   // (After a goodbye they know.)
-  if (!c.leaving) lineGone(id);
+  if (!c.leaving) {
+    noteLoss(id);
+    lineGone(id);
+  }
   log.info(`Worker ${workerName(id)} disconnected`);
 }
 
