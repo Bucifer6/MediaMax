@@ -463,7 +463,7 @@ test('everything made that it can make, or a run that is over: nothing to hold',
   assert.deepEqual([f.runs[0].sent.includes('p'), room(done.id)], [false, []]);
 });
 
-test('a film on a card isn\'t held for one on the processor of the same computer', async () => {
+test('a film on a card isn\'t held for one on the processor or on another card of the same computer', async () => {
   const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 100 } : { FAKE_FIRST_MS: 60_000 }));
   conversionTest.pause = 'keys';
   const other = film(who(600, 60));
@@ -474,6 +474,12 @@ test('a film on a card isn\'t held for one on the processor of the same computer
   onProcessor.start(0);
   await sleep(0);
   assert.deepEqual([f.runs[0].sent, roomTried(onProcessor.id, filmTiming.now())], [[], true], 'it asks, and nobody there can give it any');
+  // (The same kind of card, so only the card itself tells them apart.)
+  const onOtherCard = film(who(0));
+  Object.assign(onOtherCard, { chain: [{ ...CARD, entryId: 'card-2', physicalKey: 'local:card-2' }], hw: CARD.hw });
+  onOtherCard.start(0);
+  await sleep(0);
+  assert.deepEqual([f.runs[0].sent, roomTried(onOtherCard.id, filmTiming.now())], [[], true], 'nor for one on another card');
   // It could give way: to one on its own card.
   const onSameCard = film(who(0));
   onCard(onSameCard);
@@ -482,7 +488,7 @@ test('a film on a card isn\'t held for one on the processor of the same computer
   assert.deepEqual(f.runs[0].sent, ['p']);
   onSameCard.stop();
   await sleep(0);
-  assert.deepEqual([f.runs[0].sent, roomTried(onProcessor.id, filmTiming.now())], [['p', 'u'], true], 'the other one still asks');
+  assert.deepEqual([f.runs[0].sent, ...[onProcessor, onOtherCard].map((o) => roomTried(o.id, filmTiming.now()))], [['p', 'u'], true, true], 'the other two still ask');
 });
 
 test('workers: only films on the same device make room for each other; one that can\'t be paused doesn\'t', async () => {
