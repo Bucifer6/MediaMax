@@ -14,6 +14,7 @@ const { buildApp } = await import('../src/app.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { db } = await import('../src/db.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
+const { mbpsOf } = await import('../src/services/gpuSelect.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
 const { getKv, setKv } = await import('../src/services/settings.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
@@ -105,11 +106,21 @@ test('a choice for a computer that isn\'t there, and one that this version doesn
   assert.deepEqual(getKv(KV, null), before);
   assert.deepEqual(helperNow('nobody'), { use: null, reachable: false, takesNew: false, onlyWhenBusy: null, free: 1, freeMemory: null });
 
-  for (const stored of [null, 'auto', 7, {}, { choices: null }, { choices: { [w.id]: null } }, { choices: { [w.id]: 'auto' } }, { choices: { [w.id]: { use: 'at night' } } }, { choices: { [w.id]: { use: ['auto'] } } }]) {
+  const chosen = { format: 1, choices: { [w.id]: { use: 'auto' } } };
+  const odd = [
+    null, 'auto', 7, true, ['auto'], {}, { format: 'x' }, { choices: null }, { choices: 'auto' }, { choices: [{ use: 'auto' }] },
+    ...[null, '', 0, false, 'auto', ['auto'], {}, { use: 'at night' }, { use: ['auto'] }].map((choice) => ({ choices: { [w.id]: choice } })),
+  ];
+  for (const stored of odd) {
     setKv(KV, stored);
     assert.deepEqual([useOf(w.id), helpers()], [null, []], JSON.stringify(stored));
     assert.equal(setUse(w.id, 'auto'), true);
-    assert.deepEqual([useOf(w.id), helpers()], ['auto', [w.id]], `chosen after ${JSON.stringify(stored)}`);
+    assert.deepEqual([useOf(w.id), helpers(), getKv(KV, null)], ['auto', [w.id], chosen], `chosen after ${JSON.stringify(stored)}`);
+    // When the computer is removed instead, nothing of it is left there.
+    const { worker: { id } } = reg.createWorker('Sold');
+    setKv(KV, JSON.parse(JSON.stringify(stored).replaceAll(w.id, id)));
+    reg.deleteWorker(id);
+    assert.doesNotMatch(JSON.stringify(getKv(KV, null)), new RegExp(id), `removed after ${JSON.stringify(stored)}`);
   }
   // What a later version keeps there stays.
   setKv(KV, { format: 1, choices: { [w.id]: { use: 'auto', since: 5 }, else: { use: 'busy' } }, more: ['x'] });
@@ -233,26 +244,28 @@ test('why a computer comes last: lost often, before a full-screen program, befor
   assert.equal(helperNow(w.id).onlyWhenBusy, 'lostOften');
 });
 
-test('which computers may help in Basic mode: one that isn\'t there and has no film isn\'t among them, one that isn\'t there but has a film is', async () => {
+test('which computers may help in Basic mode: those that are there and that somebody has chosen for it. One that is away isn\'t among them, also while it still has a film', async (t) => {
   const w = await workerJob('Bedroom', {}, { runs: [] });
   const { id } = w.worker;
+  /** What the others hear: who may help from then on. */
+  const heard: string[][] = [];
+  t.after(onHelperChange(() => void heard.push(helpers())));
   assert.deepEqual(helpers(), [], 'nobody has chosen that');
   setUse(id, 'busy');
   assert.deepEqual(helpers(), [id]);
   w.leaves();
   assert.deepEqual(helpers(), []);
   w.returns([]);
-  assert.deepEqual(helpers(), [id]);
+  assert.deepEqual([helpers(), heard.splice(0)], [[id], [[id], [], [id]]]);
 
   w.job.start(0);
   w.leaves();
-  assert.deepEqual([reg.workerOnline(id), helpers()], [false, [id]]);
+  assert.deepEqual([mbpsOf(id) > 0, helpers(), heard.splice(0)], [true, [], [[]]]);
   setUse(id, 'never');
-  assert.deepEqual(helpers(), []);
   setUse(id, 'auto');
-  assert.deepEqual(helpers(), [id]);
+  assert.deepEqual([helpers(), heard.splice(0)], [[], [[], []]]);
   w.job.stop();
-  assert.deepEqual(helpers(), []);
+  assert.deepEqual([mbpsOf(id), helpers(), heard], [0, [], []], 'the end of its film changes nothing');
 });
 
 test('others hear once of each change, but not of free memory, nor of what other programs leave of the processor', (t) => {

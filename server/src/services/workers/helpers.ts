@@ -6,9 +6,8 @@
  */
 import type { UseIt } from '@mediamax/shared';
 import { logger } from '../../util/log.js';
-import { mbpsOf } from '../gpuSelect.js';
 import { getKv, setKv } from '../settings.js';
-import { listWorkers, onWorkerChange, workerGuest, workerOnline, workerPaired } from './registry.js';
+import { onWorkerChange, workerGuest, workerIds, workerOnline, workerPaired } from './registry.js';
 
 const log = logger('workers');
 
@@ -16,15 +15,20 @@ const log = logger('workers');
 
 const KV = 'workerComputers';
 /** By worker id. (A later version can have stored more there, and it stays.) */
-interface Stored { format: 1; choices: Record<string, { use: UseIt }> }
-const stored = (): Partial<Stored> => getKv<Partial<Stored> | null>(KV, null) ?? {};
+interface Stored { format: 1; choices: Record<string, { use?: unknown }> }
+const objectOr = (v: unknown): object => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+/** Always in this shape: what a damaged row has instead isn't carried on. */
+const stored = (): Stored => {
+  const row: { choices?: unknown } = objectOr(getKv<unknown>(KV, null));
+  return { ...row, format: 1, choices: Object.fromEntries(Object.entries(objectOr(row.choices)).map(([id, choice]) => [id, objectOr(choice)])) };
+};
 
 const USES: readonly unknown[] = ['auto', 'busy', 'never'] satisfies UseIt[];
 export const isUse = (v: unknown): v is UseIt => USES.includes(v);
 
 /** When a computer is to help, as somebody has chosen it. null: not chosen yet. */
 export function useOf(id: string): UseIt | null {
-  const use = stored().choices?.[id]?.use;
+  const use = stored().choices[id]?.use;
   return isUse(use) ? use : null;
 }
 
@@ -32,7 +36,7 @@ export function useOf(id: string): UseIt | null {
 export function setUse(id: string, use: UseIt): boolean {
   if (!workerPaired(id)) return false;
   const now = stored();
-  setKv(KV, { format: 1, ...now, choices: { ...now.choices, [id]: { ...now.choices?.[id], use } } });
+  setKv(KV, { ...now, choices: { ...now.choices, [id]: { ...now.choices[id], use } } });
   lookForChanges();
   return true;
 }
@@ -69,7 +73,7 @@ export function forgetHelper(id: string): void {
   clearTimeout(losses.get(id)?.often);
   losses.delete(id);
   const now = stored();
-  if (!now.choices?.[id]) return;
+  if (!Object.hasOwn(now.choices, id)) return;
   const { [id]: _removed, ...choices } = now.choices;
   setKv(KV, { ...now, choices });
 }
@@ -103,13 +107,13 @@ export function helperNow(id: string): HelperNow {
 }
 
 /** The computers for which somebody has chosen that they are to help, whether they are there or not. */
-export const chosenToHelp = (): string[] => Object.keys(stored().choices ?? {}).filter((id) => {
+export const chosenToHelp = (): string[] => Object.keys(stored().choices).filter((id) => {
   const use = useOf(id);
   return use === 'auto' || use === 'busy';
 });
 
-/** The computers that may help in Basic mode: somebody has chosen that, and they can be reached or still have a film. (Every film needs something of its line.) */
-export const helpers = (): string[] => chosenToHelp().filter((id) => workerOnline(id) || mbpsOf(id) > 0);
+/** The computers that may help in Basic mode: somebody has chosen that, and they can be reached. (One that is away isn't among them, also while it still has films.) */
+export const helpers = (): string[] => chosenToHelp().filter(workerOnline);
 
 /* --------------------------------- changes -------------------------------- */
 
@@ -118,14 +122,14 @@ const listeners = new Set<() => void>();
 let told: string | null = null;
 
 /** What is known of the computers, but for what changes all the time. (Of one that was only paired there is nothing to say yet.) */
-const known = () => JSON.stringify(listWorkers().flatMap(({ id }) => {
+const known = () => JSON.stringify(workerIds().flatMap((id) => {
   const { free: _free, freeMemory: _freeMemory, ...now } = helperNow(id);
   return now.use || now.reachable || now.onlyWhenBusy ? [{ id, ...now }] : [];
 }));
 
 /**
- * Hear when something in `helperNow` has changed for any computer, but not of its free share and memory, nor that the last film of one that is
- * away has ended (helpers). Call what this answers to hear no more.
+ * Hear when something in `helperNow` has changed for any computer, but not of its free share and memory. So `helpers` and `chosenToHelp` answer
+ * the same until then. Call what this answers to hear no more.
  */
 export function onHelperChange(fn: () => void): () => void {
   if (told === null) {

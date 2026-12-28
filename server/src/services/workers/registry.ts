@@ -91,6 +91,7 @@ function info(r: WorkerRecord): TranscodeWorkerInfo {
 }
 
 export const listWorkers = (): TranscodeWorkerInfo[] => records().map(info);
+export const workerIds = (): string[] => records().map((r) => r.id);
 /** A worker's report, normalised (reports stored by 0.9.0/0.9.1 were saved as sent). */
 export const workerReport = (id: string): HwDetectReport | null => normaliseReport(records().find((r) => r.id === id)?.report ?? null);
 /** The FFmpeg that a worker has, in the words in which ffmpegVersionString says it here (its report has the number alone). null: unknown. */

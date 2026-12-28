@@ -577,6 +577,18 @@ test('Basic: films go by the rule only while a computer is there that somebody h
   assert.deepEqual(now(), [true, ['server nvenc', 'A nvenc', 'A none', 'last resort']], 'only when nobody else does it comfortably');
 });
 
+test('Basic: while its only helper is away this server chooses as without it, also when that still has a film', (t) => {
+  thisServer(t, [card({ fullHd: 4 }), processor({ fullHd: 2.5 })], BASIC);
+  const a = helper(t, 'A', GOOD, { use: 'auto' });
+  takesPlace(t, a.entries()[0]);
+  const [own] = chainFor(FULL_HD).chain.filter((e) => e.entryId === 'basic');
+  for (let n = 0; n < 2; n++) takesPlace(t, own);
+  const now = () => [usesRule(transcoding()), named(chainFor(FULL_HD).chain, { [a.id]: 'A' })];
+  assert.deepEqual(now(), [true, ['A nvenc', 'A none', 'last resort', 'server nvenc']], 'the rule would give the third film to this server\'s processor');
+  a.leaves();
+  assert.deepEqual([now(), mbpsOf(a.id) > 0], [[false, ['server nvenc', 'last resort']], true]);
+});
+
 test('Basic: a helper that is paused, in use or on battery gets nothing new', (t) => {
   thisServer(t, SMALL, BASIC);
   const a = helper(t, 'A', GOOD, { use: 'auto' });
