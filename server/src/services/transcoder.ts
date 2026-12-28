@@ -3450,7 +3450,7 @@ export class TranscodeJob {
     // As pace() is about to decide: it would go on now, but for the others.
     const farAhead = pause.reasons.has('ahead') && lead >= f.limits.resumeBelow && !this.awaited(f);
     return {
-      id: this.id, film: who, machine: workerId ?? 'local', viewer: who.viewer,
+      id: this.id, film: who, machine: this.device, viewer: who.viewer,
       leadMs: lead * f.limits.seconds * 1000, handMs: who.handCounts ? inHandMs : null, sinceStartMs: now - who.hand.startedAt,
       short: runningShort(open.length > 0, inHandMs), waitedOn: open.length > 0, waitingMs: open.length ? now - Math.min(...open) : 0,
       spare: this.holdUntil !== null || !f.wanted, held: pause.reasons.has('room') ? this.givesFor : [], stillSince: pause.stillSince,

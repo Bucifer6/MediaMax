@@ -169,8 +169,9 @@ What the server does while it converts a film:
   middle, because its player has one stream header for the whole film, stops once and starts again at the same place
   (see [REMOTE_TRANSCODING.md](REMOTE_TRANSCODING.md)).
 - **Films make room for each other.** A film that has just started, skipped or changed quality, or whose player is about to
-  run out, gets more of the machine: other conversions there that are well ahead of their viewers stand still meanwhile. Their
-  viewers don't notice, and for one viewer others stand still for at most 20 seconds in any minute.
+  run out, gets more of the graphics card or processor that converts it: other conversions there that are well ahead of their
+  viewers stand still meanwhile. Their viewers don't notice, and for one viewer others stand still for at most 20 seconds in any
+  minute. What another card, the processor beside it or another computer converts goes on.
 - **A film that can't keep up gets a faster setting.** When a processor converts it more slowly than it plays, and its player
   is about to run out, it goes on with `superfast` instead of the *Encoder preset* of the settings. The picture stays almost the same.
   Where the stream is fMP4 (its sound isn't AAC or MP3, as surround sound often isn't, or the film was started in HEVC or AV1),

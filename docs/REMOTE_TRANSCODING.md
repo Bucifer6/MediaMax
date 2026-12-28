@@ -186,8 +186,9 @@ has to wait for an hour first, then twice as long each time.) The worker only te
 
 ## When a worker is too slow
 
-- **Films on one worker make room for each other**, as films on the server do: one that starts or runs short has the others wait that
-  are well ahead (see [PLAYBACK.md](PLAYBACK.md#conversions)). Films on another machine don't. A Windows worker takes part from 1.0.57 on.
+- **Films on one device of a worker make room for each other**, as on the server: one that starts or runs short has the others wait that
+  are well ahead (see [PLAYBACK.md](PLAYBACK.md#conversions)). Films on its other devices (another card, or its CPU) and on other
+  computers don't. A Windows worker takes part from 1.0.57 on.
 - **The faster setting works on a worker too**, when its CPU does the converting and the entry's *Encoder settings* don't set a
   preset of their own.
 - **A worker of 1.0.64 or later says when its connection is what is slow** (`waitsFor`, see *The relay*). Its film then keeps its

@@ -25,7 +25,7 @@ const { converterSpawn, filmTiming } = await import('../src/services/transcoder.
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { PAUSE_WORDS, REMOVE, begins, listenedTo, sleep, until } = await import('./film-fake.ts');
-const { FILM, ask, cleanup, filmJob, onCard, said, stuckAfter, workerJob } = await import('./film-jobs.ts');
+const { CARD, FILM, ask, cleanup, filmJob, onCard, said, stuckAfter, workerJob } = await import('./film-jobs.ts');
 
 /* ---------------------------------- the jobs ---------------------------------- */
 
@@ -207,6 +207,7 @@ for (const held of [true, false]) {
     job.start(0);
     await ask(job, 0);
     const it = film(who(0));
+    onCard(it);
     if (held) {
       it.start(0);
       await until('the key to be read', () => f.fake.keys.length === 1);
@@ -462,11 +463,33 @@ test('everything made that it can make, or a run that is over: nothing to hold',
   assert.deepEqual([f.runs[0].sent.includes('p'), room(done.id)], [false, []]);
 });
 
-test('workers: only films on the same machine make room for each other; one that can\'t be paused doesn\'t', async () => {
+test('a film on a card isn\'t held for one on the processor of the same computer', async () => {
+  const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 100 } : { FAKE_FIRST_MS: 60_000 }));
+  conversionTest.pause = 'keys';
+  const other = film(who(600, 60));
+  onCard(other);
+  other.start(0);
+  await ask(other, 0);
+  const onProcessor = film(who(0));
+  onProcessor.start(0);
+  await sleep(0);
+  assert.deepEqual([f.runs[0].sent, roomTried(onProcessor.id, filmTiming.now())], [[], true], 'it asks, and nobody there can give it any');
+  // It could give way: to one on its own card.
+  const onSameCard = film(who(0));
+  onCard(onSameCard);
+  onSameCard.start(0);
+  await sleep(0);
+  assert.deepEqual(f.runs[0].sent, ['p']);
+  onSameCard.stop();
+  await sleep(0);
+  assert.deepEqual([f.runs[0].sent, roomTried(onProcessor.id, filmTiming.now())], [['p', 'u'], true], 'the other one still asks');
+});
+
+test('workers: only films on the same device make room for each other; one that can\'t be paused doesn\'t', async () => {
   const f = listenedTo((run) => (run === 1 ? { FAKE_PART_MS: 100 } : { FAKE_FIRST_MS: 60_000 }));
   conversionTest.pause = 'keys';
   await watched(5, f);
-  /** A film on a worker that has 20 s ahead, and one that starts there; what the first one is sent. */
+  /** A film on a worker's processor that has 20 s ahead, and one that starts there; what the first one is sent. */
   const there = async (name: string, hello: { platform: string; version: string }) => {
     const sent: any[] = [];
     const w = await workerJob(name, { film: who(600) as unknown as FilmFor });
@@ -486,6 +509,12 @@ test('workers: only films on the same machine make room for each other; one that
     local.stop();
     await sleep(0);
     assert.equal(f.runs[0].sent.at(-1), 'u');
+    // (It asks until the end.)
+    const onItsCard = film(who(0));
+    Object.assign(onItsCard, { chain: [{ ...CARD, workerId: w.worker.id, physicalKey: `worker:${name}:card` }], hw: CARD.hw });
+    onItsCard.start(0);
+    await sleep(0);
+    assert.deepEqual([w.job.busy, signals(), roomTried(onItsCard.id, filmTiming.now())], [true, [], true], 'one that starts on the worker\'s card');
     it.start(0);
     await sleep(0);
     assert.equal(f.runs[0].sent.at(-1), 'u');
