@@ -9,12 +9,14 @@
  * This file, deviceSpeed.ts and transcoder.ts need each other, so nothing of theirs is called while the modules load.
  */
 import type { HwDetectReport, ServerSettings, TranscodeTarget } from '@mediamax/shared';
+import { logger } from '../util/log.js';
 import { filmSpeed, speedReport, type FilmWork } from './deviceSpeed.js';
 import { configuredTargets, devicesOf, mbpsOf, newOn, worksOn, type Leaving, type ResolvedTarget } from './gpuSelect.js';
 import { inOrder, toSpare, type DeviceNow, type Line, type Place, type Question } from './share.js';
 import { filmMbps, filmWork, workKind, type TranscodeOptions } from './transcoder.js';
 import { chosenToHelp, helperNow, helpers, useOf } from './workers/helpers.js';
 
+const log = logger('placing');
 type Transcoding = ServerSettings['transcoding'];
 
 /* ----------------------------- whether it is in use ----------------------------- */
@@ -25,6 +27,9 @@ export const usesRule = (t: Transcoding): boolean => (t.mode === 'advanced' ? t.
 /** Whether it matters how fast this server is: a film could go to another computer or not, by that. */
 export const figuresMatter = (t: Transcoding): boolean =>
   (t.mode === 'advanced' && t.balancing === 'automatic') || chosenToHelp().length > 0 || configuredTargets(t).some((x) => x.workerId);
+
+/** Whether films go to this computer at all, by what somebody has chosen for it: with a list unless that is *Never*, in Basic mode only when it is to help. */
+export const mayHelp = (t: Transcoding, workerId: string): boolean => (t.mode === 'advanced' ? useOf(workerId) !== 'never' : helpers().includes(workerId));
 
 /* ------------------------------- who could take it ------------------------------- */
 
@@ -102,3 +107,23 @@ export function inRuleOrder(offered: ResolvedTarget[], film: FilmFacts): { entry
   const byId = new Map(offered.map((entry) => [entry.entryId, entry]));
   return inOrder(question(offered, film)).map((place) => ({ entry: byId.get(place.id)!, place }));
 }
+
+/* ------------------------------- what was chosen ------------------------------- */
+
+/** Which device got a conversion, when, and why. `toSpare`: with that conversion on it, by the rule; null: nobody asked for that. Never a film's title. */
+interface Choice { at: string; id: string; to: string; toSpare: number | null; why: string }
+const KEPT = 50;
+const choices: Choice[] = [];
+
+/** Why the rule gives a film to this place. null: it wasn't the rule that chose. */
+export const whyThere = (place: Place | null): string => (place ? { 3: 'comfortable', 4: 'well enough', 5: 'the best that is left' }[place.step] : 'by the settings');
+
+/** Somebody has chosen who gets a conversion (by its job's id): one line in the log for each choice. */
+export function noteChoice(id: string, e: ResolvedTarget, why: string, place: Place | null = null): void {
+  log.debug(`Conversion ${id}: goes to ${e.label}${place ? `, ${place.toSpare.toFixed(2)} to spare` : ''} (${why})`);
+  choices.push({ at: new Date().toISOString(), id, to: e.label, toSpare: place?.toSpare ?? null, why });
+  if (choices.length > KEPT) choices.shift();
+}
+
+/** The last choices, the latest last. */
+export const lastChoices = (): readonly Choice[] => [...choices];

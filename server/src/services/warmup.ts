@@ -179,11 +179,13 @@ export class WarmSlots<J extends WarmJobHandle = WarmJobHandle> {
 /**
  * May a warm job of `kind` start now? Remuxes only need a free warm slot; a transcode also needs the transcoder to be
  * idle enough that real playback (running transcodes) plus every warm transcode stays below the concurrency limit. Both are those that this
- * server makes itself.
+ * server makes itself, and one that another computer would make (`elsewhere`) needs no room here.
  */
-export function canWarm(kind: 'remux' | 'transcode', s: { runningTranscodes: number; warmTranscodes: number; maxConcurrent: number; slotFree: boolean }): { ok: boolean; reason?: 'busy' | 'capacity' } {
+export function canWarm(
+  kind: 'remux' | 'transcode', s: { runningTranscodes: number; warmTranscodes: number; maxConcurrent: number; slotFree: boolean; elsewhere?: boolean },
+): { ok: boolean; reason?: 'busy' | 'capacity' } {
   if (!s.slotFree) return { ok: false, reason: 'capacity' };
-  if (kind === 'transcode' && s.runningTranscodes + s.warmTranscodes + 1 > s.maxConcurrent) return { ok: false, reason: 'busy' };
+  if (kind === 'transcode' && !s.elsewhere && s.runningTranscodes + s.warmTranscodes + 1 > s.maxConcurrent) return { ok: false, reason: 'busy' };
   return { ok: true };
 }
 

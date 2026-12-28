@@ -519,25 +519,32 @@ test('a worker that reconnects before its old socket closes: the old connection\
 test('the playback codec choice judges a worker\'s entry by that worker\'s own encoders, and only while it is online and not paused', async () => {
   const { transcodeCodecFor } = await import('../src/services/playback.ts');
   const { worker } = reg.createWorker('Mac');
+  // (A film in HEVC could go on there.)
+  const { worker: twin } = reg.createWorker('Another Mac');
   const ok = { works: true, error: null, fps: 200 };
   const m = { id: 'vt', hwAccel: 'videotoolbox', label: 'VT', device: null, gpuIndex: null, deviceName: 'Apple M2', deviceKey: 'apple', available: true, works: true, error: null,
     encode: { h264: { ...ok, encoder: 'h264_videotoolbox' }, hevc: { ...ok, encoder: 'hevc_videotoolbox' }, av1: { works: false, error: 'n/a', fps: null, encoder: null } },
     decode: ok, tenBit: ok, overlay: null, toneMapping: { path: null, tried: [] }, fps: 200, recommended: true, notes: [] };
-  reg.saveReport(worker.id, reg.normaliseReport({ platform: 'darwin', arch: 'arm64', ffmpeg: { path: 'ffmpeg', version: 'x', hwaccels: [], encoders: ['h264_videotoolbox', 'hevc_videotoolbox', 'libx264'], filters: [] }, methods: [m], recommendation: {} })!);
-  updateSettings({ transcoding: { mode: 'advanced', allowHevcEncoding: true, preferredCodecs: ['hevc', 'h264'], softwareFallback: true, targets: [{ id: 'mac', enabled: true, hwAccel: 'videotoolbox', deviceKey: 'apple', workerId: worker.id }] } as any });
+  for (const { id } of [worker, twin]) reg.saveReport(id, reg.normaliseReport({ platform: 'darwin', arch: 'arm64', ffmpeg: { path: 'ffmpeg', version: 'x', hwaccels: [], encoders: ['h264_videotoolbox', 'hevc_videotoolbox', 'libx264'], filters: [] }, methods: [m], recommendation: {} })!);
+  updateSettings({ transcoding: { mode: 'advanced', allowHevcEncoding: true, preferredCodecs: ['hevc', 'h264'], softwareFallback: true, targets: [worker, twin].map(({ id }) => ({ id: `mac-${id}`, enabled: true, hwAccel: 'videotoolbox', deviceKey: 'apple', workerId: id })) } as any });
   const send = () => {};
   try {
     assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'h264', 'offline worker: not counted');
-    reg.attach(worker.id, { type: 'hello', version: 't', host: 'mac', platform: 'darwin', arch: 'arm64', ffmpegVersion: 'x', serverUrl: BASE }, send, () => {});
-    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'hevc', "the Mac's VideoToolbox HEVC, though this server's ffmpeg has none");
-    const says = (paused: boolean) => reg.onWorkerMessage(worker.id, { type: 'guest', guest: { ...GUEST, paused } });
+    const comes = (id: string) => reg.attach(id, { type: 'hello', version: 't', host: 'mac', platform: 'darwin', arch: 'arm64', ffmpegVersion: 'x', serverUrl: BASE }, send, () => {});
+    comes(worker.id);
+    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'h264', 'one worker by itself: nobody could go on with its film in HEVC');
+    comes(twin.id);
+    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'hevc', "the Macs' VideoToolbox HEVC, though this server's ffmpeg has none");
+    const says = (paused: boolean) => [worker, twin].forEach(({ id }) => reg.onWorkerMessage(id, { type: 'guest', guest: { ...GUEST, paused } }));
     says(true);
-    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'h264', 'paused: it gets no new film');
+    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'h264', 'paused: they get no new film');
     says(false);
-    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'hevc', 'it goes on');
+    assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] } as any), 'hevc', 'they go on');
   } finally {
-    reg.detach(worker.id, send);
-    reg.deleteWorker(worker.id);
+    for (const { id } of [worker, twin]) {
+      reg.detach(id, send);
+      reg.deleteWorker(id);
+    }
     updateSettings({ transcoding: { mode: 'basic', hwAccel: 'none', targets: [], allowHevcEncoding: false, preferredCodecs: ['h264'] } as any });
   }
 });

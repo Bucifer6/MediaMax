@@ -7,7 +7,7 @@ import type { Leaving, ResolvedTarget } from '../src/services/gpuSelect.ts';
 import type { Question } from '../src/services/share.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 
-const { figuresMatter, inRuleOrder, memoryNeeds, notNow, question, toSpareAt } = await import('../src/services/placing.ts');
+const { figuresMatter, inRuleOrder, lastChoices, memoryNeeds, notNow, noteChoice, question, toSpareAt } = await import('../src/services/placing.ts');
 const { db } = await import('../src/db.ts');
 const { jobLoad } = await import('../src/services/gpuSelect.ts');
 const { getSettings } = await import('../src/services/settings.ts');
@@ -227,6 +227,20 @@ test('a computer that takes no films just now', (t) => {
   const [none, all] = [[false, false, false], [true, true, true]];
   assert.deepEqual([now({ paused: true }), now({ battery: true }), now({ inUse: true, onlyWhenUnused: true })], [none, none, none]);
   assert.deepEqual([now({ inUse: true }), now({ onlyWhenUnused: true }), now({ fullScreen: true }), now({})], [all, all, all, all]);
+});
+
+/* ------------------------------- what was chosen ------------------------------- */
+
+test('the last fifty choices are kept, the latest last', (t) => {
+  thisServer(t, [processor()]);
+  const [its] = ofServer();
+  for (let n = 0; n < 60; n++) noteChoice(`film-${n}`, its, 'comfortable', { id: its.entryId, toSpare: n, step: 3 });
+  assert.deepEqual([lastChoices().length, lastChoices()[0].id], [50, 'film-10']);
+  noteChoice('film-60', its, 'by the settings');
+  const { at, ...last } = lastChoices().at(-1)!;
+  assert.deepEqual(last, { id: 'film-60', to: 'CPU (a processor, 4 threads)', toSpare: null, why: 'by the settings' });
+  assert.ok(Date.now() - Date.parse(at) < 60_000);
+  assert.deepEqual([lastChoices()[0].id, lastChoices().at(-2)!.toSpare], ['film-11', 59]);
 });
 
 /* ----------------------------- whether anybody asks ----------------------------- */

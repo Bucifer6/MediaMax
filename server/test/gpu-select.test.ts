@@ -935,6 +935,39 @@ test('a computer that is never to help, takes no films just now or has too littl
   }
 });
 
+/* ------------------------- this server at its limit ------------------------- */
+
+for (const [how, o] of [['a list', { byRule: undefined }], ['the rule', { byRule: (offered: ResolvedTarget[]) => offered.filter((e) => e.workerId) }]] as const) {
+  test(`no room below this server's limit, by ${how}: its devices stand behind everybody who has room, and a film that would begin there is refused`, () => {
+    const targets = [{ id: 'here' }, { id: 'theirs', workerId: 'w1', maxJobs: 1 }];
+    const [t, off] = [listed(targets), listed(targets, false)];
+    const full = { ...o, room: false };
+    assert.deepEqual(byRule(t, full), [['theirs', 'here', 'software'], false]);
+    assert.deepEqual(byRule(off, full), [['theirs', 'here'], false], 'CPU fallback off');
+    const busy = { ...full, load: load({ theirs: 1 }) };
+    assert.deepEqual(byRule(t, busy), [['here', 'software'], true], 'the other computer has none either');
+    assert.equal(byRule(off, busy)[1], true);
+    assert.deepEqual((byRule(off, busy)[0] as string[])[0], 'here');
+    assert.deepEqual(byRule(t, { ...busy, wroteHeader: (e) => e.entryId === 'here' }), [['here', 'software'], false], 'it wrote the header');
+    // Nobody in the list can be reached, or does this film at all.
+    const nobody = { ...full, workerOnline: () => false };
+    assert.deepEqual([byRule(listed(targets.slice(1), false), nobody), byRule(listed(targets.slice(1), false), { ...nobody, room: true })], [[['software'], true], [['software'], false]]);
+    assert.deepEqual(byRule(listed(targets.slice(1)), nobody), [['software'], true]);
+  });
+}
+
+test('no room below this server\'s limit, by a list: the entry that wrote the header keeps its place, and the way of balancing holds among those with room and those without', () => {
+  const order = (o: Partial<Parameters<typeof buildChain>[2]>, balancing: T['balancing'] = 'priority') => {
+    const t = listed([{ id: 'one' }, { id: 'a', workerId: 'w1' }, { id: 'two', deviceKey: 'pci:2' }, { id: 'b', workerId: 'w2' }]);
+    return byRule({ ...t, balancing }, { byRule: undefined, room: false, ...o })[0];
+  };
+  assert.deepEqual(order({ room: undefined }), ['one', 'a', 'two', 'b', 'software']);
+  assert.deepEqual(order({}), ['a', 'b', 'one', 'two', 'software']);
+  assert.deepEqual(order({ wroteHeader: (e) => e.entryId === 'two' }), ['a', 'two', 'b', 'one', 'software']);
+  assert.deepEqual(order({ load: load({ one: 1, a: 1 }) }, 'least-busy'), ['b', 'a', 'two', 'one', 'software']);
+  assert.deepEqual(order({ comesLast: (e) => e.workerId === 'w1' }), ['b', 'a', 'one', 'two', 'software'], 'who comes last still has room');
+});
+
 /* ------------------------------ HEVC on a worker ------------------------------ */
 
 const HEVC = { ...FULL_HD, videoCodec: 'hevc' as const };

@@ -38,6 +38,7 @@ const { getSession, stopAllSessions, transcodeCodecFor, warmSlots } = await impo
 const { disk } = await import('../src/services/readTest.ts');
 const { getKv, getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
 const { converterSpawn, ffmpegVersionString, filmEnd, filmEndNow, filmTiming, firstTarget, getDetectReport, setDetectReport, settleForm } = await import('../src/services/transcoder.ts');
+const { setUse } = await import('../src/services/workers/helpers.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { REMOVE, fakeConverter, lacking, option, sleep, until } = await import('./film-fake.ts');
@@ -527,6 +528,32 @@ test('nothing is said of the processor while another card of the list takes the 
   assert.deepEqual(await goOn([A, THEIRS]), [[true], [true]]);
   // For the worker's card this server's is another one.
   assert.deepEqual(await goOn([A, B, THEIRS]), [[false], [false]]);
+});
+
+test('a worker\'s card is set aside: that its processor goes on is said only when films can go to that computer at all', async (t) => {
+  const { cardsOf } = await adminPages(t);
+  const w = computer(t);
+  reg.saveReport(w.id, report([method()]));
+  const line = w.comes();
+  failedIn(t, w.card);
+  const theirs = [entry('a', { workerId: w.id })];
+  /** In Basic mode, with Automatic and by a list. */
+  const goesOn = async () => {
+    const said: boolean[] = [];
+    for (const settings of [{ mode: 'basic', hwAccel: 'none' }, advanced(theirs, { balancing: 'automatic' }), advanced(theirs)]) {
+      set(t, settings);
+      said.push(...(await cardsOf(w.id)).map((c) => c.processor));
+    }
+    return said;
+  };
+  assert.deepEqual(await goesOn(), [false, true, true], 'nobody has chosen yet whether it is to help');
+  for (const [use, expected] of [['auto', true], ['busy', true], ['never', false]] as const) {
+    setUse(w.id, use);
+    assert.deepEqual(await goesOn(), [expected, expected, expected], use);
+  }
+  setUse(w.id, 'auto');
+  line.goes();
+  assert.deepEqual(await goesOn(), [false, false, false], 'it is offline');
 });
 
 /** Films in a library of their own, so many ms long as their files say, and a user who plays them in a browser: `plays` gives the new session's job. */

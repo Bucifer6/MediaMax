@@ -15,10 +15,11 @@ import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { diskSilent, lookAt } from '../util/onDisk.js';
-import { TranscodeJob, basicCardAside, dirsBeingRemoved, encoderWorks, encoderWorksOn, entriesLeft, filmEndNow, filmNotes, filmTiming, firstTarget, getDetectReport, hasEncoder, isFilm, settleForm, streamStopped, targetHeight, workKind, workText, workerEncoderWorks, type TranscodeOptions } from './transcoder.js';
-import { workerGuest, workerOnline, workerReport } from './workers/registry.js';
+import { TranscodeJob, basicCardAside, chooseMachine, dirsBeingRemoved, encoderWorks, entriesLeft, filmEndNow, filmNotes, filmTiming, firstTarget, hasEncoder, isFilm, makersFor, streamStopped, targetHeight, workKind, workText, type Chosen, type TranscodeOptions } from './transcoder.js';
+import { onHelperChange } from './workers/helpers.js';
 import { deviceAside, onCardChange } from './cardsAside.js';
-import { configuredTargets, conversionsOn, entryCodec, filmsHere, resolveTarget, type Leaving } from './gpuSelect.js';
+import { conversionsOn, filmsHere, type Leaving, type ResolvedTarget } from './gpuSelect.js';
+import { noteChoice, usesRule, whyThere } from './placing.js';
 import { FASTER_PRESET, beginning, cutToSize, isAsFast, speedMemory } from './keepUp.js';
 import { conversionsHere, countEncoders, freesPlace, roomHere } from './conversionLimit.js';
 import { conversionTest } from './pauseControl.js';
@@ -683,31 +684,31 @@ export function outputMaxHeight(p: Pick<DeviceProfile, 'maxWidth' | 'maxHeight' 
   return limits.length ? Math.max(2, Math.floor(Math.min(...limits) / 2) * 2) : null;
 }
 
+/** What is said of a film when nobody says which. */
+const ANY_FILM: TranscodeOptions = {
+  input: path.resolve('/film'), startSec: 0, durationSec: 3600, mode: 'transcode', audioIndex: null, audioCopy: false, videoCopy: false, hasVideo: true, bitrate: 0, maxHeight: null, sourceHeight: null, sourceCodec: null, hdr: false,
+};
+
 /**
  * Output codec for a transcode: HEVC/AV1 with the hardware encoder when the client plays it (see chooseVideoCodec). `film`: what is to
- * be converted, for the entries that are only there for some films.
+ * be converted, for the entries that are only there for some films. `headerPerPart`: its player takes a header with each part of it.
  */
-export function transcodeCodecFor(profile: DeviceProfile | undefined, film?: TranscodeOptions) {
+export function transcodeCodecFor(profile: DeviceProfile | undefined, film = ANY_FILM, headerPerPart = false) {
   const t = getSettings().transcoding;
   const base = { clientCodecs: profile?.videoCodecs ?? DEFAULT_PROFILE.videoCodecs, preferred: t.preferredCodecs ?? ['h264'], allowHevc: t.allowHevcEncoding ?? false, allowAv1: t.allowAv1Encoding ?? false };
-  if (t.mode !== 'advanced') return basicCardAside(t) ? 'h264' : chooseVideoCodec({ ...base, hw: t.hwAccel, codecWorks: (c) => encoderWorks(t.hwAccel, c) });
-  // Advanced: a codec is possible when any enabled entry allows it and can encode it (the job picks the entry).
-  // A worker's entry is judged by that worker's own report and ffmpeg (as selectChain does), and only while it is online and not paused.
-  const report = getDetectReport();
-  const entries = configuredTargets(t).filter((x) => !x.workerId || (workerOnline(x.workerId) && !workerGuest(x.workerId)?.paused)).map((x) => {
-    const wr = x.workerId ? workerReport(x.workerId) : null;
-    const rt = resolveTarget(x, x.workerId ? wr : report, t, x.workerId ? wr?.platform ?? process.platform : process.platform);
-    const works = (c: TranscodeVideoCodec) => (x.workerId ? workerEncoderWorks(rt.hw, c, rt.method, wr) : encoderWorksOn(rt.hw, c, rt.method));
-    return { rt, works, allowed: x.conditions?.codecs };
-  });
-  const plan = (among: typeof entries) => (!among.some((e) => e.rt.hw !== 'none') ? 'h264'
-    : chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => among.some((e) => entryCodec(e.rt.hw, c, e.works, e.allowed) === c) }));
-  const codec = plan(entries);
-  const inUse = entries.filter((e) => !deviceAside(e.rt));
-  if (inUse.length === entries.length) return codec;
+  if (t.mode !== 'advanced' && !usesRule(t)) return basicCardAside(t) ? 'h264' : chooseVideoCodec({ ...base, hw: t.hwAccel, codecWorks: (c) => encoderWorks(t.hwAccel, c) });
+  // Otherwise a codec is possible when any card makes it that the film could go to now: in the list, in Basic mode also one of a computer that
+  // helps. A worker's makes it by the rule of the choice: only while the film could go on elsewhere. (A processor makes H.264 alone.)
+  const known = new Map<TranscodeVideoCodec, ResolvedTarget[]>();
+  const makers = (c: TranscodeVideoCodec) => {
+    if (!known.has(c)) known.set(c, makersFor(c, film, headerPerPart));
+    return known.get(c)!;
+  };
+  const plan = (counts: (e: ResolvedTarget) => boolean) => chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => makers(c).some((e) => e.hw !== 'none' && e.codec === c && counts(e)) });
+  const codec = plan(() => true);
   // An entry whose card is set aside makes H.264, on the processor. But with CPU fallback off and nothing else left for this film the
   // card is used all the same (buildChain), for what it always makes: an entry for HEVC alone would otherwise be left out after all.
-  if (!film || !deviceAside(firstTarget({ ...film, videoCodec: codec }))) return plan(inUse);
+  if (codec === 'h264' || !makers(codec).some(deviceAside) || !deviceAside(firstTarget({ ...film, videoCodec: codec }))) return plan((e) => !deviceAside(e));
   // Nothing else is left only when the list has no other entry for any codec: one that works may be there for another codec alone.
   const left = (c: TranscodeVideoCodec) => entriesLeft({ ...film, videoCodec: c });
   const other = chooseVideoCodec({ ...base, hw: 'any', codecWorks: (c) => left(c).some((e) => e.codec === c) });
@@ -770,7 +771,10 @@ export interface PlaybackPlan {
   mediaSig: string;
 }
 
-/** Cache key: the same user, device, item and (decision-relevant parts of the) request decide the same way. */
+/**
+ * Cache key: the same user, device, item and (decision-relevant parts of the) request decide the same way. (Not `headerPerPart`, by which only the
+ * wished codec can be another one: Play takes over what was prepared without it.)
+ */
 function playbackPlanKey(ctx: AuthContext, itemId: string, req: PlaybackRequest, isLocal: boolean): string {
   const u = ctx.user;
   const follows = typeof req.tracksFrom === 'string';
@@ -801,8 +805,9 @@ export const planCache = new PlanCache<PlaybackPlan>({
   validate: (p) => p.settings === getSettings()
     && mediaSignature(db.get('SELECT mtime, size, probed_at, video_range, audio, subs FROM media WHERE id = ?', p.media.id)) === p.mediaSig,
 });
-// (They have a codec for the cards that were there to make it.)
+// (They have a codec for the cards that were there to make it, and for the computers that took films.)
 onCardChange(() => void planCache.invalidate());
+onHelperChange(() => void planCache.invalidate());
 
 /** What a request gets from one file of a title. */
 type FilePlan = Omit<PlaybackPlan, 'key' | 'itemId' | 'preview' | 'isLocal' | 'caps' | 'choice' | 'leftOut' | 'mainFile' | 'numbers' | 'settings' | 'mediaSig'> & {
@@ -984,7 +989,7 @@ async function planFile(ctx: AuthContext, item: Item, mediaRow: Row, req: Playba
         : null,
     };
     opts.selection = { operation: 'playback', userId: ctx.user.parentUserId ?? ctx.user.id, libraryId: item.libraryId ?? null };
-    if (!decision.videoCopy && !isAudioOnly) opts.videoCodec = transcodeCodecFor(req.deviceProfile, opts);
+    if (!decision.videoCopy && !isAudioOnly) opts.videoCodec = transcodeCodecFor(req.deviceProfile, opts, req.headerPerPart === true);
     if (decision.toneMap !== undefined) opts.toneMap = decision.toneMap;
     if (decision.videoCopy && decision.videoBsf) opts.videoBsf = decision.videoBsf;
     if (decision.videoCopy && decision.dolbyVision) {
@@ -1258,15 +1263,21 @@ const filmFor = (ctx: AuthContext, req: PlaybackRequest | PlaybackPrepareRequest
   hand: new FilmInHand(getSettings().transcoding.segmentSeconds * 1000, filmTiming.now()),
 });
 
+/** What a conversion is asked for. (In a copy: the plan is kept for the next start. Sound alone and muted trailer previews are nobody's film.) */
+const optionsFor = (plan: PlaybackPlan, who: FilmFor): TranscodeOptions => (isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!);
+
+/** What this device is playing ends with a start, so it doesn't count when the machine is chosen. (For a prepared one: it ends with Play.) */
+const replacedBy = (plan: PlaybackPlan, device: string): Leaving => leavingWith(replacedSessionIds(device, { preview: !!plan.preview }));
+
 /**
- * What a film begins with, where it would be converted now and with as many running as there would be: earlier ones may have
+ * What a film begins with, at the machine that was chosen for it (`opts.chain`) and with as many running as there would be: earlier ones may have
  * shown that this is too much for that device (keepUp.ts speedMemory). Here and not in the plan, which is kept for later
  * starts, and by which Play finds what was prepared.
  */
 function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string, leaving: Leaving): { opts: TranscodeOptions } & Pick<SpawnedJob, 'ladder' | 'startRendition' | 'note'> {
   const { ladder, startRendition } = plan;
   const asPlanned = { opts, ladder, startRendition, note: null };
-  const target = opts.film && conversionTest.keepUp ? firstTarget(opts, leaving) : undefined;
+  const target = opts.film && conversionTest.keepUp ? opts.chain?.[0] : undefined;
   if (!target) return asPlanned;
   const kind = workKind(opts, target.hw, target.codec);
   const { running } = conversionsOn(target.physicalKey, opts.film!, leaving.ending);
@@ -1287,19 +1298,16 @@ function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string, leavin
   };
 }
 
-function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, id = newId()): SpawnedJob {
-  // (In a copy: the plan is kept for the next start. Sound alone and muted trailer previews are nobody's film.)
-  const planned = isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!;
-  // What this device is playing ends with this start, so it doesn't count when the machine is chosen. (For a prepared one: it ends with Play.)
-  const leaving: Leaving = { ending: endingWith(replacedSessionIds(who.viewer, { preview: !!plan.preview })) };
-  // Its form comes first, so that levelFor looks up what is remembered of the machine that gets the film.
-  const settled = plan.decision.method === 'transcode' && !plan.isAudioOnly ? { ...planned, form: settleForm(planned, leaving) } : planned;
-  const { opts, ladder, startRendition, note } = levelFor(plan, settled, id, leaving);
+/** `chosen`: who makes it (chooseMachine), and the form that comes of it; null: there is no picture to convert. */
+function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, chosen: Chosen | null, id: string): SpawnedJob {
+  const planned = optionsFor(plan, who);
+  if (chosen) noteChoice(id, chosen.chain[0], whyThere(chosen.place), chosen.place);
+  const { opts, ladder, startRendition, note } = levelFor(plan, chosen ? { ...planned, form: chosen.form, chain: chosen.chain } : planned, id, replacedBy(plan, who.viewer));
   const holder: { s: PlaySession | null } = { s: null };
   if (plan.ladder.length > 1) {
     const startSegment = startPart(plan, startMs, getSettings().transcoding.segmentSeconds);
     const abr = createRenditionManager(id, opts, ladder, startRendition ?? ladder[0].id, startSegment, {
-      masterAudio: masterAudioFor(plan.decision.audio, plan.audio), leaving,
+      masterAudio: masterAudioFor(plan.decision.audio, plan.audio),
       onActiveChange: (j) => {
         if (!holder.s) return;
         holder.s.job = j as TranscodeJob;
@@ -1313,7 +1321,7 @@ function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, id = newId(
   // Remux writes a growing EVENT playlist starting from ffmpeg's startSec. Seeking to 0s and letting the player jump
   // to startMs fails because the EVENT playlist only has ~4-8 s at start; start ffmpeg at startMs and report streamStartMs.
   const jobOpts = isRemuxResume ? { ...opts, startSec: startMs / 1000 } : opts;
-  const job = new TranscodeJob(id, jobOpts, leaving);
+  const job = new TranscodeJob(id, jobOpts);
   const startSegment = startPart(plan, startMs, job.segmentSeconds);
   job.start(startSegment);
   return { job, abr: null, holder, startSegment, streamStartMs: isRemuxResume ? startMs : 0, ladder, startRendition, note };
@@ -1420,11 +1428,16 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   const device = ctx.deviceRowId;
   if (warmSlots.refresh(device, warmKey(plan))) return { method, warm: 'job', reason: null, expiresInMs: WARM_TTL_MS };
   const kind = method === 'transcode' ? 'transcode' : 'remux';
+  // From here on there is no `await` until it has its place.
+  const [who, id] = [filmFor(ctx, req), newId()];
+  const picture = kind === 'transcode' && !toItsEnd.isAudioOnly;
+  const chosen = picture ? chooseMachine(id, optionsFor(toItsEnd, who), { leaving: replacedBy(toItsEnd, device) }) : null;
   const room = canWarm(kind, {
     runningTranscodes: encoderLoad(), warmTranscodes: warmSlots.transcodeCount(device),
-    maxConcurrent: getSettings().transcoding.maxConcurrent, slotFree: warmSlots.hasRoom(device),
+    maxConcurrent: getSettings().transcoding.maxConcurrent, slotFree: warmSlots.hasRoom(device), elsewhere: !!chosen?.chain[0].workerId,
   });
   if (!room.ok) return decisionOnly(room.reason);
+  if (picture && !chosen) return decisionOnly('busy');
   // A client flicking through items (TV focus) must not churn encoders: one new warm job per device per second.
   const last = lastWarmSpawn.get(device) ?? 0;
   if (Date.now() - last < warmTuning.minIntervalMs) return decisionOnly('capacity');
@@ -1432,7 +1445,7 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   if (lastWarmSpawn.size > 1000) for (const [k, t] of lastWarmSpawn) if (t < Date.now() - 60_000) lastWarmSpawn.delete(k);
   // Stop the device's previous warm job before the new encoder starts.
   warmSlots.drop(device, 'replaced');
-  const sp = spawnJob(toItsEnd, startOf(ctx, itemId, req), filmFor(ctx, req));
+  const sp = spawnJob(toItsEnd, startOf(ctx, itemId, req), who, chosen, id);
   const entry = warmSlots.put({ key: warmKey(plan), device, userId: ctx.user.id, ownerId: ctx.user.parentUserId || ctx.user.id, itemId, kind, job: warmHandle(sp), startSegment: sp.startSegment });
   if (!entry) {
     sp.abr ? sp.abr.stop() : sp.job.stop();
@@ -1537,16 +1550,29 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
       warm = null;
     }
   }
+  const [who, id] = [filmFor(ctx, req), newId()];
+  let chosen: Chosen | null = null;
   if (decision.method === 'transcode') {
     // This device's current transcode (previous episode, another title) is replaced by this one: it doesn't count. And a film
     // that is already playing is never refused: the server goes above its limit then. A start that frees a place
     // here adds nothing: it goes ahead too, however far above the limit the server is.
-    const own = replacedSessionIds(ctx.deviceRowId, { preview: !!preview });
-    const leaving = leavingWith(own);
-    if (!warm) reclaimWarmTranscodes(encoderLoad(own) + 1, ctx.deviceRowId);
-    if (!roomHere(leaving) && !freesPlace(leaving) && (preview || !wasPlaying(ctx.deviceRowId, itemId))) {
-      warm?.job.stop();
-      throw new HttpError(503, 'The server is busy transcoding other streams. Try again shortly or choose original quality.', 'transcoder_busy');
+    const leaving = replacedBy(plan, ctx.deviceRowId);
+    const playing = !preview && wasPlaying(ctx.deviceRowId, itemId);
+    const roomForIt = playing || roomHere(leaving) || freesPlace(leaving);
+    // A prepared one that this server makes has lost its place to others meanwhile. (Another computer may have room.)
+    if (warm && !roomForIt && !warm.job.elsewhere?.()) {
+      warm.job.stop();
+      warm = null;
+    }
+    if (!warm) {
+      const busy = () => new HttpError(503, 'The server is busy transcoding other streams. Try again shortly or choose original quality.', 'transcoder_busy');
+      reclaimWarmTranscodes(encoderLoad(leaving.sessions) + 1, ctx.deviceRowId);
+      // Sound and a muted preview count here wherever they are made.
+      if ((isAudioOnly || preview) && !roomForIt) throw busy();
+      if (!isAudioOnly) {
+        chosen = chooseMachine(id, optionsFor(plan, who), { leaving, playing });
+        if (!chosen) throw busy();
+      }
     }
   }
   const next = item.type === 'episode' || item.type === 'track' ? nextItem(ctx.user, itemId) : null;
@@ -1591,8 +1617,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     url = `/api/v1/stream/direct/${media.id}${tokenQuery(ctx, session.id)}`;
     mimeType = MIME_BY_CONTAINER[media.container ?? ''] ?? (isAudioOnly ? 'audio/mpeg' : 'video/mp4');
   } else {
-    const who = filmFor(ctx, req);
-    const sp = warm ? warm.job.spawned : spawnJob(plan, startMs, who);
+    const sp = warm ? warm.job.spawned : spawnJob(plan, startMs, who, chosen, id);
     const job = sp.job;
     const { film } = job.opts;
     if (warm && film) {

@@ -7,7 +7,7 @@ import { devicesOf, jobLoad, resolveTarget, type ResolvedTarget } from '../src/s
 import { getSettings, updateSettings } from '../src/services/settings.ts';
 import { filmMbps, filmWork, setDetectReport, type TranscodeOptions } from '../src/services/transcoder.ts';
 import { setUse } from '../src/services/workers/helpers.ts';
-import type { GuestState } from '../src/services/workers/protocol.ts';
+import type { GuestState, ServerToWorker } from '../src/services/workers/protocol.ts';
 import * as reg from '../src/services/workers/registry.ts';
 
 /* ---------------------------------- devices ---------------------------------- */
@@ -69,8 +69,9 @@ export function helper(t: TestContext, name: string, methods: HwMethodResult[], 
   t.after(() => void reg.deleteWorker(id));
   reg.saveReport(id, reg.normaliseReport(report(methods))!);
   let line: Parameters<typeof reg.attach>[2];
+  const runs: Extract<ServerToWorker, { type: 'job.start' }>[] = [];
   const comes = () => {
-    line = () => {};
+    line = (m) => void (m.type === 'job.start' && runs.push(m));
     reg.attach(id, {
       type: 'hello', version: 't', host: 'pc', platform: 'linux', arch: 'x64', ffmpegVersion: ffmpeg, serverUrl: 'http://127.0.0.1:1', ...(guest ? { guest: { ...WELL, ...guest } } : {}),
     }, line, () => {});
@@ -83,6 +84,14 @@ export function helper(t: TestContext, name: string, methods: HwMethodResult[], 
     isRemoved: () => reg.deleteWorker(id),
     /** Something about its computer is another way now. */
     is: (now: Partial<GuestState>) => reg.onWorkerMessage(id, { type: 'guest', guest: { ...WELL, ...guest, ...now } }, line),
+    /** The runs that it was told to start: it takes them, and makes nothing. */
+    runs,
+    /** The converter of its latest run has ended with an error. */
+    fails: (message: string) => {
+      const { jobId } = runs.at(-1)!;
+      reg.onWorkerMessage(id, { type: 'job.stderr', jobId, data: `${message}\n` }, line);
+      reg.onWorkerMessage(id, { type: 'job.exit', jobId, code: 1, signal: null }, line);
+    },
     /** Its devices as entries. */
     entries: () => entriesOf(reg.workerReport(id)!, id),
   };

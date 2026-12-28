@@ -19,9 +19,11 @@ import { redactUrl } from '../util/redact.js';
 import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, placeMade, reportArrived, suspect } from './cardsAside.js';
+import { freesPlace, roomHere } from './conversionLimit.js';
 import type { FilmWork } from './deviceSpeed.js';
-import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, isFull, jobLoad, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, whyNothingNew, type ChainDeps, type Leaving, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
-import { candidates, comesLast, inRuleOrder, notNow, toSpareAt, usesRule, type FilmFacts } from './placing.js';
+import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, isFull, jobLoad, makersOf, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, whyNothingNew, type ChainDeps, type Leaving, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
+import { candidates, comesLast, inRuleOrder, notNow, noteChoice, toSpareAt, usesRule, whyThere, type FilmFacts } from './placing.js';
+import type { Place } from './share.js';
 import { LAST_WORDS } from './workers/protocol.js';
 import { useOf } from './workers/helpers.js';
 import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerGuest, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
@@ -198,8 +200,10 @@ export interface TranscodeOptions {
   hasVideo: boolean;
   /** Preferred output codec (chosen from the client's device profile); H.264 when omitted. */
   videoCodec?: TranscodeVideoCodec;
-  /** Settled once per film, before its first part (settleForm); missing: the job settles it itself. */
+  /** Settled once per film, before its first part (chooseMachine); missing: the job settles it itself. */
   form?: FilmForm;
+  /** The entries to try, best first, as they were chosen for this start (chooseMachine); missing: the job chooses itself. */
+  chain?: ResolvedTarget[];
   /** Auto: whether one of the film's qualities stays in H.264 (TranscodeJob.staysH264). Then the others go on in that as well. */
   filmStaysH264?: () => boolean;
   /** The one stream header that the film's player has got, where it keeps that for longer than the job lasts: in Auto, one for each quality. Missing: the job makes its own. */
@@ -768,24 +772,38 @@ function deviceFacts() {
 /** Whether another graphics card of the list gets the films of this entry now (gpuSelect.ts cardTakesFilmsOf). */
 export const anotherCardFor = (entryId: string): boolean => cardTakesFilmsOf(getSettings().transcoding, entryId, deviceFacts());
 
+/** What is asked about a conversion besides what it is. */
+interface Asked {
+  /** Whose work is over when it begins, besides that of the film's own qualities. */
+  leaving?: Leaving;
+  /** Only for a start (chooseMachine): it isn't to be refused. */
+  playing?: boolean;
+  /** Only for a start: whether this server has room below its limit. Missing: nobody asks for the limit. */
+  room?: boolean;
+  /** Gets what every device that takes it has to spare, where the rule chooses. */
+  places?: Map<ResolvedTarget, Place>;
+}
+
 /** What decides where a film goes besides the settings (placing.ts): by the rule what everybody has to spare, by a list what its workers say and can carry. */
 function placingFacts(
-  t: ServerSettings['transcoding'], o: TranscodeOptions, rule: boolean, { workerReport: reportOf }: Required<Pick<ChainDeps, 'workerReport'>>, leaving?: Leaving,
+  t: ServerSettings['transcoding'], o: TranscodeOptions, rule: boolean, { workerReport: reportOf }: Required<Pick<ChainDeps, 'workerReport'>>, { leaving, playing, room, places }: Asked,
 ): Pick<ChainDeps, 'notNow' | 'candidates' | 'byRule' | 'toSpare' | 'comesLast'> {
-  // (Whether there is room below this server's limit was asked before.)
-  const film: FilmFacts = { opts: o, leaving: { film: o.film, ...leaving }, room: 'yes' };
+  const film: FilmFacts = { opts: o, leaving: { film: o.film, ...leaving }, playing, room: room === false ? 'no' : 'yes' };
   const facts = { notNow: (e: ResolvedTarget) => notNow(e, film) };
   if (!rule) return { ...facts, toSpare: (e) => toSpareAt(e, film), comesLast };
-  return { ...facts, candidates: candidates(t, reportOf), byRule: (offered) => inRuleOrder(offered, film).map(({ entry }) => entry) };
+  const byRule = (offered: ResolvedTarget[]) => inRuleOrder(offered, film).map(({ entry, place }) => {
+    places?.set(entry, place);
+    return entry;
+  });
+  return { ...facts, candidates: candidates(t, reportOf), byRule };
 }
 
 /**
  * What a job asks of the entries, and what is known of their devices. Where films go by what everybody has to spare, that is only for films that a
  * worker could convert. Everything else is this server's own then, in the order of the list: nobody would ask whether a helper takes it now.
- * `leaving`: whose work is over when the job begins, besides that of the film's own qualities. (For the entries' limits it counts all the same: its
- * place isn't free yet.)
+ * (For the entries' limits what is `leaving` counts all the same: its place isn't free yet.)
  */
-function chainFacts(o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => boolean, leaving?: Leaving): [SelectionRequest, ChainDeps] {
+function chainFacts(o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => boolean, asked: Asked = {}): [SelectionRequest, ChainDeps] {
   const facts = deviceFacts();
   const t = getSettings().transcoding;
   const rule = usesRule(t);
@@ -796,21 +814,52 @@ function chainFacts(o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => bo
     userId: o.selection?.userId ?? null, libraryId: o.selection?.libraryId ?? null,
     sourceCodec: o.sourceCodec, tenBit: (o.videoRange?.bitDepth ?? 8) > 8,
     remoteOk, headerPerPart: o.film?.headerPerPart, formSettled: !!o.form,
-  }, { ...facts, ...(rule && !remoteOk ? {} : placingFacts(t, o, rule, facts, leaving)), wroteHeader, avoided: (key) => isFilm(o) && avoidedIn(o.input, key) !== null }];
+  }, { ...facts, ...(rule && !remoteOk ? {} : placingFacts(t, o, rule, facts, asked)), room: asked.room, wroteHeader, avoided: (key) => isFilm(o) && avoidedIn(o.input, key) !== null }];
 }
 
 /**
  * The transcoding entries to try for a job, best first (gpuSelect.buildChain). When its form is settled as H.264, all of them make
- * that; as HEVC or AV1, those for that codec and those for H.264 stay in it. `leaving`: what this start replaces (chainFacts).
+ * that; as HEVC or AV1, those for that codec and those for H.264 stay in it.
  */
-export const chainFor = (o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => boolean, leaving?: Leaving): ReturnType<typeof buildChain> =>
-  buildChain(getSettings().transcoding, ...chainFacts(o, wroteHeader, leaving));
+export const chainFor = (o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => boolean, asked?: Asked): ReturnType<typeof buildChain> =>
+  buildChain(getSettings().transcoding, ...chainFacts(o, wroteHeader, asked));
 
-/** The same for a job that is made now: the log says which ones are left out. */
-function selectChain(o: TranscodeOptions, wroteHeader: (t: ResolvedTarget) => boolean, leaving?: Leaving): ResolvedTarget[] {
-  const { chain, skipped } = chainFor(o, wroteHeader, leaving);
-  if (skipped.length && getSettings().transcoding.mode === 'advanced') log.debug(`Transcoding entries skipped: ${skipped.join('; ')}`);
-  return chain;
+/**
+ * The same for a job that is made now (`id`): the log says which ones are left out. `place`: what the first one has to spare, by the rule; null: the
+ * rule didn't choose.
+ */
+function selectChain(id: string, o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => boolean, asked: Asked = {}): { chain: ResolvedTarget[]; place: Place | null; refused: boolean } {
+  const places = new Map<ResolvedTarget, Place>();
+  const { chain, skipped, refused } = chainFor(o, wroteHeader, { ...asked, places });
+  if (skipped.length && getSettings().transcoding.mode === 'advanced') log.debug(`Conversion ${id}: Transcoding entries skipped: ${skipped.join('; ')}`);
+  return { chain, place: places.get(chain[0]) ?? null, refused };
+}
+
+/** What makes a film that starts now: the entries to try, best first, and the form that all of them give it. `place`: as in selectChain, for the first one. */
+export interface Chosen { chain: ResolvedTarget[]; form: FilmForm; place: Place | null }
+
+/**
+ * Who converts a picture for a player that starts now (`id`: its conversion). It is asked once, and everything goes by the answer: the form, the
+ * size that it begins with, its first job. null: it is refused, for nobody who has room takes it.
+ * `leaving`: what the start replaces. `playing`: this player had it a moment ago. Then it isn't refused, and neither is a start that frees a place
+ * here: what this server has goes above its limit for them, when nobody else has room.
+ * Whoever asks takes the place before anybody else can ask: no `await` until the session is there.
+ */
+export function chooseMachine(id: string, o: TranscodeOptions, { leaving = {}, playing = false }: Pick<Asked, 'leaving' | 'playing'> = {}): Chosen | null {
+  const goesAhead = playing || freesPlace(leaving);
+  const asked = { leaving, playing: goesAhead, room: roomHere(leaving) };
+  const settledBy = (first: ResolvedTarget) => formOf(first, planWantsFmp4(o));
+  // When HEVC or AV1 is wished, the first one for that settles the form, and with the form it is asked again: that is the answer. (Settled as H.264,
+  // the others make that as well, so the film can go on there; settled as HEVC, every one that makes it does.)
+  const form = (o.videoCodec ?? 'h264') === 'h264' ? undefined : settledBy(chainFor(o, undefined, asked).chain[0]);
+  const { chain, place, refused } = selectChain(id, { ...o, form }, undefined, asked);
+  return refused && !goesAhead ? null : { chain, form: form ?? settledBy(chain[0]), place };
+}
+
+/** What each device that a film could go to now would make of it, if this codec were wished (gpuSelect.ts makersOf). `headerPerPart`: as its player says. */
+export function makersFor(codec: TranscodeVideoCodec, o: TranscodeOptions, headerPerPart: boolean): ResolvedTarget[] {
+  const [request, facts] = chainFacts({ ...o, videoCodec: codec });
+  return makersOf(getSettings().transcoding, { ...request, headerPerPart }, facts);
 }
 
 /** Basic mode: the card that is switched on. */
@@ -821,14 +870,31 @@ export function basicCardAside(t = getSettings().transcoding): boolean {
   return !!card && deviceAside(card);
 }
 
-/** Where a job with these options would be converted, if it were made now. `leaving`: what it would replace. */
-export const firstTarget = (o: TranscodeOptions, leaving?: Leaving): ResolvedTarget => chainFor(o, undefined, leaving).chain[0];
+/**
+ * Basic mode: why the card that is switched on gets no film like this one. null: it could, and somebody else has been chosen, or as many as it can
+ * have are at work there.
+ */
+function whyNotTheCard(o: TranscodeOptions): string | null {
+  const card = basicCard(getSettings().transcoding);
+  if (!card) return null;
+  const { hw, physicalKey, method } = card;
+  if (deviceAside(card)) return `${hw} is set aside until it passes its test again, used software`;
+  // (An earlier session of this film has just had to leave it.)
+  const failed = isFilm(o) ? avoidedIn(o.input, physicalKey) : null;
+  if (failed !== null) return `${hw} failed, used software: ${failed}`.slice(0, 300);
+  if (encoderWorksOn(hw, 'h264', method)) return null;
+  const enc = encoderFor(hw, 'h264');
+  return `${hw}: ${enc} ${enc && hasEncoder(enc) ? 'failed the hardware test' : 'is not in this ffmpeg build'}, used software`;
+}
+
+/** Where a job with these options would be converted, if it were made now. */
+export const firstTarget = (o: TranscodeOptions): ResolvedTarget => chainFor(o).chain[0];
 /** The entries that are for a job with these options and can do it, without any that is set aside or that the film avoids. */
 export const entriesLeft = (o: TranscodeOptions): ResolvedTarget[] => chainFor(o).left;
 
 /** The form of a film whose picture is encoded, by the machine that it would go to now: for all its qualities and later machines. */
-export function settleForm(o: TranscodeOptions, leaving?: Leaving): FilmForm {
-  return formOf(firstTarget(o, leaving), planWantsFmp4(o));
+export function settleForm(o: TranscodeOptions): FilmForm {
+  return formOf(firstTarget(o), planWantsFmp4(o));
 }
 
 /** What kind of work a film is for a device that encodes it like this, as far as speedMemory tells them apart. */
@@ -1292,14 +1358,13 @@ export class TranscodeJob {
   /** When that was last, by the clock on the wall: the films' own (filmTiming.now) can stand still while the PC sleeps. */
   private static tickedAt = 0;
 
-  /** `leaving`: what this start replaces (chainFacts). Only for the choice of the machine, and not kept: it knows sessions that are over soon. */
-  constructor(readonly id: string, readonly opts: TranscodeOptions, leaving?: Leaving) {
+  constructor(readonly id: string, readonly opts: TranscodeOptions) {
     this.dir = path.join(config.transcodeDir, id);
     fs.mkdirSync(this.dir, { recursive: true });
     const t = getSettings().transcoding;
     const encodes = opts.hasVideo && !opts.videoCopy;
     // (Live TV is always MPEG-TS, and a copied picture stays what it is.)
-    const form = (this.form = encodes && opts.mode !== 'live' ? opts.form ?? settleForm(opts, leaving) : undefined);
+    const form = (this.form = encodes && opts.mode !== 'live' ? opts.form ?? settleForm(opts) : undefined);
     this.segmentType = form?.segmentType ?? (opts.mode !== 'live' && (needsFmp4(opts.videoCopy ? normCodec(opts.sourceCodec) : null) || planWantsFmp4(opts)) ? 'fmp4' : 'mpegts');
     this.headerMemory = opts.headerMemory ?? { sent: null };
     // Saving the settings makes a new object, so this one stays as it is.
@@ -1321,21 +1386,20 @@ export class TranscodeJob {
       gone: null, trying: null, lastWords: '', startAgain: false,
     } : null;
     if (opts.faster) this.film?.notes.set('speed', filmNotes.faster);
-    // (Only now: wroteHeader has to know what kind of film it is.)
-    this.chain = encodes ? selectChain({ ...opts, form }, (e) => this.wroteHeader(e), leaving) : [softwareTarget()];
+    // Unless somebody has chosen for this start, the job does it. (Only now: wroteHeader has to know what kind of film it is.)
+    const own = encodes && !opts.chain ? selectChain(id, { ...opts, form }, (e) => this.wroteHeader(e)) : null;
+    // (In a copy: it changes on its way.)
+    this.chain = own?.chain ?? (encodes && opts.chain ? [...opts.chain] : [softwareTarget()]);
     const first = this.chain[0];
-    if (encodes && t.mode !== 'advanced' && t.hwAccel !== 'none' && first.entryId === SOFTWARE_ENTRY) {
-      const enc = encoderFor(t.hwAccel, 'h264');
-      const why = basicCardAside(t) ? ' is set aside until it passes its test again' : `: ${enc} ${enc && hasEncoder(enc) ? 'failed the hardware test' : 'is not in this ffmpeg build'}`;
-      // (An earlier session of this film has just had to leave it.)
-      const failed = this.film && !basicCardAside(t) ? avoidedIn(opts.input, basicCard(t).physicalKey) : null;
-      this.fallbackReason = failed !== null ? `${t.hwAccel} failed, used software: ${failed}`.slice(0, 300) : `${t.hwAccel}${why}, used software`;
-      log.warn(`Hardware transcoding (${t.hwAccel}) unavailable: ${this.fallbackReason}`);
+    if (encodes && first.entryId === SOFTWARE_ENTRY) {
+      this.fallbackReason = whyNotTheCard(opts);
+      if (this.fallbackReason) log.warn(`Hardware transcoding (${t.hwAccel}) unavailable: ${this.fallbackReason}`);
     }
     this.hw = first.hw;
     this.codec = encodes && first.hw !== 'none' ? first.codec : 'h264';
     if (first.cpuDecode) this.decodeOverride = false;
     this.fittingFirst();
+    if (own) noteChoice(id, this.entry, this.entry === first ? whyThere(own.place) : 'for the header that its player has', this.entry === first ? own.place : null);
   }
 
   /** Segment length: a film's own; otherwise the setting, at most 2 s for live (liveSegmentSeconds). */
@@ -2206,7 +2270,7 @@ export class TranscodeJob {
   private factsNow(): ChainDeps {
     // (By its id too: a film that nobody watches has no `film`.)
     const leaving: Leaving = { film: this.opts.film, ending: (id) => id === this.id };
-    const [, facts] = chainFacts(this.optionsNow(), (t) => this.wroteHeader(t), leaving);
+    const [, facts] = chainFacts(this.optionsNow(), (t) => this.wroteHeader(t), { leaving });
     return { ...facts, load: jobLoad.view(leaving) };
   }
 

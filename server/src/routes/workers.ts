@@ -9,6 +9,7 @@ import { sendFileRange } from './playback.js';
 import { logActivity } from '../services/activity.js';
 import { cardsAsideInfo } from '../services/cardsAside.js';
 import { methodFor } from '../services/gpuSelect.js';
+import { mayHelp } from '../services/placing.js';
 import { getSettings } from '../services/settings.js';
 import { anotherCardFor, workerEncoderWorks } from '../services/transcoder.js';
 import { isUse, setUse } from '../services/workers/helpers.js';
@@ -236,12 +237,13 @@ export default async function workerRoutes(app: FastifyInstance) {
 
   /**
    * A worker's cards that are set aside go with it. Whether its processor can go on in their place is asked as for a film: the worker
-   * has to be online, and the processor to make H.264 there.
+   * has to be online and to be one that helps, and the processor to make H.264 there.
    */
   const withCards = (w: TranscodeWorkerInfo): TranscodeWorkerInfo => {
     const report = workerReport(w.id);
-    const processor = methodFor({ hwAccel: 'none' }, report, getSettings().transcoding);
-    return { ...w, cardsAside: cardsAsideInfo(w.id, report, w.online && workerEncoderWorks('none', 'h264', processor, report), anotherCardFor) };
+    const { transcoding } = getSettings();
+    const canConvert = w.online && mayHelp(transcoding, w.id) && workerEncoderWorks('none', 'h264', methodFor({ hwAccel: 'none' }, report, transcoding), report);
+    return { ...w, cardsAside: cardsAsideInfo(w.id, report, canConvert, anotherCardFor) };
   };
 
   app.get('/admin/workers', async (req): Promise<TranscodeWorkerInfo[]> => {

@@ -17,6 +17,8 @@
  *      this server's, and so do those left out by 1. when there is nothing else. Not those on a computer that is never to help or takes
  *      no such film just now: when only such are left, this server's processor has the film, as when that computer is away. When only
  *      full ones of workers are left a new film is refused; one that is playing goes there.
+ * While this server is at its limit (ChainDeps.room, which only a start says: transcoder.ts chooseMachine), its own devices, the CPU too, stand
+ * behind all others that have room. A film that would begin on one of them is refused, unless it was playing already or frees a place here.
  * Where films go to whoever has most to spare (placing.ts), and a film is one that another computer could convert, steps 2 and 3 are
  * that rule's instead (chainByRule): then this server's processor is one device among others, and helpers' devices stand for choice in
  * Basic mode too.
@@ -322,21 +324,22 @@ function cardsFirst(open: ResolvedTarget[]): ResolvedTarget[] {
 /**
  * Order the matching entries for a new transcode (see the module comment). `software` is the CPU entry, or null when
  * software fallback is off. `defaultCapacity` is the share base for entries without any limit (proportional mode).
- * `wroteHeader`, `toSpare`, `comesLast`: see ChainDeps.
+ * `wroteHeader`, `toSpare`, `comesLast`, `room`: see ChainDeps.
  */
 export function planChain(
   entries: ResolvedTarget[], load: LoadView, balancing: TranscodeBalancing, software: ResolvedTarget | null, defaultCapacity = 4,
-  { wroteHeader, toSpare, comesLast }: Pick<ChainDeps, 'wroteHeader' | 'toSpare' | 'comesLast'> = {},
+  { wroteHeader, toSpare, comesLast, room }: Pick<ChainDeps, 'wroteHeader' | 'toSpare' | 'comesLast' | 'room'> = {},
 ): ResolvedTarget[] {
   const full = entries.filter((e) => isFull(e, { load, wroteHeader, toSpare }));
   const last = entries.filter((e) => !full.includes(e) && comesLast?.(e));
   const open = entries.filter((e) => !full.includes(e) && !last.includes(e));
+  const overLimit = (e: ResolvedTarget) => noRoomHere(e, { room, wroteHeader });
   const pos = new Map(entries.map((e, i) => [e.entryId, i]));
   const byOrder = (a: ResolvedTarget, b: ResolvedTarget) => pos.get(a.entryId)! - pos.get(b.entryId)!;
   const share = (e: ResolvedTarget) => load.entry(e.entryId) / Math.max(1, e.maxJobs ?? e.physicalLimit ?? defaultCapacity);
   if (balancing === 'least-busy') open.sort((a, b) => load.entry(a.entryId) - load.entry(b.entryId) || byOrder(a, b));
   else if (balancing === 'proportional') open.sort((a, b) => share(a) - share(b) || byOrder(a, b));
-  const inOrder = [...cardsFirst(open), ...cardsFirst(last)];
+  const inOrder = [open.filter((e) => !overLimit(e)), last, open.filter(overLimit)].flatMap(cardsFirst);
   return software ? [...inOrder, software] : [...inOrder, ...full.filter((e) => !e.workerId), ...full.filter((e) => e.workerId)];
 }
 
@@ -493,7 +496,15 @@ export interface ChainDeps {
   toSpare?: (t: ResolvedTarget) => number;
   /** Without `byRule`: whether this one comes behind all others that have room (placing.ts comesLast). */
   comesLast?: (t: ResolvedTarget) => boolean;
+  /**
+   * Whether this server has room below its limit (conversionLimit.ts). false: its devices and its processor stand behind everything that has
+   * room, but for the one that wrote the header. Missing: nobody asks for the limit.
+   */
+  room?: boolean;
 }
+
+/** Whether this is a device of this server while that is at its limit. (Not for a film whose header it wrote.) */
+const noRoomHere = (e: ResolvedTarget, { room, wroteHeader }: Pick<ChainDeps, 'room' | 'wroteHeader'>): boolean => room === false && !e.workerId && !wroteHeader?.(e);
 
 /** Why a device isn't offered now, although it could do this one; null: it is. */
 function leftOut(rt: Omit<ResolvedTarget, 'codec'>, { aside, avoided }: ChainDeps): string | null {
@@ -514,9 +525,10 @@ export function whyNothingNew(t: ResolvedTarget, { neverHelps, workerPaused, not
 /**
  * The entries to try for a new transcode, in order (Basic mode: the configured method, then the CPU). `left`: those that are for it and
  * can do it, without any that is set aside or avoided. When there are none and CPU fallback is off, others are in `chain` all the same.
- * `refused`: a new film has to be refused. By the rule, for every device that could convert it has no room, too little memory, or takes no films
- * just now; this server's processor is in `chain` then. By a list, for with CPU fallback off only entries of workers are left, and all of them are
- * full; they are in `chain`, for a film that is playing.
+ * `refused`: a new film has to be refused, for nobody who has room takes it. By the rule, when every device that could convert it has no room, too
+ * little memory, or takes no films just now. By a list, when only full entries of workers are left, with CPU fallback off. And both ways when it
+ * would begin on this server while that is at its limit (ChainDeps.room). What is in `chain` then, at least this server's processor, is for a film
+ * that isn't refused all the same (transcoder.ts chooseMachine).
  */
 export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps): Chain {
   if (deps.byRule) return chainByRule(t, r, deps, deps.byRule);
@@ -535,8 +547,15 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
   const chain = planChain(entries, deps.load, advanced ? t.balancing ?? 'priority' : 'priority', software, t.maxConcurrent, deps);
   // (A worker's full ones are the last of all.)
   const [first] = chain;
-  return { chain: first ? chain : [softwareTarget()], skipped, left, refused: !!first?.workerId && isFull(first, deps) };
+  return { chain: first ? chain : [softwareTarget()], skipped, left, refused: !first ? deps.room === false : first.workerId ? isFull(first, deps) : noRoomHere(first, deps) };
 }
+
+/**
+ * What each device that stands for choice would make of a film for which this codec is wished, for the plan of its codec. Whatever its entry's
+ * conditions say, and whether it is set aside or not; but only those on computers that take such a film now.
+ */
+export const makersOf = (t: Transcoding, r: SelectionRequest, deps: ChainDeps): ResolvedTarget[] =>
+  matchingEntries(t, { ...r, sourceCodec: null, tenBit: false }, { ...deps, aside: undefined, avoided: undefined }, [], false);
 
 interface Chain { chain: ResolvedTarget[]; skipped: string[]; left: ResolvedTarget[]; refused: boolean }
 
@@ -547,7 +566,8 @@ const lastResort = (t: Transcoding): ResolvedTarget | null => (t.mode !== 'advan
  * The same where the rule decides (ChainDeps.byRule). It chooses among those that have room and take films now, without what the film avoids;
  * only when it finds nobody it is asked once more with that. Never among those that are set aside. The entry that wrote the header which
  * the player has takes the film whatever speaks against it, and is in the chain also when the rule gives the film to others or to nobody.
- * (Not where the film has just failed: that one comes in with everything else that it avoids.)
+ * (Not where the film has just failed: that one comes in with everything else that it avoids.) While this server is at its limit the rule gives a
+ * new film to none of its devices. They are at the end of the chain all the same, for when the film has to go on elsewhere.
  */
 function chainByRule(t: Transcoding, r: SelectionRequest, deps: ChainDeps, byRule: NonNullable<ChainDeps['byRule']>): Chain {
   const skipped: string[] = [];
@@ -561,6 +581,7 @@ function chainByRule(t: Transcoding, r: SelectionRequest, deps: ChainDeps, byRul
   const fitting = able(evenAvoided, true);
   const all = fitting.length ? fitting : able(evenAvoided, false);
   const unavoided = able(anyTime, fitting.length > 0, skipped);
+  /** Who takes the film, best first; `behind`: this server's devices, when it is at its limit. */
   const ask = (among: ResolvedTarget[], whyNot: string[] = []) => {
     const wrote = among.filter((e) => deps.wroteHeader?.(e));
     const offered = among.filter((e) => {
@@ -570,13 +591,18 @@ function chainByRule(t: Transcoding, r: SelectionRequest, deps: ChainDeps, byRul
       return !why && hasRoom(e, deps.load);
     });
     const order = byRule(offered);
-    return [...order, ...wrote.filter((e) => !order.includes(e))];
+    const takes = [...order, ...wrote.filter((e) => !order.includes(e))];
+    return { takes, behind: offered.filter((e) => noRoomHere(e, deps) && !takes.includes(e)) };
   };
   const first = ask(unavoided, skipped);
   // (Asked again about the same devices the rule would say the same.)
   const avoids = all.some((e) => !unavoided.some((x) => x.entryId === e.entryId && x.physicalKey === e.physicalKey));
-  const chain = first.length || !avoids ? first : ask(all);
-  return { chain: chain.length ? chain : [softwareTarget()], skipped, left: unavoided.filter((e) => e !== software), refused: !chain.length && all.length > 0 };
+  const { takes, behind } = first.takes.length || !avoids ? first : ask(all);
+  const chain = [...takes, ...behind];
+  return {
+    chain: chain.length ? chain : [softwareTarget()], skipped, left: unavoided.filter((e) => e !== software),
+    refused: takes.length ? noRoomHere(takes[0], deps) : all.length > 0 || deps.room === false,
+  };
 }
 
 /** The entries that can run this transcode (conditions checked unless \`withConditions\` is false), resolved. */
