@@ -280,6 +280,12 @@ test('a skip: its machine takes no new films, so it leaves, but only for one tha
   assert.equal(skip([server(2.5), helper(1.2), serverCard(10)], paused, { serverRoom: 'no' }), 'helper');
 });
 
+test("a skip: a question without the film's own machine is a mistake, not an answer", () => {
+  for (const here of [{}, { takesNew: false }, { movesFreely: false }]) {
+    assert.throws(() => atSkip(on(helper(4.8), here), question([server(2.5)])), /own machine \(helper\) isn't in the question/, JSON.stringify(here));
+  }
+});
+
 /* ---------------------------------- too slow --------------------------------- */
 
 test('too slow: a film goes only where it gets 1.25 times as much, and well enough', () => {
@@ -342,6 +348,8 @@ test('2000 houses by chance: what always holds', () => {
     const place = whoConverts(q);
     assert.deepEqual(inOrder(q)[0] ?? null, place, hint);
     if (!place) seen.refused++;
+    // At its first skip nothing else has changed, so it stays.
+    else assert.equal(atSkip(on(devices.find((d) => d.id === place.id)!), q), null, `from ${place.id}, where it has just been put, in ${hint}`);
     if (devices.some((d) => !isHelper(d))) {
       const kept = whoConverts({ ...q, film: { ...q.film, playing: true } });
       assert.ok(kept, `a film that is playing is refused in ${hint}`);

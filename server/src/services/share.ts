@@ -57,7 +57,10 @@ export interface Question {
 export interface Place {
   id: string;
   toSpare: number;
-  /** 3: comfortable. 4: well enough. 5: neither, but nobody does it better. */
+  /**
+   * 3: comfortable. 4: well enough. 5: what is left when nobody that may take the film does it well enough. (`toSpare` can still be
+   * high there: for a film that is playing the server goes above its limit.)
+   */
   step: 3 | 4 | 5;
 }
 
@@ -77,13 +80,13 @@ export const shareLimits = {
   near: 1.25,
   /** What a helper's network must have to spare to get the film from the server's processor, when both do it well enough, */
   helperNetwork: 1.5,
-  /** and when neither does. */
+  /** and to get it from any device of the server, when neither does. */
   leastNetwork: 1,
   /** A film that is too slow moves only for so many times what it gets now. */
   move: 1.25,
 };
 
-/** Sums of fractions can end a hair below what they should be: 4.5 with three films is 1.4999999999999998. */
+/** Sums of fractions can end a hair below what they should be: 9 with six films is 1.4999999999999998. */
 const HAIR = 1e-9;
 const atLeast = (a: number, b: number) => a >= b - HAIR;
 const moreThan = (a: number, b: number) => a > b + HAIR;
@@ -186,11 +189,13 @@ export interface Here {
 
 /**
  * Where a film goes on after a skip or a change of quality: the converter begins anew there anyway. null: where it is. The question
- * is asked without the film's own share and place, and its own machine is always among the devices.
+ * is asked without the film's own share and place. Its own machine has to be among the devices, also when that takes no new films:
+ * without it this throws, for null would mean that the film stays there.
  */
 export function atSkip(here: Here, q: Question): Place | null {
   const own = q.devices.find((d) => d.id === here.id);
-  if (!own || !here.movesFreely) return null;
+  if (!own) throw new Error(`The film's own machine (${here.id}) isn't in the question`);
+  if (!here.movesFreely) return null;
   const has = toSpare(own, q).all;
   const isComfortable = atLeast(has, shareLimits.comfortable);
   if (isComfortable && here.takesNew && !here.movedAway) return null;
