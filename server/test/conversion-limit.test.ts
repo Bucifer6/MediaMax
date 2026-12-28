@@ -7,14 +7,14 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import type { PlaybackInfo, PlaybackPrepareResult, PlaybackRequest } from '@mediamax/shared';
+import type { LivePlayRequest, PlaybackInfo, PlaybackPrepareResult, PlaybackRequest } from '@mediamax/shared';
 
 const { db } = await import('../src/db.ts');
 const { buildApp } = await import('../src/app.ts');
 const { authenticate, createUser, issueToken } = await import('../src/services/auth.ts');
 const { conversionsHere, countEncoders, roomHere } = await import('../src/services/conversionLimit.ts');
 const { filmsHere, jobLoad, softwareTarget } = await import('../src/services/gpuSelect.ts');
-const { playChannel } = await import('../src/services/livetv/livetv.ts');
+const { playChannel, stopAllLive } = await import('../src/services/livetv/livetv.ts');
 const { encoderLoad, getSession, registerSession, stopAllSessions, stopSession, transcodeCount, warmSlots, warmTuning, wasPlaying } = await import('../src/services/playback.ts');
 const renderers = await import('../src/services/renderers/index.ts');
 const { xmlText } = await import('../src/services/renderers/xml.ts');
@@ -42,8 +42,9 @@ function title(type: 'movie' | 'track' | 'trailer' = 'movie', { seconds = 7200 a
     id, library_id: 'limit-lib', type: type === 'trailer' ? 'video' : type, title: 'Film', sort_title: id, duration_ms, added_at: now, updated_at: now,
     ...(type === 'trailer' ? { parent_id: title(), extra: '{"extraType":"trailer"}' } : {}),
   });
+  const { size, mtimeMs } = fs.statSync(file);
   db.insert('media', {
-    id: `${id}-m`, item_id: id, path: file, duration_ms, size: 6, mtime: 1, probed_at: now, container: 'mkv', bitrate: 8000, hdr: 0, video_range: 'null', subs: '[]',
+    id: `${id}-m`, item_id: id, path: file, duration_ms, size, mtime: Math.floor(mtimeMs), probed_at: now, container: 'mkv', bitrate: 8000, hdr: 0, video_range: 'null', subs: '[]',
     ...(type === 'track' ? {} : { width: 1920, height: 1080, video_codec: 'vc1' }),
     audio: JSON.stringify([{ index: 1, codec: 'eac3', language: 'eng', title: null, channels: 6, default: true, formatLabel: 'E-AC-3' }]),
   });
@@ -91,7 +92,11 @@ after(async () => {
   }
   fs.rmSync(root, REMOVE);
 });
-afterEach(() => stopAllSessions());
+afterEach(() => {
+  // (The channels first: one that its last viewer leaves goes on for 15 s, and so would these tests.)
+  stopAllLive();
+  stopAllSessions();
+});
 
 const deviceProfile = { videoCodecs: ['h264'], containers: ['mp4'], audioCodecs: ['aac'] };
 /** The same player, which keeps the sound as it is: the film comes in fMP4 then, with one header for all of it. */
@@ -107,8 +112,14 @@ function device() {
     assert.equal(r.statusCode, 200, r.body);
     return r.json();
   };
+  const ctx = authenticate(token)!;
   return {
-    ctx: authenticate(token)!, send, asks,
+    ctx, send, asks,
+    /** The same for a channel, which is re-encoded unless `o` says otherwise. */
+    watches: (id: string, o: LivePlayRequest = {}): Promise<PlaybackInfo | null> => playChannel(ctx, id, { reencode: 'always', ...o }, '127.0.0.1').catch((e) => {
+      assert.equal(e.code, 'transcoder_busy', e.message);
+      return null;
+    }),
     plays: async (id: string, o?: Partial<PlaybackRequest>) => getSession((await asks(id, o))!.sessionId)!,
     prepares: async (id: string): Promise<PlaybackPrepareResult> => (await send('POST', `playback/${id}/prepare`, { startMs: 0, deviceProfile })).json(),
     /** One file of what it plays. */
@@ -127,6 +138,10 @@ function server(t: TestContext, limit: number, { pc = false, alone = false } = {
     ...(other ? { mode: 'advanced', softwareFallback: !alone, targets: [{ id: 'pc', enabled: true, hwAccel: 'none', workerId: other.id, maxJobs: 1 }] } : {}),
   });
   return other;
+}
+/** Two films come to this server, as they do when their computer is lost: it stands above its limit then. */
+function twoMore(t: TestContext) {
+  for (const film of [{}, {}]) takesPlace(t, softwareTarget(), undefined, { film });
 }
 /** Where its film is converted. */
 const at = (session: { job: { entry: { entryId: string } } | null }) => session.job!.entry.entryId;
@@ -236,11 +251,18 @@ test('the dashboard goes on counting all films', async (t) => {
 /* ---------------------------------- who asks ---------------------------------- */
 
 /** One that can really be read. */
-const real = title('movie', { file: realFilm(1) });
-const playsOnTv = async () => {
+const real = title('movie', { file: realFilm(2) });
+const tellsTv = async (what: 'play' | 'seek' | 'next', body: object = {}) => {
   const { manual } = await renderers.addManual({ kind: 'dlna', descriptionUrl: `http://127.0.0.1:${(tvServer.address() as AddressInfo).port}/desc.xml`, name: 'TV' });
-  const r = await device().send('POST', `renderers/${manual[0].id}/play`, { itemId: real, startMs: 0 });
+  const r = await device().send('POST', `renderers/${manual[0].id}/${what}`, body);
   assert.ok(r.statusCode === 200 || r.json().error === 'transcoder_busy', r.body);
+  return r.statusCode;
+};
+const playsOnTv = (o: object = {}) => tellsTv('play', { itemId: real, startMs: 0, ...o });
+/** The TV fetches what it was told to play, to its end. */
+const tvFetches = async () => {
+  const r = await app.inject({ url: new URL(tv.address).pathname });
+  assert.ok(r.statusCode === 503 ? r.json().error === 'transcoder_busy' : r.rawPayload[0] === 0x47, `${r.statusCode}, ${r.rawPayload.length} bytes`);
   return r.statusCode;
 };
 
@@ -265,21 +287,11 @@ const asking: { who: string; limit?: number; first?: () => Promise<unknown>; goe
       return warmSlots.size === 1;
     },
   },
-  {
-    who: 'Live TV',
-    goesAhead: () => playChannel(device().ctx, channel(), { reencode: 'always' }, '127.0.0.1').then(() => true, (e) => {
-      assert.equal(e.code, 'transcoder_busy', e.message);
-      return false;
-    }),
-  },
+  { who: 'Live TV', goesAhead: async () => !!(await device().watches(channel())) },
   { who: 'Play To, when it is started', goesAhead: async () => (await playsOnTv()) === 200 },
   {
     who: 'Play To, when the device fetches its film', first: async () => assert.equal(await playsOnTv(), 200),
-    goesAhead: async () => {
-      const r = await app.inject({ url: new URL(tv.address).pathname });
-      assert.ok(r.statusCode === 503 ? r.json().error === 'transcoder_busy' : r.rawPayload[0] === 0x47, `${r.statusCode}, ${r.rawPayload.length} bytes`);
-      return r.statusCode === 200;
-    },
+    goesAhead: async () => (await tvFetches()) === 200,
   },
   {
     who: 'a converted download',
@@ -327,6 +339,111 @@ test('a film that was prepared on another computer takes no place here, and keep
   const played = await device().plays(title());
   assert.equal(at(played), 'software');
   assert.deepEqual(warmSlots.entries(), [prepared], 'only the one that was made here gives way');
+});
+
+/* ---------------------------------- above the limit ---------------------------------- */
+
+type Player = ReturnType<typeof device>;
+const SMALLER_CHANNEL = { measuredBandwidth: 6000 };
+/** What a device has here, and what its viewer goes on to. `same`: it is given that already. */
+const goingOn: { to: string; same?: boolean; has: (d: Player, id: string) => Promise<PlaybackInfo | null>; next: (d: Player, id: string) => Promise<PlaybackInfo | null> }[] = [
+  { to: 'the next episode', has: (d) => d.asks(title()), next: (d) => d.asks(title()) },
+  { to: 'another preview', has: (d) => d.asks(title('trailer'), { preview: true }), next: (d) => d.asks(title('trailer'), { preview: true }) },
+  { to: 'a song after a film', has: (d) => d.asks(title()), next: (d) => d.asks(title('track')) },
+  { to: 'another channel', has: (d, id) => d.watches(id), next: (d) => d.watches(channel()) },
+  { to: 'a channel after a film', has: (d) => d.asks(title()), next: (d) => d.watches(channel()) },
+  { to: 'a film after a channel', has: (d, id) => d.watches(id), next: (d) => d.asks(title()) },
+  { to: 'another quality of its channel', same: true, has: (d, id) => d.watches(id), next: (d, id) => d.watches(id, SMALLER_CHANNEL) },
+];
+
+for (const { to, same = false, has, next } of goingOn) {
+  test(`${to}, above the limit: it takes the place of what the device has here`, async (t) => {
+    server(t, 1);
+    fakeConverter();
+    const [d, id] = [device(), channel()];
+    const old = (await has(d, id))!;
+    twoMore(t);
+    assert.equal(encoderLoad(), 3);
+    const got = await next(d, id);
+    assert.ok(got);
+    if (same) assert.equal(got.maxBitrate, 4000, 'not the one that it had');
+    assert.equal(getSession(old.sessionId), undefined);
+    assert.equal(encoderLoad(), 3, 'no more than before');
+  });
+
+  test(`${to}, above the limit, on a device that has nothing here any more: ${same ? 'its channel goes on' : 'refused'}`, async (t) => {
+    server(t, 1);
+    fakeConverter();
+    const [d, id] = [device(), channel()];
+    stopSession((await has(d, id))!.sessionId);
+    twoMore(t);
+    assert.equal(await next(device(), id), null, 'one that never had anything');
+    const got = await next(d, id);
+    assert.equal(!!got, same);
+    if (same) assert.equal(got!.maxBitrate, 4000);
+  });
+}
+
+test('another quality of a channel that somebody else goes on watching, above the limit: not refused, there is one more then', async (t) => {
+  server(t, 1);
+  fakeConverter();
+  const [d, id] = [device(), channel()];
+  await d.watches(id);
+  assert.equal((await device().watches(id))!.maxBitrate, 8000);
+  twoMore(t);
+  assert.equal(encoderLoad(), 3);
+  assert.equal((await d.watches(id, SMALLER_CHANNEL))!.maxBitrate, 4000);
+  assert.equal(encoderLoad(), 4);
+});
+
+test('a channel counts as playing like a film, while it is re-encoded for this device', async (t) => {
+  server(t, 100);
+  fakeConverter();
+  const [d, id, copied] = [device(), channel(), channel()];
+  const playing = (seconds = 0) => {
+    const { now: clock } = filmTiming;
+    filmTiming.now = () => clock() + seconds * 1000;
+    const answer = [id, copied].map((it) => wasPlaying(d.ctx.deviceRowId, it));
+    filmTiming.now = clock;
+    return answer;
+  };
+  const { sessionId } = (await d.watches(id))!;
+  assert.deepEqual(playing(61), [true, false], 'as long as it is there');
+  assert.equal(wasPlaying(device().ctx.deviceRowId, id), false);
+  stopSession(sessionId);
+  assert.deepEqual([playing(59), playing(61)], [[true, false], [false, false]]);
+  assert.equal((await d.watches(copied, { reencode: undefined, forceHls: true }))!.maxBitrate, undefined, 'not re-encoded');
+  assert.deepEqual(playing(), [true, false]);
+  stopAllSessions();
+  assert.deepEqual(playing(), [true, false]);
+});
+
+for (const what of ['the TV connects again', 'the viewer skips'] as const) {
+  test(`Play To, above the limit: ${what}, and the film goes on`, async (t) => {
+    t.after(() => renderers._test.reset());
+    server(t, 1);
+    assert.equal(await playsOnTv(), 200);
+    assert.equal(await tvFetches(), 200);
+    const before = tv.address;
+    if (what === 'the viewer skips') {
+      assert.equal(await tellsTv('seek', { positionMs: 1000 }), 200);
+      assert.notEqual(tv.address, before);
+    }
+    twoMore(t);
+    assert.equal(await tvFetches(), 200);
+  });
+}
+
+test('Play To, above the limit: a title that the TV hasn\'t had yet is refused', async (t) => {
+  t.after(() => renderers._test.reset());
+  server(t, 1);
+  assert.equal(await playsOnTv({ queueItemIds: [real, title()] }), 200);
+  assert.equal(await tvFetches(), 200);
+  const before = tv.address;
+  assert.equal(await tellsTv('next'), 200);
+  assert.notEqual(tv.address, before);
+  twoMore(t);
+  assert.deepEqual([await tvFetches(), await tvFetches()], [503, 503], 'also when it asks once more');
 });
 
 /* ---------------------------------- a film that is already playing ---------------------------------- */

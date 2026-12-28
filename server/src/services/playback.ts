@@ -20,7 +20,7 @@ import { workerGuest, workerOnline, workerReport } from './workers/registry.js';
 import { deviceAside, onCardChange } from './cardsAside.js';
 import { configuredTargets, conversionsOn, entryCodec, filmsHere, resolveTarget, type Leaving } from './gpuSelect.js';
 import { FASTER_PRESET, beginning, cutToSize, isAsFast, speedMemory } from './keepUp.js';
-import { conversionsHere, countEncoders } from './conversionLimit.js';
+import { conversionsHere, countEncoders, freesPlace, roomHere } from './conversionLimit.js';
 import { conversionTest } from './pauseControl.js';
 import { chooseVideoCodec } from './hwaccel.js';
 import { getSettings } from './settings.js';
@@ -78,8 +78,8 @@ export interface PlaySession {
   historyId: number | null;
   /** Live sessions may hold an upstream provider connection. */
   onStop?: () => void;
-  /** A live channel's conversion, which others may be watching too: it ends with the last of them. */
-  shared?: { jobId: string; viewers: () => number };
+  /** A live channel's conversion, which others may be watching too: it ends with the last of them. `reencoded`: its picture too. */
+  shared?: { jobId: string; viewers: () => number; reencoded?: boolean };
   /** Live multiview tile: several may run side by side on one device. */
   multiview?: boolean;
   /** Muted trailer preview (home hero / card hover): runs beside other playback, no history, scrobbles or webhooks. */
@@ -211,28 +211,35 @@ countEncoders('sessions', (except, without) => {
     return !(film && (film === without || placed.has(film))) && !job.entry.workerId && (job.busy || !!job.failed);
   }).length;
 });
+/** What a start leaves behind that ends these sessions. */
+export const leavingWith = (ids: Set<string>): Leaving => ({ ending: endingWith(ids), sessions: ids });
 /** Encoders at work on this server now, leaving out what ends with the `except` sessions. */
-export const encoderLoad = (except?: Set<string>) => conversionsHere(except && { ending: endingWith(except), sessions: except });
+export const encoderLoad = (except?: Set<string>) => conversionsHere(except && leavingWith(except));
 
-/** The last film that was converted for a device, and when that session ended (by filmTiming.now). */
-const lastFilms = new Map<string, { itemId: string; endedAt: number }>();
+/** The last film or channel that was converted for a device, and when that session ended (by filmTiming.now). */
+const lastFilms = new Map<string, { id: string; endedAt: number }>();
 /** How long it goes on counting as playing: many players end their session right before they start the film again. */
 const STILL_PLAYING_MS = 60_000;
 const MAX_LAST_FILMS = 1000;
-const convertsFilm = (s: PlaySession) => converts(s) && !s.preview && s.job.opts.hasVideo;
+/** A film, or a channel that is re-encoded. */
+const convertsFilm = (s: PlaySession) => !s.preview && (converts(s) ? s.job.opts.hasVideo : !!s.shared?.reencoded);
+/** The title or the channel that it plays. */
+const playedId = (s: PlaySession) => s.itemId ?? s.channelId;
 
-/** Whether this title is being converted as a film for this device, wherever, or was until a moment ago. */
-export function wasPlaying(deviceRowId: string, itemId: string): boolean {
-  if ([...sessions.values()].some((s) => s.ctx.deviceRowId === deviceRowId && s.itemId === itemId && convertsFilm(s))) return true;
+/** Whether this title (or channel) is being converted as a film for this device, wherever, or was until a moment ago. */
+export function wasPlaying(deviceRowId: string, id: string): boolean {
+  if ([...sessions.values()].some((s) => s.ctx.deviceRowId === deviceRowId && playedId(s) === id && convertsFilm(s))) return true;
   const last = lastFilms.get(deviceRowId);
-  return last?.itemId === itemId && filmTiming.now() - last.endedAt < STILL_PLAYING_MS;
+  return last?.id === id && filmTiming.now() - last.endedAt < STILL_PLAYING_MS;
 }
 
-function rememberFilm({ ctx: { deviceRowId }, itemId }: PlaySession) {
-  if (!itemId) return;
+function rememberFilm(s: PlaySession) {
+  const id = playedId(s);
+  const { deviceRowId } = s.ctx;
+  if (!id) return;
   // (The one that has been there the longest is the first to go.)
   lastFilms.delete(deviceRowId);
-  lastFilms.set(deviceRowId, { itemId, endedAt: filmTiming.now() });
+  lastFilms.set(deviceRowId, { id, endedAt: filmTiming.now() });
   if (lastFilms.size > MAX_LAST_FILMS) lastFilms.delete(lastFilms.keys().next().value!);
 }
 
@@ -1532,10 +1539,12 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
   }
   if (decision.method === 'transcode') {
     // This device's current transcode (previous episode, another title) is replaced by this one: it doesn't count. And a film
-    // that is already playing is never refused: the server goes above its limit then.
+    // that is already playing is never refused: the server goes above its limit then. A start that frees a place
+    // here adds nothing: it goes ahead too, however far above the limit the server is.
     const own = replacedSessionIds(ctx.deviceRowId, { preview: !!preview });
+    const leaving = leavingWith(own);
     if (!warm) reclaimWarmTranscodes(encoderLoad(own) + 1, ctx.deviceRowId);
-    if (encoderLoad(own) >= getSettings().transcoding.maxConcurrent && (preview || !wasPlaying(ctx.deviceRowId, itemId))) {
+    if (!roomHere(leaving) && !freesPlace(leaving) && (preview || !wasPlaying(ctx.deviceRowId, itemId))) {
       warm?.job.stop();
       throw new HttpError(503, 'The server is busy transcoding other streams. Try again shortly or choose original quality.', 'transcoder_busy');
     }

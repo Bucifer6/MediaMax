@@ -1,6 +1,6 @@
 /**
  * What this server converts itself, and whether there is room for one more: the limit in the settings (transcoding.maxConcurrent) counts that
- * alone, wherever it is asked for. What another computer converts doesn't count.
+ * alone, wherever it is asked for. What another computer converts doesn't count, but for muted previews: they count wherever they are made.
  */
 import { filmsHere, type Leaving } from './gpuSelect.js';
 import { getSettings } from './settings.js';
@@ -24,3 +24,9 @@ export function conversionsHere(leaving: Leaving = {}): number {
 }
 
 export const roomHere = (leaving?: Leaving): boolean => conversionsHere(leaving) < getSettings().transcoding.maxConcurrent;
+
+/**
+ * Whether something that counts here ends with a start. Then the start isn't refused, also when there is no room below the limit: the server can
+ * stand above it, and this one adds nothing.
+ */
+export const freesPlace = (leaving: Leaving): boolean => conversionsHere(leaving) < conversionsHere();

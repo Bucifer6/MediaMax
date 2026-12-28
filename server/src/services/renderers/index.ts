@@ -311,6 +311,8 @@ interface QueueEntry {
   posterUrl: string | null;
   durationMs: number | null;
   format: StreamFormat;
+  /** The device has had a conversion of it in this session: it gets the next one too, at a skip or when it connects again. */
+  converted?: boolean;
 }
 
 interface RendererSession {

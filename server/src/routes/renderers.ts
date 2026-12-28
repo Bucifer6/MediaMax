@@ -137,9 +137,10 @@ async function deviceStream(req: FastifyRequest<{ Params: { key: string; file: s
   const max = getSettings().transcoding.maxConcurrent;
   const mine = procs.get(c.s) ?? new Set();
   for (const p of mine) p.kill('SIGKILL'); // the device reconnected: drop its old conversion
-  // Every encoder counts (app transcodes, downloads, live re-encodes) but this device's own, which it replaces.
+  // Every encoder on this server counts (app transcodes, downloads, live re-encodes) but this device's own, which it replaces. What it is
+  // playing goes on, also when the server stands above its limit: only the first conversion of a title is refused.
   const others = encoderLoad() - (rendererTranscodes.get(c.s) ?? 0);
-  if (others >= max) throw new HttpError(503, 'Transcoder busy', 'transcoder_busy');
+  if (others >= max && !target.entry.converted) throw new HttpError(503, 'Transcoder busy', 'transcoder_busy');
   const toneMap = m.hdr && getSettings().transcoding.toneMapHdr && hasFilter('zscale') ? SOFTWARE_TONEMAP : null;
   const args = transcodeArgs({
     input, inputArgs: deviceInputArgs(m), f: c.f, startSec: c.t, audioIndex: c.a, copyVideo: fmt.copyVideo,
@@ -147,6 +148,7 @@ async function deviceStream(req: FastifyRequest<{ Params: { key: string; file: s
     toneMap,
   });
   const p = spawn(config.ffmpeg, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+  target.entry.converted = true;
   mine.add(p);
   procs.set(c.s, mine);
   rendererTranscodes.set(c.s, mine.size);
