@@ -30,6 +30,7 @@ import type {
 import type { FilmWork } from './deviceSpeed.js';
 import { takesHeaderPerPart } from './filmForm.js';
 import { HW_LABELS, PRIORITY, encoderFor, maxEncoderSessions, vendorFromName } from './hwaccel.js';
+import { conversionBegins } from './speedTest.js';
 
 type Transcoding = ServerSettings['transcoding'];
 
@@ -367,8 +368,9 @@ export const jobLoad = {
 
 /** Conversions of a picture that no TranscodeJob makes: they hold no place on an entry, but the device has them to do. */
 const others = new Set<{ physicalKey: string; atWork: () => boolean; work: FilmWork }>();
-/** One of those begins (a converted download, Play To). Call what this answers when it is over. */
+/** One of those begins (a converted download, Play To), always on this computer: a speed test that runs here ends. Call what this answers when it is over. */
 export function otherConversion(physicalKey: string, atWork: () => boolean, work: FilmWork): () => void {
+  conversionBegins();
   const it = { physicalKey, atWork, work };
   others.add(it);
   return () => void others.delete(it);

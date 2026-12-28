@@ -952,7 +952,8 @@ export async function detectIfChanged(progress?: Progress, force = false, cards?
 
 /**
  * `lookMs`: how often it is looked whether there is something to measure. A figure is disturbed when other programs have used more than
- * `quiet` of the processor meanwhile: it is measured again after `soonMs`, and then every `hourMs`. (Tests shorten them.)
+ * `quiet` of the processor meanwhile: it is measured again after `soonMs`, and then every `hourMs`. So is one whose picture couldn't be
+ * written. (Tests shorten them.)
  */
 export const speedWatch = { lookMs: 60_000, soonMs: 600_000, hourMs: 3_600_000, quiet: 0.1 };
 
@@ -977,10 +978,12 @@ function speedTestsOf(report: HwDetectReport): SpeedTest[] {
 }
 
 /**
- * By id, when a test's time comes (performance.now()), where the report alone doesn't say it: that has a figure, or none. `disturbed`: it
- * is measured again because of that.
+ * By id, when a test's time comes (performance.now()), where the report alone doesn't say it: that has a figure, or none. `again`: the last
+ * one has given none that is good, and that wasn't the device's fault (laterAgain).
  */
-const nextAt = new Map<string, { at: number; disturbed?: boolean }>();
+const nextAt = new Map<string, { at: number; again?: boolean }>();
+/** After `soonMs`, and from then on every `hourMs`, until there is a figure that is good. */
+const laterAgain = (id: string) => void nextAt.set(id, { at: performance.now() + (nextAt.get(id)?.again ? speedWatch.hourMs : speedWatch.soonMs), again: true });
 
 /** The tests whose time has come. */
 function dueTests(): SpeedTest[] {
@@ -989,7 +992,7 @@ function dueTests(): SpeedTest[] {
   return !report ? [] : speedTestsOf(report).filter(({ id, method, film }) => {
     const figure = method.speed?.[film];
     // (From before this program started.)
-    if (figure && figure.others > speedWatch.quiet && !nextAt.has(id)) nextAt.set(id, { at: now + speedWatch.soonMs, disturbed: true });
+    if (figure && figure.others > speedWatch.quiet && !nextAt.has(id)) laterAgain(id);
     const next = nextAt.get(id);
     return next ? now >= next.at : !figure;
   });
@@ -1040,7 +1043,7 @@ function storeFigure({ id, film }: SpeedTest, figure: SpeedFigure | null) {
   const { method, report } = now;
   const before = method.speed?.[film];
   const disturbed = !!figure && figure.others > speedWatch.quiet;
-  if (disturbed) nextAt.set(id, { at: performance.now() + (nextAt.get(id)?.disturbed ? speedWatch.hourMs : speedWatch.soonMs), disturbed });
+  if (disturbed) laterAgain(id);
   else if (figure) nextAt.delete(id);
   else nextAt.set(id, { at: Infinity });
   // (What other programs take only lowers a figure.)
@@ -1077,14 +1080,15 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
   });
   const says = ({ method: { deviceName, label }, film }: SpeedTest, what: string) => `The speed of ${deviceName ?? label} with ${SPEED_FILMS[film].name} ${what}`;
 
-  /** null: there can't be one. undefined: its making was broken off. */
+  /** null: there can't be one. undefined: not now, for its making was broken off, or the system hasn't let it be written (then it is tried again later). */
   const pictureFor = async (t: SpeedTest): Promise<string | null | undefined> => {
     try {
       return await hardwareTest.picture(t.film, o);
     } catch (e) {
       if ((e as Error).name === 'AbortError') return undefined;
-      log.warn(says(t, `can't be measured: ${(e as Error).message}`));
-      return null;
+      log.warn(says(t, `can't be measured now: ${(e as Error).message}`));
+      laterAgain(t.id);
+      return undefined;
     }
   };
   const run = async (t: SpeedTest, picture: string | null) => {

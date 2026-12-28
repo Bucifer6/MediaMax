@@ -556,7 +556,7 @@ const ownMs = () => {
 async function speedTest(found, what, list) {
   const [begun, busy, own] = [performance.now(), busyMs(), ownMs()];
   const passed = () => performance.now() - begun;
-  const child = spawn(ffmpeg, ['-hide_banner', '-loglevel', 'info', '-benchmark', '-nostats', '-progress', 'pipe:1', '-f', 'concat', '-i', list, '-an', ...videoArgs(24), '-f', 'null', '-'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(ffmpeg, ['-hide_banner', '-loglevel', '+level+info', '-benchmark', '-nostats', '-progress', 'pipe:1', '-f', 'concat', '-i', list, '-an', ...videoArgs(24), '-f', 'null', '-'], { stdio: ['pipe', 'pipe', 'pipe'] });
   running.add(child);
   let [output, words, ended] = ['', '', null];
   child.stdout.setEncoding('utf8').on('data', (text) => { words += text; });

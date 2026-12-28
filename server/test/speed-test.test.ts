@@ -21,6 +21,7 @@ childProcess.spawn = ((file: string, args: string[], o: childProcess.SpawnOption
 syncBuiltinESMExports();
 
 const { config } = await import('../src/config.ts');
+const { otherConversion } = await import('../src/services/gpuSelect.ts');
 const { pausing } = await import('../src/services/pauseControl.ts');
 const { conversionBegins, cpuTimes, firstErrors, runSpeed, speedPicture, speedPictures, speedTiming } = await import('../src/services/speedTest.ts');
 const { REMOVE, fakeConverter, lacking, sleep, until } = await import('./film-fake.ts');
@@ -280,6 +281,18 @@ test('a film that begins on this computer ends a test; one on a worker doesn\'t,
   assert.deepEqual([figure, ended, gone(converter)], [null, 'stopped', true]);
 });
 
+test('a converted download or Play To that begins on this computer ends a test, and the making of its picture', async () => {
+  timing({});
+  small('fullHd', '-re');
+  const begins = () => otherConversion('local:cpu', () => true, {} as Parameters<typeof otherConversion>[2])();
+  const running = runSpeed(command('-re'));
+  begins();
+  assert.deepEqual(await brokenOff(running), [null, 'stopped', true]);
+  const making = assert.rejects(speedPicture('fullHd'), { name: 'AbortError' });
+  begins();
+  await making;
+});
+
 test('a program that can\'t be ended: `stillThere`, which goes on telling whether it is gone after all', async (t) => {
   timing({ film: 1, endMs: 100 });
   // (Here nothing can be ended, as when it is stuck in a driver.)
@@ -385,10 +398,15 @@ test('a finished picture that something still holds gets its name a little later
   assert.deepEqual([await speedPicture('fullHd'), started.length - before, inFolder()], [path.join(folder, list), 0, [picture, list]]);
 });
 
-test('the check for the shipped converter on Windows makes the same pictures, by a copy of their recipes', () => {
+test('the check for the shipped converter on Windows makes the same pictures, by a copy of their recipes, and begins a speed test with the same words', async () => {
   const script = fs.readFileSync(new URL('../../scripts/windows-converter-check.mjs', import.meta.url), 'utf8');
   const copy = /^const PICTURES = (\{.*?^\});/ms.exec(script)![1];
   assert.deepEqual(new Function(`return ${copy}`)(), Object.fromEntries(Object.values(usual.pictures).map(({ name, make }) => [name, make])));
+  timing({ film: 1 });
+  await runSpeed(command());
+  const words = started.at(-1)!.spawnargs.slice(1, -command().length);
+  const its = /spawn\(ffmpeg, (\[[^\]]*?), '-f', 'concat'/.exec(script)![1];
+  assert.deepEqual(new Function(`return ${its}]`)(), words);
 });
 
 test('a conversion begins while the picture is made, or it is called off: nothing of it is left, that is no `null`, and it is made the next time', async () => {

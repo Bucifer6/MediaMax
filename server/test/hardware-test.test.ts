@@ -803,7 +803,7 @@ test('a speed test that fails says so once, and isn\'t tried again until its dev
   await until('all of them', () => tried.length === 8);
 });
 
-test('the picture for it can\'t be made, or can\'t be written: that is a failed test. Broken off it says nothing', async (t) => {
+test('the converter can\'t make the picture for it: that is a failed test. Broken off it says nothing', async (t) => {
   const { tried } = measuring(t);
   let asked = 0;
   const gives = (picture: () => Promise<string | null>) => {
@@ -816,25 +816,43 @@ test('the picture for it can\'t be made, or can\'t be written: that is a failed 
     measureAgain();
   };
   const figureNow = () => stored()!.methods[0].speed;
-  for (const [what, picture, inLog] of [
-    // (The one who made it has said why.)
-    ['this converter has no encoder for it', async () => null, null],
-    ['the disk is full', async () => Promise.reject(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })), /no space left/],
-  ] as const) {
-    const lines = speedLines().length;
-    gives(picture);
-    await until('its end', () => figureNow() !== undefined);
-    await sleep(LOOKS_MS);
-    const said = speedLines().slice(lines);
-    assert.deepEqual([figureNow(), asked, said.length], [{ fullHd: null }, 1, inLog ? 1 : 0], what);
-    if (inLog) assert.match(said[0], inLog);
-  }
   const lines = speedLines().length;
+  gives(async () => null);
+  await until('its end', () => figureNow() !== undefined);
+  await sleep(LOOKS_MS);
+  // (The one who made it has said why.)
+  assert.deepEqual([figureNow(), asked, speedLines().length - lines], [{ fullHd: null }, 1, 0]);
   gives(async () => Promise.reject(new DOMException('The making of the picture was broken off', 'AbortError')));
   await until('some looks', () => asked > 2);
   assert.deepEqual([figureNow(), tried, speedLines().length - lines], [undefined, [], 0]);
   gives(async () => 'list of fullHd');
   await until('its test', () => tried.length === 1);
+});
+
+test('the picture can\'t be written, or something holds it: that says nothing about the device, whose figure stays. It is tried again after 10 minutes and then every hour', async (t) => {
+  const lines = speedLines().length;
+  setDetectReport(reportOf(foundProcessor(), foundCard(0, { toneMapping: { path: null, tried: [] }, speed: { fullHd: figure(14) } })));
+  const { tried } = measuring(t, { watch: { soonMs: 200, hourMs: 1500 } });
+  const asked: number[] = [];
+  let full = true;
+  hardwareTest.picture = async () => {
+    asked.push(performance.now());
+    if (full) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    return 'list of fullHd';
+  };
+  const speeds = () => stored()!.methods.map(figuresOf);
+  measureAgain();
+  await until('three tries for both', () => asked.length === 6, 10_000);
+  const [soon, hour] = [asked[2] - asked[0], asked[4] - asked[2]];
+  assert.ok(soon >= 200 && soon < 1400 && hour >= 1500, `${[soon, hour].map(Math.round)}`);
+  assert.deepEqual([tried, speeds()], [[], [undefined, { fullHd: 14 }]]);
+  const said = speedLines().slice(lines);
+  assert.equal(said.length, 6);
+  for (const line of said) assert.match(line, /Full HD.*ENOSPC: no space left on device/);
+  full = false;
+  await until('both tests', () => speeds().every((speed) => speed?.fullHd === 2), 5000);
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried, asked.length], [['processor', 'on 0'], 8]);
 });
 
 test('one that has made nothing, and one that was given up, say that', async (t) => {
