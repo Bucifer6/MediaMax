@@ -1,9 +1,9 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HwDetectReport, HwMethodResult, ServerSettings, TranscodeTarget, TranscodeVideoCodec } from '@mediamax/shared';
 
 const sel = await import('../src/services/gpuSelect.ts');
-const { configuredTargets, conditionsMatch, resolveTarget, entryCodec, planChain, jobLoad, SOFTWARE_ENTRY, buildChain } = sel;
+const { configuredTargets, conditionsMatch, resolveTarget, entryCodec, planChain, jobLoad, SOFTWARE_ENTRY, buildChain, mbpsOf, otherConversion, worksOn } = sel;
 const det = await import('../src/services/hwdetect.ts');
 const { encoderWorks, hasEncoder, setDetectReport } = await import('../src/services/transcoder.ts');
 const { getSettings, normaliseTargets, updateSettings } = await import('../src/services/settings.ts');
@@ -206,6 +206,68 @@ test('job load registry counts running jobs per entry and per physical GPU', () 
   jobLoad.delete('j2');
   jobLoad.delete('j3');
   assert.equal(jobLoad.view().entry('a'), 0);
+});
+
+/* ------------------------- what a device has to do ------------------------- */
+
+/** Until the end of the test these conversions are there, on one card unless one says otherwise. Each has its number as the bitrate of its source. */
+function conversions(t: TestContext, jobs: Record<number, Partial<Parameters<typeof jobLoad.set>[1]>>) {
+  for (const [n, job] of Object.entries(jobs)) {
+    jobLoad.set(`job-${n}`, { entryId: 'a', physicalKey: 'local:pci:1', workerId: null, work: work(Number(n)), ...job });
+    t.after(() => jobLoad.delete(`job-${n}`));
+  }
+}
+const work = (sourceKbps: number) => ({ codec: 'h264' as const, above1080: false, hdr: false, burnIn: false, preset: 'veryfast', fast: false, size: 1080, sourceKbps });
+const numbers = (...of: Parameters<typeof worksOn>) => worksOn(...of).map((w) => w.sourceKbps);
+
+test('a card that is in the list twice has the films of both entries to do', (t) => {
+  conversions(t, { 1: { entryId: 'a' }, 2: { entryId: 'b' }, 3: { entryId: 'cpu', physicalKey: 'local:cpu' } });
+  assert.deepEqual([numbers('local:pci:1'), numbers('local:cpu'), numbers('local:pci:2')], [[1, 2], [3], []]);
+  assert.deepEqual(worksOn('local:cpu'), [work(3)]);
+});
+
+test('each quality of a film counts, also while it stands still; not one that its player has left, nor a film that waits for Play', (t) => {
+  const film = {};
+  let [wanted, waits] = [true, true];
+  conversions(t, {
+    1: { film, atWork: () => false, wanted: () => true },
+    2: { film, wanted: () => wanted },
+    3: { film: {}, prepared: () => waits },
+    4: {},
+  });
+  assert.deepEqual(numbers('local:pci:1'), [1, 2, 4]);
+  wanted = waits = false;
+  assert.deepEqual(numbers('local:pci:1'), [1, 3, 4]);
+});
+
+test('what a start leaves behind isn\'t there for it: all of its own film, and what ends with it', (t) => {
+  const film = {};
+  conversions(t, { 1: { film }, 2: { film }, 3: { film: {} }, 4: {} });
+  assert.deepEqual(numbers('local:pci:1', { film }), [3, 4]);
+  assert.deepEqual(numbers('local:pci:1', { ending: (id) => id === 'job-3' }), [1, 2, 4]);
+  assert.deepEqual(numbers('local:pci:1', { film, ending: (id) => id === 'job-4' }), [3]);
+  assert.deepEqual(numbers('local:pci:1', {}), [1, 2, 3, 4], 'a channel is nobody\'s film');
+});
+
+test('a converted download and Play To have their device for as long as they run, also while they stand still', () => {
+  const over = otherConversion('local:cpu', () => false, work(5));
+  assert.deepEqual([numbers('local:cpu'), numbers('local:pci:1')], [[5], []]);
+  over();
+  assert.deepEqual(numbers('local:cpu'), []);
+});
+
+test('the lines: what the films of one helper need, and those of all of them; none of this server\'s', (t) => {
+  const film = {};
+  conversions(t, {
+    1: { workerId: 'one', physicalKey: 'worker:one:cpu', mbps: 20, film },
+    2: { workerId: 'one', physicalKey: 'worker:one:pci:1', mbps: 9.5 },
+    3: { workerId: 'two', physicalKey: 'worker:two:cpu', mbps: 60 },
+    4: { mbps: 100 },
+    5: { workerId: 'one', physicalKey: 'worker:one:cpu', mbps: 1000, prepared: () => true },
+    6: { workerId: 'one', physicalKey: 'worker:one:cpu', mbps: 1000, wanted: () => false },
+  });
+  assert.deepEqual([mbpsOf('one'), mbpsOf('two'), mbpsOf('three'), mbpsOf(null)], [29.5, 60, 0, 89.5]);
+  assert.deepEqual([mbpsOf('one', { film }), mbpsOf(null, { film, ending: (id) => id === 'job-3' })], [9.5, 9.5]);
 });
 
 /* --------------------------- device identity --------------------------- */

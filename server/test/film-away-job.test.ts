@@ -12,8 +12,9 @@ process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { createRenditionManager } = await import('../src/services/abr.ts');
 const { DelayMeter } = await import('../src/services/keepUp.ts');
 const { avoidedIn } = await import('../src/services/cardsAside.ts');
-const { jobLoad, softwareTarget, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
-const { filmTiming } = await import('../src/services/transcoder.ts');
+const { jobLoad, mbpsOf, softwareTarget, worksOn, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
+const { getSettings, updateSettings } = await import('../src/services/settings.ts');
+const { filmTiming, firstTarget } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { fakeConverter, until } = await import('./film-fake.ts');
@@ -459,18 +460,72 @@ test('a worker that says goodbye: a film that can move does so at once', async (
   await movedTo(skipped.fake, 100);
 });
 
-test('a film that moves while it has plenty leaves its place at the worker to others at once, and takes one when its next run begins', async () => {
+test('a film that moves while it has plenty takes its new place at once', async () => {
   const { w, fake, who } = await playing({ seconds: 8 });
   await gives(w, 2, 40);
   const places = () => ['Garage', SOFTWARE_ENTRY].map((id) => jobLoad.view().entry(id));
   assert.deepEqual(places(), [1, 0]);
   w.goodbye();
+  assert.deepEqual(places(), [0, 1]);
   w.returns([]);
   pass(500);
-  assert.deepEqual([w.job.entry.entryId, fake.begun, places(), w.job.busy], [SOFTWARE_ENTRY, 0, [0, 0], true]);
+  assert.deepEqual([w.job.entry.entryId, fake.begun, places(), w.job.busy], [SOFTWARE_ENTRY, 0, [0, 1], true]);
   await take(w.job, who, 2, 25);
   await movedTo(fake, 41);
   assert.deepEqual(places(), [0, 1]);
+});
+
+for (const [seconds, begin] of [[60, 'begin at once'], [100, 'can wait']] as const) {
+  test(`three films of a lost worker with ${seconds} s in hand, whose next runs ${begin}: right after the goodbye all three stand at their next machine, and the list for a new film counts them`, async () => {
+    const { transcoding } = getSettings();
+    cleanup.push(() => updateSettings({ transcoding }));
+    updateSettings({ transcoding: { ...transcoding, mode: 'advanced', balancing: 'priority', targets: [{ id: 'first', enabled: true, hwAccel: 'none', maxJobs: 3 }, { id: 'second', enabled: true, hwAccel: 'none' }] } });
+    const forNewFilm = () => firstTarget(FILM).entryId;
+    still();
+    const w = await workerJob('Three films', { film: player() }, { runs: [] });
+    const chain = [w.job.entry, { ...softwareTarget(), entryId: 'first', maxJobs: 3 }];
+    const fake = fakeConverter();
+    for (const [i, job] of [w.job, filmJob({ film: player() }), filmJob({ film: player() })].entries()) {
+      Object.assign(job, { chain: [...chain] });
+      job.start(0);
+      for (let n = 0; n < seconds / 4; n++) assert.equal(await w.put(n, by('worker', n), i + 1), 200);
+    }
+    assert.deepEqual([jobLoad.view().entry('Three films'), jobLoad.view().entry('first'), forNewFilm()], [3, 0, 'first']);
+    w.goodbye();
+    assert.deepEqual([jobLoad.view().entry('Three films'), jobLoad.view().entry('first'), forNewFilm()], [0, 3, 'second']);
+    assert.equal(fake.begun, seconds === 60 ? 3 : 0);
+  });
+}
+
+test('from a helper\'s processor to a card here: the place is the card\'s at once, and the helper\'s line is free', async () => {
+  const { w, fake, who } = await playing({ seconds: 8, next: [CARD, softwareTarget()] });
+  await gives(w, 2, 40);
+  const works = () => ['worker:Garage', CARD.physicalKey, 'local:cpu'].map((key) => worksOn(key).length);
+  assert.deepEqual([works(), mbpsOf(w.worker.id) > 0], [[1, 0, 0], true]);
+  w.goodbye();
+  assert.deepEqual([works(), mbpsOf(w.worker.id), jobLoad.view().entry(CARD.entryId), fake.begun], [[0, 1, 0], 0, 1, 0]);
+  await take(w.job, who, 2, 25);
+  await movedTo(fake, 41);
+  assert.deepEqual([works(), jobLoad.view().entry(CARD.entryId)], [[0, 1, 0], 1]);
+});
+
+test('a film that has left its place, for all was made from the player\'s place to the end, takes one with its next run, and not when its worker is removed', async () => {
+  const { w, fake, who } = await playing({ seconds: 8, durationSec: 240 });
+  await gives(w, 2, 30);
+  skip(who, 57);
+  void open(w.job, 57);
+  await gives(w, 57, 59);
+  await w.put('list', listOf({ 57: 4, 58: 4, 59: 4 }));
+  pass(500);
+  await goesTo(w.job, who, 0);
+  const places = () => ['Garage', SOFTWARE_ENTRY].map((id) => jobLoad.view().entry(id));
+  assert.deepEqual([places(), w.job.busy], [[0, 0], false]);
+  reg.deleteWorker(w.worker.id);
+  pass(500);
+  assert.deepEqual([w.job.entry.entryId, places(), w.job.busy, fake.begun], [SOFTWARE_ENTRY, [0, 0], false, 0]);
+  await take(w.job, who, 1, 25);
+  await movedTo(fake, 31);
+  assert.deepEqual([places(), w.job.busy], [[0, 1], true]);
 });
 
 test('a worker that ends its converters after its goodbye: nothing has failed there', async () => {

@@ -518,6 +518,8 @@ const AMF_QUALITY: Record<EncoderProfile, string> = { default: 'speed', speed: '
 const X26X_PRESET: Partial<Record<EncoderProfile, string>> = { speed: 'superfast', quality: 'medium', lowLatency: 'veryfast' };
 /** Whether an encoder on the processor takes its speed from the entry's profile instead of the speed setting. */
 export const profileSetsPreset = (profile: EncoderProfile): boolean => X26X_PRESET[profile] !== undefined;
+/** The speed setting of such an encoder: the profile's, or else this one. */
+export const presetWith = (profile: EncoderProfile, preset: string): string => X26X_PRESET[profile] ?? preset;
 
 /** H.264 level for libx264: 4.1 up to 1080p30, 4.2 for 1080p50/60, 5.1 above 1080p. */
 function h264Level(height: number | null | undefined, fps: number | null | undefined): string {
@@ -534,11 +536,11 @@ export function encoderArgs(encoder: string, o: EncoderOptions): string[] {
     case 'libx264':
       // -tune zerolatency (no B-frames, no lookahead) costs quality at the same bitrate; VOD gains nothing from it, since
       // a segment is only served once complete. Live keeps it: the first segment is ready a little sooner.
-      a.push('-preset', X26X_PRESET[prof] ?? o.preset, '-profile:v', 'high', '-level', h264Level(o.height, o.fps), ...(o.live || prof === 'lowLatency' ? ['-tune', 'zerolatency'] : []));
+      a.push('-preset', presetWith(prof, o.preset), '-profile:v', 'high', '-level', h264Level(o.height, o.fps), ...(o.live || prof === 'lowLatency' ? ['-tune', 'zerolatency'] : []));
       if (o.threads > 0) a.push('-threads', String(o.threads));
       break;
     case 'libx265':
-      a.push('-preset', X26X_PRESET[prof] ?? o.preset, '-x265-params', 'log-level=error');
+      a.push('-preset', presetWith(prof, o.preset), '-x265-params', 'log-level=error');
       if (o.threads > 0) a.push('-threads', String(o.threads));
       break;
     case 'libsvtav1':

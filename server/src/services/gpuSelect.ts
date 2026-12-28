@@ -17,13 +17,14 @@
  * entry says onFailure: 'stop'. (A quality in Auto whose player already has a stream header for it starts on the entry that
  * wrote that: TranscodeJob.fittingFirst.)
  *
- * Everything except jobLoad (the running-job registry) is pure and unit tested (test/gpu-select.test.ts).
+ * Everything except the registry of running jobs (jobLoad, and what is counted in it) is pure and unit tested (test/gpu-select.test.ts).
  */
 import { isDeepStrictEqual } from 'node:util';
 import type {
   EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ServerSettings, TranscodeBalancing, TranscodeOperation, TranscodeTarget,
   TranscodeTargetConditions, TranscodeVideoCodec,
 } from '@mediamax/shared';
+import type { FilmWork } from './deviceSpeed.js';
 import { HW_LABELS, encoderFor, maxEncoderSessions, vendorFromName } from './hwaccel.js';
 
 type Transcoding = ServerSettings['transcoding'];
@@ -298,11 +299,29 @@ export function planChain(entries: ResolvedTarget[], load: LoadView, balancing: 
 
 /* -------------------------- running-job registry ------------------------- */
 
-/** A conversion of a picture, for conversionsOn: the film it is for, whether it only waits for Play, and whether it is at work just now. */
-interface RunningJob { entryId: string; physicalKey: string; limitKey?: string; film?: object; prepared?: () => boolean; atWork?: () => boolean }
+/** A conversion of a picture, for conversionsOn, worksOn and mbpsOf. */
+interface RunningJob {
+  entryId: string;
+  physicalKey: string;
+  limitKey?: string;
+  /** The helper that has it; null: this server. */
+  workerId: string | null;
+  /** The film it is for. */
+  film?: object;
+  /** What it is for its device, and how many Mbit/s it needs on the way to a helper and back. */
+  work?: FilmWork;
+  mbps?: number;
+  /** Whether it only waits for Play, whether its player is at this quality, and whether it is at work just now. */
+  prepared?: () => boolean;
+  wanted?: () => boolean;
+  atWork?: () => boolean;
+}
 const running = new Map<string, RunningJob>();
 
-/** Running transcodes by job id (TranscodeJob registers while its ffmpeg runs, a film also between two runs: TranscodeJob.busy). */
+/**
+ * Running transcodes by job id (TranscodeJob registers while its ffmpeg runs, a film also between two runs: TranscodeJob.busy). A film that
+ * moves stands at its next machine at once, not only when it goes on there.
+ */
 export const jobLoad = {
   set: (jobId: string, v: RunningJob) => void running.set(jobId, v),
   delete: (jobId: string) => void running.delete(jobId),
@@ -319,10 +338,10 @@ export const jobLoad = {
 };
 
 /** Conversions of a picture that no TranscodeJob makes: they hold no place on an entry, but the device has them to do. */
-const others = new Set<{ physicalKey: string; atWork: () => boolean }>();
+const others = new Set<{ physicalKey: string; atWork: () => boolean; work?: FilmWork }>();
 /** One of those begins (a converted download, Play To). Call what this answers when it is over. */
-export function otherConversion(physicalKey: string, atWork: () => boolean): () => void {
-  const it = { physicalKey, atWork };
+export function otherConversion(physicalKey: string, atWork: () => boolean, work?: FilmWork): () => void {
+  const it = { physicalKey, atWork, work };
   others.add(it);
   return () => void others.delete(it);
 }
@@ -343,6 +362,29 @@ export function conversionsOn(physicalKey: string, film: object, ending: (jobId:
   }
   for (const it of others) if (it.physicalKey === physicalKey) all.set(it, it.atWork());
   return { running: all.size + 1, lent: [...all.values()].includes(false) };
+}
+
+/**
+ * Whose work is left out when a machine is chosen for a film: all qualities of this film, the jobs (by id) that end with this start,
+ * and the sessions that it replaces, for what is counted by session.
+ */
+export interface Leaving { film?: object; ending?: (jobId: string) => boolean; sessions?: Set<string> }
+
+/**
+ * The conversions that count when films are shared out. Each quality of a film is one, from the moment its machine is chosen until all of
+ * it is made, also while it stands still or is between two runs. Not one that was only prepared, nor a quality that the player has left.
+ */
+const counting = ({ film, ending }: Leaving): RunningJob[] => [...running]
+  .filter(([id, job]) => !job.prepared?.() && job.wanted?.() !== false && !(film && job.film === film) && !ending?.(id)).map(([, job]) => job);
+
+/** What a device has to do: the work of each conversion that counts there, whichever entry of the list it came by. */
+export function worksOn(physicalKey: string, leaving: Leaving = {}): FilmWork[] {
+  return [...counting(leaving), ...others].filter((it) => it.physicalKey === physicalKey).flatMap(({ work }) => work ?? []);
+}
+
+/** How many Mbit/s the films of one helper need on its line; null: those of all helpers together, on this server's own. */
+export function mbpsOf(workerId: string | null, leaving: Leaving = {}): number {
+  return counting(leaving).filter((job) => job.workerId && (workerId === null || job.workerId === workerId)).reduce((sum, { mbps = 0 }) => sum + mbps, 0);
 }
 
 /* ------------------------------ assembly ----------------------------- */

@@ -4,7 +4,7 @@ import { execFile, spawn, spawnSync, type ChildProcess, type SpawnOptions } from
 import type { Writable } from 'node:stream';
 import type { ConverterWord, EncoderProfile, HwAccel, HwDetectReport, HwMethodResult, QsvWindowsApi, ServerSettings, ToneMapAlgorithm, ToneMapPath, TranscodeOperation, TranscodeVideoCodec, VideoRangeInfo } from '@mediamax/shared';
 import {
-  GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, noFreePlace, outputHeight, profileSetsPreset, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
+  GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, codecBitrate, overlayFrameSize, textSubtitleCanvas, encoderArgs, encoderFor, isHwToneMap, isInterlacedFieldOrder, keyframeArgs, needsFmp4, noFreePlace, outputHeight, presetWith, profileSetsPreset, rateArgs, toneMapAlgorithmFor, toneMapCandidates,
   type DeinterlaceMode, type FfmpegFeatures, type VideoPipeline,
 } from './hwaccel.js';
 import { doviMuxArgs, type DoviRemux } from './dovi.js';
@@ -19,6 +19,7 @@ import { redactUrl } from '../util/redact.js';
 import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, placeMade, reportArrived, suspect } from './cardsAside.js';
+import type { FilmWork } from './deviceSpeed.js';
 import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, jobLoad, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, type ChainDeps, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
 import { LAST_WORDS } from './workers/protocol.js';
 import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerGuest, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
@@ -184,6 +185,8 @@ export interface TranscodeOptions {
   sourceHeight: number | null;
   /** Source width (subtitle burn-in scales the subtitle canvas to the frame; GPU burn-in needs it). */
   sourceWidth?: number | null;
+  /** The source's bitrate, sound included (null: not known). */
+  sourceKbps?: number | null;
   sourceCodec: string | null;
   hdr: boolean;
   /** Burn-in subtitle: absolute stream index (embedded) or external file path. */
@@ -792,9 +795,44 @@ export function settleForm(o: TranscodeOptions): FilmForm {
 }
 
 /** What kind of work a film is for a device that encodes it like this, as far as speedMemory tells them apart. */
-export const workKind = (o: TranscodeOptions, hw: HwAccel, codec: TranscodeVideoCodec): WorkKind => ({
+export const workKind = (o: Pick<TranscodeOptions, 'sourceHeight' | 'sourceWidth' | 'hdr' | 'burnSubtitle'>, hw: HwAccel, codec: TranscodeVideoCodec): WorkKind => ({
   codec: hw === 'none' ? 'h264' : codec, above1080: (o.sourceHeight ?? 0) > 1080 || (o.sourceWidth ?? 0) > 1920, hdr: o.hdr, burnIn: !!o.burnSubtitle,
 });
+
+/** What the work of a conversion depends on. Without `bitrate` its picture is as large as the source and the limits allow. */
+type WorkOptions = Pick<TranscodeOptions, 'sourceHeight' | 'hdr'>
+  & Partial<Pick<TranscodeOptions, 'bitrate' | 'maxHeight' | 'smaller' | 'sourceWidth' | 'sourceKbps' | 'burnSubtitle' | 'frameRate' | 'videoRange' | 'preset' | 'settings' | 'faster'>>;
+
+/** The size of the picture that is made (keepUp.ts pictureSize, cleanSize); 1080 when nobody knows. */
+function madeSize({ bitrate, sourceWidth: width, sourceHeight: height, maxHeight, smaller }: WorkOptions): number {
+  const atMost = Math.min(maxHeight ?? Infinity, smaller?.height ?? Infinity);
+  const made = bitrate ? targetHeight(bitrate, height, atMost) : Math.min(height || 1080, atMost);
+  return cleanSize(pictureSize(made ?? 0, { width, height })) || 1080;
+}
+
+/** What a film is for the device of this entry, with the command that would be built for it there. `faster`: it goes on with the faster setting. */
+export function filmWork(o: WorkOptions, e: Pick<ResolvedTarget, 'hw' | 'codec' | 'workerId' | 'encoderProfile'>, faster = !!o.faster): FilmWork {
+  const own = faster ? FASTER_PRESET : o.preset ?? (o.settings ?? getSettings().transcoding).preset;
+  return {
+    ...workKind(o, e.hw, e.codec),
+    // (This server's own processor doesn't go by the entry's profile: see run.)
+    preset: e.hw === 'none' && e.workerId ? presetWith(e.encoderProfile, own) : own,
+    fast: (o.frameRate ?? o.videoRange?.frameRate ?? 0) > 30, size: madeSize(o), sourceKbps: o.sourceKbps || null,
+  };
+}
+
+/** In Mbit/s, for a film whose bitrates aren't known: its source, and what is made of it. */
+export const usualMbps = { source: { upTo1080: 20, above1080: 60 }, made: { upTo1080: 9, above1080: 20 } };
+
+/** How many Mbit/s a film takes on the way to a helper and back: its source, and what is made of it. */
+export function filmMbps(o: TranscodeOptions): number {
+  const codec = o.form?.codec ?? o.videoCodec ?? 'h264';
+  const { source, made } = usualMbps;
+  const there = o.sourceKbps ? o.sourceKbps / 1000 : workKind(o, 'none', codec).above1080 ? source.above1080 : source.upTo1080;
+  const back = o.bitrate ? codecBitrate(o.bitrate, codec) / 1000 : madeSize(o) > 1080 ? made.above1080 : made.upTo1080;
+  return there + back;
+}
+
 /** Where, what kind of work and among how many, for the lines about it in the log. */
 export const workText = (device: string, k: WorkKind, running: number): string =>
   [device, k.codec, k.above1080 && 'above 1080p', k.hdr && 'HDR', k.burnIn && 'burned-in subtitles', `${running} running`].filter(Boolean).join(', ');
@@ -1391,10 +1429,7 @@ export class TranscodeJob {
     this.info = { ...info, hwFallback: this.fallbackReason, ...(computer ? { computer } : {}), ...(getSettings().transcoding.mode === 'advanced' && (info.hwAccel !== 'none' || e.workerId) ? { target: e.label } : {}), ...(film?.notes.size ? { notes: [...film.notes.values()] } : {}) };
     if (changed) this.onInfoChange?.();
     if (info.hwAccel !== 'none' || this.opts.hasVideo && !this.opts.videoCopy) {
-      jobLoad.set(this.id, {
-        entryId: this.onCpuHere && e.hw !== 'none' ? SOFTWARE_ENTRY : e.entryId, physicalKey: this.device, limitKey: this.onCpuHere ? undefined : e.limitKey,
-        film: this.opts.film, prepared: () => this.holdUntil !== null, atWork: () => !this.exited && !this.pause?.paused,
-      });
+      this.takePlace(this.onCpuHere ? { ...softwareTarget(), entryId: e.hw === 'none' ? e.entryId : SOFTWARE_ENTRY } : e);
     }
     const remote = e.workerId ?? null;
     const { mode } = this.opts;
@@ -1460,6 +1495,22 @@ export class TranscodeJob {
         return;
       }
       ended();
+    });
+  }
+
+  /**
+   * From now on the device of this entry has the job to do (jobLoad): with each run, for its work can have changed since the last one,
+   * and as soon as a film has moved. (`info` is still about the last machine then, so `device` and `onCpuHere` say nothing.)
+   */
+  private takePlace(at: ResolvedTarget) {
+    const { film: f, form, codec } = this;
+    const o: TranscodeOptions = {
+      ...this.opts, form: form && { ...form, codec },
+      ...(f ? { settings: f.settings, maxHeight: Math.min(this.opts.maxHeight ?? Infinity, f.heightLimit ?? Infinity) } : {}),
+    };
+    jobLoad.set(this.id, {
+      entryId: at.entryId, physicalKey: at.physicalKey, limitKey: at.limitKey, workerId: at.workerId, work: filmWork(o, { ...at, codec }, f?.faster), mbps: filmMbps(o),
+      film: this.opts.film, prepared: () => this.holdUntil !== null, wanted: () => f?.wanted ?? true, atWork: () => !this.exited && !this.pause?.paused,
     });
   }
 
@@ -2938,7 +2989,7 @@ export class TranscodeJob {
     }
     // The converter that was ended has to be gone first: until then the card isn't free, neither for the next machine's run nor for others.
     if (!f.gone || f.leaving) return;
-    // The film never goes on there. (It has no place anywhere then, until its next run begins.)
+    // The film never goes on there. (It has no place anywhere then, until it has another machine.)
     if (gone.why === 'failed' || gone.why === 'header' || f.lostThere >= goneLimits.runsLostThere) jobLoad.delete(this.id);
     // (A quality that the player has left waits until it comes back.)
     if (!f.wanted) return;
@@ -2954,8 +3005,9 @@ export class TranscodeJob {
     const { label } = this.chain[next.pos];
     log.debug(`Conversion ${this.id}: goes on at ${label}${next.how === 'compare' ? ', if that writes the same header' : ''} (${inHand})`);
     this.moveTo(next.pos, f.lastWords);
-    // (With enough in hand its next run can be a long time away: until then the place that it has left is free.)
-    jobLoad.delete(this.id);
+    // With enough in hand its next run can be a long time away. Its place is there already, so that whoever is looked at next sees it.
+    // (Not when it had none because all was made from its player's place to the end: giveUpPlace.)
+    if (!f.done) this.takePlace(this.entry);
     f.trying = next.how === 'compare' ? gone : null;
     f.gone = null;
     // (Its run is over. That it was lost there says nothing about the next one, whose line may go before a run has begun: workerGone.)

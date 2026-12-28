@@ -929,7 +929,7 @@ async function planFile(ctx: AuthContext, item: Item, mediaRow: Row, req: Playba
       input: ffmpegInput(mediaRow)!, inputArgs: mediaRow.remote_url ? remoteInputArgs(mediaRow) : [], startSec: 0, durationSec: media.durationMs ? media.durationMs / 1000 : null,
       mode: decision.method === 'remux' ? 'remux' : 'transcode',
       audioIndex: audio?.index ?? null, audioCopy: decision.audioCopy, videoCopy: decision.videoCopy,
-      bitrate: Math.round(target), maxHeight: outputMaxHeight(p, media.width, media.height), sourceHeight: media.height, sourceWidth: media.width,
+      bitrate: Math.round(target), maxHeight: outputMaxHeight(p, media.width, media.height), sourceHeight: media.height, sourceWidth: media.width, sourceKbps: media.bitrate,
       // Decoding Dolby Vision 8.2 / 9 gives its SDR base layer: nothing to tone-map.
       // Frame rate (GOP, H.264 level), Dolby Vision profile (tone-map choice) and field order (deinterlacing).
       videoRange: media.videoRange ?? null,
