@@ -198,6 +198,12 @@ test('an entry made for a card that was replaced goes by the figures of the card
   const linux = (deviceKey?: string) => ({ ...report(method({ hwAccel: 'vaapi', device: node, deviceKey, deviceName: 'Intel Arc A380', speed: figures(12, 4) })), platform: 'linux' });
   assert.deepEqual(entry(linux('pci:0000:03:00.0'), { hwAccel: 'vaapi', deviceKey: 'pci:0000:01:00.0', vaapiDevice: node }), ['local:pci:0000:01:00.0', 12, 4]);
   assert.deepEqual(entry(linux(), { hwAccel: 'vaapi', deviceKey: 'pci:0000:01:00.0', vaapiDevice: node }), ['local:pci:0000:01:00.0', 12, 4], 'a report without device keys');
+  // The card's film can be converted by that computer's processor, in its entry: the card's method says nothing about that.
+  const withProcessor = { ...windows, methods: [...windows.methods, cpu('CPU (Core i5, 4 threads)', { speed: figures(2.4) })] };
+  setDetectReport(withProcessor);
+  const replaced = resolveTarget({ id: 'e', enabled: true, hwAccel: 'nvenc', deviceKey: 'pnp:2060', gpuIndex: 1 }, withProcessor, s, 'win32');
+  assert.equal(replaced.method?.deviceKey, 'pnp:4070');
+  isAbout(filmSpeed({ ...replaced, hw: 'none', physicalKey: 'local:cpu' }, film()), 2.4, 'the processor in a card\'s entry');
   // An entry from before there was a report knows no method: its own key counts.
   setDetectReport(windows);
   const early = resolveTarget({ id: 'e', enabled: true, hwAccel: 'nvenc', deviceKey: 'pnp:4070', gpuIndex: 1 }, null, s, 'win32');

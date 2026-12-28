@@ -90,8 +90,11 @@ function threadsOf(deviceName: string | null | undefined): number | null {
   return threads === undefined ? null : Number(threads);
 }
 
-/** A device's key in its computer's report. An entry that was made for a card that has been replaced still has the old one's in `physicalKey`. */
-const keyOf = (d: Device, platform: string) => (d.method ? methodDeviceKey(d.method, platform) : d.physicalKey.slice(cardsOf(d.workerId).length));
+/**
+ * A device's key in its computer's report. An entry that was made for a card that has been replaced still has the old one's in
+ * `physicalKey`. (Only a method of the same kind counts: in a card's entry the processor can be the one that converts.)
+ */
+const keyOf = (d: Device, platform: string) => (d.method?.hwAccel === d.hw ? methodDeviceKey(d.method, platform) : d.physicalKey.slice(cardsOf(d.workerId).length));
 
 /** How fast this device converts such a film, by its computer's last hardware report. (Not by `fps` there: that is a clean picture's, which is far easier.) */
 export function filmSpeed(device: Device, work: FilmWork): number {
