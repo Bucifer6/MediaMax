@@ -35,7 +35,7 @@ import { asPlacedNow, configuredTargets, methodDeviceKey, resolveTarget, unteste
 import { conversionTest } from './pauseControl.js';
 import { firstErrors, runSpeed, speedPicture, speedTiming, type speedPictures } from './speedTest.js';
 import { askFeatures, autoDetectEnabled, ffmpegCaps, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
-import { GPU_OVERLAY_FILTER, HW_LABELS, TONEMAP_FILTERS, buildVideoPipeline, cudaIndexes, encoderArgs, encoderFor, hwInputArgs, keyframeArgs, noFreePlace, rateArgs, toneMapCandidates, vendorFromName, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
+import { GPU_OVERLAY_FILTER, HW_LABELS, PRIORITY, TONEMAP_FILTERS, buildVideoPipeline, cudaIndexes, encoderArgs, encoderFor, hwInputArgs, keyframeArgs, noFreePlace, rateArgs, toneMapCandidates, vendorFromName, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
 
 const log = logger('hwdetect');
 const CODECS: TranscodeVideoCodec[] = ['h264', 'hevc', 'av1'];
@@ -387,8 +387,6 @@ export function planCandidates(platform: string, devices: HwDevice[], encoders: 
   out.push(c('none', { deviceName: processorName(), deviceKey: PROCESSOR, unavailable: has('libx264') ? null : 'This ffmpeg build has no libx264 encoder.' }));
   return out;
 }
-
-const PRIORITY: Record<HwAccel, number> = { nvenc: 1, qsv: 2, vaapi: 3, amf: 3, videotoolbox: 3, rkmpp: 4, v4l2m2m: 5, none: 9 };
 
 /** Pick the method to recommend: the highest-priority one where H.264 encode works (decode working breaks ties, then speed). */
 export function recommend(methods: HwMethodResult[]): HwDetectReport['recommendation'] {

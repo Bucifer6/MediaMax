@@ -13,6 +13,9 @@
  *      counts as having room;
  *   3. the CPU when software fallback is allowed (always in Basic mode); without it, full entries come last instead of
  *      refusing the stream, and so do those left out by 1. when there is nothing else.
+ * Where films go to whoever has most to spare (placing.ts), and a film is one that another computer could convert, steps 2 and 3 are
+ * that rule's instead (chainByRule): then this server's processor is one device among others, and helpers' devices stand for choice in
+ * Basic mode too.
  * The job (transcoder.ts) starts on the first entry and, when it fails to start, moves along the chain unless the
  * entry says onFailure: 'stop'. (A quality in Auto whose player already has a stream header for it starts on the entry that
  * wrote that: TranscodeJob.fittingFirst.)
@@ -25,7 +28,8 @@ import type {
   TranscodeTargetConditions, TranscodeVideoCodec,
 } from '@mediamax/shared';
 import type { FilmWork } from './deviceSpeed.js';
-import { HW_LABELS, encoderFor, maxEncoderSessions, vendorFromName } from './hwaccel.js';
+import { takesHeaderPerPart } from './filmForm.js';
+import { HW_LABELS, PRIORITY, encoderFor, maxEncoderSessions, vendorFromName } from './hwaccel.js';
 
 type Transcoding = ServerSettings['transcoding'];
 
@@ -47,6 +51,8 @@ export interface SelectionRequest {
   tenBit?: boolean;
   /** A remote worker can run it (a local file read over HTTP, no live input, no text-subtitle file to burn in). */
   remoteOk?: boolean;
+  /** Its player takes a stream header with each part of the film (filmForm.ts takesHeaderPerPart). */
+  headerPerPart?: boolean;
 }
 
 /** An entry resolved to a concrete device for one transcode. */
@@ -107,6 +113,23 @@ export function configuredTargets(t: Transcoding): TranscodeTarget[] {
     return t.hwAccel === 'none' ? [] : [{ id: BASIC_ENTRY, enabled: true, hwAccel: t.hwAccel, vaapiDevice: t.vaapiDevice, gpuIndex: t.gpuIndex ?? 0, qsvApi: t.qsvApi }];
   }
   return (t.targets ?? []).filter((x) => x.enabled);
+}
+
+/**
+ * The devices of a computer as entries, for when they aren't in any list: its processor and each card that has passed its test, by the best
+ * of the card's methods. `workerId` null: this server's.
+ */
+export function devicesOf(report: HwDetectReport | null, workerId: string | null): TranscodeTarget[] {
+  const best = new Map<string, HwMethodResult>();
+  for (const m of report?.methods ?? []) {
+    if (m.hwAccel !== 'none' && !m.works) continue;
+    const key = methodDeviceKey(m, report!.platform);
+    const other = best.get(key);
+    if (!other || PRIORITY[m.hwAccel] < PRIORITY[other.hwAccel]) best.set(key, m);
+  }
+  return [...best.values()].map(({ id, hwAccel, deviceKey, device, gpuIndex, qsvApi }) => ({
+    id: `${workerId ?? 'local'}:${id}`, enabled: true, hwAccel, deviceKey, vaapiDevice: device, gpuIndex, ...(qsvApi ? { qsvApi } : {}), workerId,
+  }));
 }
 
 const listed = <T>(l: T[] | undefined, v: T) => !l?.length || l.includes(v);
@@ -311,6 +334,8 @@ interface RunningJob {
   /** What it is for its device, and how many Mbit/s it needs on the way to a helper and back. */
   work: FilmWork;
   mbps: number;
+  /** When it came to its device (performance.now): not when its latest run there began. */
+  since: number;
   /** Whether it only waits for Play, whether its player is at this quality, and whether it is at work just now. */
   prepared?: () => boolean;
   wanted?: () => boolean;
@@ -323,7 +348,10 @@ const running = new Map<string, RunningJob>();
  * moves stands at its next machine at once, not only when it goes on there.
  */
 export const jobLoad = {
-  set: (jobId: string, v: RunningJob) => void running.set(jobId, v),
+  set: (jobId: string, v: Omit<RunningJob, 'since'>) => {
+    const before = running.get(jobId);
+    running.set(jobId, { ...v, since: before?.physicalKey === v.physicalKey ? before.since : performance.now() });
+  },
   delete: (jobId: string) => void running.delete(jobId),
   view: (): LoadView => ({
     entry: (id) => [...running.values()].filter((v) => v.entryId === id).length,
@@ -374,12 +402,13 @@ export function conversionsOn(physicalKey: string, film: object, ending: (jobId:
  */
 export interface Leaving { film?: object; ending?: (jobId: string) => boolean; sessions?: Set<string> }
 
+const staying = ({ film, ending }: Leaving): RunningJob[] => [...running].filter(([id, job]) => !(film && job.film === film) && !ending?.(id)).map(([, job]) => job);
+
 /**
  * The conversions that count when films are shared out. Each quality of a film is one, from the moment its machine is chosen until all of
  * it is made, also while it stands still or is between two runs. Not one that was only prepared, nor a quality that the player has left.
  */
-const counting = ({ film, ending }: Leaving): RunningJob[] => [...running]
-  .filter(([id, job]) => !job.prepared?.() && job.wanted?.() !== false && !(film && job.film === film) && !ending?.(id)).map(([, job]) => job);
+const counting = (leaving: Leaving): RunningJob[] => staying(leaving).filter((job) => !job.prepared?.() && job.wanted?.() !== false);
 
 /** What a device has to do: the work of each conversion that counts there, whichever entry of the list it came by. (`leaving.sessions` says nothing here: see Leaving.) */
 export function worksOn(physicalKey: string, leaving: Leaving = {}): FilmWork[] {
@@ -390,6 +419,13 @@ export function worksOn(physicalKey: string, leaving: Leaving = {}): FilmWork[] 
 export function mbpsOf(workerId: string | null, leaving: Leaving = {}): number {
   return counting(leaving).filter((job) => job.workerId && (workerId === null || job.workerId === workerId)).reduce((sum, { mbps }) => sum + mbps, 0);
 }
+
+/**
+ * The work of the conversions that came to a device of this helper in the last `ms`. (`leaving`: as for worksOn.) Whoever has a converter
+ * there is one of them, also a film that was only prepared.
+ */
+export const newOn = (workerId: string, ms: number, leaving: Leaving = {}): FilmWork[] =>
+  staying(leaving).filter((job) => job.workerId === workerId && performance.now() - job.since < ms).map(({ work }) => work);
 
 /* ------------------------------ assembly ----------------------------- */
 
@@ -415,6 +451,20 @@ export interface ChainDeps {
   aside?: (physicalKey: string, t: Omit<ResolvedTarget, 'codec'>) => boolean;
   /** Whether the film avoids the device with this key, since it has just had to leave it: also a processor (cardsAside.ts avoidedIn). */
   avoided?: (physicalKey: string) => boolean;
+  /**
+   * Whether another computer that can be reached could go on with what this device of a worker makes in HEVC or AV1: it has the same
+   * encoder, of the same FFmpeg version, and so writes the same stream header.
+   */
+  twin?: (t: Omit<ResolvedTarget, 'codec'>, codec: TranscodeVideoCodec) => boolean;
+  /**
+   * Which of these take the film, best first, where that goes by what everybody has to spare (placing.ts inRuleOrder); none: nobody does.
+   * Handed over only for a film that a worker could convert. Missing: the order of the list and its balancing decide.
+   */
+  byRule?: (offered: ResolvedTarget[]) => ResolvedTarget[];
+  /** With `byRule`: what stands for choice, besides this server's processor (placing.ts candidates). Missing: the entries of the settings. */
+  candidates?: TranscodeTarget[];
+  /** With `byRule`: why the computer of this device takes no such film just now; null: it does (placing.ts notNow). */
+  notNow?: (t: ResolvedTarget) => string | null;
 }
 
 /** Why a device isn't offered now, although it could do this one; null: it is. */
@@ -429,11 +479,14 @@ const pausedThere = (t: ResolvedTarget, { workerPaused, wroteHeader }: ChainDeps
 /**
  * The entries to try for a new transcode, in order (Basic mode: the configured method, then the CPU). `left`: those that are for it and
  * can do it, without any that is set aside or avoided. When there are none and CPU fallback is off, others are in `chain` all the same.
+ * `refused`: a new film has to be refused, for every device that could convert it has no room, too little memory, or takes no films just
+ * now. This server's processor is in `chain` then.
  */
-export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps): { chain: ResolvedTarget[]; skipped: string[]; left: ResolvedTarget[] } {
+export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps): Chain {
+  if (deps.byRule) return chainByRule(t, r, deps, deps.byRule);
   const skipped: string[] = [];
   const advanced = t.mode === 'advanced';
-  const software = !advanced || t.softwareFallback !== false ? softwareTarget() : null;
+  const software = lastResort(t);
   const entries = matchingEntries(t, r, deps, skipped, true);
   const left = [...entries];
   // CPU fallback off, and all matching entries are left out or no entry's conditions match: use them anyway (as when they are
@@ -443,7 +496,46 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
     if (!entries.length && !software) entries.push(...matchingEntries(t, r, d, [], withConditions));
   }
   const chain = planChain(entries, deps.load, advanced ? t.balancing ?? 'priority' : 'priority', software, t.maxConcurrent, deps.wroteHeader);
-  return { chain: chain.length ? chain : [softwareTarget()], skipped, left };
+  return { chain: chain.length ? chain : [softwareTarget()], skipped, left, refused: false };
+}
+
+interface Chain { chain: ResolvedTarget[]; skipped: string[]; left: ResolvedTarget[]; refused: boolean }
+
+/** This server's processor, where it may take what nobody else takes. */
+const lastResort = (t: Transcoding): ResolvedTarget | null => (t.mode !== 'advanced' || t.softwareFallback !== false ? softwareTarget() : null);
+
+/**
+ * The same where the rule decides (ChainDeps.byRule). It chooses among those that have room and take films now, without what the film avoids;
+ * only when it finds nobody it is asked once more with that. Never among those that are set aside. The entry that wrote the header which
+ * the player has takes the film whatever speaks against it, and is in the chain also when the rule gives the film to others or to nobody.
+ * (Not where the film has just failed: that one comes in with everything else that it avoids.)
+ */
+function chainByRule(t: Transcoding, r: SelectionRequest, deps: ChainDeps, byRule: NonNullable<ChainDeps['byRule']>): Chain {
+  const skipped: string[] = [];
+  const software = lastResort(t);
+  // (A paused computer could do it as well, only not now: that is for notNow to say.)
+  const anyTime = { ...deps, workerPaused: undefined };
+  const evenAvoided = { ...anyTime, avoided: undefined };
+  const able = (d: ChainDeps, withConditions: boolean, why: string[] = []) =>
+    [...matchingEntries(t, r, d, why, withConditions), ...(software && !leftOut(software, d) ? [software] : [])];
+  // Conditions are left aside when nobody is left with them, as in a list. (With CPU fallback on this server's processor always is.)
+  const fitting = able(evenAvoided, true);
+  const all = fitting.length ? fitting : able(evenAvoided, false);
+  const unavoided = able(anyTime, fitting.length > 0, skipped);
+  const ask = (among: ResolvedTarget[], whyNot: string[] = []) => {
+    const wrote = among.filter((e) => deps.wroteHeader?.(e));
+    const offered = among.filter((e) => {
+      if (wrote.includes(e)) return true;
+      const why = deps.notNow?.(e);
+      if (why) whyNot.push(`${e.label}: ${why}`);
+      return !why && hasRoom(e, deps.load);
+    });
+    const order = byRule(offered);
+    return [...order, ...wrote.filter((e) => !order.includes(e))];
+  };
+  const first = ask(unavoided, skipped);
+  const chain = first.length ? first : ask(all);
+  return { chain: chain.length ? chain : [softwareTarget()], skipped, left: unavoided.filter((e) => e !== software), refused: !chain.length && all.length > 0 };
 }
 
 /** The entries that can run this transcode (conditions checked unless \`withConditions\` is false), resolved. */
@@ -451,7 +543,7 @@ function matchingEntries(t: Transcoding, r: SelectionRequest, deps: ChainDeps, s
   const entries: ResolvedTarget[] = [];
   /** The computers whose processor stands in for a card. */
   const standsIn = new Set<string | null>();
-  for (const target of configuredTargets(t)) {
+  for (const target of deps.candidates ?? configuredTargets(t)) {
     if (withConditions && !conditionsMatch(target.conditions, r)) continue;
     const rt = deviceOf(target, t, r, deps);
     const why = rt && typeof rt !== 'string' && leftOut(rt, deps);
@@ -486,11 +578,21 @@ function deviceOf(target: TranscodeTarget, t: Transcoding, r: SelectionRequest, 
 /** What the device of an entry makes of this transcode. A string says why it can't. */
 function ableTo(rt: Omit<ResolvedTarget, 'codec'>, target: TranscodeTarget, r: SelectionRequest, deps: ChainDeps): ResolvedTarget | string {
   const codecFor = (wanted: TranscodeVideoCodec) => entryCodec(rt.hw, wanted, (c) => deps.codecWorks(rt, c), target.conditions?.codecs);
-  const codec = codecFor(r.codec);
-  if (!codec) return `${rt.label}: ${encoderFor(rt.hw, 'h264')} ${deps.codecWorks(rt, 'h264') ? 'is not allowed for this stream' : 'failed the hardware test or is not in this ffmpeg build'}`;
+  const wished = codecFor(r.codec);
+  if (!wished) return `${rt.label}: ${encoderFor(rt.hw, 'h264')} ${deps.codecWorks(rt, 'h264') ? 'is not allowed for this stream' : 'failed the hardware test or is not in this ffmpeg build'}`;
   const cpuDecode = decodeFails(rt.method, r);
   if (cpuDecode && !rt.softwareDecode) return `${rt.label}: can't decode this source`;
-  return { ...rt, codec, ...(codecFor('h264') ? {} : { noH264: true }), ...(cpuDecode ? { cpuDecode } : {}) };
+  const noH264 = !codecFor('h264');
+  const codec = noH264 || movesOn(rt, wished, r, deps) ? wished : 'h264';
+  return { ...rt, codec, ...(noH264 ? { noH264 } : {}), ...(cpuDecode ? { cpuDecode } : {}) };
+}
+
+/**
+ * Whether a film that this device makes in this codec could go on elsewhere without a stop. A worker's can be gone at any time, so without that
+ * it makes H.264. (Not for a film whose player already has a header of its own in that codec: H.264 would be the stop.)
+ */
+function movesOn(rt: Omit<ResolvedTarget, 'codec'>, codec: TranscodeVideoCodec, r: SelectionRequest, { twin, wroteHeader }: ChainDeps): boolean {
+  return !rt.workerId || codec === 'h264' || takesHeaderPerPart({ codec, segmentType: 'fmp4' }, !!r.headerPerPart) || !!twin?.(rt, codec) || !!wroteHeader?.({ ...rt, codec });
 }
 
 /**

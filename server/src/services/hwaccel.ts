@@ -32,6 +32,9 @@ export interface HwTarget {
 /** QSV on Windows over DXVA2 (older Intel runtimes, 6th–10th gen iGPUs). */
 const qsvDxva2 = (t: HwTarget) => t.hw === 'qsv' && t.platform === 'win32' && t.qsvApi === 'dxva2';
 
+/** Which way of converting on a card is taken when several work there: the lowest. (Here, for hwdetect.ts can't be loaded by those that it needs itself.) */
+export const PRIORITY: Record<HwAccel, number> = { nvenc: 1, qsv: 2, vaapi: 3, amf: 3, videotoolbox: 3, rkmpp: 4, v4l2m2m: 5, none: 9 };
+
 export const HW_LABELS: Record<HwAccel, string> = {
   none: 'Software (CPU)',
   vaapi: 'VA-API (Intel/AMD, Linux)',

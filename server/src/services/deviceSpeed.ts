@@ -2,9 +2,9 @@
  * How fast a device converts a film: in times its playing speed, when it is alone there. A hardware test measures each device with one
  * kind of film or two (HwSpeed). All other kinds are worked out from that, and a device without a figure gets an assumed one.
  * It is answered at once, from the last report that is stored here: no computer is asked. (That of a helper is read from the database
- * at every call.)
+ * at every call that doesn't bring it.)
  */
-import type { HwSpeed, SpeedFigure } from '@mediamax/shared';
+import type { HwDetectReport, HwSpeed, SpeedFigure } from '@mediamax/shared';
 import { cardsOf } from './cardsAside.js';
 import { methodDeviceKey, type ResolvedTarget } from './gpuSelect.js';
 import { SETTING_COSTS, isAsFast, type WorkKind } from './keepUp.js';
@@ -96,9 +96,14 @@ function threadsOf(deviceName: string | null | undefined): number | null {
  */
 const keyOf = (d: Device, platform: string) => (d.method?.hwAccel === d.hw ? methodDeviceKey(d.method, platform) : d.physicalKey.slice(cardsOf(d.workerId).length));
 
-/** How fast this device converts such a film, by its computer's last hardware report. (Not by `fps` there: that is a clean picture's, which is far easier.) */
-export function filmSpeed(device: Device, work: FilmWork): number {
-  const report = device.workerId ? workerReport(device.workerId) : getDetectReport(false);
+/** The last hardware report of a computer (null: this server's). */
+export const speedReport = (workerId: string | null): HwDetectReport | null => (workerId ? workerReport(workerId) : getDetectReport(false));
+
+/**
+ * How fast this device converts such a film, by its computer's last hardware report. (Not by `fps` there: that is a clean picture's, which is
+ * far easier.) `report`: that report, for whoever asks about several films or devices of one computer.
+ */
+export function filmSpeed(device: Device, work: FilmWork, report = speedReport(device.workerId)): number {
   const its = report?.methods.find((m) => m.hwAccel === device.hw && methodDeviceKey(m, report.platform) === keyOf(device, report.platform));
   // (Where none is known to work it counts as done by the processor.)
   const toneMap = its?.toneMapping.path ?? 'software';

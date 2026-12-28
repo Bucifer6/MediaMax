@@ -2135,8 +2135,11 @@ export interface CreatedTranscodeWorker {
 export type TranscodeOperation = 'playback' | 'live';
 /** Encoder tuning of a transcoding entry: `default` keeps the built-in settings, `lowLatency` suits Live TV. */
 export type EncoderProfile = 'default' | 'speed' | 'quality' | 'lowLatency';
-/** How new transcodes are spread over the entries that may take them (Advanced mode). */
-export type TranscodeBalancing = 'priority' | 'least-busy' | 'proportional';
+/**
+ * How new transcodes are spread over the entries that may take them (Advanced mode). `automatic`: a film goes to the device that has most to
+ * spare, by what is known of all of them; everything else goes by the order of the list. (Servers before that read it as `priority`.)
+ */
+export type TranscodeBalancing = 'automatic' | 'priority' | 'least-busy' | 'proportional';
 
 /** When an entry may be used; every listed condition must match (an empty or missing list matches anything). */
 export interface TranscodeTargetConditions {

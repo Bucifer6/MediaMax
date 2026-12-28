@@ -604,7 +604,7 @@ function normaliseTranscoding(t: ServerSettings['transcoding']): ServerSettings[
     toneMapImages: t.toneMapImages !== false,
     mode: t.mode === 'advanced' ? 'advanced' : 'basic',
     targets: normaliseTargets(t.targets),
-    balancing: oneOf(t.balancing, ['priority', 'least-busy', 'proportional'] as const, 'priority'),
+    balancing: oneOf(t.balancing, ['automatic', 'priority', 'least-busy', 'proportional'] as const, 'priority'),
     softwareFallback: t.softwareFallback !== false,
   };
 }

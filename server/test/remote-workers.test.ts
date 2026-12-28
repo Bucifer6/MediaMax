@@ -200,8 +200,9 @@ const deps = (online: boolean) => ({
 const req = (o: any = {}) => ({ operation: 'playback' as const, codec: 'hevc' as const, hdr: false, sourceHeight: 2160, burnIn: false, remoteOk: true, ...o });
 
 test('worker entries: used when online and the job can run remotely, labelled with the worker', () => {
-  const { chain } = buildChain(t(true), req(), deps(true));
+  const { chain } = buildChain(t(true), req(), { ...deps(true), twin: () => true });
   assert.deepEqual(chain.map((e) => [e.entryId, e.workerId, e.codec]), [['w', 'w1', 'hevc'], ['software', null, 'h264']]);
+  assert.equal(buildChain(t(true), req(), deps(true)).chain[0].codec, 'h264', 'no other computer could go on with HEVC');
   assert.equal(chain[0].label, 'Office PC · RTX 4070', 'device name from the worker report');
   assert.equal(chain[0].physicalKey, 'worker:w1:pnp:PCI\\VEN_10DE&DEV_2786');
   const off = buildChain(t(false), req(), deps(false));
@@ -1417,6 +1418,21 @@ const wayOf = (w: Shed) => (args: string[]) => {
   ].join(', ');
 };
 const works = { works: true, error: null, fps: 100 };
+
+test('how many threads the converter may have is set for this server\'s processor alone', async () => {
+  const { threads } = getSettings().transcoding;
+  cleanup.push(() => void updateSettings({ transcoding: { threads } as any }));
+  updateSettings({ transcoding: { threads: 3 } as any });
+  const threadsOf = (args: string[]) => (args.includes('-threads') ? args[args.indexOf('-threads') + 1] : null);
+  const w = await workerJob('Eight cores');
+  w.job.start(0);
+  assert.deepEqual([encoderOf(w.starts()[0].args), threadsOf(w.starts()[0].args)], ['libx264', null]);
+  const fake = fakeConverter();
+  const job = filmJob();
+  job.start(0);
+  await ask(job, 0);
+  assert.deepEqual([encoderOf(fake.runs[0].args), threadsOf(fake.runs[0].args)], ['libx264', '3']);
+});
 
 test('HEVC that fails on a worker is made in H.264 there, whatever this server can make', async () => {
   const w = await workerJob('Mac shed', { ...FMP4, videoCodec: 'hevc' });

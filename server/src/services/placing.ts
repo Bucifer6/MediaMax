@@ -1,0 +1,88 @@
+/**
+ * Who converts a film, where that goes by what every device has to spare: puts together what the rule (share.ts) wants to know about the
+ * devices that could take the film. How fast they are comes from deviceSpeed.ts, what they have to do from gpuSelect.ts, and how their
+ * computers are from workers/helpers.ts. All of that is known here: no computer is asked anything.
+ *
+ * Which devices can take a film at all is for gpuSelect.ts to say (buildChain). It gets from here what stands for choice (candidates), who takes
+ * no film just now (notNow) and the order (inRuleOrder).
+ *
+ * This file, deviceSpeed.ts and transcoder.ts need each other, so nothing of theirs is called while the modules load.
+ */
+import type { HwDetectReport, ServerSettings, TranscodeTarget } from '@mediamax/shared';
+import { filmSpeed, speedReport, type FilmWork } from './deviceSpeed.js';
+import { configuredTargets, devicesOf, mbpsOf, newOn, worksOn, type Leaving, type ResolvedTarget } from './gpuSelect.js';
+import { inOrder, type DeviceNow, type Line, type Place, type Question } from './share.js';
+import { filmMbps, filmWork, workKind, type TranscodeOptions } from './transcoder.js';
+import { chosenToHelp, helperNow, helpers, useOf } from './workers/helpers.js';
+
+type Transcoding = ServerSettings['transcoding'];
+
+/* ----------------------------- whether it is in use ----------------------------- */
+
+/** Whether films go by the rule: in Advanced mode when that is chosen, in Basic mode while there is a computer that may help. */
+export const usesRule = (t: Transcoding): boolean => (t.mode === 'advanced' ? t.balancing === 'automatic' : helpers().length > 0);
+
+/** Whether it matters how fast this server is: a film could go to another computer or not, by that. */
+export const figuresMatter = (t: Transcoding): boolean =>
+  (t.mode === 'advanced' && t.balancing === 'automatic') || chosenToHelp().length > 0 || configuredTargets(t).some((x) => x.workerId);
+
+/* ------------------------------- who could take it ------------------------------- */
+
+/**
+ * What stands for choice, besides this server's processor: in Advanced mode the entries of the list, without those of a computer that is never
+ * to help, in Basic mode this server's card and all devices of the helpers. `reportOf`: a worker's hardware report.
+ */
+export function candidates(t: Transcoding, reportOf: (workerId: string) => HwDetectReport | null): TranscodeTarget[] {
+  const configured = configuredTargets(t);
+  if (t.mode === 'advanced') return configured.filter((x) => !x.workerId || useOf(x.workerId) !== 'never');
+  return [...configured, ...helpers().flatMap((id) => devicesOf(reportOf(id), id))];
+}
+
+/** What a film is asked for: `leaving` is what isn't there any more when it begins, `playing` and `room` are as in Question. */
+export interface FilmFacts { opts: TranscodeOptions; leaving?: Leaving; playing?: boolean; room: Question['serverRoom'] }
+
+/**
+ * How much memory a film needs, in bytes: `above1080` when its source is larger than 1080p, `large` when the picture made is. A film that came to
+ * a computer within the last `justTakenMs` isn't in what that says of its free memory yet. (To be changed here.)
+ */
+export const memoryNeeds = { base: 0.5e9, above1080: 1.3e9, large: 2e9, justTakenMs: 60_000 };
+const memoryFor = ({ above1080, size }: FilmWork) => (size > 1080 ? memoryNeeds.large : above1080 ? memoryNeeds.above1080 : memoryNeeds.base);
+
+/** Why the computer of this device takes no such film just now, whatever it has to spare; null: it does. (This server is never asked that.) */
+export function notNow(e: ResolvedTarget, { opts, leaving }: Pick<FilmFacts, 'opts' | 'leaving'>): string | null {
+  if (!e.workerId) return null;
+  const { takesNew, freeMemory } = helperNow(e.workerId);
+  if (!takesNew) return 'takes no films just now';
+  if (freeMemory === null) return null;
+  const taken = newOn(e.workerId, memoryNeeds.justTakenMs, leaving).reduce((sum, work) => sum + memoryFor(work), 0);
+  return freeMemory - taken < memoryFor(filmWork(opts, e)) ? 'has too little free memory' : null;
+}
+
+/* ------------------------------- the question ------------------------------- */
+
+/** What the rule is asked about a film and the devices that can take it now. A device's id is that of its entry. */
+export function question(offered: ResolvedTarget[], { opts, leaving, playing, room }: FilmFacts): Question {
+  const ids = [...new Set(offered.map((e) => e.workerId))];
+  // (Each computer is looked up once: a worker's report comes from the database.)
+  const computers = new Map(ids.map((id) => [id, { report: speedReport(id), helper: id === null ? null : helperNow(id) }]));
+  const line = (id: string | null): Line => ({ mbps: null, usedMbps: mbpsOf(id, leaving) }); // (nobody measures the lines yet)
+  return {
+    film: { above1080: workKind(opts, 'none', 'h264').above1080, mbps: filmMbps(opts), playing },
+    devices: offered.map((e): DeviceNow => {
+      const { report, helper } = computers.get(e.workerId)!;
+      const speed = (work: FilmWork) => filmSpeed(e, work, report);
+      const card = e.hw !== 'none';
+      return {
+        id: e.entryId, workerId: e.workerId, card, speed: speed(filmWork(opts, e)), free: card || !helper ? 1 : helper.free,
+        films: worksOn(e.physicalKey, leaving).map((work) => ({ speed: speed(work), above1080: work.above1080 })), onlyWhenBusy: !!helper?.onlyWhenBusy,
+      };
+    }),
+    lines: new Map(ids.flatMap((id) => (id === null ? [] : [[id, line(id)] as const]))), serverLine: line(null), serverRoom: room,
+  };
+}
+
+/** Everybody who would take the film, best first, with what each has to spare then. None: it is refused. */
+export function inRuleOrder(offered: ResolvedTarget[], film: FilmFacts): { entry: ResolvedTarget; place: Place }[] {
+  const byId = new Map(offered.map((entry) => [entry.entryId, entry]));
+  return inOrder(question(offered, film)).map((place) => ({ entry: byId.get(place.id)!, place }));
+}

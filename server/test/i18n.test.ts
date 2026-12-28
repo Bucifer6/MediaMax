@@ -62,6 +62,7 @@ test('server text (notifications, Wrapped, tasks…) is in every catalogue', () 
  */
 const IN_EVERY_CATALOGUE = [
   'admin.sessionText.convertedBy',
+  'admin.targets.balancing.automatic', 'admin.targets.balancing.automatic.hint',
   ...Object.keys(en).filter((k) => k.startsWith('player.reason.')),
 ];
 test('texts that must be in every catalogue', () => {

@@ -21,8 +21,9 @@ import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.j
 import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, placeMade, reportArrived, suspect } from './cardsAside.js';
 import type { FilmWork } from './deviceSpeed.js';
 import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, jobLoad, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, type ChainDeps, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
+import { candidates, inRuleOrder, notNow, usesRule, type FilmFacts } from './placing.js';
 import { LAST_WORDS } from './workers/protocol.js';
-import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerGuest, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
+import { onlineWorkers, releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerGuest, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { goneLimits, whatNow, type Gone } from './filmAway.js';
 import { formOf, judgeHeader, takesHeaderPerPart, type FilmForm, type HeaderMemory } from './filmForm.js';
 import { RetryRule, firstFinished, firstMissing, leadOf, listedParts, listedWhole, nextRun, partLimits, shortLastPart, stuckAfterMs, wantedPart, type PartLimits, type RunView } from './filmRuns.js';
@@ -632,7 +633,8 @@ export function buildArgs(o: TranscodeOptions, outDir: string, startNumber: numb
       videoBitrate = codecBitrate(o.bitrate, codec);
       const fps = srcFps ? srcFps * (pipeline.fieldRate ? 2 : 1) : null;
       args.push(...encoderArgs(pipeline.encoder, {
-        bitrate: videoBitrate, preset: ctx.preset ?? o.preset ?? s.preset, threads: s.threads, live: o.mode === 'live', height: outputHeight(h, o.sourceHeight), fps,
+        // (How many threads is a setting for this server's processor. A worker's converter has a build of its own: `caps`.)
+        bitrate: videoBitrate, preset: ctx.preset ?? o.preset ?? s.preset, threads: ctx.device?.caps ? 0 : s.threads, live: o.mode === 'live', height: outputHeight(h, o.sourceHeight), fps,
         lowPower: encoderLowPower(hw, codec, ctx.device ? ctx.device.method ?? null : undefined), profile: ctx.device?.encoderProfile,
       }), ...rateArgs(videoBitrate));
       // Time-based keyframes at segment boundaries for VOD and live alike (live used to assume 25 fps with -g seg*25).
@@ -745,32 +747,63 @@ function workerCaps(report: HwDetectReport | null): NonNullable<NonNullable<Buil
 }
 
 /** What is known of the devices of all entries now: this server's detect results and load, and the workers'. */
-const deviceFacts = (): ChainDeps => ({
-  report: getDetectReport(),
-  workerReport, workerOnline, workerName, workerPaused: (id) => !!workerGuest(id)?.paused,
-  codecWorks: (rt, c) => (rt.workerId ? workerEncoderWorks(rt.hw, c, rt.method, workerReport(rt.workerId)) : encoderWorksOn(rt.hw, c, rt.method)),
-  load: jobLoad.view(), aside: (_key, rt) => deviceAside(rt),
-});
+function deviceFacts() {
+  const reports = new Map<string, HwDetectReport | null>();
+  /** (Read from the database, and asked for once for each entry and codec.) */
+  const reportOf = (id: string) => {
+    if (!reports.has(id)) reports.set(id, workerReport(id));
+    return reports.get(id)!;
+  };
+  const report = getDetectReport();
+  return {
+    report,
+    workerReport: reportOf, workerOnline, workerName, workerPaused: (id) => !!workerGuest(id)?.paused,
+    codecWorks: (rt, c) => (rt.workerId ? workerEncoderWorks(rt.hw, c, rt.method, reportOf(rt.workerId)) : encoderWorksOn(rt.hw, c, rt.method)),
+    load: jobLoad.view(), aside: (_key, rt) => deviceAside(rt),
+    twin: ({ hw, workerId }, codec) => {
+      const encoder = encoderFor(hw, codec);
+      const version = workerId && workerFfmpegVersion(workerId);
+      // (Of two that don't say their version nobody knows whether it is the same.)
+      if (!encoder || !version) return false;
+      const makesIt = (its: HwDetectReport | null, works: (m: HwMethodResult) => boolean) => !!its?.methods.some((m) => encoderFor(m.hwAccel, codec) === encoder && works(m));
+      return (ffmpegVersionString() === version && makesIt(report, (m) => encoderWorksOn(m.hwAccel, codec, m)))
+        || onlineWorkers().some((id) => id !== workerId && workerFfmpegVersion(id) === version && makesIt(reportOf(id), (m) => workerEncoderWorks(m.hwAccel, codec, m, reportOf(id))));
+    },
+  } satisfies ChainDeps;
+}
 
 /** Whether another graphics card of the list gets the films of this entry now (gpuSelect.ts cardTakesFilmsOf). */
 export const anotherCardFor = (entryId: string): boolean => cardTakesFilmsOf(getSettings().transcoding, entryId, deviceFacts());
 
+/**
+ * What decides where films go by what everybody has to spare (placing.ts). Nothing, where that isn't in use, or for what no worker could
+ * convert: then the list does, and in Basic mode this server does everything.
+ */
+function ruleFacts(o: TranscodeOptions, { workerReport: reportOf }: Required<Pick<ChainDeps, 'workerReport'>>): Pick<ChainDeps, 'byRule' | 'candidates' | 'notNow'> {
+  const t = getSettings().transcoding;
+  if (!isFilm(o) || !remoteEligible(o) || !usesRule(t)) return {};
+  // (Whether there is room below this server's limit was asked before.)
+  const film: FilmFacts = { opts: o, leaving: { film: o.film }, room: 'yes' };
+  return { candidates: candidates(t, reportOf), notNow: (e) => notNow(e, film), byRule: (offered) => inRuleOrder(offered, film).map(({ entry }) => entry) };
+}
+
 /** What a job asks of the entries, and what is known of their devices. */
 function chainFacts(o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => boolean): [SelectionRequest, ChainDeps] {
+  const facts = deviceFacts();
   return [{
     operation: o.selection?.operation ?? (o.mode === 'live' ? 'live' : 'playback'),
     codec: o.form?.codec ?? o.videoCodec ?? 'h264', hdr: o.hdr, sourceHeight: o.sourceHeight, burnIn: !!o.burnSubtitle,
     userId: o.selection?.userId ?? null, libraryId: o.selection?.libraryId ?? null,
     sourceCodec: o.sourceCodec, tenBit: (o.videoRange?.bitDepth ?? 8) > 8,
-    remoteOk: remoteEligible(o),
-  }, { ...deviceFacts(), wroteHeader, avoided: (key) => isFilm(o) && avoidedIn(o.input, key) !== null }];
+    remoteOk: remoteEligible(o), headerPerPart: o.film?.headerPerPart,
+  }, { ...facts, ...ruleFacts(o, facts), wroteHeader, avoided: (key) => isFilm(o) && avoidedIn(o.input, key) !== null }];
 }
 
 /**
  * The transcoding entries to try for a job, best first (gpuSelect.buildChain). When its form is settled as H.264, all of them make
  * that; as HEVC or AV1, those for that codec and those for H.264 stay in it.
  */
-const chainFor = (o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => boolean): ReturnType<typeof buildChain> =>
+export const chainFor = (o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => boolean): ReturnType<typeof buildChain> =>
   buildChain(getSettings().transcoding, ...chainFacts(o, wroteHeader));
 
 /** The same for a job that is made now: the log says which ones are left out. */

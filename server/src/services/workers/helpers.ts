@@ -102,14 +102,14 @@ export function helperNow(id: string): HelperNow {
   };
 }
 
-/** The computers that may help in Basic mode: somebody has chosen that, and they can be reached or still have a film. */
-export function helpers(): string[] {
-  return Object.keys(stored().choices ?? {}).filter((id) => {
-    const use = useOf(id);
-    // (Every film needs something of its line.)
-    return (use === 'auto' || use === 'busy') && (workerOnline(id) || mbpsOf(id) > 0);
-  });
-}
+/** The computers for which somebody has chosen that they are to help, whether they are there or not. */
+export const chosenToHelp = (): string[] => Object.keys(stored().choices ?? {}).filter((id) => {
+  const use = useOf(id);
+  return use === 'auto' || use === 'busy';
+});
+
+/** The computers that may help in Basic mode: somebody has chosen that, and they can be reached or still have a film. (Every film needs something of its line.) */
+export const helpers = (): string[] => chosenToHelp().filter((id) => workerOnline(id) || mbpsOf(id) > 0);
 
 /* --------------------------------- changes -------------------------------- */
 
