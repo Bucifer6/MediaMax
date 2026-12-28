@@ -7,7 +7,7 @@ import type { TranscodeOptions } from '../src/services/transcoder.ts';
 const sel = await import('../src/services/gpuSelect.ts');
 const { atWorkHere, configuredTargets, conditionsMatch, resolveTarget, entryCodec, planChain, jobLoad, SOFTWARE_ENTRY, buildChain, devicesOf, mbpsOf, otherConversion, worksOn } = sel;
 const det = await import('../src/services/hwdetect.ts');
-const { chainFor, encoderWorks, ffmpegVersionString, firstTarget, hasEncoder, setDetectReport, settleForm } = await import('../src/services/transcoder.ts');
+const { anotherCardFor, chainFor, encoderWorks, ffmpegVersionString, firstTarget, hasEncoder, setDetectReport, settleForm } = await import('../src/services/transcoder.ts');
 const { getSettings, normaliseTargets, updateSettings } = await import('../src/services/settings.ts');
 const { usesRule } = await import('../src/services/placing.ts');
 const { setUse } = await import('../src/services/workers/helpers.ts');
@@ -786,6 +786,153 @@ test('the entry that wrote the header of a film gets it, whatever speaks against
   const failed = { ...wrote('one'), avoided: (key: string) => key === 'local:pci:1' };
   const two = listed([{ id: 'one' }, { id: 'two', deviceKey: 'pci:2' }], false);
   assert.deepEqual([byRule(two, failed), byRule(two, { ...failed, load: load({}, { 'local:nvenc': 12 }) })], [[['two'], false], [['one'], false]]);
+});
+
+/* ------------------------- what a worker takes by the list ------------------------- */
+
+const WAYS = ['priority', 'least-busy', 'proportional'] as const;
+const CPU = { hwAccel: 'none', deviceKey: 'cpu' } as const;
+/** Until the end of the test this server has a small card, and this list. */
+const byList = (t: TestContext, targets: Partial<TranscodeTarget>[], o: Partial<T> = {}) => thisServer(t, SMALL, automatic(targets, { balancing: 'priority', ...o }));
+/** So many films begin one after the other: the entries that they go to. (They are all over then.) */
+const inTurn = (t: TestContext, n: number, o: TranscodeOptions = FULL_HD) => {
+  const films: string[] = [];
+  const to = Array.from({ length: n }, () => {
+    const [first] = chainFor(o).chain;
+    films.push(takesPlace(t, first, o));
+    return first.entryId;
+  });
+  for (const id of films) jobLoad.delete(id);
+  return to;
+};
+/** The list for one more film, and whether that is refused if it is a new one. `wrote`: the entry that wrote the header its player has. */
+const listFor = (o: TranscodeOptions = FULL_HD, wrote?: string) => {
+  const { chain, refused } = chainFor(o, (e) => e.entryId === wrote);
+  return [chain.map((e) => e.entryId), refused];
+};
+
+test('a worker\'s processor without a limit gets no film that it can\'t carry; with one, that alone counts', (t) => {
+  const a = helper(t, 'A', [processor({ fullHd: 2.5 })]);
+  const its = { id: 'a', workerId: a.id, ...CPU };
+  byList(t, [its, { id: 'here' }]);
+  assert.deepEqual(inTurn(t, 7), ['a', 'a', 'here', 'here', 'here', 'here', 'here']);
+  byList(t, [{ ...its, maxJobs: 5 }, { id: 'here' }]);
+  assert.deepEqual(inTurn(t, 7), ['a', 'a', 'a', 'a', 'a', 'here', 'here']);
+  for (const balancing of WAYS) {
+    byList(t, [its, { id: 'here' }], { balancing });
+    assert.equal(inTurn(t, 12).filter((id) => id === 'a').length, 2, balancing);
+  }
+  // Every entry of a device has the same films there.
+  byList(t, [its, { ...its, id: 'again' }, { id: 'here' }]);
+  assert.deepEqual(inTurn(t, 4), ['a', 'a', 'here', 'here']);
+});
+
+test('a worker\'s device gets its first film however slow it is, and a card no more than it can carry, also below NVIDIA\'s limit', (t) => {
+  const a = helper(t, 'A', [card({ fullHd: 11 }), processor({ fullHd: 0.4 })]);
+  byList(t, [{ id: 'slow', workerId: a.id, ...CPU }, { id: 'card', workerId: a.id }, { id: 'here' }]);
+  // (With eleven films it has 0.9999999999999998 to spare, which is enough.)
+  assert.deepEqual(inTurn(t, 13), ['slow', ...Array(11).fill('card'), 'here']);
+});
+
+test('this server\'s own entries get whatever the list gives them', (t) => {
+  for (const balancing of WAYS) {
+    thisServer(t, [card({ fullHd: 0.3 }), processor({ fullHd: 0.3 })], automatic([{ id: 'card', maxJobs: 3 }, { id: 'cpu', ...CPU }], { balancing, softwareFallback: false }));
+    const to = inTurn(t, 40);
+    assert.deepEqual([to.filter((id) => id === 'cpu').length, to.filter((id) => id === 'card').length], [37, 3], balancing);
+  }
+});
+
+for (const fullHd of [1.6, 0.7]) {
+  test(`the next quality of a film stays at a worker that couldn't carry another film (${fullHd})`, (t) => {
+    const a = helper(t, 'A', [processor({ fullHd })]);
+    byList(t, [{ id: 'a', workerId: a.id, ...CPU }, { id: 'here' }]);
+    const film = { ...FULL_HD, film: {} as TranscodeOptions['film'] };
+    takesPlace(t, chainFor(film).chain[0], film);
+    assert.deepEqual([listFor(film), listFor()], [[['a', 'here', SOFTWARE_ENTRY], false], [['here', SOFTWARE_ENTRY], false]]);
+    assert.deepEqual(listFor(FULL_HD, 'a'), [['a', 'here', SOFTWARE_ENTRY], false], 'another film whose header it wrote goes on there');
+  });
+}
+
+test('CPU fallback off: what is full at a worker is at the very end of the list, and a new film is refused when nothing stands before it', (t) => {
+  const a = helper(t, 'A', [card({ fullHd: 100 }), processor({ fullHd: 2.5 })]);
+  const [itsCard, itsCpu] = a.entries();
+  const off = { softwareFallback: false };
+  const cpu = { id: 'a', workerId: a.id, ...CPU };
+  byList(t, [cpu], off);
+  assert.deepEqual(listFor(), [['a'], false]);
+  const films = [1, 2].map(() => takesPlace(t, { ...itsCpu, entryId: 'a' }));
+  assert.deepEqual(listFor(), [['a'], true], 'it can\'t carry a third');
+  assert.deepEqual(listFor(FULL_HD, 'a'), [['a'], false], 'it wrote the header');
+  byList(t, [{ ...cpu, maxJobs: 2 }], off);
+  assert.deepEqual(listFor(), [['a'], true], 'its own limit');
+  byList(t, [cpu, { id: 'here', maxJobs: 1 }], off);
+  assert.deepEqual(listFor(), [['here', 'a'], false], 'this server has room');
+  const here = takesPlace(t, chainFor(FULL_HD).chain[0]);
+  assert.deepEqual(listFor(), [['here', 'a'], false], 'this server is full as well: it takes the film as ever');
+  jobLoad.delete(here);
+  // With the processor of this server as the last resort nobody needs what is full.
+  byList(t, [cpu]);
+  assert.deepEqual(listFor(), [[SOFTWARE_ENTRY], false]);
+  films.forEach((id) => jobLoad.delete(id));
+  for (let n = 0; n < 12; n++) takesPlace(t, { ...itsCard, entryId: 'card' });
+  byList(t, [{ id: 'card', workerId: a.id }], off);
+  assert.deepEqual(listFor(), [['card'], true], 'NVIDIA\'s limit');
+});
+
+test('a computer that was lost three times within an hour, or runs a full-screen program, comes last among those that have room', (t) => {
+  const [a, b, c] = ['A', 'B', 'C'].map((name) => helper(t, name, GOOD));
+  const targets = [{ id: 'a', workerId: a.id }, { id: 'b', workerId: b.id }, { id: 'c', workerId: c.id }, { id: 'here' }];
+  // By what they have to do C would be the first of the three.
+  for (const e of [{ ...b.entries()[0], entryId: 'b' }, { ...a.entries()[0], entryId: 'a' }]) takesPlace(t, e);
+  const now = () => WAYS.map((balancing) => {
+    byList(t, targets, { balancing });
+    return chainFor(FULL_HD).chain.map((e) => e.entryId).join(' ');
+  });
+  const usual = ['a b c here software', 'c here a b software', 'c here a b software'];
+  assert.deepEqual(now(), usual);
+  setUse(c.id, 'busy');
+  assert.deepEqual(now(), usual, 'that somebody has chosen "only when the server is busy" counts with Automatic alone');
+  for (let n = 0; n < 3; n++) {
+    c.leaves();
+    c.comes();
+  }
+  assert.deepEqual(now(), ['a b here c software', 'here a b c software', 'here a b c software'], 'lost three times');
+  a.is({ fullScreen: true });
+  assert.deepEqual(now(), ['b here a c software', 'here b a c software', 'here b a c software'], 'two of them: in the order of the list');
+  a.is({});
+  assert.deepEqual(now(), ['a b here c software', 'here a b c software', 'here a b c software']);
+  // Before those that have no room.
+  byList(t, targets.map((x) => (x.id === 'b' ? { ...x, maxJobs: 1 } : x)), { softwareFallback: false });
+  assert.deepEqual(listFor(), [['a', 'here', 'c', 'b'], false]);
+});
+
+test('a computer that is never to help, takes no films just now or has too little free memory is left out of the list', (t) => {
+  const a = helper(t, 'A', GOOD);
+  const targets = [{ id: 'a', workerId: a.id }, { id: 'cpu', workerId: a.id, ...CPU }, { id: 'here' }];
+  const cases: [string, () => void, string][] = [
+    ['never', () => setUse(a.id, 'never'), 'is never to help'], ['paused', () => a.is({ paused: true }), 'paused'], ['on battery', () => a.is({ battery: true }), 'takes no films just now'],
+    ['somebody uses it', () => a.is({ inUse: true, onlyWhenUnused: true }), 'takes no films just now'], ['memory', () => a.is({ freeMemory: 4e8 }), 'has too little free memory'],
+  ];
+  for (const [what, becomes, why] of cases) {
+    setUse(a.id, 'auto');
+    a.is({});
+    for (const balancing of WAYS) {
+      byList(t, targets, { balancing });
+      assert.deepEqual(new Set(chainFor(FULL_HD).chain.map((e) => e.entryId)), new Set(['a', 'cpu', 'here', SOFTWARE_ENTRY]), `before: ${what}`);
+    }
+    becomes();
+    for (const balancing of WAYS) {
+      byList(t, targets, { balancing });
+      const { chain, skipped, left, refused } = chainFor(FULL_HD);
+      assert.deepEqual([chain, left].map((l) => l.map((e) => e.entryId)), [['here', SOFTWARE_ENTRY], ['here']], `${what}, ${balancing}`);
+      assert.equal(anotherCardFor('cpu'), what !== 'never' && what !== 'paused', `${what}: what the pages say, whether its card gets its processor's films`);
+      assert.deepEqual([skipped, refused], [[`A · NVIDIA GeForce RTX 3060: ${why}`, `A · CPU (a processor, 4 threads): ${why}`], false], `${what}, ${balancing}`);
+    }
+    assert.deepEqual(listFor(FULL_HD, 'a'), [['a', 'here', SOFTWARE_ENTRY], false], `${what}: the entry that wrote the header takes the film all the same`);
+    // Nobody else is in the list, and CPU fallback is off: as when that computer is away.
+    byList(t, targets.slice(0, 2), { softwareFallback: false });
+    assert.deepEqual(listFor(), [[SOFTWARE_ENTRY], false], what);
+  }
 });
 
 /* ------------------------------ HEVC on a worker ------------------------------ */

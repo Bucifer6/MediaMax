@@ -4,14 +4,14 @@
  * computers are from workers/helpers.ts. All of that is known here: no computer is asked anything.
  *
  * Which devices can take a film at all is for gpuSelect.ts to say (buildChain). It gets from here what stands for choice (candidates), who takes
- * no film just now (notNow) and the order (inRuleOrder).
+ * no film just now (notNow) and the order (inRuleOrder); and where the list decides, what a helper can carry (toSpareAt) and who comes last.
  *
  * This file, deviceSpeed.ts and transcoder.ts need each other, so nothing of theirs is called while the modules load.
  */
 import type { HwDetectReport, ServerSettings, TranscodeTarget } from '@mediamax/shared';
 import { filmSpeed, speedReport, type FilmWork } from './deviceSpeed.js';
 import { configuredTargets, devicesOf, mbpsOf, newOn, worksOn, type Leaving, type ResolvedTarget } from './gpuSelect.js';
-import { inOrder, type DeviceNow, type Line, type Place, type Question } from './share.js';
+import { inOrder, toSpare, type DeviceNow, type Line, type Place, type Question } from './share.js';
 import { filmMbps, filmWork, workKind, type TranscodeOptions } from './transcoder.js';
 import { chosenToHelp, helperNow, helpers, useOf } from './workers/helpers.js';
 
@@ -58,6 +58,15 @@ export function notNow(e: ResolvedTarget, { opts, leaving }: Pick<FilmFacts, 'op
   return freeMemory - taken < memoryFor(filmWork(opts, e)) ? 'has too little free memory' : null;
 }
 
+/**
+ * Whether a list gives a film to this device only when no other has room: its computer is lost often, or runs a full-screen program. (That
+ * somebody has chosen it counts by the rule alone.)
+ */
+export function comesLast(e: ResolvedTarget): boolean {
+  const why = e.workerId ? helperNow(e.workerId).onlyWhenBusy : null;
+  return why === 'lostOften' || why === 'fullScreen';
+}
+
 /* ------------------------------- the question ------------------------------- */
 
 /** What the rule is asked about a film and the devices that can take it now. A device's id is that of its entry. */
@@ -79,6 +88,13 @@ export function question(offered: ResolvedTarget[], { opts, leaving, playing, ro
     }),
     lines: new Map(ids.flatMap((id) => (id === null ? [] : [[id, line(id)] as const]))), serverLine: line(null), serverRoom: room,
   };
+}
+
+/** What a device has to spare with this film on it as well. Infinity while nothing else is there: whatever it is, it can have one film. */
+export function toSpareAt(e: ResolvedTarget, film: FilmFacts): number {
+  if (!worksOn(e.physicalKey, film.leaving).length) return Infinity;
+  const asked = question([e], film);
+  return toSpare(asked.devices[0], asked).all;
 }
 
 /** Everybody who would take the film, best first, with what each has to spare then. None: it is refused. */

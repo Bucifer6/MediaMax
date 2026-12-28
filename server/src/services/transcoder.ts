@@ -20,8 +20,8 @@ import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, placeMade, reportArrived, suspect } from './cardsAside.js';
 import type { FilmWork } from './deviceSpeed.js';
-import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, jobLoad, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, type ChainDeps, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
-import { candidates, inRuleOrder, notNow, usesRule, type FilmFacts } from './placing.js';
+import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, isFull, jobLoad, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, type ChainDeps, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
+import { candidates, comesLast, inRuleOrder, notNow, toSpareAt, usesRule, type FilmFacts } from './placing.js';
 import { LAST_WORDS } from './workers/protocol.js';
 import { useOf } from './workers/helpers.js';
 import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerGuest, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
@@ -768,11 +768,15 @@ function deviceFacts() {
 /** Whether another graphics card of the list gets the films of this entry now (gpuSelect.ts cardTakesFilmsOf). */
 export const anotherCardFor = (entryId: string): boolean => cardTakesFilmsOf(getSettings().transcoding, entryId, deviceFacts());
 
-/** What decides where a film goes by what everybody has to spare (placing.ts). */
-function ruleFacts(t: ServerSettings['transcoding'], o: TranscodeOptions, { workerReport: reportOf }: Required<Pick<ChainDeps, 'workerReport'>>): Pick<ChainDeps, 'byRule' | 'candidates' | 'notNow'> {
+/** What decides where a film goes besides the settings (placing.ts): by the rule what everybody has to spare, by a list what its workers say and can carry. */
+function placingFacts(
+  t: ServerSettings['transcoding'], o: TranscodeOptions, rule: boolean, { workerReport: reportOf }: Required<Pick<ChainDeps, 'workerReport'>>,
+): Pick<ChainDeps, 'notNow' | 'candidates' | 'byRule' | 'toSpare' | 'comesLast'> {
   // (Whether there is room below this server's limit was asked before.)
   const film: FilmFacts = { opts: o, leaving: { film: o.film }, room: 'yes' };
-  return { candidates: candidates(t, reportOf), notNow: (e) => notNow(e, film), byRule: (offered) => inRuleOrder(offered, film).map(({ entry }) => entry) };
+  const facts = { notNow: (e: ResolvedTarget) => notNow(e, film) };
+  if (!rule) return { ...facts, toSpare: (e) => toSpareAt(e, film), comesLast };
+  return { ...facts, candidates: candidates(t, reportOf), byRule: (offered) => inRuleOrder(offered, film).map(({ entry }) => entry) };
 }
 
 /**
@@ -790,7 +794,7 @@ function chainFacts(o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => bo
     userId: o.selection?.userId ?? null, libraryId: o.selection?.libraryId ?? null,
     sourceCodec: o.sourceCodec, tenBit: (o.videoRange?.bitDepth ?? 8) > 8,
     remoteOk, headerPerPart: o.film?.headerPerPart, formSettled: !!o.form,
-  }, { ...facts, ...(rule && remoteOk ? ruleFacts(t, o, facts) : {}), wroteHeader, avoided: (key) => isFilm(o) && avoidedIn(o.input, key) !== null }];
+  }, { ...facts, ...(rule && !remoteOk ? {} : placingFacts(t, o, rule, facts)), wroteHeader, avoided: (key) => isFilm(o) && avoidedIn(o.input, key) !== null }];
 }
 
 /**
@@ -2097,7 +2101,8 @@ export class TranscodeJob {
   /**
    * The one place that chooses where a film goes on: the first machine further down the list that is there and where it simply can,
    * else the first that may write the same header. None after one that wrote another: a second try would only cost time. A card that
-   * was set aside since the film began counts only when there is no other machine.
+   * was set aside since the film began counts only when there is no other machine, and a worker's entry that is full by now comes after
+   * all others (fullThere).
    */
   private nextMachine(f: FilmState): { pos: number; how: 'yes' | 'compare' } | null {
     if (f.gone?.why === 'header') return null;
@@ -2107,12 +2112,25 @@ export class TranscodeJob {
       return !workerId || this.workerThere(f, workerId);
     });
     const inUse = there.filter((pos) => !deviceAside(this.chain[pos]));
-    for (const pos of inUse.some((i) => this.couldTake(this.chain[i])) ? inUse : there) {
+    const among = inUse.some((i) => this.couldTake(this.chain[i])) ? inUse : there;
+    const full = this.fullThere(among);
+    for (const pos of [...among.filter((i) => !full.includes(i)), ...full]) {
       const how = this.goesOnAt(this.chain[pos]);
       if (how === 'yes') return { pos, how };
       if (how === 'compare') maybe ??= { pos, how };
     }
     return maybe;
+  }
+
+  /**
+   * Which of these places in the list are a worker's that is full by now. None where films go to whoever has most to spare: that list is in
+   * the order of the rule.
+   */
+  private fullThere(places: number[]): number[] {
+    const theirs = places.filter((pos) => this.chain[pos].workerId);
+    if (!theirs.length || usesRule(getSettings().transcoding)) return [];
+    const [, facts] = chainFacts({ ...this.opts, form: this.form });
+    return theirs.filter((pos) => isFull(this.chain[pos], facts));
   }
 
   /** A paused one is ended by this too, on every system: it doesn't have to go on first. */

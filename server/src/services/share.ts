@@ -68,7 +68,7 @@ export interface Place {
 export const shareLimits = {
   /** With so much to spare a device does it comfortably: figures and films differ by up to a quarter. */
   comfortable: 1.5,
-  /** With so much it does it well enough, */
+  /** With so much it does it well enough (a helper's device in a list takes a further film only then), */
   enough: 1,
   /** but a processor with a source above 1080p on it needs more: the faster setting, its way out, gains little there. */
   enoughAbove1080: 1.3,
@@ -88,7 +88,7 @@ export const shareLimits = {
 
 /** Sums of fractions can end a hair below what they should be: 9 with six films is 1.4999999999999998. */
 const HAIR = 1e-9;
-const atLeast = (a: number, b: number) => a >= b - HAIR;
+export const atLeast = (a: number, b: number): boolean => a >= b - HAIR;
 const moreThan = (a: number, b: number) => a > b + HAIR;
 
 const ofHelper = (d: DeviceNow) => d.workerId !== null;

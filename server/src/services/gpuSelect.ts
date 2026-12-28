@@ -6,13 +6,16 @@
  *   1. entries whose conditions match (operation, output codec, HDR, source height, burn-in, user, library) and that can
  *      encode H.264 or the wanted codec (detect results), and, with softwareDecode off, can decode the source. A card that is set
  *      aside (cardsAside.ts) isn't offered, nor to a film one that it has just had to leave: in Advanced mode the processor of the
- *      card's computer stands in for it (processorStandsIn), behind the cards that are left;
- *   2. entries with room (own maxJobs and the session limit of the GPU, or of the PC for NVIDIA's; see hasRoom), ordered
- *      by the balancing mode: priority (fill in list order), least-busy (fewest running jobs), proportional (lowest
- *      share of its limit). The entry that wrote the stream header which the player already has for this quality in Auto
+ *      card's computer stands in for it (processorStandsIn), behind the cards that are left. Nor is a worker's entry when that
+ *      computer is never to help or takes no such film just now;
+ *   2. entries with room (own maxJobs and the session limit of the GPU, or of the PC for NVIDIA's; see hasRoom; a worker's without
+ *      maxJobs also has to be able to carry one more: isFull), ordered by the balancing mode: priority (fill in list order),
+ *      least-busy (fewest running jobs), proportional (lowest share of its limit). Behind them those of a computer that is lost often
+ *      or runs a full-screen program. The entry that wrote the stream header which the player already has for this quality in Auto
  *      counts as having room;
- *   3. the CPU when software fallback is allowed (always in Basic mode); without it, full entries come last instead of
- *      refusing the stream, and so do those left out by 1. when there is nothing else.
+ *   3. the CPU when software fallback is allowed (always in Basic mode); without it, full entries come last, a worker's behind
+ *      this server's, and so do those left out by 1. when there is nothing else. When only full ones of workers are left a new film
+ *      is refused; one that is playing goes there.
  * Where films go to whoever has most to spare (placing.ts), and a film is one that another computer could convert, steps 2 and 3 are
  * that rule's instead (chainByRule): then this server's processor is one device among others, and helpers' devices stand for choice in
  * Basic mode too.
@@ -30,6 +33,7 @@ import type {
 import type { FilmWork } from './deviceSpeed.js';
 import { takesHeaderPerPart } from './filmForm.js';
 import { HW_LABELS, PRIORITY, encoderFor, maxEncoderSessions, vendorFromName } from './hwaccel.js';
+import { atLeast, shareLimits } from './share.js';
 import { conversionBegins } from './speedTest.js';
 
 type Transcoding = ServerSettings['transcoding'];
@@ -296,6 +300,15 @@ export function hasRoom(e: ResolvedTarget, load: LoadView): boolean {
 }
 
 /**
+ * Whether an entry of a list can't take one more: it has no room, or it is a worker's without a limit of its own that has films already and couldn't
+ * carry this one too. The entry that wrote the header of this film never is.
+ */
+export function isFull(e: ResolvedTarget, { load, wroteHeader, toSpare }: Pick<ChainDeps, 'load' | 'wroteHeader' | 'toSpare'>): boolean {
+  if (wroteHeader?.(e)) return false;
+  return !hasRoom(e, load) || (!!e.workerId && e.maxJobs == null && !!toSpare && !atLeast(toSpare(e), shareLimits.enough));
+}
+
+/**
  * Cards come first: a processor that stands in for one goes behind the last card, so before the list's next processor, however few films
  * it has. Without a card everything stays where it is.
  */
@@ -308,19 +321,22 @@ function cardsFirst(open: ResolvedTarget[]): ResolvedTarget[] {
 /**
  * Order the matching entries for a new transcode (see the module comment). `software` is the CPU entry, or null when
  * software fallback is off. `defaultCapacity` is the share base for entries without any limit (proportional mode).
- * `wroteHeader`: see ChainDeps.
+ * `wroteHeader`, `toSpare`, `comesLast`: see ChainDeps.
  */
-export function planChain(entries: ResolvedTarget[], load: LoadView, balancing: TranscodeBalancing, software: ResolvedTarget | null, defaultCapacity = 4, wroteHeader: ChainDeps['wroteHeader'] = () => false): ResolvedTarget[] {
-  const takesIt = (e: ResolvedTarget) => hasRoom(e, load) || wroteHeader(e);
-  const open = entries.filter(takesIt);
-  const full = entries.filter((e) => !takesIt(e));
+export function planChain(
+  entries: ResolvedTarget[], load: LoadView, balancing: TranscodeBalancing, software: ResolvedTarget | null, defaultCapacity = 4,
+  { wroteHeader, toSpare, comesLast }: Pick<ChainDeps, 'wroteHeader' | 'toSpare' | 'comesLast'> = {},
+): ResolvedTarget[] {
+  const full = entries.filter((e) => isFull(e, { load, wroteHeader, toSpare }));
+  const last = entries.filter((e) => !full.includes(e) && comesLast?.(e));
+  const open = entries.filter((e) => !full.includes(e) && !last.includes(e));
   const pos = new Map(entries.map((e, i) => [e.entryId, i]));
   const byOrder = (a: ResolvedTarget, b: ResolvedTarget) => pos.get(a.entryId)! - pos.get(b.entryId)!;
   const share = (e: ResolvedTarget) => load.entry(e.entryId) / Math.max(1, e.maxJobs ?? e.physicalLimit ?? defaultCapacity);
   if (balancing === 'least-busy') open.sort((a, b) => load.entry(a.entryId) - load.entry(b.entryId) || byOrder(a, b));
   else if (balancing === 'proportional') open.sort((a, b) => share(a) - share(b) || byOrder(a, b));
-  const inOrder = cardsFirst(open);
-  return software ? [...inOrder, software] : [...inOrder, ...full];
+  const inOrder = [...cardsFirst(open), ...cardsFirst(last)];
+  return software ? [...inOrder, software] : [...inOrder, ...full.filter((e) => !e.workerId), ...full.filter((e) => e.workerId)];
 }
 
 /* -------------------------- running-job registry ------------------------- */
@@ -457,7 +473,7 @@ export interface ChainDeps {
   avoided?: (physicalKey: string) => boolean;
   /** The FFmpeg that a computer has (null: this server), as it says it itself; null: nobody knows. */
   ffmpegVersion?: (workerId: string | null) => string | null;
-  /** Whether somebody has chosen that a computer is never to help: then no film counts on it (movesOn). */
+  /** Whether somebody has chosen that a computer is never to help: then it gets no film, and none counts on it (movesOn). */
   neverHelps?: (workerId: string) => boolean;
   /**
    * Which of these take the film, best first, where that goes by what everybody has to spare (placing.ts inRuleOrder); none: nobody does.
@@ -466,8 +482,12 @@ export interface ChainDeps {
   byRule?: (offered: ResolvedTarget[]) => ResolvedTarget[];
   /** With `byRule`: what stands for choice, besides this server's processor (placing.ts candidates). Missing: the entries of the settings. */
   candidates?: TranscodeTarget[];
-  /** With `byRule`: why the computer of this device takes no such film just now; null: it does (placing.ts notNow). */
+  /** Why the computer of this device takes no such film just now; null: it does (placing.ts notNow). */
   notNow?: (t: ResolvedTarget) => string | null;
+  /** Without `byRule`: what a worker's device would have to spare with this film on it too; Infinity when it has none yet (placing.ts toSpareAt). */
+  toSpare?: (t: ResolvedTarget) => number;
+  /** Without `byRule`: whether this one comes behind all others that have room (placing.ts comesLast). */
+  comesLast?: (t: ResolvedTarget) => boolean;
 }
 
 /** Why a device isn't offered now, although it could do this one; null: it is. */
@@ -476,14 +496,19 @@ function leftOut(rt: Omit<ResolvedTarget, 'codec'>, { aside, avoided }: ChainDep
   return avoided?.(rt.physicalKey) ? 'this film has just failed there' : null;
 }
 
-/** Whether an entry gets nothing new because its computer is paused. The film whose header it wrote goes on there (ChainDeps.wroteHeader). */
-const pausedThere = (t: ResolvedTarget, { workerPaused, wroteHeader }: ChainDeps): boolean => !!t.workerId && !!workerPaused?.(t.workerId) && !wroteHeader?.(t);
+/** Why a worker's entry gets nothing new just now; null: it does. The film whose header it wrote goes on there (ChainDeps.wroteHeader). */
+function whyNothingNew(t: ResolvedTarget, { neverHelps, workerPaused, notNow, wroteHeader }: ChainDeps): string | null {
+  if (!t.workerId || wroteHeader?.(t)) return null;
+  if (neverHelps?.(t.workerId)) return 'is never to help';
+  return workerPaused?.(t.workerId) ? 'paused' : notNow?.(t) ?? null;
+}
 
 /**
  * The entries to try for a new transcode, in order (Basic mode: the configured method, then the CPU). `left`: those that are for it and
  * can do it, without any that is set aside or avoided. When there are none and CPU fallback is off, others are in `chain` all the same.
- * `refused`: a new film has to be refused, for every device that could convert it has no room, too little memory, or takes no films just
- * now. This server's processor is in `chain` then.
+ * `refused`: a new film has to be refused. By the rule, for every device that could convert it has no room, too little memory, or takes no films
+ * just now; this server's processor is in `chain` then. By a list, for with CPU fallback off only entries of workers are left, and all of them are
+ * full; they are in `chain`, for a film that is playing.
  */
 export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps): Chain {
   if (deps.byRule) return chainByRule(t, r, deps, deps.byRule);
@@ -498,8 +523,10 @@ export function buildChain(t: Transcoding, r: SelectionRequest, deps: ChainDeps)
   for (const [d, withConditions] of [[anyCard, true], [deps, false], [anyCard, false]] as const) {
     if (!entries.length && !software) entries.push(...matchingEntries(t, r, d, [], withConditions));
   }
-  const chain = planChain(entries, deps.load, advanced ? t.balancing ?? 'priority' : 'priority', software, t.maxConcurrent, deps.wroteHeader);
-  return { chain: chain.length ? chain : [softwareTarget()], skipped, left, refused: false };
+  const chain = planChain(entries, deps.load, advanced ? t.balancing ?? 'priority' : 'priority', software, t.maxConcurrent, deps);
+  // (A worker's full ones are the last of all.)
+  const [first] = chain;
+  return { chain: first ? chain : [softwareTarget()], skipped, left, refused: !!first?.workerId && isFull(first, deps) };
 }
 
 interface Chain { chain: ResolvedTarget[]; skipped: string[]; left: ResolvedTarget[]; refused: boolean }
@@ -516,8 +543,8 @@ const lastResort = (t: Transcoding): ResolvedTarget | null => (t.mode !== 'advan
 function chainByRule(t: Transcoding, r: SelectionRequest, deps: ChainDeps, byRule: NonNullable<ChainDeps['byRule']>): Chain {
   const skipped: string[] = [];
   const software = lastResort(t);
-  // (A paused computer could do it as well, only not now: that is for notNow to say.)
-  const anyTime = { ...deps, workerPaused: undefined };
+  // (One that takes no film just now could do it as well: that is asked below.)
+  const anyTime = { ...deps, workerPaused: undefined, notNow: undefined };
   const evenAvoided = { ...anyTime, avoided: undefined };
   const able = (d: ChainDeps, withConditions: boolean, why: string[] = []) =>
     [...matchingEntries(t, r, d, why, withConditions), ...(software && !leftOut(software, d) ? [software] : [])];
@@ -555,16 +582,21 @@ function matchingEntries(t: Transcoding, r: SelectionRequest, deps: ChainDeps, s
     if (why) {
       skipped.push(`${rt.label}: ${why}`);
       const processor = standsIn.has(rt.workerId) ? null : processorInPlaceOf(t, target.id, r, deps);
-      if (processor && !leftOut(processor, deps) && !pausedThere(processor, deps)) {
+      if (processor && !leftOut(processor, deps) && !whyNothingNew(processor, deps)) {
         standsIn.add(rt.workerId);
         entries.push(processor);
       }
       continue;
     }
     const found = rt && typeof rt !== 'string' ? ableTo(rt, target, r, deps) : rt;
-    if (typeof found === 'string') skipped.push(found);
-    else if (found && pausedThere(found, deps)) skipped.push(`${found.label}: paused`);
-    else if (found) entries.push(found.noH264 || movesOn(found, forIt, t, r, deps) ? found : { ...found, codec: 'h264' });
+    if (!found) continue;
+    if (typeof found === 'string') {
+      skipped.push(found);
+      continue;
+    }
+    const nothing = whyNothingNew(found, deps);
+    if (nothing) skipped.push(`${found.label}: ${nothing}`);
+    else entries.push(found.noH264 || movesOn(found, forIt, t, r, deps) ? found : { ...found, codec: 'h264' });
   }
   return entries;
 }
@@ -614,8 +646,8 @@ function movesOn({ workerId, hw, codec }: ResolvedTarget, forIt: TranscodeTarget
 
 /**
  * Whether the films of an entry go to a graphics card of the list, if this entry's own card is set aside or it is a processor: to one that
- * isn't set aside, passed its test and is on a computer that is there and not paused. It has to be there for all of them (each of its
- * conditions is one of this entry's too), and for a processor's it has to come first in the list. How many films it has just now doesn't
+ * isn't set aside, passed its test and is on a computer that is there, not paused, and may help. It has to be there for all of them (each of
+ * its conditions is one of this entry's too), and for a processor's it has to come first in the list. How many films it has just now doesn't
  * matter.
  */
 export function cardTakesFilmsOf(t: Transcoding, entryId: string, deps: ChainDeps): boolean {
