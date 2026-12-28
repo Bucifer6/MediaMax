@@ -131,13 +131,14 @@ const REASONS: ReasonRule[] = [
   [/^Converting the (.+) version: the (.+) file takes more work$/i, 'player.reason.convertingCopy', (m) => ({ copy: m[1], main: m[2] })],
   [/^Starting at (.+): this server could not keep up at (.+)$/i, 'player.reason.startsSmaller', (m) => ({ now: m[1], before: m[2] })],
 ];
-/** Notes about a film's conversion, for the admin's dashboard (server/src/services/transcoder.ts `filmNotes`). */
+/** Notes about a film's conversion, for the admin's dashboard (server/src/services/transcoder.ts `filmNotes`; who converts: sessionDetails.ts `withJob`). */
 const FILM_NOTES: ReasonRule[] = [
   [/^The segment disk is full$/, 'admin.sessionText.segmentDiskFull', () => ({})],
   [/^Faster setting used: this server could not keep up$/, 'admin.sessionText.fasterSetting', () => ({})],
   [/^Picture lowered to (.+): this server could not convert (.+) as fast as it plays$/, 'admin.sessionText.smallerPicture', (m) => ({ now: m[1], before: m[2] })],
   [/^Reading the file is slower than playback: check the disk or network share$/, 'admin.sessionText.slowReading', () => ({})],
   [/^4K HDR is too much for this server's processor: turn on hardware conversion$/, 'admin.sessionText.hdrTooMuch', () => ({})],
+  [/^Converted by (.+)$/, 'admin.sessionText.convertedBy', (m) => ({ computer: m[1] })],
 ];
 
 function matchRule(rules: ReasonRule[], text: string, t: Translate): string | null {

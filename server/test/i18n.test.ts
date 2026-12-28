@@ -54,6 +54,20 @@ test('server text (notifications, Wrapped, tasks…) is in every catalogue', () 
   }
 });
 
+/**
+ * Texts of the pages that have to be in every catalogue. A gap is shown in English and nothing else notices it, so a new text is listed
+ * here, and its key itself is looked up.
+ */
+const IN_EVERY_CATALOGUE = [
+  'admin.sessionText.convertedBy',
+];
+test('texts that must be in every catalogue', () => {
+  for (const [code, cat] of Object.entries({ en, ...CATALOGS })) {
+    const missing = IN_EVERY_CATALOGUE.filter((k) => !(k in cat));
+    assert.deepEqual(missing, [], `${code}: texts missing`);
+  }
+});
+
 test('Romanian uses comma-below ș ț, never cedilla ş ţ', () => {
   const text = JSON.stringify(ro);
   assert.ok(!/[şţŞŢ]/.test(text), 'cedilla diacritics in ro.ts');
@@ -221,7 +235,9 @@ test('every note a film\'s conversion can have is translated', async () => {
   const { filmNotes } = await import('../src/services/transcoder.ts');
   const { startsSmaller, smaller, ...plain } = filmNotes;
   const from4k = smaller(2160, 1440, { width: 3840, height: 2160 });
-  const notes = [...Object.values(plain), smaller(1080, 720, {}), from4k];
+  // (Who converts it is written in sessionDetails.ts. People choose their computers' names.)
+  const computers = ['Garage PC', 'Office: upstairs/2'];
+  const notes = [...Object.values(plain), smaller(1080, 720, {}), from4k, ...computers.map((name) => `Converted by ${name}`)];
   const line = startsSmaller({ tooMuch: 1080, size: 720 });
   // (One with sizes in it needs a line of its own above.)
   assert.ok(notes.every((n) => typeof n === 'string'), 'a new note is written with values in it: add it to this test');
@@ -239,6 +255,7 @@ test('every note a film\'s conversion can have is translated', async () => {
       assert.match(text, /1440p.*4K/, `${code}: a size is missing or in the wrong place`);
       if (wrong) assert.doesNotMatch(text, wrong, `${code}: 4K reads wrong`);
     }
+    for (const name of computers) assert.ok(core.translateFilmNote(`Converted by ${name}`, t).includes(name), `${code}: "${name}" isn't whole`);
     assert.equal(core.translateFilmNote('something new', t), 'something new');
   }
   for (const n of notes) assert.equal(core.translateFilmNote(n, tEn), n, 'English reads exactly as the server wrote it');

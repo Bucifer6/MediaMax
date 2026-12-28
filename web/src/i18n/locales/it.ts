@@ -6561,6 +6561,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.hdrTooMuch': 'Il 4K HDR è troppo per il processore di questo server: attiva l\'accelerazione hardware',
   'admin.sessionText.hardware': 'Accelerazione hardware: {name}',
   'admin.sessionText.software': 'Software (CPU)',
+  'admin.sessionText.convertedBy': 'Convertito da {computer}',
   'admin.sessionText.transcodingEntry': 'Voce di transcodifica: {name}',
   'admin.sessionText.subtitlesGpu': 'Sottotitoli sovraimpressi sulla GPU',
   'admin.sessionText.subtitlesCpu': 'Sottotitoli sovraimpressi sulla CPU',

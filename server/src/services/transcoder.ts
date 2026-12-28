@@ -256,6 +256,8 @@ export interface TranscodeInfo {
   toneMapAlgorithm?: string | null;
   /** The transcoding entry running it (Advanced mode), e.g. "RTX 3060". */
   target?: string | null;
+  /** The computer that converts, by its name; absent: this server. */
+  computer?: string;
   /** Where burned-in subtitles are drawn (only with burn-in). */
   subtitleOverlay?: 'gpu' | 'cpu' | null;
   /** RFC 6381 audio codec of the output (HLS CODECS), when known. */
@@ -1384,8 +1386,9 @@ export class TranscodeJob {
       } : {}),
     });
     this.usedHwDecode = args.includes('-hwaccel');
-    const changed = !!this.info && (this.info.videoCodec !== info.videoCodec || this.info.toneMap !== info.toneMap || this.info.toneMapAlgorithm !== info.toneMapAlgorithm || this.info.height !== info.height);
-    this.info = { ...info, hwFallback: this.fallbackReason, ...(getSettings().transcoding.mode === 'advanced' && (info.hwAccel !== 'none' || e.workerId) ? { target: e.label } : {}), ...(film?.notes.size ? { notes: [...film.notes.values()] } : {}) };
+    const computer = e.workerId ? workerName(e.workerId) : undefined;
+    const changed = !!this.info && (this.info.videoCodec !== info.videoCodec || this.info.toneMap !== info.toneMap || this.info.toneMapAlgorithm !== info.toneMapAlgorithm || this.info.height !== info.height || this.info.computer !== computer);
+    this.info = { ...info, hwFallback: this.fallbackReason, ...(computer ? { computer } : {}), ...(getSettings().transcoding.mode === 'advanced' && (info.hwAccel !== 'none' || e.workerId) ? { target: e.label } : {}), ...(film?.notes.size ? { notes: [...film.notes.values()] } : {}) };
     if (changed) this.onInfoChange?.();
     if (info.hwAccel !== 'none' || this.opts.hasVideo && !this.opts.videoCopy) {
       jobLoad.set(this.id, {

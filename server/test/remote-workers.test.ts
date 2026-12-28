@@ -581,7 +581,7 @@ test('a worker\'s processor is offered without its test, but not when it failed 
 /* ------------------------ the last uploads of a run ----------------------- */
 
 const { FMP4, QUOTA_USED_UP, ask, body, cleanup, filmJob, inLibrary, listOf, play, refused, sourceFile, workerJob } = await import('./film-jobs.ts');
-const { sleep, until } = await import('./film-fake.ts');
+const { fakeConverter, sleep, until } = await import('./film-fake.ts');
 const { converterSpawn } = await import('../src/services/transcoder.ts');
 const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
@@ -1239,6 +1239,46 @@ test('tone mapping on the CPU is a step of its own whatever system the worker an
   Object.defineProperty(process, 'platform', { value: 'win32' });
   w.job.start(0);
   assert.deepEqual(await failing(w, 3, wayOf(w)), ['card, h264_qsv, vaapi null, decoding gpu', 'card, h264_qsv, software hable, decoding gpu', 'card, h264_qsv, software hable, decoding cpu']);
+});
+
+test('a film on a worker: the session says which computer converts it', async () => {
+  const { mediaDetails, withJob } = await import('../src/services/sessionDetails.ts');
+  const details = mediaDetails({
+    platform: 'web', local: true, media: { container: 'matroska', bitrate: 9000, width: 1920, height: 1080, videoCodec: 'h264', hdr: false } as any,
+    isAudioOnly: false, method: 'transcode', videoCopy: false, audioCopy: false, audio: null, audioPlan: null, reasons: [], adaptive: false, burnSub: null,
+  });
+  cleanup.push(() => updateSettings({ transcoding: { mode: 'basic' } as any }));
+  for (const mode of ['basic', 'advanced']) {
+    updateSettings({ transcoding: { mode } as any });
+    const w = await workerJob('Garage');
+    const attic = await workerJob('Attic');
+    const chainOf = (x: Shed) => (x.job as unknown as { chain: object[] }).chain;
+    chainOf(w).push(chainOf(attic)[0], softwareTarget());
+    const here = fakeConverter();
+    /** What the dashboard is told by itself, not only when it asks. */
+    const told: (string | undefined)[] = [];
+    w.job.onInfoChange = () => void told.push(w.job.info!.computer);
+    const says = () => withJob(details, w.job.info, null).video!.notes.filter((n) => /^(Converted by|Transcoding entry)/.test(n));
+    // (Only a list has entries, and there the line about the computer comes too.)
+    const expected = (name: string) => [`Converted by ${name}`, ...(mode === 'advanced' ? [`Transcoding entry: ${name}`] : [])];
+
+    w.job.start(0);
+    assert.equal(w.job.info!.computer, 'Garage');
+    assert.deepEqual(says(), expected('Garage'), mode);
+    assert.deepEqual(told, []);
+    // It fails there, and goes on at another computer, then at this server.
+    w.say('Error while opening encoder\n');
+    w.exit(1);
+    await until('the run in the attic', () => attic.starts().length === 1);
+    assert.deepEqual(says(), expected('Attic'), mode);
+    assert.deepEqual(told, ['Attic']);
+    attic.say('Error while opening encoder\n');
+    attic.exit(1);
+    await until('the run here', () => here.runs.length === 1);
+    assert.equal('computer' in w.job.info!, false);
+    assert.deepEqual(says(), [], mode);
+    assert.deepEqual(told, ['Attic', undefined]);
+  }
 });
 
 test('other jobs than films: the end waits for nothing, a later upload is refused, and a part is written again', async () => {

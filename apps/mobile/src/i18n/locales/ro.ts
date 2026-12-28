@@ -6820,6 +6820,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.hdrTooMuch': '4K HDR este prea mult pentru procesorul acestui server: activează accelerarea hardware',
   'admin.sessionText.hardware': 'Accelerare hardware: {name}',
   'admin.sessionText.software': 'Software (procesor)',
+  'admin.sessionText.convertedBy': 'Convertit de {computer}',
   'admin.sessionText.transcodingEntry': 'Intrare de transcodare: {name}',
   'admin.sessionText.subtitlesGpu': 'Subtitrări încorporate în imagine pe placa video',
   'admin.sessionText.subtitlesCpu': 'Subtitrări încorporate în imagine pe procesor',

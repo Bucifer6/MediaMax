@@ -55,6 +55,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   phone/TV Settings → Language. Signed out, web keeps the last language used on the device (localStorage `vibe.uiLanguage`).
 - Watch out: web re-mounts the screens on a language change (`App.tsx` keys `Gate`'s Suspense by locale), so `t()` is a plain
   function. Add a key to `en.ts` first; `server/test/i18n.test.ts` checks keys, placeholders, plural forms and ș/ț diacritics.
+  A text that a language lacks is shown in English and fails no test, except the server's own (`server.…`) and those listed in *texts that must be in every catalogue* there: list new ones.
   Built-in Home rows carry `titleKey` + `titleVars` (`BUILTIN_ROW_TITLE_KEYS` in the shared core; web `rowTitle()`,
   Branding editor `configuredRowTitle()`); an admin's own title has none. Dates, relative times and month/weekday names
   use Intl with the interface language (web `utils/format.ts` `relativeTime`, `monthNames`, `weekdayNames`; mobile
@@ -293,6 +294,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - Disk: `util/freeSpace.ts` (`freeSpace`, `NO_ROOM`, `noRoom`). A full segment disk (`checkDisk`): whole parts stay, cut-off ones go, nothing starts until there is room again, never another device; note `filmNotes.diskFull`.
 - What people read: `filmNotes`, in English, one about speed and one about the disk at a time, in `TranscodeInfo.notes`. Translated by `shared/src/i18n.ts translateFilmNote` (web `serverText.ts`, app `admin/format.ts videoNote`).
   `startsSmaller` is one of the answer's `reasons` instead (`translateReason`; help link in `helpLinks.ts`). `i18n.test.ts` wants a translation of every note; `buffering.md` in the Help Centre quotes them.
+  Which computer converts is `TranscodeInfo.computer` (a worker's name, in every mode; absent: this server). `sessionDetails.ts withJob` writes the note, `translateFilmNote` knows it, and a move is told at once (`changed` in `run`).
 - The film's real end (`lastPacketAt`, `filmEnd`): kept in memory per path and forgotten when the file's size or time changes. Past it a part answers 416.
 - Watch out: write nothing but `p` or `u` to a converter's input and never close it: every other key resumes it, `q` ends it. Whoever starts one with keys reads its error output through
   `said()`, or the pause line ends up in logs and errors. End a paused run with `SIGKILL` only (`SIGCONT` throws on Windows).

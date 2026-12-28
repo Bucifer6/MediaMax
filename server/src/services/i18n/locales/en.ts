@@ -6967,6 +6967,7 @@ export const en = {
   'admin.sessionText.hdrTooMuch': '4K HDR is too much for this server\'s processor: turn on hardware conversion',
   'admin.sessionText.hardware': 'Hardware: {name}',
   'admin.sessionText.software': 'Software (CPU)',
+  'admin.sessionText.convertedBy': 'Converted by {computer}',
   'admin.sessionText.transcodingEntry': 'Transcoding entry: {name}',
   'admin.sessionText.subtitlesGpu': 'Subtitles burned in on the GPU',
   'admin.sessionText.subtitlesCpu': 'Subtitles burned in on the CPU',
