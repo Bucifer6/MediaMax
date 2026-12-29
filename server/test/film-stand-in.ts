@@ -1,5 +1,5 @@
 // Film jobs whose converter is a stand-in: it makes a part when the test says so, by a clock that the test moves. For the tests of
-// keeping up with the film (keep-up-job, keep-up-auto, keep-up-memory). Also the converters of a computer that helps. The jobs themselves: film-jobs.ts.
+// keeping up with the film (keep-up-job, keep-up-auto, keep-up-memory) and of a device's speed (device-speed-films). Also the converters of a computer that helps. The jobs themselves: film-jobs.ts.
 import { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChildProcess } from 'node:child_process';
@@ -265,4 +265,42 @@ export function sharedDisk() {
     };
   };
   return it;
+}
+/** Films that are converted side by side: each makes its next `parts` parts at this speed, and its player gets them. */
+export async function sideBySide(films: { job: Job; run: Converter; next: number }[], parts: number, speed: number, asks = true) {
+  for (let i = 0; i < parts; i++) {
+    pass(4000 / speed);
+    for (const f of films) f.run.part(f.job, f.next);
+    allLook();
+    for (const f of films) {
+      if (asks) await f.job.waitForSegment(f.next);
+      f.next++;
+    }
+  }
+}
+/** A film at work, that began with these options. */
+export function atWork(runs: Converter[], o: Partial<TranscodeOptions>) {
+  const job = watched(new Hand(20), { maxHeight: null, bitrate: 8000, ...o });
+  job.start(0);
+  return { job, run: runs.at(-1)!, next: 0 };
+}
+/** Whoever watches such a film: `begun` is how much of the part in work is made, `asked` the next part to ask for, `at` where the viewer is (s). */
+export const viewer = (runs: Converter[], o: Partial<TranscodeOptions>) => ({ ...atWork(runs, o), begun: 0, asked: 0, at: 0 });
+export type Viewer = ReturnType<typeof viewer>;
+/**
+ * They watch for half a second. Their players keep a minute of film in hand, so each converter is paused when it is far enough ahead of its
+ * player, and goes on when it is needed. `speed`: of a film, with so many at work.
+ */
+export async function watchOn(viewers: Viewer[], speed: (v: Viewer, working: number) => number) {
+  const working = viewers.filter(({ run }) => run.sent.at(-1) !== 'SIGSTOP');
+  for (const v of working) {
+    v.begun += speed(v, working.length) / 2;
+    for (; v.begun >= 4; v.begun -= 4) v.run.part(v.job, v.next++);
+  }
+  pass(500);
+  for (const v of viewers) {
+    if (v.at < v.next * 4) v.at += 0.5;
+    if (v.asked <= v.next && v.asked * 4 < v.at + 60) asksFor(v.job, v.asked++);
+  }
+  await sleep(0);
 }

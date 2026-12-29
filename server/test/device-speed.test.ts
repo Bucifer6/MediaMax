@@ -1,6 +1,6 @@
 // How fast a device converts a kind of film (services/deviceSpeed.ts): what is worked out from the figures of a hardware test, what
 // counts where there is none, where a device's figures are looked up, and what films have shown instead. Only figures: nothing is converted.
-// (What a film shows while it is converted: keep-up-memory.test.ts.)
+// (What a film shows while it is converted: device-speed-films.test.ts.)
 import { after, afterEach, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
