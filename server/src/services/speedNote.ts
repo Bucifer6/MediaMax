@@ -19,10 +19,14 @@ export interface NotedDevice { device: string; label: string; name: string | nul
 const NOTE = /^speed-test-.*\.json$/;
 const fileOf = (device: string) => path.join(config.dataDir, `speed-test-${device.replace(/[^a-z0-9]+/gi, '-')}.json`);
 
-const remove = (file: string) => {
+/** Whether it is gone now. */
+const remove = (file: string): boolean => {
   try {
     fs.rmSync(file, { force: true });
-  } catch { /* it stays */ }
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 /** The devices with which this computer went down, as the notes said that were there when the program started. `said`: so has the log. */
@@ -62,27 +66,33 @@ export function forgetNotes(): void {
   found.clear();
 }
 
+/** The note of the test that runs just now. (There is only one at a time.) */
+let running: string | null = null;
+const leave = () => void (running && remove(running));
+/** Closing the terminal ends this program without a word, unless somebody else listens for that (as in util/tool.ts). */
+const hangUp = () => {
+  leave();
+  process.off('SIGHUP', hangUp);
+  if (process.listenerCount('SIGHUP')) return;
+  if (process.platform === 'win32') process.exit();
+  else process.kill(process.pid, 'SIGHUP');
+};
+let listens = false;
+/** From the first test on, and not anew for each: a signal that comes just when the last one stops to listen would be lost, and the program would go on. */
+function listen(): void {
+  if (listens) return;
+  listens = true;
+  process.on('exit', leave);
+  process.on('SIGHUP', hangUp);
+}
+
 /**
  * A test of this device begins. It is on the disk when this answers, so that the note is there also after a power cut; it rejects when that can't be. Call what
  * it answers when the test is over.
  */
 export async function noteTest(device: NotedDevice): Promise<() => Promise<void>> {
-  const file = fileOf(device.device);
-  const leave = () => remove(file);
-  // Closing the terminal ends this program without a word, unless somebody else listens for that (as in util/tool.ts).
-  const hangUp = () => {
-    leave();
-    process.off('SIGHUP', hangUp);
-    if (process.listenerCount('SIGHUP')) return;
-    if (process.platform === 'win32') process.exit();
-    else process.kill(process.pid, 'SIGHUP');
-  };
-  const deaf = () => {
-    process.off('exit', leave);
-    process.off('SIGHUP', hangUp);
-  };
-  process.on('exit', leave);
-  process.on('SIGHUP', hangUp);
+  const file = (running = fileOf(device.device));
+  listen();
   try {
     const f = await fs.promises.open(file, 'w');
     try {
@@ -93,13 +103,13 @@ export async function noteTest(device: NotedDevice): Promise<() => Promise<void>
     }
   } catch (e) {
     leave();
-    deaf();
+    running = null;
     throw e;
   }
   return async () => {
-    // (On Windows an antivirus can hold a file for a moment that has just been written.)
-    await fs.promises.rm(file, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
-    deaf();
+    // At once, for the figure is out by now, and a test of the line may be next. (On Windows an antivirus can hold a file for a moment that has just been written.)
+    if (!remove(file)) await fs.promises.rm(file, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
+    running = null;
     found.delete(device.device);
   };
 }

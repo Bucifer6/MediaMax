@@ -596,9 +596,12 @@ const refusedRun = () => usual.speed(['-f', 'lavfi', '-i', 'testsrc2=size=64x64:
 const [usualSpeeds, usualTimes] = [{ ...speedWatch }, { ...cpuTimes }];
 /** This computer's clock, also where a test puts that of the server forward. */
 const clock = performance.now.bind(performance);
-/** Other programs use this part of the processor from now on, whatever else is at work on this computer. (It has so many threads that what this program itself uses is next to nothing.) */
-function othersUse(share: number) {
-  const [threads, since, before] = [1000, clock(), cpuTimes.busy()];
+/**
+ * Other programs use this part of the processor from now on, whatever else is at work on this computer. `forMs`: and have done so for that long already. (It has so
+ * many threads that what this program itself uses is next to nothing.)
+ */
+function othersUse(share: number, forMs = 0) {
+  const [threads, since, before] = [1000, clock() - forMs, cpuTimes.busy()];
   Object.assign(cpuTimes, { threads: () => threads, busy: () => before + (clock() - since) * share * threads });
 }
 /**
@@ -880,7 +883,7 @@ test('somebody begins to use the computer during the first of several repeats: t
   setDetectReport(reportOf(foundProcessor({ speed: { fullHd: figure(1.6, 0.2) } }), foundCard(0, { speed: { fullHd: figure(9, 0.2), hdr4k: figure(3, 0.2) } })));
   const { tried } = measuring(t, { watch: { soonMs: 100, hourMs: 1000 }, run: () => {
     if (tried.length > 1) return { figure: figure(20) };
-    othersUse(0.4);
+    othersUse(0.4, 10_000);
     return { figure: figure(20, 0.4) };
   } });
   await until('the first one', () => tried.length === 1);
@@ -1117,6 +1120,16 @@ test('no note is left of a speed test, however it ends', async (t) => {
     await until('its end', () => !speedTestRunning());
     assert.deepEqual([during.splice(0), notes()], [[1], {}], String(picture));
   }
+});
+
+test('a speed test is over as soon as its figure is there: whoever hears of it can begin another test right away', async (t) => {
+  setDetectReport(reportOf(foundProcessor()));
+  const after: unknown[] = [];
+  t.after(onHardwareTest({ stored: () => void setImmediate(() => after.push(speedTestRunning(), Object.keys(notes()))) }));
+  measuring(t);
+  measureAgain();
+  await until('its figure', () => after.length > 0);
+  assert.deepEqual(after, [false, []]);
 });
 
 test('a speed test that can\'t be noted doesn\'t begin just now, as when the disk is full, but later', async (t) => {
