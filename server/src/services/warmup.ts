@@ -6,7 +6,8 @@
  *   1. runs the playback decision now and caches it (PlanCache, per user + device + item + request, short TTL), and
  *   2. for remux / transcode, starts the job early in a pending slot (WarmSlots): ffmpeg produces the first segments
  *      while no session exists, so nothing is recorded in history, no stream limit is used and nobody sees a session.
- * startPlayback (playback.ts) then reuses the cached decision and adopts a matching warm job instantly.
+ * startPlayback (playback.ts) then reuses the cached decision and adopts a matching warm job instantly, unless its machine is gone or has too much to do
+ * by now.
  *
  * Both classes are generic over what they hold, take an injectable clock and know nothing about ffmpeg, so they are
  * unit-tested with fakes (test/instant-play.test.ts). The wiring lives in playback.ts (preparePlayback, startPlayback).
@@ -161,10 +162,15 @@ export class WarmSlots<J extends WarmJobHandle = WarmJobHandle> {
    * many were stopped.
    */
   reclaim(busy: number, max: number, exceptDevice?: string): number {
+    return this.giveUp(this.madeHere(exceptDevice), () => busy + this.transcodeCount() > max);
+  }
+
+  /** Stop these warm jobs, oldest first, as long as something that really starts `needs` what they have. Returns how many were stopped. */
+  giveUp(among: WarmEntry<J>[], needs: () => boolean): number {
     let n = 0;
-    const victims = this.madeHere(exceptDevice).sort((a, b) => a.createdAt - b.createdAt);
-    while (victims.length && busy + this.transcodeCount() > max) {
-      this.drop(victims.shift()!.device, 'reclaimed');
+    for (const e of [...among].sort((a, b) => a.createdAt - b.createdAt)) {
+      if (!needs()) break;
+      this.drop(e.device, 'reclaimed');
       n++;
     }
     return n;
@@ -179,12 +185,14 @@ export class WarmSlots<J extends WarmJobHandle = WarmJobHandle> {
 /**
  * May a warm job of `kind` start now? Remuxes only need a free warm slot; a transcode also needs the transcoder to be
  * idle enough that real playback (running transcodes) plus every warm transcode stays below the concurrency limit. Both are those that this
- * server makes itself, and one that another computer would make (`elsewhere`) needs no room here.
+ * server makes itself, and one that another computer would make (`elsewhere`) needs no room here. `comfortable`: whether its machine would do it
+ * comfortably beside all that goes on there until Play; missing: nobody has asked that.
  */
 export function canWarm(
-  kind: 'remux' | 'transcode', s: { runningTranscodes: number; warmTranscodes: number; maxConcurrent: number; slotFree: boolean; elsewhere?: boolean },
+  kind: 'remux' | 'transcode', s: { runningTranscodes: number; warmTranscodes: number; maxConcurrent: number; slotFree: boolean; elsewhere?: boolean; comfortable?: boolean },
 ): { ok: boolean; reason?: 'busy' | 'capacity' } {
   if (!s.slotFree) return { ok: false, reason: 'capacity' };
+  if (s.comfortable === false) return { ok: false, reason: 'busy' };
   if (kind === 'transcode' && !s.elsewhere && s.runningTranscodes + s.warmTranscodes + 1 > s.maxConcurrent) return { ok: false, reason: 'busy' };
   return { ok: true };
 }

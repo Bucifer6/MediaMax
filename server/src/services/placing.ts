@@ -41,6 +41,9 @@ export const figuresMatter = (t: Transcoding): boolean =>
 /** Whether films go to this computer at all, by what somebody has chosen for it: with a list unless that is *Never*, in Basic mode only when it is to help. */
 export const mayHelp = (t: Transcoding, workerId: string): boolean => (t.mode === 'advanced' ? useOf(workerId) !== 'never' : helpers().includes(workerId));
 
+/** Whether this computer gets films now: somebody lets it help, it is there, and nothing at that computer speaks against it. */
+export const takesFilms = (t: Transcoding, workerId: string): boolean => mayHelp(t, workerId) && helperNow(workerId).takesNew;
+
 /* ------------------------------- who could take it ------------------------------- */
 
 /**
@@ -54,8 +57,8 @@ export function candidates(t: Transcoding, reportOf: (workerId: string) => HwDet
 }
 
 /**
- * What a film is asked for: `leaving` is what isn't there any more when it begins, `at` the computer that it is playing on already (null: this server),
- * `playing` and `room` are as in Question.
+ * What a film is asked for: `leaving` is what isn't there any more when it begins, `at` the computer that it is playing on already, or is prepared on (null:
+ * this server), `playing` and `room` are as in Question.
  */
 export interface FilmFacts { opts: TranscodeOptions; leaving?: Leaving; at?: string | null; playing?: boolean; room: Question['serverRoom'] }
 

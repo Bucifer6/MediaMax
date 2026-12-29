@@ -21,9 +21,9 @@ import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.j
 import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, keepAvoiding, onlyTooSlowIn, placeMade, reportArrived, suspect } from './cardsAside.js';
 import { freesPlace, roomHere } from './conversionLimit.js';
 import { figureLimits, filmShows, filmSpeed, type FilmWork } from './deviceSpeed.js';
-import { SOFTWARE_ENTRY, atWorkOn, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, isFull, jobLoad, makersOf, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, takersByRule, whyNothingNew, type Chain, type ChainDeps, type Leaving, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
+import { SOFTWARE_ENTRY, atWorkOn, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, isFull, jobLoad, makersOf, methodFor, placesAtStart, processorInPlaceOf, resolveTarget, softwareTarget, takersByRule, whyNothingNew, type Chain, type ChainDeps, type Leaving, type LoadView, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
 import { betterElsewhere, candidates, comesLast, fasterByRule, fasterInList, figureAt, filmUsesRule, inPlaceOf, inRuleOrder, mayHelp, notNow, noteChoice, toSpareAt, whyThere, type FilmFacts } from './placing.js';
-import { kindOf, type Kind, type Place } from './share.js';
+import { atLeast, kindOf, shareLimits, type Kind, type Place } from './share.js';
 import { LAST_WORDS } from './workers/protocol.js';
 import { helperNow, onHelperChange, useOf } from './workers/helpers.js';
 import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerGuest, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
@@ -803,18 +803,18 @@ export const anotherCardFor = (entryId: string): boolean => cardTakesFilmsOf(get
 interface Asked {
   /** Whose work is over when it begins, besides that of the film's own qualities. */
   leaving?: Leaving;
-  /** Only for a start (chooseMachine): this is a prepared one, so what is `leaving` goes on until Play. */
-  prepared?: boolean;
+  /** Only for a start (chooseMachine): who holds the places at the entries. Missing: everybody (gpuSelect.ts placesAtStart). */
+  load?: LoadView;
   /** For a start, a further quality in Auto and a film that goes on by the rule: it isn't to be refused. */
   playing?: boolean;
   /** Only for those as well: whether this server has room below its limit. Missing: nobody asks for the limit. */
   room?: boolean;
   /** Gets what every device that takes it has to spare, where the rule chooses. */
   places?: Map<ResolvedTarget, Place>;
-  /** Only for a film that is playing: whether another computer has converted it (placing.ts filmUsesRule), which one has it now (null: this server), */
-  helped?: boolean;
+  /** Only for a film that is playing, or is prepared: which computer has it now (null: this server). */
   at?: string | null;
-  /** and at which devices it can't go on (gpuSelect.ts ChainDeps). */
+  /** Only for one that is playing: whether another computer has converted it (placing.ts filmUsesRule), and at which devices it can't go on (gpuSelect.ts ChainDeps). */
+  helped?: boolean;
   without?: (physicalKey: string) => boolean;
 }
 
@@ -846,7 +846,6 @@ function chainFacts(o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => bo
   const t = getSettings().transcoding;
   const rule = filmUsesRule(t, !!asked.helped);
   const remoteOk = remoteEligible(o) && (isFilm(o) || !rule);
-  const load = asked.prepared ? facts.load : { ...facts.load, goingOn: jobLoad.view(asked.leaving).entry };
   return [{
     operation: o.selection?.operation ?? (o.mode === 'live' ? 'live' : 'playback'),
     codec: o.form?.codec ?? o.videoCodec ?? 'h264', hdr: o.hdr, sourceHeight: o.sourceHeight, burnIn: !!o.burnSubtitle,
@@ -854,7 +853,7 @@ function chainFacts(o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => bo
     sourceCodec: o.sourceCodec, tenBit: (o.videoRange?.bitDepth ?? 8) > 8,
     remoteOk, headerPerPart: o.film?.headerPerPart, formSettled: !!o.form,
   }, {
-    ...facts, load, ...(rule && !remoteOk ? {} : placingFacts(t, o, rule, facts, asked)), room: asked.room, wroteHeader, without: asked.without,
+    ...facts, load: asked.load ?? placesAtStart(asked.leaving), ...(rule && !remoteOk ? {} : placingFacts(t, o, rule, facts, asked)), room: asked.room, wroteHeader, without: asked.without,
     avoided: (key) => isFilm(o) && avoidedIn(o.input, key) !== null, tooSlow: (key) => onlyTooSlowIn(o.input, key),
   }];
 }
@@ -876,26 +875,57 @@ function selectChain(id: string, o: TranscodeOptions, wroteHeader?: (t: Resolved
 /** Why nobody refuses a film that is playing (whyThere). */
 const WAS_PLAYING = 'it was playing';
 
-/** What makes a film that starts now: the entries to try, best first, and the form that all of them give it. `place` and `why` (whyThere) are about the first one. */
-export interface Chosen { chain: ResolvedTarget[]; form: FilmForm; place: Place | null; why: string }
+/**
+ * What makes a film that starts now: the entries to try, best first, and the form that all of them give it. `places`: what they have to spare, where the rule
+ * chooses. `place` and `why` (whyThere) are about the first one.
+ */
+export interface Chosen { chain: ResolvedTarget[]; form: FilmForm; places: ReadonlyMap<ResolvedTarget, Place>; place: Place | null; why: string }
+
+/** Whether a film that starts goes by what everybody has to spare: only one that a worker could convert. Else its list decides. */
+export const goesByRule = (o: TranscodeOptions): boolean => isFilm(o) && remoteEligible(o) && filmUsesRule(getSettings().transcoding, false);
 
 /**
  * Who converts a picture for a player that starts now (`id`: its conversion). It is asked once, and everything goes by the answer: the form, the
  * size that it begins with, its first job. null: it is refused, for nobody who has room takes it.
- * `leaving`: what the start replaces; with `prepared` only at Play. `playing`: this player had it a moment ago. Then it isn't refused, and neither is
- * a start that frees a place here: what this server has goes above its limit for them, when nobody else has room.
+ * `leaving`: what the start replaces. `playing`: this player had it a moment ago. Then it isn't refused, and neither is a start that frees a place
+ * here: what this server has goes above its limit for them, when nobody else has room.
+ * `prepared`: it only gets ready for Play, and what is `leaving` goes on until then. So that has its places at the entries still, and frees none here.
+ * What is prepared gives its place to a film that really starts, so the first one can be full with such films: whoever asks ends them (playback.ts
+ * makeRoomAt). A list goes by its entries with room all the same, and looks past what is prepared only when it would refuse the film.
+ * `at`: the computer that has the film prepared already, and so the memory for it.
  * Whoever asks takes the place before anybody else can ask: no `await` until the session is there.
  */
-export function chooseMachine(id: string, o: TranscodeOptions, { leaving = {}, prepared, playing }: Pick<Asked, 'leaving' | 'prepared' | 'playing'> = {}): Chosen | null {
-  const goesAhead = playing ? WAS_PLAYING : freesPlace(leaving) ? 'it has a place here' : null;
-  const asked = { leaving, prepared, playing: !!goesAhead, room: roomHere(leaving) };
+export function chooseMachine(
+  id: string, o: TranscodeOptions, { leaving = {}, playing, at, prepared }: Pick<Asked, 'leaving' | 'playing' | 'at'> & { prepared?: boolean } = {},
+): Chosen | null {
+  const goesAhead = playing ? WAS_PLAYING : !prepared && freesPlace(leaving) ? 'it has a place here' : null;
   const settledBy = (first: ResolvedTarget) => formOf(first, planWantsFmp4(o));
-  // When HEVC or AV1 is wished, the first one for that settles the form, and with the form it is asked again: that is the answer. (Settled as H.264,
-  // the others make that as well, so the film can go on there; settled as HEVC, every one that makes it does.)
-  const form = (o.videoCodec ?? 'h264') === 'h264' ? undefined : settledBy(chainFor(o, undefined, asked).chain[0]);
-  const { chain, places, refused, odd } = selectChain(id, { ...o, form }, undefined, asked);
-  const place = places.get(chain[0]) ?? null;
-  return refused && !goesAhead ? null : { chain, form: form ?? settledBy(chain[0]), place, why: whyThere(place, odd, refused ? goesAhead : null) };
+  const ask = (load: LoadView): { refused: boolean; chosen: Chosen } => {
+    const asked = { leaving, playing: !!goesAhead, room: roomHere(leaving), at, load };
+    // When HEVC or AV1 is wished, the first one for that settles the form, and with the form it is asked again: that is the answer. (Settled as H.264,
+    // the others make that as well, so the film can go on there; settled as HEVC, every one that makes it does.)
+    const form = (o.videoCodec ?? 'h264') === 'h264' ? undefined : settledBy(chainFor(o, undefined, asked).chain[0]);
+    const { chain, places, refused, odd } = selectChain(id, { ...o, form }, undefined, asked);
+    const place = places.get(chain[0]) ?? null;
+    return { refused, chosen: { chain, form: form ?? settledBy(chain[0]), places, place, why: whyThere(place, odd, refused ? goesAhead : null) } };
+  };
+  const byRule = goesByRule(o);
+  let answer = ask(prepared ? jobLoad.view({ film: leaving.film }) : placesAtStart(leaving, !byRule));
+  if (answer.refused && !prepared && !byRule) {
+    const again = ask(placesAtStart(leaving, false));
+    if (!again.refused) answer = again;
+  }
+  return answer.refused && !goesAhead ? null : answer.chosen;
+}
+
+/**
+ * Whether Play goes on with what is prepared at `at`, where everybody was asked anew without that (`chosen`): that machine would get the film again, or it
+ * still takes it and does it well enough, which is better than to begin anew at one that does more. (This server only below its limit.)
+ */
+export function staysAt(at: ResolvedTarget, { chain, places }: Chosen): boolean {
+  const now = chain.find((e) => e.physicalKey === at.physicalKey);
+  const place = now && places.get(now);
+  return now === chain[0] || (!!place && !place.aboveLimit && atLeast(place.toSpare, shareLimits.enough));
 }
 
 /** What each device that a film could go to now would make of it, if this codec were wished (gpuSelect.ts makersOf). `headerPerPart`: as its player says. */

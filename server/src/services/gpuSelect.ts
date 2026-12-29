@@ -386,11 +386,14 @@ export const jobLoad = {
     running.set(jobId, { ...v, since: before?.physicalKey === v.physicalKey ? before.since : performance.now() });
   },
   delete: (jobId: string) => void running.delete(jobId),
-  /** `leaving`: whose places count as free. */
-  view: (leaving: Leaving = {}): LoadView => ({
-    entry: (id) => staying(leaving).filter((v) => v.entryId === id).length,
-    physical: (k) => staying(leaving).filter((v) => v.physicalKey === k || v.limitKey === k).length,
-  }),
+  /** `leaving`: whose places count as free. So do those of what is only prepared, unless `withPrepared`. */
+  view: (leaving: Leaving = {}, withPrepared = true): LoadView => {
+    const held = () => staying(leaving).filter((v) => withPrepared || !v.prepared?.());
+    return {
+      entry: (id) => held().filter((v) => v.entryId === id).length,
+      physical: (k) => held().filter((v) => v.physicalKey === k || v.limitKey === k).length,
+    };
+  },
   /** Running jobs per entry id (admin dashboard). */
   counts: (): Record<string, number> => {
     const out: Record<string, number> = {};
@@ -398,6 +401,10 @@ export const jobLoad = {
     return out;
   },
 };
+
+/** The places at the entries for a start that replaces what is `leaving` (LoadView.goingOn). `withPrepared`: as for jobLoad.view. */
+export const placesAtStart = (leaving?: Leaving, withPrepared = true): LoadView =>
+  ({ ...jobLoad.view({}, withPrepared), goingOn: jobLoad.view(leaving, withPrepared).entry });
 
 /** Conversions of a picture that no TranscodeJob makes: they hold no place on an entry, but the device has them to do. */
 const others = new Set<{ physicalKey: string; atWork: () => boolean; work: FilmWork; live?: undefined }>();

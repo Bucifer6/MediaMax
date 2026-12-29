@@ -15,12 +15,12 @@ import { nowIso, parseJson } from '../util/misc.js';
 import { logger } from '../util/log.js';
 import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { diskSilent, lookAt } from '../util/onDisk.js';
-import { TranscodeJob, basicCardAside, chooseMachine, dirsBeingRemoved, encoderWorks, entriesLeft, filmEndNow, filmNotes, filmTiming, firstTarget, hasEncoder, isFilm, makersFor, streamStopped, targetHeight, workKind, workText, type Chosen, type TranscodeOptions } from './transcoder.js';
+import { TranscodeJob, basicCardAside, chooseMachine, dirsBeingRemoved, encoderWorks, entriesLeft, filmEndNow, filmNotes, filmTiming, firstTarget, goesByRule, hasEncoder, isFilm, makersFor, staysAt, streamStopped, targetHeight, workKind, workText, type Chosen, type TranscodeOptions } from './transcoder.js';
 import { onHelperChange } from './workers/helpers.js';
 import { workerName } from './workers/registry.js';
 import { deviceAside, onCardChange } from './cardsAside.js';
-import { conversionsOn, filmsHere, type Leaving, type ResolvedTarget } from './gpuSelect.js';
-import { noteChoice, usesRule } from './placing.js';
+import { conversionsOn, filmsHere, hasRoom, placesAtStart, type Leaving, type ResolvedTarget } from './gpuSelect.js';
+import { noteChoice, takesFilms, usesRule } from './placing.js';
 import { FASTER_PRESET, beginning, cutToSize, isAsFast, speedMemory } from './keepUp.js';
 import { conversionsHere, countEncoders, freesPlace, roomHere } from './conversionLimit.js';
 import { conversionTest } from './pauseControl.js';
@@ -1307,7 +1307,7 @@ const filmFor = (ctx: AuthContext, req: PlaybackRequest | PlaybackPrepareRequest
 /** What a conversion is asked for. (In a copy: the plan is kept for the next start. Sound alone and muted trailer previews are nobody's film.) */
 const optionsFor = (plan: PlaybackPlan, who: FilmFor): TranscodeOptions => (isFilm(plan.opts!) && !plan.isAudioOnly && !plan.preview ? { ...plan.opts!, film: who } : plan.opts!);
 
-/** What this device is playing ends with a start, so it doesn't count when the machine is chosen. (For a prepared one: it ends with Play.) */
+/** What this device is playing ends with a start, so it doesn't count when the machine is chosen. (With a prepared one it ends at Play: preparePlayback.) */
 const replacedBy = (plan: PlaybackPlan, device: string) => leftBehind(device, { preview: !!plan.preview });
 
 /**
@@ -1419,6 +1419,19 @@ export function reclaimWarmTranscodes(busyAfterStart: number, exceptDevice?: str
   return warmSlots.reclaim(busyAfterStart, getSettings().transcoding.maxConcurrent, exceptDevice);
 }
 
+/** A film really starts at this entry. Where that, or its card, is full only with prepared ones, as many of them end as it takes. */
+function makeRoomAt(first: ResolvedTarget, leaving: Leaving) {
+  const isFull = (withPrepared = true) => !hasRoom(first, placesAtStart(leaving, withPrepared));
+  if (isFull(false)) return;
+  /** What its card's limit is counted over. */
+  const cards = ({ limitKey, physicalKey }: ResolvedTarget) => limitKey ?? physicalKey;
+  const holdPlaces = warmSlots.entries().filter(({ job }) => {
+    const { entry, opts: { film } } = job.spawned.job;
+    return film && (entry.entryId === first.entryId || (first.physicalLimit !== null && cards(entry) === cards(first)));
+  });
+  warmSlots.giveUp(holdPlaces, isFull);
+}
+
 const preread = new Map<string, number>();
 /** Pull the start and end of a file (headers, MP4 moov at either end) into the OS cache / spin the disk up. */
 async function prereadFile(file: string | null | undefined) {
@@ -1477,10 +1490,17 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   // From here on there is no `await` until it has its place.
   const [who, id] = [filmFor(ctx, req), newId()];
   const picture = kind === 'transcode' && !toItsEnd.isAudioOnly;
-  const chosen = picture ? chooseMachine(id, optionsFor(toItsEnd, who), { leaving: replacedBy(toItsEnd, device), prepared: true }) : null;
+  const options = optionsFor(toItsEnd, who);
+  // What this device plays goes on until Play. Where everybody is asked by what they have to spare, Play asks again, so here it counts. A list isn't asked
+  // again: it gives the film the place that Play leaves. (What was prepared for this device before ends with this one.)
+  const byRule = picture && goesByRule(options);
+  const before = warmSlots.entries().find((e) => e.device === device);
+  const leaving = { ...(byRule ? {} : replacedBy(toItsEnd, device)), film: before?.job.spawned.job.opts.film };
+  const chosen = picture ? chooseMachine(id, options, { leaving, prepared: true }) : null;
   const room = canWarm(kind, {
     runningTranscodes: encoderLoad(), warmTranscodes: warmSlots.transcodeCount(device),
     maxConcurrent: getSettings().transcoding.maxConcurrent, slotFree, elsewhere: !!chosen?.chain[0].workerId,
+    ...(byRule ? { comfortable: chosen?.place?.step === 3 } : {}),
   });
   if (!room.ok) return decisionOnly(room.reason);
   if (picture && !chosen) return decisionOnly('busy');
@@ -1603,20 +1623,31 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     const leaving = replacedBy(plan, ctx.deviceRowId);
     const playing = !preview && wasPlaying(ctx.deviceRowId, itemId);
     const roomForIt = playing || roomHere(leaving) || freesPlace(leaving);
-    // A prepared one that this server makes has lost its place to others meanwhile. (Another computer may have room.)
-    if (warm && !roomForIt && !warm.job.elsewhere?.()) {
-      warm.job.stop();
-      warm = null;
+    const options = optionsFor(plan, who);
+    let asked = false;
+    if (warm) {
+      // The machine of a prepared film can be gone, or have other films to do by now. By what everybody has to spare it is asked anew, as if the film weren't
+      // there. Else it stays where it is, unless that computer takes none any more, or this server has given its place to others meanwhile.
+      const { entry } = warm.job.spawned.job;
+      asked = goesByRule(options);
+      if (asked) chosen = chooseMachine(id, options, { leaving, playing, at: entry.workerId });
+      const goesOn = asked ? !!chosen && staysAt(entry, chosen) : entry.workerId ? takesFilms(getSettings().transcoding, entry.workerId) : roomForIt;
+      if (!goesOn) {
+        warm.job.stop();
+        warm = null;
+      }
     }
     if (!warm) {
       const busy = () => new HttpError(503, 'The server is busy transcoding other streams. Try again shortly or choose original quality.', 'transcoder_busy');
-      reclaimWarmTranscodes(encoderLoad(leaving.sessions) + 1, ctx.deviceRowId);
       // Sound and a muted preview count here wherever they are made.
-      if ((isAudioOnly || preview) && !roomForIt) throw busy();
+      const countsHere = isAudioOnly || preview;
+      if (countsHere && !roomForIt) throw busy();
       if (!isAudioOnly) {
-        chosen = chooseMachine(id, optionsFor(plan, who), { leaving, playing });
+        if (!asked) chosen = chooseMachine(id, options, { leaving, playing });
         if (!chosen) throw busy();
+        makeRoomAt(chosen.chain[0], leaving);
       }
+      if (countsHere || !chosen?.chain[0].workerId) reclaimWarmTranscodes(encoderLoad(leaving.sessions) + 1, ctx.deviceRowId);
     }
   }
   const next = item.type === 'episode' || item.type === 'track' ? nextItem(ctx.user, itemId) : null;
