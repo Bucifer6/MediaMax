@@ -58,12 +58,14 @@ async function main() {
   initStorage();
   const app = await buildApp();
   let shuttingDown = false;
+  let endSpeedTests = () => {};
   const shutdown = async (sig: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
     log.info(`${sig} received, shutting down`);
     // Don't hang on a stuck integration or a long-lived connection.
     setTimeout(() => process.exit(0), 10000).unref();
+    endSpeedTests(); // (ended hard in the middle of one, the server would take it for one at which the computer went down)
     stopScheduler();
     stopBandwidthSampler();
     // Child processes (transcodes, recordings) are not killed with the server on every platform.
@@ -102,7 +104,7 @@ async function main() {
   initHomeAssistant();
   startRenderers();
   initHardwareDetection(); // loads the cached GPU report, or re-detects in the background
-  measureSpeeds({ idle: () => !atWorkHere(), wanted: () => figuresMatter(getSettings().transcoding), below: false });
+  endSpeedTests = measureSpeeds({ idle: () => !atWorkHere(), wanted: () => figuresMatter(getSettings().transcoding), below: false });
   watchCardsAside(); // tests the graphics cards that have failed in a film, until they work again
   void initUpdates().catch((e) => log.warn(`Update set-up check failed: ${(e as Error).message}`)); // old downloads, the updater task
   await loadPlugins().catch((e) => log.error('Plugin loading failed', e));

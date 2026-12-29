@@ -18,7 +18,8 @@
  * the same queue, but is no hardware test for anybody who waits for one, and leaves the report as it is.
  *
  * How fast the devices that work are is measured after that (measureSpeeds), when nothing is converted here. Those tests stand in the
- * queue one by one, and are no hardware test for anybody either.
+ * queue one by one, and are no hardware test for anybody either. Each is noted in the data folder while it runs: a computer that goes down at one doesn't
+ * begin it again at each start (speedNote.ts).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -31,8 +32,9 @@ import { logger } from '../util/log.js';
 import { askTool } from '../util/tool.js';
 import { cardTester, type CardRecord, type CardTest } from './cardsAside.js';
 import { getKv, getSettings, setKv, updateSettings } from './settings.js';
-import { anotherModel, asPlacedNow, configuredTargets, methodDeviceKey, resolveTarget, untested, untilTested } from './gpuSelect.js';
+import { anotherModel, asPlacedNow, configuredTargets, methodDeviceKey, modelOf, resolveTarget, untested, untilTested } from './gpuSelect.js';
 import { conversionTest } from './pauseControl.js';
+import { forgetNotes, noteTest, readNotes, wentDownWith, type NotedDevice } from './speedNote.js';
 import { firstErrors, runSpeed, speedPicture, speedTiming, watchOthers, type speedPictures } from './speedTest.js';
 import { askFeatures, autoDetectEnabled, ffmpegCaps, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
 import { GPU_OVERLAY_FILTER, HW_LABELS, PRIORITY, TONEMAP_FILTERS, buildVideoPipeline, cudaIndexes, encoderArgs, encoderFor, hwInputArgs, keyframeArgs, noFreePlace, rateArgs, toneMapCandidates, vendorFromName, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
@@ -996,6 +998,10 @@ function speedTestsOf(report: HwDetectReport): SpeedTest[] {
   return [...processor.map((m) => test(m, 'fullHd')), ...cards.flatMap((m) => [test(m, 'fullHd'), ...(m.toneMapping.path ? [test(m, 'hdr4k')] : [])])];
 }
 
+/** Its device, as it is noted while this test is running (speedNote.ts). */
+const notedAs = ({ device, method: m, report }: SpeedTest): NotedDevice =>
+  ({ device, label: m.deviceName ?? m.label, name: m.deviceName, driver: m.driverVersion ?? null, model: modelOf(m, report) });
+
 /**
  * By id, when a test's time comes (performance.now()), where the report alone doesn't say it: that has a figure, or none. `again`: the last
  * one has given none that is good, and that wasn't the device's fault (laterAgain). `threads`: those of the test that it is about.
@@ -1011,13 +1017,15 @@ const laterAgain = (t: SpeedTest) => void nextAt.set(t.id, { at: performance.now
 
 /**
  * The tests whose time has come. One that only makes a figure better that is there already waits until the computer is `quiet`: on one that others keep busy
- * for hours it would begin every hour, and be disturbed again. (A first one doesn't wait, nor does one that somebody has asked for: measureAgain.)
+ * for hours it would begin every hour, and be disturbed again. (A first one doesn't wait, nor does one that somebody has asked for: measureAgain.) None of a
+ * device with which this computer has gone down.
  */
 function dueTests(quiet: boolean): SpeedTest[] {
   const report = getDetectReport(false);
   const now = performance.now();
   return !report ? [] : speedTestsOf(report).filter((t) => {
     const { figure } = t;
+    if (wentDownWith(notedAs(t))) return false;
     // (From before this program started.)
     if (figure && figure.others > speedWatch.quiet && !nextOf(t)) laterAgain(t);
     const next = nextOf(t);
@@ -1027,7 +1035,7 @@ function dueTests(quiet: boolean): SpeedTest[] {
 
 /**
  * Measure these devices (their keys) anew as soon as nothing is converted, also where the last test has failed; all of them when none is
- * named. Until then their figures count.
+ * named. Until then their figures count. (Not one with which this computer has gone down: only somebody can want that again, runDetection.)
  */
 export function measureAgain(devices?: string[]): void {
   const report = getDetectReport(false);
@@ -1110,6 +1118,7 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
   const end = new AbortController();
   const o = { below, stop: end.signal };
   allThreads = below;
+  readNotes();
   const goesOn = () => !end.signal.aborted && idle() && wanted();
   /** Since the last look, and what that has shown. */
   let used = watchOthers();
@@ -1120,22 +1129,30 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
     if (!t) return undefined;
     measuring = true;
     try {
-      return await step(t);
+      const over = await noteTest(notedAs(t)).catch((e) => notNow(t, e));
+      try {
+        // (A film can have begun while that was written.)
+        return over && goesOn() ? await step(t) : undefined;
+      } finally {
+        await over?.();
+      }
     } finally {
       measuring = false;
     }
   });
   const says = ({ method: { deviceName, label }, film }: SpeedTest, what: string) => `The speed of ${deviceName ?? label} with ${SPEED_FILMS[film].name} ${what}`;
+  /** The system hasn't let something be written: that says nothing about the device. */
+  const notNow = (t: SpeedTest, e: unknown): undefined => {
+    log.warn(says(t, `can't be measured now: ${(e as Error).message}`));
+    laterAgain(t);
+  };
 
   /** null: there can't be one. undefined: not now, for its making was broken off, or the system hasn't let it be written (then it is tried again later). */
   const pictureFor = async (t: SpeedTest): Promise<string | null | undefined> => {
     try {
       return await hardwareTest.picture(t.film, o);
     } catch (e) {
-      if ((e as Error).name === 'AbortError') return undefined;
-      log.warn(says(t, `can't be measured now: ${(e as Error).message}`));
-      laterAgain(t);
-      return undefined;
+      return (e as Error).name === 'AbortError' ? undefined : notNow(t, e);
     }
   };
   const run = async (t: SpeedTest, picture: string | null) => {
@@ -1315,6 +1332,7 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   const when = only ? { ranAt: last!.ranAt, durationMs: last!.durationMs } : { ranAt: new Date().toISOString(), durationMs };
   const report = reportOf({ ...when, ...listed({ devices, runsIn }), ...(methods.some((m) => m.incomplete) ? { incomplete: true } : {}) });
   store(report, only ? [...only, ...gone] : undefined);
+  if (asked()) forgetNotes();
   if (only) measureMissing(report, only);
   else measureAgain();
   autoApplyRecommendation(report);

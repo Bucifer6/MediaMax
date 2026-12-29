@@ -1027,6 +1027,115 @@ test('one that has made nothing, and one that was given up, say that', async (t)
   assert.deepEqual(speedLines().slice(lines).map((l) => l.split('can\'t be measured: ')[1]), ['the test made nothing', 'Timed out after 18s', 'Timed out after 18s | [error] No answer from the driver']);
 });
 
+/** The notes of speed tests that haven't come to their end, by the names of their files. */
+const notes = () => Object.fromEntries(fs.readdirSync(config.dataDir).filter((f) => f.startsWith('speed-test-')).map((f) => [f, fs.readFileSync(path.join(config.dataDir, f), 'utf8')]));
+/** The computer went down in the middle of a test: the program starts, and these are still there. */
+const wentDown = (left: ReturnType<typeof notes>) => Object.entries(left).forEach(([f, text]) => fs.writeFileSync(path.join(config.dataDir, f), text));
+const aboutThat = () => recentLogLines(2000).filter((l) => l.includes('This computer went down'));
+
+test('the computer goes down during a speed test: at the next start that device isn\'t tested by itself, whoever asks for its figure, and the log says so once. The others are, and so is this one with another driver', async (t) => {
+  const report = (driverVersion: string) => reportOf(foundProcessor(), foundCard(0, { driverVersion }), foundCard(1, { driverVersion: '1' }));
+  setDetectReport(report('1'));
+  let left: ReturnType<typeof notes> = {};
+  const first = measuring(t, { run: (what) => {
+    if (what === 'on 0') left = notes();
+  } });
+  await until('all tests', () => first.tried.length === 5 && !speedTestRunning());
+  first.end();
+  assert.deepEqual([Object.keys(left).length, notes()], [1, {}], 'it is there only during the test');
+
+  for (let start = 0; start < 2; start++) {
+    // (It is still there after a second start.)
+    if (!start) wentDown(left);
+    setDetectReport(report('1'));
+    const lines = aboutThat().length;
+    const { tried, end } = measuring(t);
+    await until('the others', () => tried.length === 3);
+    measureAgain(['pci:0000:00:00.0']);
+    await sleep(LOOKS_MS);
+    assert.deepEqual([tried, method('nvenc')!.speed, notes()], [['processor', 'on 1', '4K on 1'], undefined, left]);
+    const said = aboutThat().slice(lines);
+    assert.equal(said.length, 1);
+    assert.match(said[0], /RTX 3060/);
+    end();
+  }
+  setDetectReport(report('2'));
+  const lines = aboutThat().length;
+  const { tried } = measuring(t);
+  await until('all tests', () => tried.length === 5 && !speedTestRunning());
+  assert.deepEqual([figuresOf(method('nvenc')), notes(), aboutThat().length], [{ fullHd: 2, hdr4k: 2 }, {}, lines]);
+});
+
+test('such a device is tested again when somebody has the hardware tested, not after a test of everything that begins by itself', async (t) => {
+  computer(t, { cards: [] });
+  await detectHardware(undefined, { asked: false });
+  let left: ReturnType<typeof notes> = {};
+  const first = measuring(t, { run: () => void (left = notes()) });
+  await until('its test', () => first.tried.length === 1 && !speedTestRunning());
+  first.end();
+  wentDown(left);
+  const { tried } = measuring(t);
+  await detectHardware(undefined, { asked: false });
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried, notes()], [[], left]);
+  await detectHardware();
+  await until('its test', () => tried.length === 1 && !speedTestRunning());
+  assert.deepEqual(notes(), {});
+});
+
+test('no note is left of a speed test, however it ends', async (t) => {
+  setDetectReport(reportOf(foundProcessor()));
+  let film = false;
+  const during: number[] = [];
+  const ways: [string, () => Partial<SpeedRun> | Promise<never>][] = [
+    ['it has a figure', () => ({})], ['it fails', () => ({ figure: null, ended: 'failed', stderr: '[error] No' })], ['its program is stuck', () => ({ figure: null, ended: 'stillThere', stillThere: () => false })],
+    ['a film begins', () => ((film = true), { figure: null, ended: 'stopped' })], ['something goes wrong', () => Promise.reject(new Error('Something is wrong'))],
+  ];
+  for (const [way, ends] of ways) {
+    film = false;
+    const { tried, end } = measuring(t, { idle: () => !film, watch: { lookMs: 50 }, run: () => {
+      during.push(Object.keys(notes()).length);
+      return ends();
+    } });
+    measureAgain();
+    await until('its test', () => tried.length === 1);
+    end();
+    await until('its end', () => !speedTestRunning());
+    assert.deepEqual([during.splice(0), notes()], [[1], {}], way);
+  }
+  // Its picture is made with all the processor has as well.
+  film = false;
+  for (const picture of [async () => null, async () => Promise.reject(new DOMException('It was broken off', 'AbortError')), async () => Promise.reject(new Error('ENOSPC'))]) {
+    const { end } = measuring(t, { watch: { lookMs: 50 } });
+    hardwareTest.picture = async () => {
+      during.push(Object.keys(notes()).length);
+      return picture();
+    };
+    measureAgain();
+    await until('its picture', () => during.length === 1);
+    end();
+    await until('its end', () => !speedTestRunning());
+    assert.deepEqual([during.splice(0), notes()], [[1], {}], String(picture));
+  }
+});
+
+test('a speed test that can\'t be noted doesn\'t begin just now, as when the disk is full, but later', async (t) => {
+  setDetectReport(reportOf(foundProcessor()));
+  const lines = speedLines().length;
+  const { tried } = measuring(t, { watch: { soonMs: 500, hourMs: 500 } });
+  // (Nothing can be written where a folder is.)
+  const note = path.join(config.dataDir, 'speed-test-cpu.json');
+  fs.mkdirSync(note);
+  t.after(() => fs.rmSync(note, REMOVE));
+  measureAgain();
+  await until('its word', () => speedLines().length > lines);
+  assert.match(speedLines().at(-1)!, /can't be measured now: EISDIR|EPERM|EACCES/);
+  assert.deepEqual(tried, []);
+  fs.rmSync(note, REMOVE);
+  await until('its test', () => tried.length === 1);
+  assert.equal(speedLines().length, lines + 1);
+});
+
 test('while a speed test\'s program is stuck on a card, no other test begins there; the others go on', async (t) => {
   const lines = speedLines().length;
   let there = true;

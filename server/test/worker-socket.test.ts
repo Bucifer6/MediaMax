@@ -515,6 +515,37 @@ test('how fast a worker\'s processor is comes in a report of its own after the o
   assert.deepEqual([w.reports.length, detection(link).includes(true)], [2, false]);
 });
 
+test('a worker that is stopped during a speed test, or whose terminal is closed, leaves no note of that. One that is ended hard does, as when its computer goes down: then its processor is tested again only when the server wants its hardware tested', { skip: noFfmpeg }, async () => {
+  const notes = (w: Program) => fs.readdirSync(w.data).filter((f) => f.startsWith('speed-test-')).length;
+  const { speeds, ...more } = measures();
+  /** One whose test goes on for some seconds, to the end of its list. */
+  const busy = async () => {
+    const w = await program({ ...more, onHello: welcome, speeds: { ...speeds, timing: { film: 1000, leastMs: 20_000, mostMs: 20_000 }, picture: speeds.picture.map((a) => a.replace('64x64', '640x360')) } });
+    await w.until('the note', () => notes(w) === 1 && fs.existsSync(path.join(w.data, 'cache', 'hwdetect', 'speed-fullhd-1.mp4')), 20_000);
+    return w;
+  };
+  for (const name of ['SIGTERM', 'SIGHUP'] as const) {
+    const w = await busy();
+    w.signal(name);
+    assert.ok(await within(w.ended, 5000), 'it still runs');
+    assert.equal(notes(w), 0, name);
+  }
+  const first = await busy();
+  first.kill();
+  await first.ended;
+  assert.equal(notes(first), 1);
+
+  const w = await program({ ...more, onHello: welcome, speeds, data: first.data });
+  const hasFigure = () => /The speed of .* is [\d.]+ times its playing speed/.test(w.said());
+  await w.until('the word about it', () => /This computer went down/.test(w.said()));
+  await sleep(1000);
+  assert.deepEqual([hasFigure(), notes(w)], [false, 1]);
+  say(w.links[0], { type: 'detect' });
+  await w.until('its figure', hasFigure, 60_000);
+  await w.until('the end of the test', () => notes(w) === 0);
+  assert.equal(w.said().split('This computer went down').length, 2, 'once');
+});
+
 test('a server that takes no reports from the middle of a test gets a figure with the next connection', { skip: noFfmpeg }, async () => {
   const w = await program({ ...measures(), onHello: welcome });
   await w.until('the report it has', () => w.reports.length === 1);

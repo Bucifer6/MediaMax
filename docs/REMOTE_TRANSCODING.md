@@ -180,7 +180,9 @@ line, and names no film and no viewer there.
   meanwhile it is made again later, after 10 minutes and then every hour, each time only once they have used no more than that for
   a minute: a computer that they keep busy has its first test and no other. One that is paused has none, not even the first, and
   a pause ends one that is running. This server tests itself only when another computer could get films, or *Automatic* is chosen,
-  and its processor anew when the setting *Threads* has changed.
+  and its processor anew when the setting *Threads* has changed. A computer that goes down in the middle of a test isn't put
+  through it again at each start: a note in its data folder (`speed-test-….json`) says which device it was, and that isn't tested
+  any more until somebody presses *Detect hardware* or it has another driver. The log says so.
 - **Other kinds of film** are worked out from that (`deviceSpeed.ts speedFactors`): 4K, HDR, 50 pictures a second, other sizes
   and settings. [PERFORMANCE.md](PERFORMANCE.md#who-converts-a-film-measured) has what was measured.
 - **No figure yet**: a processor counts as 0.5 for each thread, 4 at most, a card as 4 (2 for sources above 1080p).
