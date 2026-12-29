@@ -63,8 +63,11 @@ Administradores: esto es lo que significan las notas de **Administración → Re
 
 | Nota | Qué significa |
 |---|---|
+| *"Se usa un ajuste más rápido: Garage PC no daba abasto"* | Otro equipo convierte esta película y sigue con un ajuste más rápido. La imagen queda casi igual. |
 | *"Imagen reducida a 720p: este servidor no podía convertir a 1080p al ritmo de la reproducción"* | La película sigue con una imagen más pequeña. |
+| *"Imagen reducida a 720p: Garage PC no podía convertir a 1080p al ritmo de la reproducción"* | El equipo que convierte esta película era demasiado lento y ningún otro lo haría mejor. La película sigue allí con una imagen más pequeña. |
 | *"Empieza en 720p: este servidor no daba abasto con 1080p"* | Una película anterior fue demasiado para el servidor en 1080p, así que esta ha empezado con una resolución menor. |
+| *"Empieza en 720p: Garage PC no daba abasto con 1080p"* | Una película anterior fue demasiado para ese equipo en 1080p, así que esta ha empezado allí con una resolución menor. |
 | *"El archivo se lee más despacio de lo que se reproduce: revisa el disco o el recurso compartido de red"* | El archivo de la película llega demasiado despacio. Una imagen más pequeña no ayudaría, así que la resolución no cambia. Revisa el disco, el recurso compartido de red o la unidad en la nube donde está. |
 | *"4K HDR es demasiado para el procesador de este servidor: activa la aceleración por hardware"* | El procesador es demasiado lento para esta película y al servidor no le queda nada que cambiar. Hace falta una GPU. |
 | *"Movida desde Garage PC: era demasiado lento para esta película"* | Otro equipo convertía esta película, pero el equipo o su conexión iba demasiado lento. La película sigue donde se convierte más rápido. |

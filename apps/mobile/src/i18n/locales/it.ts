@@ -6486,6 +6486,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'player.reason.playingCopy': 'Riproduzione della versione {copy}: il file {main} andrebbe convertito',
   'player.reason.convertingCopy': 'Conversione della versione {copy}: il file {main} richiede più lavoro',
   'player.reason.startsSmaller': 'Parte in {now}: questo server non riusciva a stare al passo in {before}',
+  'player.reason.startsSmallerOn': 'Parte in {now}: {computer} non riusciva a stare al passo in {before}',
 
   // Server-written texts shown in the admin pages (hardware report, session breakdown, import) and download status
   'admin.hwText.noHwEncoder': 'Converte con il suo processore.',
@@ -6558,7 +6559,9 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.copyNotUsed.remote': 'non è su questo server',
   'admin.sessionText.segmentDiskFull': 'Il disco di transcodifica è pieno',
   'admin.sessionText.fasterSetting': 'Impostazione più veloce in uso: questo server non riusciva a stare al passo',
+  'admin.sessionText.fasterSettingOn': 'Impostazione più veloce in uso: {computer} non riusciva a stare al passo',
   'admin.sessionText.smallerPicture': 'Immagine ridotta a {now}: questo server non riusciva a convertire in {before} al ritmo della riproduzione',
+  'admin.sessionText.smallerPictureOn': 'Immagine ridotta a {now}: {computer} non riusciva a convertire in {before} al ritmo della riproduzione',
   'admin.sessionText.slowReading': 'Il file viene letto più lentamente di quanto viene riprodotto: controlla il disco o la condivisione di rete',
   'admin.sessionText.hdrTooMuch': 'Il 4K HDR è troppo per il processore di questo server: attiva l\'accelerazione hardware',
   'admin.sessionText.movedTooSlow': 'Spostato da {computer}: era troppo lento per questo film',

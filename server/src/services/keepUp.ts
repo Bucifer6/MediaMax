@@ -219,11 +219,8 @@ const smallerLeft = (v: KeepUpView): number | null =>
 const fallsBehind = (v: KeepUpView): boolean =>
   v.short && v.roomTried && v.behind10 >= STEP_DELAY_S && [v.average16s, v.average160s].every((speed) => speed !== null && speed < 1);
 
-/**
- * It can be a connection that is slow, and from here that looks the same. (No worker's film counts as too much for its converter, whatever the
- * worker says.)
- */
-const overConnection = (v: KeepUpView): boolean => v.worker !== null || v.address;
+/** It can be a connection that is slow, and from here that looks the same: a provider's, or a worker's that doesn't say that its converter is what is slow. */
+const overConnection = (v: KeepUpView): boolean => v.address || (v.worker !== null && v.worker !== 'converter');
 
 /** As fast as it can be, and still too slow. (Never when it can be a connection: a smaller picture wouldn't help then.) */
 const tooSlow = (v: KeepUpView): boolean => !hasFaster(v) && !overConnection(v) && fallsBehind(v);
@@ -259,15 +256,15 @@ export function nextStep(v: KeepUpView): Step {
  * manage it. (Its picture has to be decoded in full size, however small the one is that comes out.)
  */
 export function tooMuch(v: KeepUpView): Step | { do: 'too-much' } {
-  if (!v.cpu || smallerLeft(v) !== null || !tooSlow(v)) return NOTHING;
+  if (!v.cpu || v.worker !== null || smallerLeft(v) !== null || !tooSlow(v)) return NOTHING;
   return readingFirst(v) ?? { do: 'too-much' };
 }
 
 /**
  * What a player in Auto is told of its converter with each part, for it chooses the size itself and can't see why it runs short.
  * `helping` also when the film is about to go on at another machine: it does that in its size, if the player waits. Not `slow` when it can
- * be a connection, or when the file is read too slowly: a smaller size wouldn't help then. `mayGrow`: the next larger size is none that
- * was too much here (fits).
+ * be a connection, or when the file is read too slowly: a smaller size wouldn't help then. (That `elsewhere` is false counts as the answer: it has to be
+ * asked as soon as the film seems too slow.) `mayGrow`: the next larger size is none that was too much here (fits).
  */
 export function converterWord(v: KeepUpView, mayGrow: boolean): ConverterWord | null {
   const moves = mayMove(v) && v.reading !== 'slow';

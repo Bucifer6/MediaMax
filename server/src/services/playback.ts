@@ -17,6 +17,7 @@ import { dirBytes, freeSpace } from '../util/freeSpace.js';
 import { diskSilent, lookAt } from '../util/onDisk.js';
 import { TranscodeJob, basicCardAside, chooseMachine, dirsBeingRemoved, encoderWorks, entriesLeft, filmEndNow, filmNotes, filmTiming, firstTarget, hasEncoder, isFilm, makersFor, streamStopped, targetHeight, workKind, workText, type Chosen, type TranscodeOptions } from './transcoder.js';
 import { onHelperChange } from './workers/helpers.js';
+import { workerName } from './workers/registry.js';
 import { deviceAside, onCardChange } from './cardsAside.js';
 import { conversionsOn, filmsHere, type Leaving, type ResolvedTarget } from './gpuSelect.js';
 import { noteChoice, usesRule } from './placing.js';
@@ -1331,10 +1332,11 @@ function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string, leavin
   log.debug(`Conversion ${id}: begins ${[faster && `with ${FASTER_PRESET}`, smaller && `no larger than ${smaller.size}`].filter(Boolean).join(' and ')} (${workText(target.physicalKey, kind, running)})`);
   // A player in Auto whose connection only allows a smaller one begins with that, as ever, and there is nothing to say.
   const startsLower = !!cut && !cut.ladder.some((r) => r.id === startRendition);
+  const tooSlowAt = target.workerId ? workerName(target.workerId) : undefined;
   return {
-    opts: { ...opts, ...(faster ? { faster } : {}), ...(smaller ? { smaller } : {}) },
+    opts: { ...opts, ...(faster ? { faster, tooSlowAt } : {}), ...(smaller ? { smaller } : {}) },
     ladder: cut?.ladder ?? ladder, startRendition: startsLower ? cut!.ladder[0].id : startRendition,
-    note: startsLower ? filmNotes.startsSmaller(cut!.begins, [cut!.above.label, cut!.ladder[0].label]) : smaller && !cut ? filmNotes.startsSmaller(smaller) : null,
+    note: startsLower ? filmNotes.startsSmaller(cut!.begins, tooSlowAt, [cut!.above.label, cut!.ladder[0].label]) : smaller && !cut ? filmNotes.startsSmaller(smaller, tooSlowAt) : null,
   };
 }
 

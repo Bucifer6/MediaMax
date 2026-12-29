@@ -6745,6 +6745,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'player.reason.playingCopy': 'Se redă versiunea {copy}: fișierul {main} ar avea nevoie de conversie',
   'player.reason.convertingCopy': 'Se convertește versiunea {copy}: fișierul {main} cere mai multă muncă',
   'player.reason.startsSmaller': 'Începe la {now}: serverul nu a ținut pasul la {before}',
+  'player.reason.startsSmallerOn': 'Începe la {now}: {computer} nu a ținut pasul la {before}',
 
   // Server-written texts shown in the admin pages (hardware report, session breakdown, import) and download status
   'admin.hwText.noHwEncoder': 'Convertește cu procesorul său.',
@@ -6817,7 +6818,9 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.copyNotUsed.remote': 'nu este pe acest server',
   'admin.sessionText.segmentDiskFull': 'Discul pentru transcodare este plin',
   'admin.sessionText.fasterSetting': 'Se folosește o setare mai rapidă: serverul nu a ținut pasul',
+  'admin.sessionText.fasterSettingOn': 'Se folosește o setare mai rapidă: {computer} nu a ținut pasul',
   'admin.sessionText.smallerPicture': 'Imagine micșorată la {now}: serverul nu a putut converti la {before} în ritmul redării',
+  'admin.sessionText.smallerPictureOn': 'Imagine micșorată la {now}: {computer} nu a putut converti la {before} în ritmul redării',
   'admin.sessionText.slowReading': 'Fișierul se citește mai încet decât se redă: verifică discul sau partajarea de rețea',
   'admin.sessionText.hdrTooMuch': '4K HDR este prea mult pentru procesorul acestui server: activează accelerarea hardware',
   'admin.sessionText.movedTooSlow': 'Mutat de pe {computer}: era prea lent pentru acest film',

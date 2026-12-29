@@ -130,12 +130,15 @@ const REASONS: ReasonRule[] = [
   [/^Playing the (.+) version: the (.+) file would need converting$/i, 'player.reason.playingCopy', (m) => ({ copy: m[1], main: m[2] })],
   [/^Converting the (.+) version: the (.+) file takes more work$/i, 'player.reason.convertingCopy', (m) => ({ copy: m[1], main: m[2] })],
   [/^Starting at (.+): this server could not keep up at (.+)$/i, 'player.reason.startsSmaller', (m) => ({ now: m[1], before: m[2] })],
+  [/^Starting at (.+?): (.+) could not keep up at (.+)$/i, 'player.reason.startsSmallerOn', (m) => ({ now: m[1], computer: m[2], before: m[3] })],
 ];
 /** Notes about a film's conversion, for the admin's dashboard (server/src/services/transcoder.ts `filmNotes`; who converts: sessionDetails.ts `withJob`). */
 const FILM_NOTES: ReasonRule[] = [
   [/^The segment disk is full$/, 'admin.sessionText.segmentDiskFull', () => ({})],
   [/^Faster setting used: this server could not keep up$/, 'admin.sessionText.fasterSetting', () => ({})],
+  [/^Faster setting used: (.+) could not keep up$/, 'admin.sessionText.fasterSettingOn', (m) => ({ computer: m[1] })],
   [/^Picture lowered to (.+): this server could not convert (.+) as fast as it plays$/, 'admin.sessionText.smallerPicture', (m) => ({ now: m[1], before: m[2] })],
+  [/^Picture lowered to (.+?): (.+) could not convert (.+) as fast as it plays$/, 'admin.sessionText.smallerPictureOn', (m) => ({ now: m[1], computer: m[2], before: m[3] })],
   [/^Reading the file is slower than playback: check the disk or network share$/, 'admin.sessionText.slowReading', () => ({})],
   [/^4K HDR is too much for this server's processor: turn on hardware conversion$/, 'admin.sessionText.hdrTooMuch', () => ({})],
   [/^Moved from this server: it was too slow for this film$/, 'admin.sessionText.movedTooSlowHere', () => ({})],

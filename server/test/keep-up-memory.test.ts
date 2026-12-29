@@ -30,12 +30,13 @@ const renderers = await import('../src/services/renderers/index.ts');
 const { getSettings, onTranscodingChange, setKv, updateSettings } = await import('../src/services/settings.ts');
 const { buildLadder } = await import('../src/services/abr.ts');
 const { loadDetectReport, setDetectReport } = await import('../src/services/transcoder.ts');
+const { setUse } = await import('../src/services/workers/helpers.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { card: theirCard, helper, processor } = await import('./computers.ts');
+const { card: theirCard, helper, processor, thisServer } = await import('./computers.ts');
 const { REMOVE, sleep, until } = await import('./film-fake.ts');
 const { FMP4, cleanup, onCard, said, workerJob } = await import('./film-jobs.ts');
-const { Hand, QUICKEST, allLook, asksFor, from, midFilm, pass, plays, playsOn, settled, sharedDisk, short, sizes, spare, standIns, watched } = await import('./film-stand-in.ts');
+const { Hand, QUICKEST, allLook, asksFor, from, getsOn, helping, midFilm, pass, plays, playsOn, settled, sharedDisk, short, sizes, spare, standIns, watched } = await import('./film-stand-in.ts');
 
 const HD = { width: 1920, height: 1080 };
 const WIDE = { width: 1920, height: 800 };
@@ -997,6 +998,28 @@ test('a film alone learns, and the next one on that device, which takes its plac
   assert.match(said[0], new RegExp(`Conversion ${next.job.id}: begins with superfast and no larger than 720 \\(local:cpu, h264, 1 running\\)$`));
 });
 
+test('a film is too slow at another computer, and nobody would do better: the next one there begins smaller and says which computer that was, one here begins as ever', async (t) => {
+  const runs = standIns();
+  sharedDisk();
+  const pc = await helping('PC', [processor({ fullHd: 5 })]);
+  thisServer(t, [processor({ fullHd: 0.5 })]);
+  const d = device();
+  const first = await d.play(title(), { midFilmSize: true });
+  runsShort(first);
+  const n = await getsOn(first.job, runs, [pc], 0, 0.7);
+  await getsOn(first.job, runs, [pc], n, 0.7);
+  assert.deepEqual(pc.sizes(first.job).map(([, ...how]) => how), [['veryfast', 0], ['superfast', 0], ['superfast', 720]]);
+  const line = 'Starting at 720p: PC could not keep up at 1080p';
+  for (const adaptive of [false, true]) {
+    const next = await d.play(title(), { adaptive });
+    assert.deepEqual([pc.sizes(next.job), lines(next)], [[[0, 'superfast', 720]], [[line], [line]]], `Auto: ${adaptive}`);
+    assert.deepEqual(next.job.info!.notes, ['Faster setting used: PC could not keep up'], `Auto: ${adaptive}`);
+  }
+  setUse(pc.id, 'never');
+  const here = await d.play(title());
+  assert.deepEqual([sizes(runs), lines(here), here.job.info!.notes], [[[0, 'veryfast', 0]], [[], []], undefined]);
+});
+
 for (const adaptive of [false, true]) {
   test(`a provider that sends its film more slowly than it plays${adaptive ? ', in Auto' : ''}: the next film from this server's own disk begins as ever`, async () => {
     const runs = standIns();
@@ -1148,7 +1171,8 @@ test('the next film begins in the form and at the level of the worker that had t
   const d = device();
   for (const film of ['the first', 'the next']) {
     const it = await d.play(title(), { deviceProfile: { ...deviceProfile, videoCodecs: ['hevc'] } });
-    assert.deepEqual([it.job.entry.entryId, it.job.opts.form, lines(it)], ['attic', { codec: 'hevc', segmentType: 'fmp4' }, [[LINE], [LINE]]], film);
+    const line = 'Starting at 720p: Attic could not keep up at 1080p';
+    assert.deepEqual([it.job.entry.entryId, it.job.opts.form, lines(it)], ['attic', { codec: 'hevc', segmentType: 'fmp4' }, [[line], [line]]], film);
   }
 });
 

@@ -269,8 +269,9 @@ export interface TranscodeOptions {
   /** Part length and speed setting, instead of the ones in the settings. */
   segmentSeconds?: number;
   preset?: string;
-  /** A film that begins with the faster setting: this server couldn't keep up without it (TranscodeJob.faster). */
+  /** A film that begins with the faster setting: this server couldn't keep up without it (TranscodeJob.faster), or the computer with this name. */
   faster?: boolean;
+  tooSlowAt?: string;
   /** A film that begins with a smaller picture than it would have had, for the same reason. */
   smaller?: Beginning;
   /** One of several qualities of a film: its player chooses the size of the picture itself. */
@@ -1248,8 +1249,12 @@ interface FilmState {
   among: string;
   lent: boolean;
   gaveBack: boolean;
-  /** It goes on with the faster setting, and with no taller picture than this: to the film's end, whatever run comes next (keepUp). */
+  /**
+   * It goes on with the faster setting, and with no taller picture than this: to the film's end, whatever run comes next (keepUp). `tooSlowAt`: the
+   * computer that couldn't keep up without that setting; undefined: this server.
+   */
   faster: boolean;
+  tooSlowAt: string | undefined;
   heightLimit: number | null;
   /** How often the picture was made smaller. */
   stepsDown: number;
@@ -1439,12 +1444,12 @@ export class TranscodeJob {
       stopBefore: null, made: -1, gapSince: null, lastSkipAt: -Infinity, over: null,
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, sinceFirstMs: 0, stoodMs: 0, heardAt: undefined, stuck: opts.stuckMemory ?? new Map(), machines: opts.machineMemory ?? { failedOn: new Set(), leftKind: null, helped: false }, fileTest: null, failedLate: false,
       rule: new RetryRule(), failedRun: 0, short: new Map(), whole: new Set(), device: '', shown: -1, nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(), movedFrom: null,
-      speed: new DelayMeter(seconds), all: new DelayMeter(seconds), way: '', untimed: false, untimedAll: false, comingIn: null, faster: !!opts.faster, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
+      speed: new DelayMeter(seconds), all: new DelayMeter(seconds), way: '', untimed: false, untimedAll: false, comingIn: null, faster: !!opts.faster, tooSlowAt: opts.tooSlowAt, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
       spare: new DelayMeter(seconds), among: '', lent: true, gaveBack: false,
       room: null, elsewhere: null, reading: { is: 'untested', at: 0, stop: null }, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
       gone: null, trying: null, lastWords: '', startAgain: false,
     } : null;
-    if (opts.faster) this.film?.notes.set('speed', filmNotes.faster);
+    if (opts.faster) this.film?.notes.set('speed', filmNotes.faster(opts.tooSlowAt));
     // Unless somebody has chosen for this start, the job does it. (Only now: wroteHeader has to know what kind of film it is.)
     const { room, at } = opts;
     this.codec = form?.codec ?? 'h264';
@@ -1517,9 +1522,12 @@ export class TranscodeJob {
     return this.staysH264 || (this.headerPerPart && !!this.opts.filmStaysH264?.()) || /264/.test(this.sentBy?.encoder ?? '');
   }
 
-  /** A film that goes on with the faster setting (keepUp). */
+  /** A film that goes on with the faster setting (keepUp), and the computer that couldn't keep up without it (FilmState.tooSlowAt). */
   get faster() {
     return !!this.film?.faster;
+  }
+  get tooSlowAt() {
+    return this.film?.tooSlowAt;
   }
 
   /** The transcoding entry in use. */
@@ -3556,12 +3564,12 @@ export class TranscodeJob {
     // This can be decided in the middle of a part (NO_ROOM_MS, the disk's answer). One that is more than half done is there
     // sooner than one begun again, and its player may be standing still for it. The step comes right after it then: by the
     // time that the player asks for the next one, that can be more than half done as well.
-    // (And one whose machine the film leaves has to be known to be whole.)
+    // (And one whose machine the film leaves, or that a worker made, has to be known to be whole.)
     const pace = this.paceOf(f);
     const partTakesMs = (f.limits.seconds * 1000) / pace.averageUpTo(16)!;
     const after = step.do !== 'smaller' && step.do !== 'move' ? null
       : f.partMs > partTakesMs / 2 ? f.made + 1
-      : step.do === 'move' && this.newestMayBeShort(f, Math.min(DOUBT_MS, partTakesMs / 4)) ? f.made : null;
+      : (step.do === 'move' || f.remote) && this.newestMayBeShort(f, Math.min(DOUBT_MS, partTakesMs / 4)) ? f.made : null;
     if (after !== null) {
       if (f.room) f.room = { ...f.room, smallerAfter: after };
       return;
@@ -3595,16 +3603,17 @@ export class TranscodeJob {
       }
       case 'faster':
         f.faster = true;
+        f.tooSlowAt = this.info?.computer;
         say(`faster setting from part ${f.made + 1} on`);
         this.remember(who, { faster: true });
-        this.note(f, 'speed', filmNotes.faster);
+        this.note(f, 'speed', filmNotes.faster(f.tooSlowAt));
         break;
       case 'smaller':
         f.heightLimit = step.height;
         f.stepsDown++;
         say(`picture lowered to ${step.height}p from part ${f.made + 1} on`);
         this.remember(who, this.smallerNext(f));
-        this.note(f, 'speed', filmNotes.smaller(this.info!.height!, step.height, { width: this.opts.sourceWidth, height: this.opts.sourceHeight }));
+        this.note(f, 'speed', filmNotes.smaller(this.info!.height!, step.height, { width: this.opts.sourceWidth, height: this.opts.sourceHeight }, this.info!.computer));
     }
     f.nextWhy = step.do;
     this.endRun(f, step.do === 'faster' ? 'for the faster setting' : 'for a smaller picture');
@@ -3612,9 +3621,9 @@ export class TranscodeJob {
   }
 
   /**
-   * Before the run is ended since the film goes on elsewhere: whether its newest part can still turn out to have been cut short. Its converter can have
-   * ended in the middle of it, and the list that says so comes right after the part. Once the run is over nothing of a worker's list is taken any more.
-   * After `ms` that list is lost, and as the run goes on the part is whole.
+   * Before the run is ended since the film goes on elsewhere, or at a worker with a smaller picture: whether its newest part can still turn out to have
+   * been cut short. Its converter can have ended in the middle of it, and the list that says so comes right after the part. Once the run is over nothing
+   * of a worker's list is taken any more. After `ms` that list is lost, and as the run goes on the part is whole.
    */
   private newestMayBeShort(f: FilmState, ms = DOUBT_MS): boolean {
     return f.made >= this.startNumber && f.partMs < ms && this.newestListed(f) < f.made;
@@ -3883,7 +3892,7 @@ export class TranscodeJob {
     const known = (is: Reading) => {
       f.reading = { is, at: filmTiming.now(), stop: null };
       // What was said before that holds again, whatever comes now: for many players only the next film gets a smaller picture.
-      if (is === 'fine' && !this.killed && f.notes.get('speed') === filmNotes.slowReading) this.note(f, 'speed', f.faster ? filmNotes.faster : null);
+      if (is === 'fine' && !this.killed && f.notes.get('speed') === filmNotes.slowReading) this.note(f, 'speed', f.faster ? filmNotes.faster(f.tooSlowAt) : null);
     };
     const stop = new AbortController();
     f.reading = { is: 'testing', at: 0, stop };
@@ -4357,20 +4366,24 @@ function twoHeights(a: number, b: number, source: { width?: number | null; heigh
   return names[0] === names[1] ? [`${a}p`, `${b}p`] : names;
 }
 
-/** The notes a film's conversion can have on the dashboard (TranscodeInfo.notes, and why it is converted: startsSmaller). */
+const THIS_SERVER = 'this server';
+/**
+ * The notes a film's conversion can have on the dashboard (TranscodeInfo.notes, and why it is converted: startsSmaller). `who`: the name of the computer
+ * that was too slow, when it wasn't this server.
+ */
 export const filmNotes = {
   diskFull: 'The segment disk is full',
-  faster: 'Faster setting used: this server could not keep up',
+  faster: (who = THIS_SERVER) => `Faster setting used: ${who} could not keep up`,
   /** The heights before and after. */
-  smaller: (from: number, to: number, source: { width?: number | null; height?: number | null }) => {
+  smaller: (from: number, to: number, source: { width?: number | null; height?: number | null }, who = THIS_SERVER) => {
     const [before, after] = twoHeights(from, to, source);
-    return `Picture lowered to ${after}: this server could not convert ${before} as fast as it plays`;
+    return `Picture lowered to ${after}: ${who} could not convert ${before} as fast as it plays`;
   },
   /**
    * For the viewer as well: a film that begins smaller than it would have, since an earlier one couldn't keep up (keepUp.ts). In
    * Auto with the names of the two sizes in its player's list (`before`, `now`).
    */
-  startsSmaller: ({ tooMuch, size }: Beginning, [before, now] = twoHeights(tooMuch, size, {})) => `Starting at ${now}: this server could not keep up at ${before}`,
+  startsSmaller: ({ tooMuch, size }: Beginning, who = THIS_SERVER, [before, now] = twoHeights(tooMuch, size, {})) => `Starting at ${now}: ${who} could not keep up at ${before}`,
   slowReading: 'Reading the file is slower than playback: check the disk or network share',
   tooMuch: '4K HDR is too much for this server\'s processor: turn on hardware conversion',
   /** The film goes on elsewhere: it has left a computer that helps, or this server. */

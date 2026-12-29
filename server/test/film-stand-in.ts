@@ -35,6 +35,9 @@ afterEach(() => {
   time.clock += 120_000;
 });
 
+/** The height that a converter with these arguments scales its picture to, in one filter or another. 0: it keeps the source's. */
+const heightOf = (args: string[]) => Number(args.join(' ').match(/scale\w*=(?:w=)?-2:(?:h=)?(\d+)/)?.[1] ?? 0);
+
 export class Converter extends EventEmitter {
   readonly stderr = new EventEmitter();
   exitCode: number | null = null;
@@ -63,8 +66,7 @@ export class Converter extends EventEmitter {
   });
   get from() { return Number(option(this, '-start_number')); }
   get preset() { return option(this, '-preset'); }
-  /** The height its picture is scaled to, in one filter or another. 0: it keeps the source's. */
-  get height() { return Number(this.args.join(' ').match(/scale\w*=(?:w=)?-2:(?:h=)?(\d+)/)?.[1] ?? 0); }
+  get height() { return heightOf(this.args); }
   kill(signal: string) {
     this.sent.push(signal);
     if (signal === 'SIGKILL' && !this.lingers) setImmediate(() => this.end(null, 'SIGKILL'));
@@ -107,6 +109,8 @@ export async function helping(name: string, methods: HwMethodResult[]) {
   return {
     ...w, id, name, methods,
     says: (job: Job, waitsFor: 'network' | 'converter') => reg.onWorkerMessage(id, { type: 'job.alive', jobId: w.starts()[runOf(job) - 1].jobId, waitsFor }),
+    /** The film's runs there: where each began, with which setting, and the height of its picture (as `sizes`). */
+    sizes: (job: Job) => w.starts().filter((m) => m.jobId.startsWith(`${job.id}.`)).map((m) => [Number(option(m, '-start_number')), option(m, '-preset'), heightOf(m.args)]),
     /** A part of the film is finished there, and has arrived; and then the run's list, which has it. */
     part: async (job: Job, n: number) => {
       const run = runOf(job);
@@ -116,6 +120,7 @@ export async function helping(name: string, methods: HwMethodResult[]) {
     },
   };
 }
+export type Computer = Awaited<ReturnType<typeof helping>>;
 /** What a player says about itself. `inHand`: how many seconds of film it has left. */
 export class Hand {
   startedAt = time.clock;
@@ -205,6 +210,36 @@ export async function playsOn(job: Job, runs: Converter[], first: number, speed:
     await part;
   }
   return n;
+}
+/** Whoever has the film has finished this part of it: this server, or one of these computers. */
+export async function finishes(job: Job, runs: Converter[], pcs: Computer[], n: number) {
+  const pc = pcs.find(({ id }) => id === job.entry.workerId);
+  if (pc) await pc.part(job, n);
+  else runs.findLast((r) => path.resolve(r.args.at(-1)!).startsWith(job.dir))!.part(job, n);
+  allLook();
+}
+/**
+ * The film gets on at this speed until it goes on elsewhere or, at another computer, another run begins; or for `most` parts. Its player asks for
+ * each part before that is begun. A run on another computer says that it waits for this. Answers the next part.
+ */
+export async function getsOn(job: Job, runs: Converter[], pcs: Computer[], first: number, speed: number, { most = 40, waitsFor = 'converter' }: { most?: number; waitsFor?: 'network' | 'converter' } = {}) {
+  const at = job.entry;
+  await settled(job);
+  const pc = pcs.find(({ id }) => id === at.workerId);
+  pc?.says(job, waitsFor);
+  const run = pc?.sizes(job).length;
+  const goesOn = () => job.entry === at && pc?.sizes(job).length === run;
+  for (let n = first; n < first + most; n++) {
+    asksFor(job, n);
+    for (let gone = 0; gone < 4000 / speed && goesOn(); gone += 500) {
+      pass(Math.min(500, 4000 / speed - gone));
+      await sleep(1);
+    }
+    if (!goesOn()) return n;
+    await finishes(job, runs, pcs, n);
+    if (!goesOn()) return n + 1;
+  }
+  return first + most;
 }
 /** The disk in these tests: how fast it is, and how often it was asked. */
 export function sharedDisk() {

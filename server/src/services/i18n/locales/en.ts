@@ -6892,6 +6892,7 @@ export const en = {
   'player.reason.playingCopy': 'Playing the {copy} version: the {main} file would need converting',
   'player.reason.convertingCopy': 'Converting the {copy} version: the {main} file takes more work',
   'player.reason.startsSmaller': 'Starting at {now}: this server could not keep up at {before}',
+  'player.reason.startsSmallerOn': 'Starting at {now}: {computer} could not keep up at {before}',
 
   // Server-written texts shown in the admin pages (hardware report, session breakdown, import) and download status
   'admin.hwText.noHwEncoder': 'Converts with its processor.',
@@ -6964,7 +6965,9 @@ export const en = {
   'admin.sessionText.copyNotUsed.remote': 'it is not on this server',
   'admin.sessionText.segmentDiskFull': 'The segment disk is full',
   'admin.sessionText.fasterSetting': 'Faster setting used: this server could not keep up',
+  'admin.sessionText.fasterSettingOn': 'Faster setting used: {computer} could not keep up',
   'admin.sessionText.smallerPicture': 'Picture lowered to {now}: this server could not convert {before} as fast as it plays',
+  'admin.sessionText.smallerPictureOn': 'Picture lowered to {now}: {computer} could not convert {before} as fast as it plays',
   'admin.sessionText.slowReading': 'Reading the file is slower than playback: check the disk or network share',
   'admin.sessionText.hdrTooMuch': '4K HDR is too much for this server\'s processor: turn on hardware conversion',
   'admin.sessionText.movedTooSlow': 'Moved from {computer}: it was too slow for this film',

@@ -63,8 +63,11 @@ Administratori: iată ce înseamnă notele din **Administrare → Prezentare gen
 
 | Notă | Ce înseamnă |
 |---|---|
+| *"Se folosește o setare mai rapidă: Garage PC nu a ținut pasul"* | Alt computer convertește acest film și continuă cu o setare mai rapidă. Imaginea rămâne aproape la fel. |
 | *"Imagine micșorată la 720p: serverul nu a putut converti la 1080p în ritmul redării"* | Filmul continuă cu o imagine mai mică. |
+| *"Imagine micșorată la 720p: Garage PC nu a putut converti la 1080p în ritmul redării"* | Computerul care convertește acest film era prea lent și niciun altul nu s-ar descurca mai bine. Filmul continuă acolo cu o imagine mai mică. |
 | *"Începe la 720p: serverul nu a ținut pasul la 1080p"* | Un film anterior a fost prea greu pentru server la 1080p, așa că acesta a început la o rezoluție mai mică. |
+| *"Începe la 720p: Garage PC nu a ținut pasul la 1080p"* | Un film anterior a fost prea greu pentru acel computer la 1080p, așa că acesta a început acolo la o rezoluție mai mică. |
 | *"Fișierul se citește mai încet decât se redă: verifică discul sau partajarea de rețea"* | Fișierul filmului vine prea încet. O imagine mai mică nu ar ajuta, așa că rezoluția rămâne aceeași. Verifică discul, partajarea de rețea sau spațiul din cloud pe care se află. |
 | *"4K HDR este prea mult pentru procesorul acestui server: activează accelerarea hardware"* | Procesorul este prea lent pentru filmul acesta, iar serverul nu mai are ce să schimbe. E nevoie de o placă video. |
 | *"Mutat de pe Garage PC: era prea lent pentru acest film"* | Alt computer convertea acest film, dar computerul sau conexiunea lui mergea prea încet. Filmul continuă acolo unde este convertit mai repede. |

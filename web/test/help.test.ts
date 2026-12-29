@@ -112,7 +112,7 @@ test('reason → troubleshooting anchor', () => {
   ];
   for (const [reason, anchor] of cases) assert.equal(helpForReason(reason), `why-transcoding#${anchor}`, reason);
   // Not why it is converted, but why the picture is smaller.
-  assert.equal(helpForReason('Starting at 720p: this server could not keep up at 1080p'), 'buffering#smaller-picture');
+  for (const who of ['this server', 'Garage PC', 'Office: upstairs/2']) assert.equal(helpForReason(`Starting at 720p: ${who} could not keep up at 1080p`), 'buffering#smaller-picture', who);
   assert.equal(helpPath('why-transcoding#bitrate'), '/help/why-transcoding#bitrate');
   assert.equal(helpPath('subtitles'), '/help/subtitles');
 });

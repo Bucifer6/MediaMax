@@ -63,8 +63,11 @@ Administrateurs : voici ce que signifient les notes de **Administration → Vue 
 
 | Note | Ce qu’elle signifie |
 |---|---|
+| *"Réglage plus rapide utilisé : Garage PC n’arrivait pas à suivre"* | Un autre ordinateur convertit ce film et continue avec un réglage plus rapide. L’image reste presque la même. |
 | *"Image réduite à 720p : ce serveur n’arrivait pas à convertir en 1080p au rythme de la lecture"* | Le film continue avec une image plus petite. |
+| *"Image réduite à 720p : Garage PC n’arrivait pas à convertir en 1080p au rythme de la lecture"* | L’ordinateur qui convertit ce film était trop lent et aucun autre ne ferait mieux. Le film y continue avec une image plus petite. |
 | *"Démarrage en 720p : ce serveur n’arrivait pas à suivre en 1080p"* | Un film précédent était trop lourd pour le serveur en 1080p, donc celui-ci a démarré à une résolution plus basse. |
+| *"Démarrage en 720p : Garage PC n’arrivait pas à suivre en 1080p"* | Un film précédent était trop lourd pour cet ordinateur en 1080p, donc celui-ci y a démarré à une résolution plus basse. |
 | *"Le fichier arrive trop lentement pour la lecture : vérifiez le disque ou le partage réseau"* | Le fichier du film arrive trop lentement. Une image plus petite n’y changerait rien, donc la résolution reste la même. Vérifiez le disque, le partage réseau ou l’espace cloud où il se trouve. |
 | *"La 4K HDR est trop lourde pour le processeur de ce serveur : activez l’accélération matérielle"* | Le processeur est trop lent pour ce film et le serveur ne peut plus rien changer. Il faut un GPU. |
 | *"Déplacé depuis Garage PC : trop lent pour ce film"* | Un autre ordinateur convertissait ce film, mais l’ordinateur ou sa connexion allait trop lentement. Le film continue là où il est converti plus vite. |

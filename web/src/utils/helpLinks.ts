@@ -20,7 +20,7 @@ const RULES: [RegExp, string][] = [
   [/non-default audio track/i, 'why-transcoding#audio-track'],
   [/transcoding not permitted/i, 'why-transcoding#transcoding-not-permitted'],
   [/^(Playing|Converting) the .+ version: /i, 'why-transcoding#another-copy'],
-  [/^Starting at .+: this server could not keep up/i, 'buffering#smaller-picture'],
+  [/^Starting at .+: .+ could not keep up at /i, 'buffering#smaller-picture'],
 ];
 
 /** "why-transcoding#bitrate" for a reason string; the general article when nothing more specific matches. */

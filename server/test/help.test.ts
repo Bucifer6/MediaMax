@@ -96,13 +96,17 @@ async function inEveryLanguage(slug: string) {
 
 test('what the player and the dashboard say about a slow server is quoted word for word, in every language', async () => {
   const { filmNotes } = await import('../src/services/transcoder.ts');
-  const { startsSmaller, smaller, movedTooSlow, ...plain } = filmNotes;
+  const { faster, startsSmaller, smaller, movedTooSlow, ...plain } = filmNotes;
   const line = startsSmaller({ tooMuch: 1080, size: 720 });
+  const pc = 'Garage PC';
   for (const { code, body, t } of await inEveryLanguage('buffering')) {
-    for (const note of [...Object.values(plain), smaller(1080, 720, {}), movedTooSlow('Garage PC')]) {
+    for (const note of [...Object.values(plain), faster(), smaller(1080, 720, {}), movedTooSlow(pc)]) {
       const text = i18nCore.translateFilmNote(note, t);
       assert.ok(body.includes(text), `${code}/buffering: "${text}" is not explained`);
     }
+    // Those with the name of a computer each have a row in the table.
+    const texts = [...[faster(pc), smaller(1080, 720, {}, pc)].map((note) => i18nCore.translateFilmNote(note, t)), i18nCore.translateReason(startsSmaller({ tooMuch: 1080, size: 720 }, pc), t)];
+    for (const text of texts) assert.ok(body.split('\n').some((l) => l.startsWith(`| *"${text}"* | `)), `${code}/buffering: no row for "${text}"`);
   }
   for (const slug of ['buffering', 'streaming-quality']) {
     for (const { code, body, t } of await inEveryLanguage(slug)) assert.ok(body.includes(`*"${i18nCore.translateReason(line, t)}"*`), `${code}/${slug}: "${line}" is not quoted`);
@@ -148,6 +152,23 @@ test('the help says with which presets the faster setting can wait until the nex
   for (const { code, body } of await inEveryLanguage('admin-transcoding')) {
     const [, section] = body.split('{#too-slow}');
     assert.ok(section.split('\n## ')[0].includes('*veryfast*'), `${code}: nothing about presets slower than veryfast`);
+  }
+});
+
+test('the help says that a picture gets smaller on another computer too, and no longer that it doesn\'t', async () => {
+  const words: Record<string, { too: RegExp; not: RegExp; worker: RegExp }> = {
+    en: { too: /picture gets smaller there too/, not: /isn't made smaller/, worker: /worker/ },
+    es: { too: /imagen se reduce también allí/, not: /no se reduce/, worker: /worker/ },
+    fr: { too: /image y est réduite aussi/, not: /n’est pas réduite/, worker: /machine/ },
+    it: { too: /immagine viene ridotta anche lì/, not: /non viene ridotta/, worker: /worker/ },
+    ro: { too: /imaginea este micșorată și acolo/, not: /nu este micșorată/, worker: /worker/ },
+  };
+  for (const { code, body } of await inEveryLanguage('admin-transcoding')) {
+    const { too, not, worker } = words[code];
+    const lines = body.split('{#too-slow}')[1].split('\n## ')[0].split('\n');
+    assert.ok(lines.some((l) => too.test(l) && worker.test(l)), `${code}: nothing about a smaller picture on another computer`);
+    // (It still holds for a provider's films.)
+    assert.deepEqual(lines.filter((l) => not.test(l)).map((l) => [/IPTV/.test(l), worker.test(l)]), [[true, false]], `${code}: whose picture isn't made smaller`);
   }
 });
 

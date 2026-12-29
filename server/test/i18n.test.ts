@@ -61,12 +61,12 @@ test('server text (notifications, Wrapped, tasks…) is in every catalogue', () 
  * have a test of their own below that notices a gap.)
  */
 const IN_EVERY_CATALOGUE = [
-  'admin.sessionText.convertedBy', 'admin.sessionText.movedTooSlow', 'admin.sessionText.movedTooSlowHere',
+  'admin.sessionText.convertedBy', 'admin.sessionText.fasterSettingOn', 'admin.sessionText.smallerPictureOn', 'admin.sessionText.movedTooSlow', 'admin.sessionText.movedTooSlowHere',
   'admin.targets.balancing.automatic', 'admin.targets.balancing.automatic.hint',
   ...Object.keys(en).filter((k) => k.startsWith('player.reason.')),
 ];
 test('texts that must be in every catalogue', () => {
-  assert.ok(IN_EVERY_CATALOGUE.includes('player.reason.bitrate'), 'found the reasons');
+  for (const key of ['bitrate', 'startsSmallerOn']) assert.ok(IN_EVERY_CATALOGUE.includes(`player.reason.${key}`), `found the reasons: ${key}`);
   for (const [code, cat] of Object.entries({ en, ...CATALOGS })) {
     const missing = IN_EVERY_CATALOGUE.filter((k) => !(k in cat));
     assert.deepEqual(missing, [], `${code}: texts missing`);
@@ -238,33 +238,38 @@ test('transcode reasons: every form the server writes is translated; unknown tex
 
 test('every note a film\'s conversion can have is translated', async () => {
   const { filmNotes } = await import('../src/services/transcoder.ts');
-  const { startsSmaller, smaller, movedTooSlow, ...plain } = filmNotes;
-  const from4k = smaller(2160, 1440, { width: 3840, height: 2160 });
+  const { faster, startsSmaller, smaller, movedTooSlow, ...plain } = filmNotes;
+  const uhd = { width: 3840, height: 2160 };
   // (Who converts it is written in sessionDetails.ts. People choose their computers' names.)
   const computers = ['Garage PC', 'Office: upstairs/2'];
-  const notes = [...Object.values(plain), smaller(1080, 720, {}), from4k, ...computers.flatMap((name) => [`Converted by ${name}`, movedTooSlow(name)])];
-  const line = startsSmaller({ tooMuch: 1080, size: 720 });
+  const named = computers.map((name) => ({ name, notes: [`Converted by ${name}`, faster(name), smaller(1080, 720, {}, name), smaller(2160, 1440, uhd, name), movedTooSlow(name)], line: startsSmaller({ tooMuch: 1080, size: 720 }, name) }));
+  const notes = [...Object.values(plain), faster(), smaller(1080, 720, {}), smaller(2160, 1440, uhd), ...named.flatMap((n) => n.notes)];
+  const lines = [startsSmaller({ tooMuch: 1080, size: 720 }), ...named.map((n) => n.line)];
   // (One with sizes in it needs a line of its own above.)
   assert.ok(notes.every((n) => typeof n === 'string'), 'a new note is written with values in it: add it to this test');
   const tEn = core.createTranslator('en', en, en);
   for (const [code, cat] of Object.entries(CATALOGS)) {
     const t = core.createTranslator(code, cat as core.Catalog, en);
-    for (const n of notes) assert.notEqual(core.translateFilmNote(n, t), n, `${code}: "${n}" not translated`);
-    const out = core.translateReason(line, t);
-    assert.notEqual(out, line, `${code}: "${line}" not translated`);
+    const said = [...notes.map((n) => [n, core.translateFilmNote(n, t)]), ...lines.map((l) => [l, core.translateReason(l, t)])];
+    for (const [n, text] of said) {
+      assert.notEqual(text, n, `${code}: "${n}" not translated`);
+      assert.doesNotMatch(text, /this server/, `${code}: this server taken for the name of a computer`);
+    }
     // Every language names the new size first. The other way round it would say the opposite.
-    for (const text of [out, core.translateFilmNote(smaller(1080, 720, {}), t)]) assert.match(text, /720p.*1080p/, `${code}: a size is missing or in the wrong place`);
+    const sizes = [undefined, ...computers].flatMap((name) => [core.translateReason(startsSmaller({ tooMuch: 1080, size: 720 }, name), t), core.translateFilmNote(smaller(1080, 720, {}, name), t)]);
+    for (const text of sizes) assert.match(text, /720p.*1080p/, `${code}: a size is missing or in the wrong place`);
     // It is "le 1080p" in French but "la 4K", and "a 1080p" in Italian but "in 4K": one text has to fit both.
     const wrong = ({ fr: /\ble 4K/, it: /\ba 4K/ } as Partial<Record<string, RegExp>>)[code];
-    for (const text of [core.translateFilmNote(from4k, t), core.translateReason('Starting at 1440p: this server could not keep up at 4K', t)]) {
+    const from4k = [undefined, ...computers].flatMap((name) => [core.translateFilmNote(smaller(2160, 1440, uhd, name), t), core.translateReason(`Starting at 1440p: ${name ?? 'this server'} could not keep up at 4K`, t)]);
+    for (const text of from4k) {
       assert.match(text, /1440p.*4K/, `${code}: a size is missing or in the wrong place`);
       if (wrong) assert.doesNotMatch(text, wrong, `${code}: 4K reads wrong`);
     }
-    for (const name of computers) for (const n of [`Converted by ${name}`, movedTooSlow(name)]) assert.ok(core.translateFilmNote(n, t).includes(name), `${code}: "${name}" isn't whole`);
+    for (const { name, notes: its, line } of named) for (const text of [...its.map((n) => core.translateFilmNote(n, t)), core.translateReason(line, t)]) assert.ok(text.includes(name), `${code}: "${name}" isn't whole in "${text}"`);
     assert.equal(core.translateFilmNote('something new', t), 'something new');
   }
   for (const n of notes) assert.equal(core.translateFilmNote(n, tEn), n, 'English reads exactly as the server wrote it');
-  assert.equal(core.translateReason(line, tEn), line, 'and so does the viewer\'s line');
+  for (const l of lines) assert.equal(core.translateReason(l, tEn), l, 'and so does the viewer\'s line');
 });
 
 test('the reasons the server writes are the ones translateReason knows', () => {

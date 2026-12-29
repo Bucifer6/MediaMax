@@ -494,9 +494,10 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
     roomHere: film && (() => freesPlace({ film }) || roomHere({ film })),
     // The same settings for the playlists and for every rendition, also one that is started after they were changed.
     createJob: (id, r, room) => {
+      const { faster, tooSlowAt } = latest.get(r.id) ?? base;
       const job = new TranscodeJob(id, {
         ...base, chain, room: latest.size ? room : undefined, form: filmStaysH264() ? { ...form, codec: 'h264' } : form, filmStaysH264, headerMemory: headers.get(r.id), stuckMemory, machineMemory, at: playing?.entry,
-        bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster: latest.get(r.id)?.faster ?? base.faster,
+        bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster, tooSlowAt,
         smaller: base.smaller && { ...base.smaller, height: r.height! },
       });
       chain = undefined;

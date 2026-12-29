@@ -45,7 +45,8 @@ const SESSION = [
     .map(([after, before]) => `Picture lowered to ${after}: this server could not convert ${before} as fast as it plays`),
   'Reading the file is slower than playback: check the disk or network share',
   '4K HDR is too much for this server\'s processor: turn on hardware conversion',
-  'Converted by Office: upstairs/2',
+  'Converted by Office: upstairs/2', 'Faster setting used: Office: upstairs/2 could not keep up',
+  'Picture lowered to 720p: Office: upstairs/2 could not convert 1080p as fast as it plays',
 ];
 
 const IMPORT = [

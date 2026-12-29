@@ -191,6 +191,8 @@ export async function workerJob(name: string, o: Partial<TranscodeOptions> = {},
   if (!app) {
     app = await buildApp();
     await app.listen({ port: 0, host: '127.0.0.1' });
+    // (When a single test of a file is run, it can begin after that hook: nothing would close the server then.)
+    app.server.unref();
   }
   const { port } = app.server.address() as AddressInfo;
   const { worker } = reg.createWorker(name);
