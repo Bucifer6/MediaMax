@@ -478,6 +478,9 @@ export function worksOn(physicalKey: string, leaving: Leaving = {}): FilmWork[] 
 /** The films that have their place on this server, each once however many of its qualities have one. (`leaving`: as for worksOn.) */
 export const filmsHere = (leaving: Leaving = {}): Set<object> => new Set(counting(leaving).flatMap(({ workerId, film }) => (workerId === null && film ? [film] : [])));
 
+/** How many films a helper has to do: each once however many of its qualities are there, and a muted preview, which is nobody's film, by itself. */
+export const filmsAt = (workerId: string): number => new Set(counting({}).flatMap((job) => (job.workerId === workerId ? [job.film ?? job] : []))).size;
+
 /** How many Mbit/s the films of one helper need on its line; null: those of all helpers together, on this server's own. (`leaving`: as for worksOn.) */
 export function mbpsOf(workerId: string | null, leaving: Leaving = {}): number {
   return counting(leaving).filter((job) => job.workerId && (workerId === null || job.workerId === workerId)).reduce((sum, { mbps }) => sum + mbps, 0);

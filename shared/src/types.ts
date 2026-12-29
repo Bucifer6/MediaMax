@@ -2091,6 +2091,13 @@ export interface CardAsideInfo {
 export type UseIt = 'auto' | 'busy' | 'never';
 
 /**
+ * What another computer that helps convert is doing, the first of these that holds. It was never connected (`new`); it isn't there (`asleep`: it said that it
+ * goes to sleep; `away`); it is paused, on battery, or somebody uses it while it is to help only when nobody does: then it takes no new films; its first
+ * hardware report isn't there yet (`testing`); it converts films; it is ready for them.
+ */
+export type ComputerState = 'new' | 'ready' | 'converting' | 'paused' | 'battery' | 'inUse' | 'testing' | 'asleep' | 'away';
+
+/**
  * A remote transcoding worker: another computer running `vibe worker`, whose GPUs transcode for this server. It connects
  * to the server, reads media over HTTP and uploads the stream back (Admin → Transcoding → Remote workers).
  */
@@ -2127,6 +2134,19 @@ export interface TranscodeWorkerInfo {
   last?: 'lostOften' | 'fullScreen' | null;
   /** How fast its line to this server is, in Mbit/s, the slower of its two ways; null: not known yet. (Older servers don't say.) */
   networkMbps?: number | null;
+  /** What it is doing. (Older servers don't say, nor any of what follows.) */
+  state?: ComputerState;
+  /** Since when it has been `asleep` or `away`. Missing: it isn't, or that isn't known. */
+  since?: string;
+  /** How many films it has to convert, one for each viewer whatever the number of its qualities. (`activeJobs` counts converters.) */
+  films?: number;
+  /**
+   * Its processor. `cores`: real ones, not threads. `fullHd`, here and below: how many times as fast as it plays a Full HD film is converted there, by which
+   * films are given to it. null: not known, or it doesn't work. Missing: there is no hardware report yet.
+   */
+  processor?: { name: string; cores: number | null; fullHd: number | null };
+  /** Its graphics cards. One that is set aside doesn't work (`cardsAside`), and one that hasn't been tried yet isn't here. `fourKHdr`: as `fullHd`, for a film in 4K HDR. */
+  cards?: { name: string; works: boolean; fullHd: number | null; fourKHdr: number | null }[];
 }
 
 /** Answer to creating a worker: the pairing key is shown once. */

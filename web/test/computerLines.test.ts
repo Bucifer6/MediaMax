@@ -1,0 +1,140 @@
+// What Admin says of a computer that helps convert films (shared/src/computerLines.ts): what it is doing, what it manages, its network and
+// what holds it back, in every language.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { computerLines, filmsAtOnce, lineText, type ComputerFacts, type Line } from '../src/admin/computerLines.ts';
+import { createTranslator, type Catalog } from '../src/i18n/core.ts';
+import { en } from '../src/i18n/locales/en.ts';
+import { es } from '../src/i18n/locales/es.ts';
+import { fr } from '../src/i18n/locales/fr.ts';
+import { it } from '../src/i18n/locales/it.ts';
+import { ro } from '../src/i18n/locales/ro.ts';
+
+const CATALOGUES: Record<string, Catalog> = { en, es, fr, it, ro };
+type Language = 'en' | 'es' | 'fr' | 'it' | 'ro';
+/** What people read of a computer, line by line. */
+const reads = (c: ComputerFacts, language: Language = 'en') => computerLines(c).map((line) => lineText(line, createTranslator(language, CATALOGUES[language], en)));
+
+const READY: ComputerFacts = { online: true, state: 'ready' };
+const PROCESSOR = { name: 'Intel Core i5-8500', cores: 6, fullHd: 3 };
+const CARD = { name: 'NVIDIA GeForce RTX 4070', works: true, fullHd: 9.5, fourKHdr: 3 };
+const withProcessor = (more: Partial<typeof PROCESSOR> | { cores: null } | { fullHd: null }): ComputerFacts => ({ ...READY, processor: { ...PROCESSOR, ...more } });
+const withCard = (more: Partial<typeof CARD> | { fullHd: null } | { fourKHdr: null }): ComputerFacts => ({ ...READY, cards: [{ ...CARD, ...more }] });
+
+/** One computer for each state, what is said of it, and in which tone. */
+const STATES: [ComputerFacts, string, Line['tone']][] = [
+  [{ online: false, state: 'new' }, 'Not connected yet. Run the command on that computer.', undefined],
+  [{ online: false, state: 'asleep', since: '22:10' }, 'Asleep since 22:10', undefined],
+  [{ online: false, state: 'away', since: '22:10' }, 'Not reachable since 22:10', 'warn'],
+  [{ online: true, state: 'paused' }, 'Paused', undefined],
+  [{ online: true, state: 'battery' }, 'On battery', undefined],
+  [{ online: true, state: 'inUse' }, 'Waiting because somebody uses that computer', undefined],
+  [{ online: true, state: 'testing' }, 'It is testing its hardware for the first time.', undefined],
+  [{ online: true, state: 'converting', films: 2 }, 'Converting 2 films', 'ok'],
+  [READY, 'Ready', 'ok'],
+];
+/** One computer for each line about what it converts with, its network and what holds it back, and that line. */
+const LINES: [ComputerFacts, string][] = [
+  [withProcessor({}), 'Processor: Intel Core i5-8500, 6 cores · about 2 Full HD films at a time'],
+  [withProcessor({ cores: null }), 'Processor: Intel Core i5-8500 · about 2 Full HD films at a time'],
+  [withProcessor({ fullHd: null }), 'Processor: Intel Core i5-8500, 6 cores'],
+  [withProcessor({ fullHd: 1.2 }), 'Processor: Intel Core i5-8500, 6 cores · one Full HD film when the other computers are busy'],
+  [withProcessor({ fullHd: 0.8 }), 'Processor: Intel Core i5-8500, 6 cores · helps with films smaller than Full HD'],
+  [withCard({}), 'NVIDIA GeForce RTX 4070 · about 6 Full HD films at a time · good for 4K films'],
+  [withCard({ fourKHdr: 1.5 }), 'NVIDIA GeForce RTX 4070 · about 6 Full HD films at a time · good for 4K films'],
+  [withCard({ fourKHdr: 1.49 }), 'NVIDIA GeForce RTX 4070 · about 6 Full HD films at a time'],
+  [{ ...READY, cards: [{ ...CARD, fullHd: null, fourKHdr: null }] }, 'NVIDIA GeForce RTX 4070'],
+  [{ ...READY, cards: [{ name: 'Intel UHD Graphics 630', works: false, fullHd: null, fourKHdr: null }] }, 'Intel UHD Graphics 630 can\'t convert films.'],
+  [{ ...READY, networkMbps: 640 }, 'Network to this server: 640 Mbit/s'],
+  [{ ...READY, last: 'lostOften' }, 'Helps only when nobody else can: it was lost three times within an hour.'],
+  [{ ...READY, last: 'fullScreen' }, 'Helps only when nobody else can: a full-screen program is running there.'],
+];
+
+test('what a computer is doing comes first, one line for each state', () => {
+  for (const [c, text, tone] of STATES) assert.deepEqual([reads(c), computerLines(c)[0].tone], [[text], tone], c.state);
+});
+
+test('what it converts with, how fast its network is and what holds it back', () => {
+  for (const [c, text] of LINES) assert.deepEqual(reads(c), ['Ready', text]);
+});
+
+test('all of it, in its order: the state, the processor, each card, the network, what holds it back', () => {
+  assert.deepEqual(reads({
+    online: true, state: 'converting', films: 1, processor: PROCESSOR, cards: [CARD, { name: 'Intel UHD Graphics 630', works: false, fullHd: null, fourKHdr: null }],
+    networkMbps: 94.3, last: 'lostOften',
+  }), [
+    'Converting 1 film',
+    'Processor: Intel Core i5-8500, 6 cores · about 2 Full HD films at a time',
+    'NVIDIA GeForce RTX 4070 · about 6 Full HD films at a time · good for 4K films',
+    'Intel UHD Graphics 630 can\'t convert films.',
+    'Network to this server: 94 Mbit/s',
+    'Helps only when nobody else can: it was lost three times within an hour.',
+  ]);
+});
+
+test('a computer that is away is still described, and what isn\'t known is left out', () => {
+  assert.deepEqual(reads({ online: false, state: 'asleep', since: '22:10', processor: PROCESSOR, networkMbps: 640, last: null }), [
+    'Asleep since 22:10', 'Processor: Intel Core i5-8500, 6 cores · about 2 Full HD films at a time', 'Network to this server: 640 Mbit/s',
+  ]);
+  assert.deepEqual(reads({ ...READY, cards: [], networkMbps: null, last: null }), ['Ready']);
+});
+
+test('how many films a computer manages at once: 0 is never said', () => {
+  const said = (fullHd: number) => reads(withProcessor({ fullHd }))[1].split(' · ')[1];
+  const [small, whenBusy, films] = ['helps with films smaller than Full HD', 'one Full HD film when the other computers are busy', (n: string) => `about ${n} at a time`];
+  assert.deepEqual([0.01, 0.8, 0.99, 1, 1.49, 1.5, 2.9, 3].map(said), [
+    small, small, small, whenBusy, whenBusy, films('1 Full HD film'), films('1 Full HD film'), films('2 Full HD films'),
+  ]);
+  assert.deepEqual([1.49, 1.5, 2.9, 3, 9.5].map(filmsAtOnce), [0, 1, 1, 2, 6]);
+});
+
+test('an older server says only whether a computer is connected; and a state that this page doesn\'t know is no gap either', () => {
+  // As 1.0.60 to 1.0.66 answer, with more in it that these lines don't read.
+  const older = { id: 'w', name: 'Garage', lastSeenAt: null, detecting: false, activeJobs: 2, report: null };
+  for (const [online, text, tone] of [[true, 'Connected', 'ok'], [false, 'offline', undefined]] as const) {
+    assert.deepEqual([reads({ ...older, online } as ComputerFacts), computerLines({ ...older, online } as ComputerFacts)[0].tone], [[text], tone]);
+    assert.deepEqual(reads({ online, state: 'dreaming' }), [text]);
+  }
+  assert.deepEqual(['asleep', 'away'].map((state) => reads({ online: false, state })), [['offline'], ['offline']], 'nobody knows since when');
+});
+
+test('every text of these lines is in every catalogue, and says all that it is given', () => {
+  const computers = [...STATES.map(([c]) => c), ...LINES.map(([c]) => c), { online: true }, { online: false }];
+  const lines = computers.flatMap(computerLines);
+  const keys = [...new Set(lines.flatMap((line) => [line, ...(line.more ?? [])]).map(({ key }) => key))];
+  assert.equal(keys.length, 22);
+  for (const [language, texts] of Object.entries(CATALOGUES)) {
+    assert.deepEqual(keys.filter((key) => !(key in texts)), [], `${language}: texts missing`);
+    for (const c of computers) for (const text of reads(c, language as Language)) assert.doesNotMatch(text, /[{}]/, `${language}: ${text}`);
+  }
+});
+
+test('films and cores have the plural forms of the language', () => {
+  const said = (language: Language, count: number, fullHd: number) => {
+    const [state, processor] = reads({ online: true, state: 'converting', films: count, processor: { ...PROCESSOR, cores: count, fullHd } }, language);
+    return [state, ...processor.replace(/^.*?, /, '').split(' · ')];
+  };
+  const numbers = [[1, 1.5], [2, 3], [5, 7.5]] as const;
+  assert.deepEqual(numbers.map((n) => said('ro', ...n)), [
+    ['Convertește 1 film', '1 nucleu', 'aproximativ 1 film Full HD pe rând'],
+    ['Convertește 2 filme', '2 nuclee', 'aproximativ 2 filme Full HD simultan'],
+    ['Convertește 5 filme', '5 nuclee', 'aproximativ 5 filme Full HD simultan'],
+  ]);
+  assert.deepEqual(said('ro', 24, 36), ['Convertește 24 de filme', '24 de nuclee', 'aproximativ 24 de filme Full HD simultan']);
+  assert.deepEqual(numbers.map((n) => said('fr', ...n)), [
+    ['Convertit 1 film', '1 cœur', 'environ 1 film Full HD à la fois'],
+    ['Convertit 2 films', '2 cœurs', 'environ 2 films Full HD à la fois'],
+    ['Convertit 5 films', '5 cœurs', 'environ 5 films Full HD à la fois'],
+  ]);
+});
+
+test('a computer without a card is never made to look like less: no "only", "no" or "fallback" about its processor, in any language', () => {
+  const less = {
+    en: 'only|no|not|fallback', es: 'solo|sólo|solamente|sin|no', fr: 'seulement|uniquement|que|sans|aucune?|secours', it: 'solo|soltanto|senza|non|nessuna?', ro: 'doar|numai|fără|nu|niciun|nicio',
+  };
+  for (const [language, words] of Object.entries(less) as [Language, string][]) {
+    const said = new RegExp(`(?<!\\p{L})(${words})(?!\\p{L})`, 'iu');
+    assert.match(reads({ ...READY, last: 'fullScreen' }, language)[1], said, `${language}: these are the words`);
+    for (const fullHd of [0.8, 1.2, 3, null]) assert.doesNotMatch(reads(withProcessor({ fullHd }), language).join(' '), said, language);
+  }
+});

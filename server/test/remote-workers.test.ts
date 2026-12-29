@@ -10,7 +10,7 @@ process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { rewriteArgsForWorker, validateWorkerArgs, withCudaIndex, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
 const { buildArgs, firstTarget } = await import('../src/services/transcoder.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
-const { getKv, getSettings, updateSettings } = await import('../src/services/settings.ts');
+const { getKv, getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
 
 const BASE = 'http://192.168.1.10:8096';
 const opts = (o: any = {}) => ({
@@ -176,9 +176,10 @@ test('uploads are limited to HLS output names', () => {
 
 /* ------------------------- selection with workers ------------------------- */
 
-const { buildChain } = await import('../src/services/gpuSelect.ts');
+const { buildChain, jobLoad } = await import('../src/services/gpuSelect.ts');
 const { remoteEligible } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
+const computers = await import('./computers.ts');
 
 const report = (deviceName: string): any => ({
   ranAt: '', durationMs: 0, platform: 'win32', arch: 'x64', devices: [], recommendation: {},
@@ -406,6 +407,180 @@ test('others hear when a worker comes or goes, and when there is something new a
   stop();
   const other = online(t, 'Not heard of');
   assert.deepEqual(during(other.leaves), []);
+});
+
+/** What the pages are told that a computer is doing. */
+const doing = ({ state, since, films }: TranscodeWorkerInfo) => ({ state, films, ...(since === undefined ? {} : { since }) });
+
+test('what a computer is doing, the first that holds, and since when it has been away: in Basic mode as with a list', (t) => {
+  t.after(() => void updateSettings({ transcoding: { mode: 'basic' } as any }));
+  for (const mode of ['basic', 'advanced']) {
+    updateSettings({ transcoding: { mode } as any });
+    const { worker } = reg.createWorker('Never there');
+    t.after(() => void reg.deleteWorker(worker.id));
+    assert.deepEqual([doing(worker), doing(reg.listWorkers().find((w) => w.id === worker.id)!)], [{ state: 'new', films: 0 }, { state: 'new', films: 0 }]);
+
+    const w = online(t, 'Works', { guest: GUEST });
+    const is = (now: object = {}) => w.says({ type: 'guest', guest: { ...GUEST, ...now } });
+    assert.deepEqual(doing(w.info()), { state: 'testing', films: 0 }, 'its first report isn\'t there');
+    is({ paused: true });
+    assert.equal(w.info().state, 'paused');
+    is();
+    reg.saveReport(w.id, reg.normaliseReport(computers.report([computers.processor()]))!);
+    assert.deepEqual(doing(w.info()), { state: 'ready', films: 0 });
+    reg.requestDetection(w.id);
+    assert.deepEqual([w.info().detecting, w.info().state], [true, 'ready'], 'a later test says nothing about that');
+
+    const [processor] = computers.entriesOf(reg.workerReport(w.id)!, w.id);
+    computers.takesPlace(t, processor);
+    assert.deepEqual(doing(w.info()), { state: 'converting', films: 1 });
+    for (const [now, state] of [
+      [{ inUse: true }, 'converting'], [{ onlyWhenUnused: true }, 'converting'], [{ fullScreen: true }, 'converting'],
+      [{ inUse: true, onlyWhenUnused: true }, 'inUse'],
+      [{ inUse: true, onlyWhenUnused: true, battery: true }, 'battery'],
+      [{ inUse: true, onlyWhenUnused: true, battery: true, paused: true }, 'paused'],
+    ] as const) {
+      is(now);
+      assert.deepEqual(doing(w.info()), { state, films: 1 }, JSON.stringify(now));
+    }
+
+    // Away: that comes before all of it, also while it still has a film.
+    const away = (state: string) => ({ state, films: 1, since: w.info().gone!.at });
+    for (const [why, state] of [['sleep', 'asleep'], ['shutdown', 'away'], ['update', 'away'], ['stop', 'away'], [undefined, 'away']] as const) {
+      w.says({ type: 'goodbye', why });
+      assert.deepEqual(doing(w.info()), away(state), why);
+      w.leaves();
+      assert.deepEqual(doing(w.info()), away(state), why);
+      w.comes();
+      assert.deepEqual(doing(w.info()), { state: 'converting', films: 1 }, 'it is back');
+    }
+    w.leaves();
+    assert.deepEqual(doing(w.info()), away('away'), 'the line broke');
+    // As this server knows it after its own end, when nothing could be noted any more.
+    setKv('transcodeWorkers', getKv<{ id: string }[]>('transcodeWorkers', []).map((r) => (r.id === w.id ? { ...r, gone: undefined } : r)));
+    assert.deepEqual(doing(w.info()), { state: 'away', films: 1 }, 'nobody knows since when');
+  }
+});
+
+test('an older worker says nothing about its computer, and what it does is said all the same', (t) => {
+  const w = online(t, 'Older');
+  assert.equal(w.info().state, 'testing');
+  reg.saveReport(w.id, reg.normaliseReport(computers.report([computers.processor()]))!);
+  assert.equal(w.info().state, 'ready');
+  computers.takesPlace(t, computers.entriesOf(reg.workerReport(w.id)!, w.id)[0]);
+  assert.equal(w.info().state, 'converting');
+  w.leaves();
+  assert.equal(w.info().state, 'away');
+});
+
+test('the films of a computer: each viewer\'s once, whatever the number of its qualities; not one that only waits for Play', (t) => {
+  computers.thisServer(t, [computers.processor()]);
+  const w = computers.helper(t, 'Garage', [computers.processor(), computers.card()]);
+  const other = computers.helper(t, 'Attic', [computers.processor()]);
+  const films = ({ id }: { id: string }) => reg.listWorkers().find((x) => x.id === id)!.films;
+  const [cpu, card] = w.entries();
+  const inAuto = {};
+  let [wanted, waits] = [true, true];
+  computers.takesPlace(t, card, computers.FULL_HD, { film: inAuto });
+  computers.takesPlace(t, cpu, { ...computers.FULL_HD, bitrate: 4000 }, { film: inAuto, wanted: () => wanted });
+  assert.equal(films(w), 1, 'one viewer in Auto, with two qualities on two devices');
+  wanted = false;
+  assert.equal(films(w), 1);
+  const later = computers.takesPlace(t, card, computers.FULL_HD, { film: {}, prepared: () => waits });
+  assert.equal(films(w), 1, 'nobody watches that one yet');
+  waits = false;
+  assert.equal(films(w), 2);
+  // A muted preview is nobody's film, and is converted there all the same.
+  const preview = computers.takesPlace(t, cpu, computers.FULL_HD, { film: undefined });
+  assert.equal(films(w), 3);
+  computers.takesPlace(t, computers.entriesOf(computers.report([computers.processor()]))[0]);
+  computers.takesPlace(t, other.entries()[0]);
+  assert.deepEqual([films(w), films(other)], [3, 1]);
+  for (const id of [later, preview]) jobLoad.delete(id);
+  assert.equal(films(w), 1);
+});
+
+test('what a computer converts with: the names of its processor and its cards, and the figures by which films are given to it', async (t) => {
+  const { buildApp } = await import('../src/app.ts');
+  const { createUser, issueToken } = await import('../src/services/auth.ts');
+  const { forgetCards, setAside } = await import('../src/services/cardsAside.ts');
+  const { filmShows } = await import('../src/services/deviceSpeed.ts');
+  const { question } = await import('../src/services/placing.ts');
+  const { filmWork } = await import('../src/services/transcoder.ts');
+  const app = await buildApp();
+  t.after(() => app.close());
+  const { id: userId } = await createUser({ username: 'admin-who-looks', password: 'pw-123456', isAdmin: true });
+  const { token } = issueToken(userId, { deviceId: userId, deviceName: 'Browser', platform: 'web' } as Parameters<typeof issueToken>[1]);
+  const shown = async (id: string) => {
+    const r = await app.inject({ url: '/api/v1/admin/workers', headers: { authorization: `Bearer ${token}` } });
+    const { processor, cards } = (r.json() as TranscodeWorkerInfo[]).find((w) => w.id === id)!;
+    return { processor, cards };
+  };
+  computers.thisServer(t, []);
+  const waits = { works: false, error: 'not tested', fps: null, skipped: true };
+  const i5 = { ...computers.processor({ fullHd: 3 }), deviceName: 'CPU (Intel(R) Core(TM) i5-8500 CPU @ 3.00GHz, 6 threads)', cores: 6 };
+  const rtx = computers.card({ key: 'pci:1', deviceName: 'NVIDIA GeForce RTX 4070', fullHd: 10, hdr4k: 3.5 });
+  const intel = (hw: 'vaapi' | 'qsv', more: object = {}) => ({ ...computers.card({ hw, key: 'pci:2', deviceName: 'Intel(R) UHD Graphics 630' }), works: false, error: 'No capable devices found', ...more });
+  const w = computers.helper(t, 'Garage', [
+    i5, rtx, intel('vaapi'), intel('qsv'),
+    // This one waits for its turn in the test, and that one isn't there at all.
+    { ...computers.card({ key: 'pci:3' }), works: false, incomplete: true, encode: { h264: { ...waits, encoder: null }, hevc: { ...waits, encoder: null }, av1: { ...waits, encoder: null } } },
+    { ...computers.card({ hw: 'qsv', key: 'pci:4' }), works: false, available: false, deviceName: null, deviceKey: null, error: 'No Intel GPU found.' },
+  ]);
+  const [nvidia, uhd] = [{ name: 'NVIDIA GeForce RTX 4070', works: true, fullHd: 10, fourKHdr: 3.5 }, { name: 'Intel UHD Graphics 630', works: false, fullHd: null, fourKHdr: null }];
+  assert.deepEqual(await shown(w.id), { processor: { name: 'Intel Core i5-8500', cores: 6, fullHd: 3 }, cards: [nvidia, uhd] });
+
+  // The figures are those of the choice, with this server's own setting and once films have shown something else too.
+  const chosenBy = () => {
+    const [processor, card] = w.entries();
+    const speeds = (o: typeof computers.FULL_HD) => question([processor, card], { opts: o, room: 'yes' }).devices.map(({ speed }) => speed);
+    const [[cpu, fullHd], [, fourKHdr]] = [speeds(computers.FULL_HD), speeds(computers.TO_UHD)];
+    return [cpu, fullHd, fourKHdr];
+  };
+  const figures = async () => {
+    const { processor, cards } = await shown(w.id);
+    return [processor!.fullHd, cards![0].fullHd, cards![0].fourKHdr];
+  };
+  assert.deepEqual([await figures(), chosenBy()], Array(2).fill([3, 10, 3.5]));
+  updateSettings({ transcoding: { preset: 'medium' } as any });
+  const slower = await figures();
+  assert.ok(slower[0]! < 1.5, `a slower setting: ${slower}`);
+  assert.deepEqual(slower, chosenBy());
+  for (const [film, times] of [[computers.FULL_HD, 6], [computers.TO_UHD, 1.2]] as const) filmShows(w.entries()[1], filmWork(film, w.entries()[1]), times, film.input);
+  assert.deepEqual([(await figures()).slice(1), chosenBy().slice(1)], [[6, 1.2], [6, 1.2]], 'as films have shown');
+  updateSettings({ transcoding: { preset: 'veryfast' } as any });
+
+  // A card that is set aside gets no films.
+  t.after(() => forgetCards(`worker:${w.id}:`));
+  setAside({ key: `worker:${w.id}:pci:1`, hwAccel: 'nvenc', deviceKey: 'pci:1', name: 'NVIDIA GeForce RTX 4070', driverVersion: null, why: 'It hangs', film: path.resolve('/films/one.mkv'), reportRanAt: null, computer: 'Garage' });
+  assert.deepEqual((await shown(w.id)).cards, [{ ...nvidia, works: false, fullHd: null, fourKHdr: null }, uhd]);
+
+  // What has only been assumed is no figure. For 4K HDR a card's Full HD figure says something as well.
+  const sends = (...methods: ReturnType<typeof computers.card>[]) => reg.saveReport(w.id, reg.normaliseReport({ ...computers.report(methods), ranAt: '2026-12-29T04:00:00.000Z' })!);
+  forgetCards(`worker:${w.id}:`);
+  sends(computers.processor({ threads: 8 }), computers.card({ key: 'pci:5' }), computers.card({ key: 'pci:6', gpuIndex: 1, fullHd: 10 }));
+  assert.deepEqual(await shown(w.id), { processor: { name: 'a processor', cores: null, fullHd: null }, cards: [null, 10].map((fullHd) => ({ name: 'NVIDIA GeForce RTX 3060', works: true, fullHd, fourKHdr: fullHd && 2.5 })) });
+  // An older worker measures nothing, and its films show it all the same.
+  filmShows(w.entries()[0], filmWork(computers.FULL_HD, w.entries()[0]), 2.2, computers.FULL_HD.input);
+  assert.equal((await shown(w.id)).processor!.fullHd, 2.2);
+  // Its processor can't convert: how fast it once was says nothing.
+  sends({ ...i5, works: false, encode: { ...i5.encode, h264: { ...i5.encode.h264, works: false } } });
+  assert.deepEqual(await shown(w.id), { processor: { name: 'Intel Core i5-8500', cores: 6, fullHd: null }, cards: [] });
+
+  const { worker } = reg.createWorker('Never there');
+  t.after(() => void reg.deleteWorker(worker.id));
+  assert.deepEqual(await shown(worker.id), { processor: undefined, cards: undefined }, 'without a report nothing is known');
+
+  for (const [said, name] of [
+    ['CPU (13th Gen Intel(R) Core(TM) i7-13700K, 24 threads)', '13th Gen Intel Core i7-13700K'],
+    ['CPU (Intel(R) Celeron(R) CPU  N2840  @ 2.16GHz, 2 threads)', 'Intel Celeron CPU N2840'],
+    ['CPU (AMD Ryzen 7 5800X 8-Core Processor, 16 threads)', 'AMD Ryzen 7 5800X 8-Core Processor'],
+    ['CPU (AMD Athlon(tm) II X4 640 Processor, 4 threads)', 'AMD Athlon II X4 640 Processor'],
+    ['CPU (arm64, 4 threads)', 'arm64'],
+  ]) {
+    sends({ ...computers.processor(), deviceName: said });
+    assert.equal((await shown(w.id)).processor!.name, name);
+  }
 });
 
 test('an admin pauses a worker: that counts at once, before it has answered, and its own word comes last', async (t) => {

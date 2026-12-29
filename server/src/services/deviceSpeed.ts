@@ -132,6 +132,15 @@ export function filmSpeed(device: Device, work: FilmWork, report = speedReport(d
   return shown ? median(shown.values.map(({ times }) => times)) : withFigures(its?.speed, device, its, work);
 }
 
+/** The same, but null while it is only assumed: nothing has been measured there that says anything about such a film, and none has shown it. */
+export function knownSpeed(device: Device, work: FilmWork, report = speedReport(device.workerId)): number | null {
+  const { id, its } = placeOf(device, work, report);
+  const { fullHd, hdr4k } = its?.speed ?? {};
+  // (A card without a figure for 4K HDR goes by the other one there as well: onCard.)
+  const measured = [fullHd, device.hw !== 'none' && work.above1080 ? hdr4k : null].some((f) => timesOf(f) !== null);
+  return measured || shownThere(id, report, its) ? filmSpeed(device, work, report) : null;
+}
+
 /**
  * What it could count for with this film if none had shown anything: by its hardware test alone, or by the assumed figures if they are better. (A fast processor
  * does more than is assumed of any, and a test can have come out too low.) `report`: as for filmSpeed.

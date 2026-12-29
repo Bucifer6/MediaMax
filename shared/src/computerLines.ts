@@ -1,0 +1,86 @@
+/**
+ * What Admin says of another computer that helps convert films, line by line, the same on the web and in the phone app: what it is doing
+ * just now, what it converts with and how much of that it manages, its network, and what holds it back. The words are in the catalogues; a page
+ * reads a line with `lineText`.
+ *
+ * A computer without a graphics card helps as well as any other: nothing here says "only" or "no" about its processor.
+ * (Tests: web/test/computerLines.test.ts.)
+ *
+ * The canonical copy lives in shared/src/computerLines.ts; `node scripts/sync-types.mjs` copies it verbatim to web/src/admin and
+ * apps/mobile/src/admin. (So it imports nothing.)
+ */
+
+/** What these lines read of a computer: all of it is in the server's TranscodeWorkerInfo. */
+export interface ComputerFacts {
+  online: boolean;
+  /** ComputerState. Missing: the server is an older one, which says only whether the computer is connected. */
+  state?: string;
+  /** Since when it has been away. It is said as it stands here, so a page puts the time into its own words first. */
+  since?: string;
+  films?: number;
+  /** The figures: how many times as fast as it plays such a film is converted there; null: not known. */
+  processor?: { name: string; cores: number | null; fullHd: number | null };
+  cards?: { name: string; works: boolean; fullHd: number | null; fourKHdr: number | null }[];
+  networkMbps?: number | null;
+  last?: 'lostOften' | 'fullScreen' | null;
+}
+
+export interface Line {
+  key: string;
+  vars?: Record<string, string | number>;
+  tone?: 'ok' | 'warn';
+  /** What stands behind it on the same line. (A text goes by one number, and here a processor's cores and its films each have their own.) */
+  more?: Pick<Line, 'key' | 'vars'>[];
+}
+
+/** The line as people read it. `say`: the page's translator. */
+export const lineText = (line: Line, say: (key: string, vars?: Line['vars']) => string): string =>
+  [line, ...(line.more ?? [])].map(({ key, vars }) => say(key, vars)).join(' · ');
+
+/** With so much a device converts a film comfortably: as share.ts of the server has it (shareLimits). */
+const COMFORTABLE = 1.5;
+
+/** How many films a device converts comfortably side by side that converts one so many times as fast as it plays. */
+export const filmsAtOnce = (speed: number): number => Math.floor(speed / COMFORTABLE);
+
+/** How much a device manages. Nothing is said while that isn't known, and never that it manages 0 films. */
+function manages(fullHd: number | null): Pick<Line, 'key' | 'vars'>[] {
+  if (fullHd === null) return [];
+  const count = filmsAtOnce(fullHd);
+  if (count) return [{ key: 'admin.workers.films', vars: { count } }];
+  return [{ key: fullHd >= 1 ? 'admin.workers.filmWhenBusy' : 'admin.workers.smallerFilms' }];
+}
+
+function stateLine({ online, state, since, films }: ComputerFacts): Line {
+  if (state === 'ready') return { key: 'admin.workers.state.ready', tone: 'ok' };
+  if (state === 'converting' && films) return { key: 'admin.workers.state.converting', vars: { count: films }, tone: 'ok' };
+  if (state === 'new' || state === 'paused' || state === 'battery' || state === 'inUse' || state === 'testing') return { key: `admin.workers.state.${state}` };
+  if (state === 'asleep' && since) return { key: 'admin.workers.state.asleep', vars: { time: since } };
+  if (state === 'away' && since) return { key: 'admin.workers.state.away', vars: { time: since }, tone: 'warn' };
+  // An older server says no more than this, a newer one can have a state that isn't known here, and sometimes nobody knows since when.
+  return online ? { key: 'admin.workers.online', tone: 'ok' } : { key: 'admin.workers.offline' };
+}
+
+function processorLine({ name, cores, fullHd }: NonNullable<ComputerFacts['processor']>): Line {
+  const more = manages(fullHd);
+  return cores === null ? { key: 'admin.workers.processor', vars: { name }, more } : { key: 'admin.workers.processorCores', vars: { name, count: cores }, more };
+}
+
+/** (Why a card doesn't work the page says itself, by the hardware report and the cards that are set aside.) */
+function cardLine({ name, works, fullHd, fourKHdr }: NonNullable<ComputerFacts['cards']>[number]): Line {
+  if (!works) return { key: 'admin.workers.cardFails', vars: { name }, tone: 'warn' };
+  const goodFor4k = fourKHdr !== null && fourKHdr >= COMFORTABLE;
+  return { key: 'admin.workers.card', vars: { name }, more: [...manages(fullHd), ...(goodFor4k ? [{ key: 'admin.workers.films4k' }] : [])] };
+}
+
+/** What is said of a computer: its state first, then what it converts with, then its network, then what holds it back. */
+export function computerLines(c: ComputerFacts): Line[] {
+  const { processor, cards = [], networkMbps, last } = c;
+  return [
+    stateLine(c),
+    ...(processor ? [processorLine(processor)] : []),
+    ...cards.map(cardLine),
+    ...(typeof networkMbps === 'number' ? [{ key: 'admin.workers.network', vars: { mbps: Math.round(networkMbps) } }] : []),
+    ...(last === 'lostOften' || last === 'fullScreen' ? [{ key: `admin.workers.${last}`, tone: 'warn' as const }] : []),
+  ];
+}

@@ -63,6 +63,9 @@ test('server text (notifications, Wrapped, tasks…) is in every catalogue', () 
 const IN_EVERY_CATALOGUE = [
   'admin.sessionText.convertedBy', 'admin.sessionText.fasterSettingOn', 'admin.sessionText.smallerPictureOn', 'admin.sessionText.movedTooSlow', 'admin.sessionText.movedTooSlowHere',
   'admin.sessionText.movedPaused', 'admin.targets.balancing.automatic', 'admin.targets.balancing.automatic.hint',
+  'admin.workers.online', 'admin.workers.offline', ...['new', 'asleep', 'away', 'paused', 'battery', 'inUse', 'testing', 'converting', 'ready'].map((state) => `admin.workers.state.${state}`),
+  'admin.workers.processor', 'admin.workers.processorCores', 'admin.workers.card', 'admin.workers.cardFails', 'admin.workers.films', 'admin.workers.filmWhenBusy', 'admin.workers.smallerFilms',
+  'admin.workers.films4k', 'admin.workers.network', 'admin.workers.lostOften', 'admin.workers.fullScreen',
   ...Object.keys(en).filter((k) => k.startsWith('player.reason.')),
 ];
 test('texts that must be in every catalogue', () => {

@@ -35,6 +35,11 @@ for (const dest of ['web/src/admin/settingsPatch.ts', 'apps/mobile/src/admin/set
   copyFileSync('shared/src/settingsPatch.ts', dest);
   console.log(`Synced shared/src/settingsPatch.ts -> ${dest}`);
 }
+// What Admin says of another computer that helps convert films, web and phone.
+for (const dest of ['web/src/admin/computerLines.ts', 'apps/mobile/src/admin/computerLines.ts']) {
+  copyFileSync('shared/src/computerLines.ts', dest);
+  console.log(`Synced shared/src/computerLines.ts -> ${dest}`);
+}
 // A paused Chromecast and a skip that needs a new stream.
 for (const dest of ['web/src/player/castPause.ts', 'apps/mobile/src/cast/pause.ts']) {
   copyFileSync('shared/src/castPause.ts', dest);

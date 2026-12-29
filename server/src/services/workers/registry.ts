@@ -26,7 +26,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { HwAccel, HwDetectReport, HwMethodResult, HwSpeed, SpeedFigure, TranscodeWorkerInfo } from '@mediamax/shared';
 import { cardTester, forgetCards, reportArrived, startedOn, type CardRecord, type CardTest } from '../cardsAside.js';
 import { forgetFigures } from '../deviceSpeed.js';
-import { methodDeviceKey, untilTested } from '../gpuSelect.js';
+import { filmsAt, methodDeviceKey, untilTested } from '../gpuSelect.js';
 import { speedMemory } from '../keepUp.js';
 import { getKv, setKv } from '../settings.js';
 import { HttpError } from '../../util/errors.js';
@@ -90,17 +90,33 @@ const records = (): WorkerRecord[] => getKv<WorkerRecord[]>(KV, []);
 const save = (list: WorkerRecord[]) => setKv(KV, list);
 const update = (id: string, patch: Partial<WorkerRecord>) => save(records().map((r) => (r.id === id ? { ...r, ...patch } : r)));
 
+/** What a computer is doing, as Admin says it: the first that holds. `films`: how many are there. */
+function stateOf({ id, lastSeenAt, gone, report }: WorkerRecord, films: number): Pick<TranscodeWorkerInfo, 'state' | 'since'> {
+  if (!workerOnline(id)) {
+    if (!lastSeenAt) return { state: 'new' };
+    // (`lastSeenAt` is no answer: after a sudden end of this server it is when the worker came, not when it went.)
+    return { state: gone?.why === 'sleep' ? 'asleep' : 'away', ...(gone ? { since: gone.at } : {}) };
+  }
+  const guest = workerGuest(id);
+  if (guest?.paused) return { state: 'paused' };
+  if (guest?.battery) return { state: 'battery' };
+  if (guest?.inUse && guest.onlyWhenUnused) return { state: 'inUse' };
+  if (!report) return { state: 'testing' };
+  return { state: films ? 'converting' : 'ready' };
+}
+
 function info(r: WorkerRecord): TranscodeWorkerInfo {
   const c = connections.get(r.id);
   const h = c?.hello ?? r.hello;
   const { use, onlyWhenBusy } = helperNow(r.id);
+  const films = filmsAt(r.id);
   return {
     id: r.id, name: r.name, online: workerOnline(r.id), createdAt: r.createdAt, lastSeenAt: c ? new Date().toISOString() : r.lastSeenAt,
     host: h?.host || null, platform: h?.platform || null, arch: h?.arch || null, version: h?.version || null, ffmpegVersion: h?.ffmpegVersion ?? null,
     serverUrl: h?.serverUrl ?? null, report: r.report, detecting: !!c?.detecting,
     activeJobs: [...remoteJobs.values()].filter((j) => j.workerId === r.id && !j.exited).length,
     ...(h?.guest ? { paused: h.guest.paused } : {}), ...(r.gone ? { gone: r.gone } : {}),
-    use, last: onlyWhenBusy === 'chosen' ? null : onlyWhenBusy, networkMbps: lineMbps(r.line),
+    use, last: onlyWhenBusy === 'chosen' ? null : onlyWhenBusy, networkMbps: lineMbps(r.line), ...stateOf(r, films), films,
   };
 }
 

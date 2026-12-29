@@ -7,11 +7,12 @@ import { requireAdmin, requireAdminDevice } from '../http.js';
 import { HttpError, badRequest, notFound, unauthorized } from '../util/errors.js';
 import { sendFileRange } from './playback.js';
 import { logActivity } from '../services/activity.js';
-import { cardsAsideInfo } from '../services/cardsAside.js';
-import { methodFor } from '../services/gpuSelect.js';
+import { cardsAsideInfo, cardsOf, deviceAside } from '../services/cardsAside.js';
+import { knownSpeed } from '../services/deviceSpeed.js';
+import { devicesOf, methodDeviceKey, methodFor, resolveTarget, untested, type ResolvedTarget } from '../services/gpuSelect.js';
 import { mayHelp } from '../services/placing.js';
 import { getSettings } from '../services/settings.js';
-import { anotherCardFor, workerEncoderWorks } from '../services/transcoder.js';
+import { anotherCardFor, filmWork, workerEncoderWorks } from '../services/transcoder.js';
 import { isUse, setUse } from '../services/workers/helpers.js';
 import { arrives, filmGoesOut, lineTiming, pieceComesIn, serveTest, testBytes } from '../services/workers/line.js';
 import {
@@ -262,15 +263,52 @@ export default async function workerRoutes(app: FastifyInstance) {
 
   /* ---------------------------- admin side ---------------------------- */
 
+  /** A device's name as people know it, without marks and a processor's clock. */
+  const plainName = (name: string) => name.replace(/\((?:R|TM)\)/gi, '').replace(/(?:\bCPU\s*)?@.*$/, '').replace(/\s+/g, ' ').trim();
+
+  /** The films by which the pages say how fast a device is. Nothing else is known of them, and their picture keeps its size. */
+  const FULL_HD = { sourceWidth: 1920, sourceHeight: 1080, hdr: false };
+  const FOUR_K_HDR = { sourceWidth: 3840, sourceHeight: 2160, hdr: true };
+
   /**
-   * A worker's cards that are set aside go with it. Whether its processor can go on in their place is asked as for a film: the worker
-   * has to be online and to be one that helps, and the processor to make H.264 there.
+   * What a computer converts with, by its hardware report: its processor, then its cards, each once however many methods it has, and first those that work.
+   * The figures are those by which films are given to it (placing.ts), so that the pages say what will happen.
+   */
+  const convertsWith = (workerId: string, report: HwDetectReport | null): Pick<TranscodeWorkerInfo, 'processor' | 'cards'> => {
+    if (!report) return {};
+    const { transcoding } = getSettings();
+    const devices = devicesOf(report, workerId).map((x) => resolveTarget(x, report, transcoding, report.platform));
+    const speed = (e: Omit<ResolvedTarget, 'codec'>, film: typeof FULL_HD) => knownSpeed(e, filmWork(film, { ...e, codec: 'h264' }), report);
+    const cards = devices.filter((e) => e.hw !== 'none').map((e) => {
+      const works = !deviceAside(e);
+      return { name: plainName(e.label), works, fullHd: works ? speed(e, FULL_HD) : null, fourKHdr: works ? speed(e, FOUR_K_HDR) : null };
+    });
+    /** By key: the names of the others that have been tried. (A method for which there is no card has no name.) */
+    const failed = new Map<string, string>();
+    for (const m of report.methods) {
+      const key = cardsOf(workerId) + methodDeviceKey(m, report.platform);
+      if (m.deviceName && !untested(m) && !devices.some((e) => e.physicalKey === key)) failed.set(key, plainName(m.deviceName));
+    }
+    const its = report.methods.find((m) => m.hwAccel === 'none');
+    const processor = devices.find((e) => e.hw === 'none');
+    return {
+      // (hwdetect.ts processorName puts its threads into its name.)
+      ...(its && processor ? { processor: {
+        name: plainName((its.deviceName ?? its.label).replace(/^CPU \((.*), \d+ threads\)$/, '$1')), cores: its.cores ?? null, fullHd: its.works ? speed(processor, FULL_HD) : null,
+      } } : {}),
+      cards: [...cards, ...[...failed.values()].map((name) => ({ name, works: false, fullHd: null, fourKHdr: null }))],
+    };
+  };
+
+  /**
+   * What a worker converts with goes with it, and its cards that are set aside. Whether its processor can go on in their place is asked
+   * as for a film: the worker has to be online and to be one that helps, and the processor to make H.264 there.
    */
   const withCards = (w: TranscodeWorkerInfo): TranscodeWorkerInfo => {
     const report = workerReport(w.id);
     const { transcoding } = getSettings();
     const canConvert = w.online && mayHelp(transcoding, w.id) && workerEncoderWorks('none', 'h264', methodFor({ hwAccel: 'none' }, report, transcoding), report);
-    return { ...w, cardsAside: cardsAsideInfo(w.id, report, canConvert, anotherCardFor) };
+    return { ...w, ...convertsWith(w.id, report), cardsAside: cardsAsideInfo(w.id, report, canConvert, anotherCardFor) };
   };
 
   app.get('/admin/workers', async (req): Promise<TranscodeWorkerInfo[]> => {
