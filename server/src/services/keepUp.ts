@@ -161,7 +161,7 @@ export interface KeepUpView {
   /** Of the picture now, and how often it was made smaller. */
   height: number;
   stepsDown: number;
-  /** What this film has already passed on to the next one. */
+  /** What this film has already passed on to the next ones on the device that converts it now. */
   learned: { faster: boolean; height: number | null };
 }
 

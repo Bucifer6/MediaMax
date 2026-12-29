@@ -1268,8 +1268,8 @@ interface FilmState {
   elsewhere: { readonly is: boolean; readonly askedAt: number } | null;
   /** Whether the film's file can be read fast enough (testReading): since when that is known, and what ends the test. */
   reading: { readonly is: KeepUpView['reading']; readonly at: number; readonly stop: AbortController | null };
-  /** What the next film should begin with, as far as this one has found out. */
-  readonly learned: { faster: boolean; height: number | null };
+  /** What the next films should begin with, as far as this one has found out, by device (TranscodeJob.device): learnedHere. */
+  readonly learned: Map<string, KeepUpView['learned']>;
   /** A step has ended the run (keepUp). Why the next one begins; and the converter before it, for as long as that has to be waited for. */
   nextWhy: 'faster' | 'smaller' | 'move' | null;
   leaving: ProcLike | null;
@@ -1446,7 +1446,7 @@ export class TranscodeJob {
       rule: new RetryRule(), failedRun: 0, short: new Map(), whole: new Set(), device: '', shown: -1, nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(), movedFrom: null,
       speed: new DelayMeter(seconds), all: new DelayMeter(seconds), way: '', untimed: false, untimedAll: false, comingIn: null, faster: !!opts.faster, tooSlowAt: opts.tooSlowAt, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
       spare: new DelayMeter(seconds), among: '', lent: true, gaveBack: false,
-      room: null, elsewhere: null, reading: { is: 'untested', at: 0, stop: null }, learned: { faster: false, height: null }, nextWhy: null, leaving: null,
+      room: null, elsewhere: null, reading: { is: 'untested', at: 0, stop: null }, learned: new Map(), nextWhy: null, leaving: null,
       gone: null, trying: null, lastWords: '', startAgain: false,
     } : null;
     if (opts.faster) this.film?.notes.set('speed', filmNotes.faster(opts.tooSlowAt));
@@ -3581,11 +3581,11 @@ export class TranscodeJob {
     switch (step.do) {
       case 'test-reading': return this.testReading(f);
       case 'faster-next-film':
-        f.learned.faster = true;
+        this.learnsHere(f, { faster: true });
         say('faster setting from the next film on', ': this one can\'t change its stream header');
         return this.remember(who, { faster: true });
       case 'smaller-next-film':
-        f.learned.height = step.height;
+        this.learnsHere(f, { height: step.height });
         say(`smaller picture (${step.height}p) from the next film on`, this.opts.adaptive ? ': this player chooses the size itself' : ': not in the middle of this one');
         return this.remember(who, this.smallerNext(f));
       case 'reading-is-slow':
@@ -3651,12 +3651,19 @@ export class TranscodeJob {
   }
 
   /**
-   * Whether anybody asks if a film that is too slow could go on elsewhere: only where films go by what everybody has to spare, or while its list has an
-   * entry on another computer. So without *Automatic* a server alone does what it always did, also with two cards; with it a film can go from one card to the
-   * other. And not with one header for all parts, for then the player would have to start again.
+   * The film goes by what everybody has to spare, or its list has an entry on another computer. So without *Automatic* a server alone does what it always
+   * did, also with two cards; with it a film can go from one card to the other.
+   */
+  private get sharesWork(): boolean {
+    return this.byRule || this.chain.some(({ workerId }) => workerId);
+  }
+
+  /**
+   * Whether anybody asks if a film that is too slow could go on elsewhere. Not with one header for all parts, for then the player would have to start
+   * again.
    */
   private get asksElsewhere(): boolean {
-    return !this.oneHeader && (this.byRule || this.chain.some(({ workerId }) => workerId));
+    return !this.oneHeader && this.sharesWork;
   }
 
   /** Whether somebody would take the film now, as of some seconds ago at most (fasterMachine). */
@@ -3752,12 +3759,12 @@ export class TranscodeJob {
     const { film, speed } = f.speed.measured;
     const say = (what: string) => log.debug(`Conversion ${this.id}: its player left this size while the converter was slower than the film (${speed.toFixed(2)}x over ${Math.round(film)} s): ${what}`);
     if (step.do === 'faster-next-film') {
-      f.learned.faster = true;
+      this.learnsHere(f, { faster: true });
       say('faster setting from the next film on');
       return this.remember(who, { faster: true });
     }
     const learn = () => {
-      f.learned.height = step.height;
+      this.learnsHere(f, { height: step.height });
       say(`smaller picture (${step.height}p) from the next film on`);
       this.remember(who, this.smallerNext(f));
     };
@@ -3768,6 +3775,19 @@ export class TranscodeJob {
     };
     if (view.reading === 'slow') return slow();
     void testFilmReading(input, startSec + (f.made + 1) * f.limits.seconds + READ_AHEAD_S, durationSec!).then((is) => (is === 'fine' ? learn() : slow()));
+  }
+
+  /**
+   * What the film has already passed on to the next ones on the device in use (remember). What another one has shown says nothing about this one, which
+   * may be too slow as well. (Only on a server alone it counts for all of its devices, as ever: sharesWork.)
+   */
+  private learnedHere(f: FilmState): KeepUpView['learned'] {
+    const lessons = [...f.learned].filter(([device]) => device === this.device || !this.sharesWork).map(([, learned]) => learned);
+    return { faster: lessons.some(({ faster }) => faster), height: lessons.find(({ height }) => height !== null)?.height ?? null };
+  }
+
+  private learnsHere(f: FilmState, what: Partial<KeepUpView['learned']>) {
+    f.learned.set(this.device, { faster: false, height: null, ...f.learned.get(this.device), ...what });
   }
 
   /**
@@ -3912,7 +3932,7 @@ export class TranscodeJob {
       seemsSlower: f.speed.seemsSlower, slower: f.speed.slower,
       helped: f.nextWhy === 'faster' || (f.faster && !this.opts.faster && f.speed.measured.film < SURE_FILM_S),
       ahead: this.lead(f) > 1, short: runningShort(waitedOn, who.hand.value(now)), asksWithoutReports: waitedOn && !who.hand.reports,
-      height: info?.height ?? 0, stepsDown: f.stepsDown, learned: f.learned, adaptive: !!adaptive,
+      height: info?.height ?? 0, stepsDown: f.stepsDown, learned: this.learnedHere(f), adaptive: !!adaptive,
       // (fMP4 has one stream header for the whole film, and the size is in that.)
       midFilm: who.midFilm && this.segmentType === 'mpegts',
       reading: is === 'slow' && now - at >= READ_AGAIN_MS ? 'untested' : is,

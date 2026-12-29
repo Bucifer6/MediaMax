@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { HwMethodResult } from '@mediamax/shared';
-import type { DelayMeter } from '../src/services/keepUp.ts';
+import type { DelayMeter, KeepUpView } from '../src/services/keepUp.ts';
 import { conversionTest } from '../src/services/pauseControl.ts';
 import { disk } from '../src/services/readTest.ts';
 import type { FilmFor } from '../src/services/room.ts';
@@ -181,7 +181,11 @@ export const midFilm = (hand: Hand, o: Partial<TranscodeOptions> = {}): Job => f
 /** With nothing faster left from the start. */
 export const QUICKEST = { preset: 'superfast' } as const;
 export const sizes = (runs: Converter[]) => runs.map((r) => [r.from, r.preset, r.height]);
-export const state = (job: Job) => (job as unknown as { film: { learned: { faster: boolean; height: number | null } } }).film;
+/** `learned`: what the film has passed on to the next ones on the device that has it now. */
+export const state = (job: Job) => {
+  const its = job as unknown as { film: object; learnedHere(film: object): KeepUpView['learned'] };
+  return { learned: its.learnedHere(its.film) };
+};
 /**
  * The latest run makes parts at this speed until another one begins, or `most` of them; answers the next part. The player
  * asks for each once it has loaded the one before, which takes `loadMs`.

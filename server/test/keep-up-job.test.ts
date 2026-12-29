@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { HwMethodResult, ServerSettings, TranscodeTarget } from '@mediamax/shared';
-import { smallerHeight, speedMemory } from '../src/services/keepUp.ts';
+import { smallerHeight, speedMemory, type WorkKind } from '../src/services/keepUp.ts';
 import type { FilmFor } from '../src/services/room.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 import type { Job } from './film-jobs.ts';
@@ -863,7 +863,7 @@ test('fMP4: from veryfast it goes on with the faster setting; from a slower one 
   const { job, runs } = await aboutToStep(false, fmp4('medium'));
   await plays(job, runs, 4, 9, 0.7);
   assert.deepEqual([from(runs), job.info!.notes], [[[0, 'medium']], undefined]);
-  assert.deepEqual((job as unknown as { film: { learned: unknown } }).film.learned, { faster: true, height: null });
+  assert.deepEqual(state(job).learned, { faster: true, height: null });
   const lines = said(job, /faster setting/);
   assert.equal(lines.length, 1);
   assert.match(lines[0], /: faster setting from the next film on \(0\.90x, 2\.4 s behind\): this one can't change/);
@@ -1924,6 +1924,92 @@ for (const [what, o, waitsFor, learned] of [
     assert.equal(await getsOn(job, runs, [pc], 0, 0.7, { most: 20, waitsFor }), 20);
     assert.deepEqual([where(job), pc.sizes(job).length, job.info!.notes], ['PC none', 1, undefined]);
     assert.deepEqual([files.asked, state(job).learned.height, speedMemory.level(job.entry.physicalKey, HD_FILMS, 1).height], [learned ? 1 : 0, learned, learned]);
+  });
+}
+
+/** 4K HDR in a Full HD picture. */
+const FROM_4K = { maxHeight: 1080, sourceHeight: 2160, sourceWidth: 3840, hdr: true, toneMap: true };
+for (const [from, to, what, o, kind] of [
+  ['PC', 'here', 'its player can\'t take another size now', {}, HD_FILMS],
+  ['PC', 'here', 'it is 4K HDR', FROM_4K, { ...HD_FILMS, above1080: true, hdr: true }],
+  ['here', 'PC', 'it is one of several qualities', { adaptive: true }, HD_FILMS],
+  ['PC', 'Other', 'its player can\'t take another size now', {}, HD_FILMS],
+] as [string, string, string, Partial<TranscodeOptions>, WorkKind][]) {
+  test(`a film is too slow at one machine (${from}), goes on at another one (${to}) and is too slow there as well, and ${what}: the next films begin smaller at both`, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    const pcs = [await helping('PC', [processor({ fullHd: 5 })]), await helping('Other', [processor({ fullHd: 5 })])];
+    house(t, 'Basic', [TOO_WEAK], []);
+    for (const pc of pcs) if (pc.name !== from) pc.leaves();
+    const job = film({ film: filmOf(short()), ...o });
+    job.start(0);
+    const known = () => [from, to].map((name) => speedMemory.level(name === 'here' ? 'local:cpu' : `worker:${pcs.find((pc) => pc.name === name)!.id}:cpu`, kind, 1).height);
+    assert.equal(await getsOn(job, runs, pcs, 0, 0.7, { most: 12 }), 12);
+    assert.deepEqual([where(job), known()], [`${from} none`, [720, null]]);
+    let n = 12;
+    if (to === 'here') {
+      pcs[0].goodbye();
+      asksFor(job, n);
+      pass(1000);
+    } else {
+      pcs.find((pc) => pc.name === to)!.returns([]);
+      n = await getsOn(job, runs, pcs, n, 0.7);
+    }
+    await settled(job);
+    assert.equal(where(job), `${to} none`);
+    assert.equal(await getsOn(job, runs, pcs, n, 0.7, { most: 15 }), n + 15);
+    assert.deepEqual([where(job), known()], [`${to} none`, [720, 720]]);
+    assert.equal(said(job, /smaller picture \(720p\) from the next film on/).length, 2, 'once at each');
+  });
+}
+
+test('fMP4 with a slower setting, too slow at another computer, which goes away, and then here: the next films begin with the faster setting at both', async (t) => {
+  const runs = standIns();
+  sharedDisk();
+  const pc = await helping('PC', [processor({ fullHd: 5 })]);
+  house(t, 'Basic', [TOO_WEAK], []);
+  const job = film({ ...FMP4, preset: 'medium' });
+  job.start(0);
+  await pc.put('init', 'header '.padEnd(200, '.'));
+  const known = () => [`worker:${pc.id}:cpu`, 'local:cpu'].map((device) => speedMemory.level(device, HD_FILMS, 1).faster);
+  assert.equal(await getsOn(job, runs, [pc], 0, 0.7, { most: 12 }), 12);
+  assert.deepEqual([where(job), known()], ['PC none', [true, false]]);
+  pc.goodbye();
+  asksFor(job, 12);
+  // (It is given 5 s to come back, for here the header could be another one.)
+  await until('this server', () => {
+    pass(500);
+    return !job.entry.workerId && !job.exited;
+  });
+  assert.equal(await getsOn(job, runs, [pc], 12, 0.7, { most: 8 }), 20);
+  assert.deepEqual([where(job), job.failed, known()], ['here none', null, [true, true]]);
+  assert.equal(said(job, /faster setting from the next film on/).length, 2, 'once at each');
+});
+
+for (const [what, way, more, processors] of [
+  ['this server is alone: that counts for its processor as well, as ever', 'Basic', {}, null],
+  ['with *Automatic*: the processor shows for itself what it needs', 'a list', { balancing: 'automatic' }, 720],
+] as [string, Way, Partial<Transcoding>, number | null][]) {
+  test(`a graphics card is too slow, so that the next films begin smaller, and then it fails; ${what}`, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    // (Its processor is too weak to take the film from the card, as long as that works.)
+    house(t, way, [TOO_WEAK], [], more);
+    const job = film({ film: filmOf(short()) });
+    onCard(job);
+    job.start(0);
+    const known = () => ['local:card', 'local:cpu'].map((device) => speedMemory.level(device, HD_FILMS, 1).height);
+    const n = await playsOn(job, runs, 0, 0.7, 12);
+    assert.deepEqual([where(job), runs.length, known()], ['here nvenc', 1, [720, null]]);
+    asksFor(job, n);
+    runs[0].stderr.emit('data', Buffer.from('No capable devices found\n'));
+    runs[0].end(1);
+    await until('the processor', () => {
+      pass(500);
+      return runs.length === 2;
+    });
+    await playsOn(job, runs, n, 0.7, 15);
+    assert.deepEqual([where(job), runs.length, known()], ['here none', 2, [720, processors]]);
   });
 }
 
