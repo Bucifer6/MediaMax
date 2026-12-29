@@ -89,7 +89,7 @@ export function adminApi(api: MediaMaxClient) {
     saveSettings: (patch: Partial<ServerSettings>) => api.put<ServerSettings>('/settings', patch),
     testWebhook: (url: string) => api.post<{ ok: boolean; status?: number | null; error?: string; message?: string }>('/settings/webhooks/test', { url }),
 
-    /* ----- Playback: transcoding hardware, remote workers, subtitles, AI, karaoke stems, play-to devices ----- */
+    /* ----- Playback: transcoding hardware, other computers, subtitles, AI, karaoke stems, play-to devices ----- */
     hwDetectReport: () => api.get<{ report: import('./types').HwDetectReport | null; cardsAside?: import('./types').CardAsideInfo[] }>('/admin/transcoding/detect'),
     runHwDetect: () => api.post<{ report: import('./types').HwDetectReport; cardsAside?: import('./types').CardAsideInfo[] }>('/admin/transcoding/detect', undefined, { timeoutMs: 180000 }),
     /** `balancings`: the ways of balancing that this server knows. Older servers don't say it. */
@@ -101,7 +101,7 @@ export function adminApi(api: MediaMaxClient) {
     damagedDelete: (itemIds: string[]) => api.post<import('./types').DamagedDeleteResult>('/damaged/delete', { itemIds }, { timeoutMs: 120000 }),
     workers: () => api.get<import('./types').TranscodeWorkerInfo[]>('/admin/workers'),
     pairWorker: (name: string) => api.post<import('./types').CreatedTranscodeWorker>('/admin/workers', { name }),
-    updateWorker: (id: string, body: { name?: string; paused?: boolean }) => api.patch<import('./types').TranscodeWorkerInfo>(`/admin/workers/${enc(id)}`, body),
+    updateWorker: (id: string, body: { name?: string; use?: import('./types').UseIt; paused?: boolean }) => api.patch<import('./types').TranscodeWorkerInfo>(`/admin/workers/${enc(id)}`, body),
     detectWorker: (id: string) => api.post<Ok>(`/admin/workers/${enc(id)}/detect`),
     removeWorker: (id: string) => api.del<Ok>(`/admin/workers/${enc(id)}`),
     subtitleProviders: () => api.get<import('./types').SubtitleProviderInfo[]>('/admin/subtitles/providers'),
