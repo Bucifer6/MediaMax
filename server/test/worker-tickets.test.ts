@@ -269,17 +269,25 @@ test('for some seconds the relay can\'t use the address of its line: the film an
   Object.assign(relayTiming, { againMs: 20, withoutMs: 500 });
   // What stands for the network at home: 127.0.0.2 is where the line comes from, and 127.0.0.1 what the system chooses without that.
   const ADDRESSES: Record<string, string> = { '127.0.0.2': HOME, '127.0.0.1': OTHER };
-  /** What the server has said to each request, by the address that it came from. */
+  /**
+   * What the server has said to each request, by the address that it came from. It refuses an upload before it has read it, and ends the
+   * line with that: whoever still sends it then often hears nothing of the answer.
+   */
   const said: Record<string, string[]> = { [HOME]: [], [OTHER]: [] };
   const network = http.createServer((req, res) => {
     const address = ADDRESSES[req.socket.remoteAddress!];
     const chunks: Buffer[] = [];
     req.on('data', (d: Buffer) => void chunks.push(d)).on('end', () => {
+      let heard = false;
       http.request(`${server}${req.url}`, { method: req.method, headers: { ...req.headers, 'x-forwarded-for': address } }, (answer) => {
+        heard = true;
         said[address].push(`${req.method} ${answer.statusCode}`);
         res.writeHead(answer.statusCode!, answer.headers);
         answer.pipe(res);
-      }).on('error', () => res.destroy()).end(Buffer.concat(chunks));
+      }).on('error', () => {
+        if (!heard) said[address].push(`${req.method} nothing`);
+        res.destroy();
+      }).end(Buffer.concat(chunks));
     });
   });
   await new Promise<void>((resolve) => network.listen(0, '127.0.0.1', resolve));
@@ -308,9 +316,9 @@ test('for some seconds the relay can\'t use the address of its line: the film an
   const part = command.args[command.args.indexOf('-hls_segment_filename') + 1].replace('%d', '0');
   assert.equal((await fetch(part, { method: 'PUT', body: FILM, headers: { 'content-type': 'application/octet-stream' } })).status, 200);
   // More often than the relay takes a real refusal.
-  const refused = (what: string) => said[OTHER].filter((s) => s === what).length > 2 * relayTiming.refusals;
-  await until('both to be refused again and again', () => refused('GET 503') && refused('PUT 503'));
-  assert.deepEqual([[...new Set(said[OTHER])].sort(), said[HOME], made()], [['GET 503', 'PUT 503'], [], []]);
+  const refused = (method: string) => said[OTHER].filter((s) => s.startsWith(method)).length > 2 * relayTiming.refusals;
+  await until('both to be refused again and again', () => refused('GET') && refused('PUT')).catch((e: Error) => assert.fail(`${e.message}, but heard: ${said[OTHER].join(', ')}`));
+  assert.deepEqual([said[OTHER].filter((s) => !['GET 503', 'PUT 503', 'PUT nothing'].includes(s)), said[HOME], made()], [[], [], []]);
   away = false;
   assert.ok((await film).equals(FILM));
   await there.sent();
