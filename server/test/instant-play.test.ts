@@ -105,6 +105,7 @@ test('reclaim frees transcoder capacity from other devices, oldest first', () =>
   const b = h.put('dev2', 'k2', 'transcode');
   h.advance(10);
   const r = h.put('dev3', 'k3', 'remux');
+  assert.equal(h.slots.reclaim(1, 4), 0, 'there is room for all');
   // 2 real transcodes after the new start, max 3: one warm transcode must go (the oldest, dev1).
   assert.equal(h.slots.reclaim(2, 3), 1);
   assert.equal(a.job.stopped, 1);
@@ -167,8 +168,8 @@ const { jobLoad, softwareTarget, worksOn } = await import('../src/services/gpuSe
 const { lastChoices } = await import('../src/services/placing.ts');
 const { setUse } = await import('../src/services/workers/helpers.ts');
 const { workerName } = await import('../src/services/workers/registry.ts');
-const { card, helper, processor, takesPlace, thisServer } = await import('./computers.ts');
-const { fakeConverter, listenedTo, until } = await import('./film-fake.ts');
+const { card, entriesOf, helper, processor, report, takesPlace, thisServer } = await import('./computers.ts');
+const { fakeConverter, lacking, listenedTo, until } = await import('./film-fake.ts');
 const { pass } = await import('./film-jobs.ts');
 
 const user = await createUser({ username: 'warmuser', password: 'pw-123456' });
@@ -684,10 +685,12 @@ test('a song that is converted takes the last place on this server from a prepar
   assert.equal(prepared.job!.killed, true);
 });
 
-/** This server alone, with a list: its processor takes one film there, and behind that it stands once more, as the last resort. */
-const alone = (t: TestContext) => thisServer(t, [processor()], {
-  maxConcurrent: 10, segmentSeconds: 4, mode: 'advanced', balancing: 'priority', softwareFallback: true, targets: [{ id: 'one-film', enabled: true, hwAccel: 'none', deviceKey: 'cpu', maxJobs: 1 }],
+/** This server alone, with a list: its processor takes so many films there, and behind that it stands once more, as the last resort. */
+const alone = (t: TestContext, { maxConcurrent = 10, maxJobs = 1 } = {}) => thisServer(t, [processor()], {
+  maxConcurrent, segmentSeconds: 4, mode: 'advanced', balancing: 'priority', softwareFallback: true, targets: [{ id: 'one-film', enabled: true, hwAccel: 'none', deviceKey: 'cpu', maxJobs }],
 });
+/** Its entry, and whether it has ended. */
+const ofList = ({ job }: { job: TranscodeJob | null }) => [job!.entry.entryId, job!.killed];
 
 test('a list without other computers: a prepared film keeps the place at its entry, as ever, and the real start goes to the next one', async (t) => {
   fakeConverter();
@@ -695,6 +698,80 @@ test('a list without other computers: a prepared film keeps the place at its ent
   const { job } = await player().prepares(film());
   const session = (await player().plays(film()))!;
   assert.deepEqual([job!.entry.entryId, session.job!.entry.entryId, job!.killed], ['one-film', 'software', false]);
+});
+
+for (const [what, limit, asked, media] of [['one film', 1, {}, {}], ['two films, in Auto', 2, { adaptive: true }, {}], ['one film, of unknown length', 1, {}, { duration_ms: 0 }]] as const) {
+  test(`a list without other computers: its entry takes as many as this server (${what}), and a prepared film holds the last place: that ends for the real start, which gets the place, as ever`, async (t) => {
+    fakeConverter();
+    alone(t, { maxConcurrent: limit, maxJobs: limit });
+    othersAt(t, { ...softwareTarget(), entryId: 'one-film' }, limit - 1);
+    const prepared = await player().prepares(film('movie', media), asked);
+    assert.deepEqual(ofList(prepared), ['one-film', false]);
+    const session = (await player().plays(film(), asked))!;
+    assert.deepEqual([ofList(session), ofList(prepared)], [['one-film', false], ['one-film', true]]);
+    assert.equal(await player().plays(film()), null, 'a film that plays keeps its place');
+  });
+}
+
+test('Basic mode without other computers: this server takes as many as NVIDIA\'s limit, and a prepared film holds the last place at the card: the real start gets it, as ever', { skip: lacking('h264_nvenc') }, async (t) => {
+  fakeConverter();
+  const gpu = card();
+  thisServer(t, [gpu, processor()], { hwAccel: 'nvenc', maxConcurrent: 12, segmentSeconds: 4 });
+  othersAt(t, entriesOf(report([gpu]))[0], 11);
+  const prepared = await player().prepares(film());
+  assert.equal(where(prepared), 'here nvenc');
+  assert.deepEqual([where(await player().plays(film())), prepared.job!.killed], ['here nvenc', true]);
+});
+
+test('a list without other computers: at this server\'s limit only the oldest prepared film ends, so the entry that a younger one holds stays full, as ever', async (t) => {
+  fakeConverter();
+  alone(t, { maxConcurrent: 2 });
+  const end = othersAt(t, { ...softwareTarget(), entryId: 'one-film' }, 1);
+  const oldest = await player().prepares(film());
+  end();
+  const younger = await player().prepares(film());
+  assert.deepEqual([oldest, younger].map(ofList), [['software', false], ['one-film', false]]);
+  const starts = async () => ofList((await player().plays(film()))!);
+  assert.deepEqual([await starts(), ...[oldest, younger].map(ofList)], [['software', false], ['software', true], ['one-film', false]]);
+  assert.deepEqual([await starts(), ofList(younger)], [['one-film', false], ['one-film', true]]);
+});
+
+test('a list with another computer behind this server: the only place here is held by a prepared film: the real start gets it, as ever, and the next one goes to that computer', async (t) => {
+  fakeConverter();
+  house(t, 'a list', 2.5, processor({ fullHd: 5 }), { maxConcurrent: 1 });
+  const { transcoding } = getSettings();
+  const [pc, here] = transcoding.targets!;
+  updateSettings({ transcoding: { ...transcoding, targets: [{ ...here, maxJobs: 1 }, pc] } });
+  const prepared = await player().prepares(film());
+  assert.equal(where(prepared), 'here none');
+  assert.deepEqual([where(await player().plays(film())), prepared.job!.killed], ['here none', true]);
+  assert.equal(where(await player().plays(film())), 'PC none');
+});
+
+test('a list: a film goes to the other computer, which comes first: what is prepared here goes on, though this server is full with it', async (t) => {
+  fakeConverter();
+  const pc = house(t, 'a list', 2.5, processor({ fullHd: 5 }), { maxConcurrent: 1 });
+  pc.is({ paused: true });
+  const prepared = await player().prepares(film());
+  assert.equal(where(prepared), 'here none');
+  pc.is({});
+  assert.deepEqual([where(await player().plays(film())), prepared.job!.killed], ['PC none', false]);
+});
+
+test('a list without other computers, at this server\'s limit: a muted trailer preview leaves the place to the film that its own device has prepared, and takes it from another one\'s, as ever', async (t) => {
+  fakeConverter();
+  const trailer = film();
+  db.run("UPDATE items SET type = 'video', parent_id = ?, extra = '{\"extraType\":\"trailer\"}' WHERE id = ?", film(), trailer);
+  alone(t, { maxConcurrent: 1 });
+  const d = player();
+  const prepared = await d.prepares(film());
+  const first = (await d.plays(trailer, { preview: true }))!;
+  assert.deepEqual([first, prepared].map(ofList), [['software', false], ['one-film', false]]);
+  stopSession(first.id);
+  alone(t, { maxConcurrent: 2, maxJobs: 2 });
+  const younger = await player().prepares(film());
+  const second = (await d.plays(trailer, { preview: true }))!;
+  assert.deepEqual([second, prepared, younger].map(ofList), [['one-film', false], ['one-film', false], ['one-film', true]]);
 });
 
 test('a viewer looks at one title after the other: what was prepared for the last one isn\'t in the way of the next', async (t) => {

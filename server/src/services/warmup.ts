@@ -57,6 +57,8 @@ const defaultSchedule = (fn: () => void, ms: number) => {
   return { cancel: () => clearTimeout(t) };
 };
 
+const oldestFirst = <E extends { createdAt: number }>(entries: E[]): E[] => [...entries].sort((a, b) => a.createdAt - b.createdAt);
+
 export class WarmSlots<J extends WarmJobHandle = WarmJobHandle> {
   private readonly byDevice = new Map<string, { entry: WarmEntry<J>; timer: { cancel(): void } }>();
 
@@ -157,23 +159,26 @@ export class WarmSlots<J extends WarmJobHandle = WarmJobHandle> {
   }
 
   /**
-   * Free transcoder capacity for real playback: stop warm transcodes (oldest first, never `exceptDevice`'s) until
-   * `busy` (encoders running on this server once the new one has started) + the warm transcodes that it makes is at most `max`. Returns how
-   * many were stopped.
+   * The warm transcodes that are in the way of real playback: the oldest ones (never `exceptDevice`'s), as many as it takes until
+   * `busy` (encoders running on this server once the new one has started) + the warm transcodes that it makes is at most `max`.
    */
-  reclaim(busy: number, max: number, exceptDevice?: string): number {
-    return this.giveUp(this.madeHere(exceptDevice), () => busy + this.transcodeCount() > max);
+  overLimit(busy: number, max: number, exceptDevice?: string): WarmEntry<J>[] {
+    return oldestFirst(this.madeHere(exceptDevice)).slice(0, Math.max(0, busy + this.transcodeCount() - max));
   }
 
-  /** Stop these warm jobs, oldest first, as long as something that really starts `needs` what they have. Returns how many were stopped. */
-  giveUp(among: WarmEntry<J>[], needs: () => boolean): number {
-    let n = 0;
-    for (const e of [...among].sort((a, b) => a.createdAt - b.createdAt)) {
+  /** Free transcoder capacity for real playback: stop those (overLimit). Returns how many were stopped. */
+  reclaim(busy: number, max: number, exceptDevice?: string): number {
+    const over = this.overLimit(busy, max, exceptDevice);
+    for (const e of over) this.drop(e.device, 'reclaimed');
+    return over.length;
+  }
+
+  /** Stop these warm jobs, oldest first, as long as something that really starts `needs` what they have. */
+  giveUp(among: WarmEntry<J>[], needs: () => boolean) {
+    for (const e of oldestFirst(among)) {
       if (!needs()) break;
       this.drop(e.device, 'reclaimed');
-      n++;
     }
-    return n;
   }
 
   /** Stop warm jobs of a user (account deleted / signed out everywhere), or all of them (shutdown). */

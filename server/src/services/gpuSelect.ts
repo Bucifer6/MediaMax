@@ -375,6 +375,8 @@ interface RunningJob {
   live?: boolean;
 }
 const running = new Map<string, RunningJob>();
+/** Whether a conversion (by job id) that is only prepared holds its place at its entry. */
+type WithPrepared = (jobId: string) => boolean;
 
 /**
  * Running transcodes by job id (TranscodeJob registers while its ffmpeg runs, a film also between two runs: TranscodeJob.busy). A film that
@@ -386,9 +388,9 @@ export const jobLoad = {
     running.set(jobId, { ...v, since: before?.physicalKey === v.physicalKey ? before.since : performance.now() });
   },
   delete: (jobId: string) => void running.delete(jobId),
-  /** `leaving`: whose places count as free. So do those of what is only prepared, unless `withPrepared`. */
-  view: (leaving: Leaving = {}, withPrepared = true): LoadView => {
-    const held = () => staying(leaving).filter((v) => withPrepared || !v.prepared?.());
+  /** `leaving`: whose places count as free. So do those of what is only prepared, but for those that `withPrepared` is for (by job id). */
+  view: (leaving: Leaving = {}, withPrepared: WithPrepared = () => true): LoadView => {
+    const held = () => staying(leaving, (id, v) => !v.prepared?.() || withPrepared(id));
     return {
       entry: (id) => held().filter((v) => v.entryId === id).length,
       physical: (k) => held().filter((v) => v.physicalKey === k || v.limitKey === k).length,
@@ -403,7 +405,7 @@ export const jobLoad = {
 };
 
 /** The places at the entries for a start that replaces what is `leaving` (LoadView.goingOn). `withPrepared`: as for jobLoad.view. */
-export const placesAtStart = (leaving?: Leaving, withPrepared = true): LoadView =>
+export const placesAtStart = (leaving?: Leaving, withPrepared?: WithPrepared): LoadView =>
   ({ ...jobLoad.view({}, withPrepared), goingOn: jobLoad.view(leaving, withPrepared).entry });
 
 /** Conversions of a picture that no TranscodeJob makes: they hold no place on an entry, but the device has them to do. */
@@ -454,7 +456,8 @@ export function conversionsOn(physicalKey: string, film: object, ending: (jobId:
  */
 export interface Leaving { film?: object; ending?: (jobId: string) => boolean; sessions?: Set<string>; kept?: boolean }
 
-const staying = ({ film, ending }: Leaving): RunningJob[] => [...running].filter(([id, job]) => !(film && job.film === film) && !ending?.(id)).map(([, job]) => job);
+const staying = ({ film, ending }: Leaving, counts: (jobId: string, job: RunningJob) => boolean = () => true): RunningJob[] =>
+  [...running].filter(([id, job]) => !(film && job.film === film) && !ending?.(id) && counts(id, job)).map(([, job]) => job);
 
 /**
  * The conversions that count when films are shared out. Each quality of a film is one, from the moment its machine is chosen until all of

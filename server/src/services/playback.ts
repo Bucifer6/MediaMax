@@ -154,11 +154,14 @@ export function deviceSession(deviceRowId: string, itemId?: string): string | un
 export const replacedSessionIds = (deviceRowId: string, opts: { multiview?: boolean; preview?: boolean } = {}): Set<string> =>
   new Set([...sessions.values()].filter((o) => o.ctx.deviceRowId === deviceRowId && (opts.preview ? !!o.preview : !o.preview && !(opts.multiview && o.multiview))).map((o) => o.id));
 
+/** Whether a conversion (by job id) is that of this session or prepared start. In Auto each of its qualities is one. */
+const isOf = ({ job, abr }: Pick<PlaySession, 'job' | 'abr'>, jobId: string) => job?.id === jobId || (!!abr && jobId.startsWith(`${abr.o.sessionId}-r`));
+
 /** Whether a conversion (by job id) ends when these sessions do. */
 function endingWith(ids: Set<string>): (jobId: string) => boolean {
   const leaving = [...ids].flatMap((id) => sessions.get(id) ?? []);
   return (jobId) => {
-    if (leaving.some((s) => s.job?.id === jobId || (s.abr && jobId.startsWith(`${s.abr.o.sessionId}-r`)))) return true;
+    if (leaving.some((s) => isOf(s, jobId))) return true;
     const watching = leaving.flatMap((s) => (s.shared?.jobId === jobId ? s.shared : []));
     return watching.length > 0 && watching[0].viewers() <= watching.length;
   };
@@ -1419,10 +1422,19 @@ export function reclaimWarmTranscodes(busyAfterStart: number, exceptDevice?: str
   return warmSlots.reclaim(busyAfterStart, getSettings().transcoding.maxConcurrent, exceptDevice);
 }
 
-/** A film really starts at this entry. Where that, or its card, is full only with prepared ones, as many of them end as it takes. */
-function makeRoomAt(first: ResolvedTarget, leaving: Leaving) {
-  const isFull = (withPrepared = true) => !hasRoom(first, placesAtStart(leaving, withPrepared));
-  if (isFull(false)) return;
+/** Which conversions (by job id) that would end. */
+function reclaimable(busyAfterStart: number, exceptDevice: string): (jobId: string) => boolean {
+  const ends = warmSlots.overLimit(busyAfterStart, getSettings().transcoding.maxConcurrent, exceptDevice);
+  return (jobId) => ends.some((e) => isOf(e.job.spawned, jobId));
+}
+
+/**
+ * A film really starts at this entry. Where that, or its card, is full only with prepared ones, as many of them end as it takes. (Without those that end
+ * for this server's limit in any case, `endsHere`: each of them is here, so it holds no place at another computer.)
+ */
+function makeRoomAt(first: ResolvedTarget, leaving: Leaving, endsHere: (jobId: string) => boolean) {
+  const isFull = () => !hasRoom(first, placesAtStart(leaving, (jobId) => !endsHere(jobId)));
+  if (!hasRoom(first, placesAtStart(leaving, () => false))) return;
   /** What its card's limit is counted over. */
   const cards = ({ limitKey, physicalKey }: ResolvedTarget) => limitKey ?? physicalKey;
   const holdPlaces = warmSlots.entries().filter(({ job }) => {
@@ -1642,12 +1654,16 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
       // Sound and a muted preview count here wherever they are made.
       const countsHere = isAudioOnly || preview;
       if (countsHere && !roomForIt) throw busy();
+      // What others have prepared ends after the choice, and for this server's limit only when the film is converted here. A list is asked as if those
+      // had ended already: their places are free then.
+      const busyAfterStart = encoderLoad(leaving.sessions) + 1;
       if (!isAudioOnly) {
-        if (!asked) chosen = chooseMachine(id, options, { leaving, playing });
+        const endsHere = reclaimable(busyAfterStart, ctx.deviceRowId);
+        if (!asked) chosen = chooseMachine(id, options, { leaving, playing, endsHere });
         if (!chosen) throw busy();
-        makeRoomAt(chosen.chain[0], leaving);
+        makeRoomAt(chosen.chain[0], leaving, endsHere);
       }
-      if (countsHere || !chosen?.chain[0].workerId) reclaimWarmTranscodes(encoderLoad(leaving.sessions) + 1, ctx.deviceRowId);
+      if (countsHere || !chosen?.chain[0].workerId) reclaimWarmTranscodes(busyAfterStart, ctx.deviceRowId);
     }
   }
   const next = item.type === 'episode' || item.type === 'track' ? nextItem(ctx.user, itemId) : null;
