@@ -318,16 +318,19 @@ function askDisk(film: Source, mbps: number): void {
 
 /** By worker id: the address of this server that its line has reached. */
 const reached = new Map<string, string>();
-/** By that address: what its network card has said last (null: nothing), and when it was asked. */
+/** By that address: the last speed that its network card has said (null: none yet), and when it was asked. */
 const cards = new Map<string, { mbps: number | null; at: number }>();
 
-/** The last answer. When there is none, or it is too old, the card is asked for the next one. */
+/**
+ * The last speed that it has said. When there is none, or it is too old, the card is asked for the next one. A question that fails, as on a busy computer,
+ * changes nothing. (A card that has been taken out has another address or none, so nobody asks about it.)
+ */
 function cardMbps(address: string): number | null {
   const card = cards.get(address);
   if (card && performance.now() - card.at < lineTiming.cardMs) return card.mbps;
   const next = { mbps: card?.mbps ?? null, at: performance.now() };
   cards.set(address, next);
-  void networkCards.speed(address).catch(() => null).then((mbps) => (next.mbps = mbps));
+  void networkCards.speed(address).catch(() => null).then((mbps) => (next.mbps = mbps ?? next.mbps));
   return next.mbps;
 }
 

@@ -206,6 +206,35 @@ test('this server\'s own line: the card that the helper has reached is asked onc
   assert.deepEqual(asked.filter((address) => address === '10.0.0.2').length, 2);
 });
 
+test('a later question about the card fails, or says nothing: the figure that is known goes on counting, until there is another', async () => {
+  times({ cardMs: 100 });
+  const { speed } = networkCards;
+  cleanup.push(() => void (networkCards.speed = speed));
+  let [answer, asked]: [() => Promise<number | null>, number] = [async () => null, 0];
+  networkCards.speed = () => {
+    asked++;
+    return answer();
+  };
+  const { id } = computer({ here: '192.168.7.2' });
+  /** What counts once the card has been asked again, with this answer. */
+  const after = async (next: typeof answer) => {
+    answer = next;
+    await sleep(150);
+    const before = asked;
+    serverLineMbps(id);
+    await sleep(20);
+    assert.equal(asked, before + 1);
+    return serverLineMbps(id);
+  };
+  const fails = async () => {
+    throw new Error('no answer in time');
+  };
+  assert.equal(serverLineMbps(id), null, 'nothing is known yet');
+  const figures: (number | null)[] = [];
+  for (const next of [fails, async () => 1000, async () => null, fails, async () => null, async () => 100]) figures.push(await after(next));
+  assert.deepEqual(figures, [null, 1000, 1000, 1000, 1000, 100]);
+});
+
 /** Network cards by name: their address here. */
 const cardsWith = (addresses: Record<string, string>) => () => Object.fromEntries(Object.entries(addresses).map(([name, address]) => [name, [{ address }]])) as unknown as ReturnType<typeof os.networkInterfaces>;
 
