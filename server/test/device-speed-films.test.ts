@@ -15,7 +15,7 @@ const { figureLimits, filmShows, filmSpeed, forgetFigures, shownByFilms } = awai
 const { atWorkOn, jobLoad, otherConversion, softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { disk } = await import('../src/services/readTest.ts');
-const { filmWork } = await import('../src/services/transcoder.ts');
+const { chooseMachine, filmWork } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { card, processor, takesPlace, thisServer } = await import('./computers.ts');
 const { sleep, until } = await import('./film-fake.ts');
@@ -655,6 +655,31 @@ for (const beside of [true, false]) {
     await getsOn(job, runs, [pc], 0, 0.6);
     await isAway(job, HERE);
     assert.deepEqual(shownAt(HERE, job), beside ? [] : [0.6]);
+  });
+}
+
+for (const [what, o, left] of [['in its own setting', QUICKEST, 0.6], ['with the faster setting, to which it had gone over', {}, 0.84]] as const) {
+  test(`one bad half minute at this server, ${what}: films go to a computer that is far slower for a week, and then they begin here again`, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    const pc = await helping('PC', [processor({ fullHd: 1.8 })]);
+    thisServer(t, [processor({ fullHd: 9 })]);
+    const job = runsShort(o);
+    job.start(0);
+    assert.equal(job.entry.workerId, null);
+    // (Where nothing faster is left, the film leaves at once.)
+    const n = left === 0.6 ? 0 : await playsOn(job, runs, 0, 0.6);
+    await getsOn(job, runs, [pc], n, left);
+    await isAway(job, HERE);
+    assert.deepEqual(from(runs).map(([, preset]) => preset), left === 0.6 ? ['superfast'] : ['veryfast', 'superfast']);
+    assert.deepEqual([shownAt(HERE, job, { preset: 'veryfast' }), shownAt(HERE, job, { preset: 'superfast' })], [[], [left]]);
+    const before = time.jumped;
+    t.after(() => (time.jumped = before));
+    assert.deepEqual([0, 1, 6.9, 7.1, 7.1, 8, 30].map((days) => {
+      time.jumped = before + days * 86_400_000;
+      return chooseMachine(`day-${days}`, { ...job.opts, ...another() })!.chain[0].workerId ? 'PC' : 'here';
+    }), ['PC', 'PC', 'PC', 'PC', 'here', 'here', 'here'], 'the first one after the week brings it out');
+    assert.equal(figureAt(HERE, job).toFixed(1), left === 0.6 ? '12.6' : '9.0');
   });
 }
 

@@ -885,11 +885,13 @@ export interface Chosen { chain: ResolvedTarget[]; form: FilmForm; places: Reado
 /**
  * Who makes a film that the first of `wished` has settled as HEVC or AV1. Then everybody was asked once more (`settled`), and whoever makes that codec does,
  * by how fast it is in that: also a helper for which only H.264 came into question before, since the film couldn't leave it again without a stop
- * (gpuSelect.ts movesOn). What films have shown there in H.264 wouldn't even count. So it doesn't begin at such a one, but where it was settled.
+ * (gpuSelect.ts movesOn). What films have shown there in H.264 wouldn't even count. So it doesn't begin at such a one, but where it was settled. Nor at
+ * one that makes H.264 alone, which can have more to spare the second time: what kept films from it can have gone with the first question (deviceSpeed.ts
+ * keptOut). The next film finds that out.
  */
 function canGoOn(wished: Selected, settled: Selected): Selected {
   const [[own], [first]] = [wished.chain, settled.chain];
-  if (!first.workerId || wished.chain.some((e) => sameEntry(e, first) && e.codec === first.codec)) return settled;
+  if (first.codec === own.codec && (!first.workerId || wished.chain.some((e) => sameEntry(e, first) && e.codec === first.codec))) return settled;
   return { ...wished, chain: [own, ...settled.chain.filter((e) => !sameEntry(e, own))], places: new Map([...settled.places, ...wished.places]) };
 }
 

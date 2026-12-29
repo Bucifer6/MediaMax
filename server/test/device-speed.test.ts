@@ -695,7 +695,9 @@ for (const [what, guest] of [['a helper', {}], ['an older one, which doesn\'t kn
     const [[here], [its]] = [made.entriesOf(getDetectReport(false)!), pc.entries()];
     const [work, small] = [made.FULL_HD, SMALL].map((o) => filmWork(o, its));
     day(3);
-    for (const [device, kind, speed] of [[its, work, 0.8], [its, small, 0.9], [here, work, 1.2]] as const) filmShows(device, kind, speed, another());
+    for (const [device, kind, speed] of [[its, work, 0.8], [its, small, 0.9]] as const) filmShows(device, kind, speed, another());
+    day(4);
+    filmShows(here, work, 1.2, another());
     const figures = () => [filmSpeed(its, work), filmSpeed(its, small), filmSpeed(here, work)];
     day(9.9);
     assert.equal(filmStarts([pc])[0].workerId, null);
@@ -761,6 +763,35 @@ for (const later of ['the faster setting', 'its own setting'] as const) {
     assert.equal(filmStarts([pc])[0].workerId, pc.id);
     writeFigures();
     assert.deepEqual(stored().films, []);
+  });
+}
+
+for (const [what, shows] of [['in their own setting', ['own']], ['with the faster setting alone', ['faster']], ['in both, the faster one last', ['own', 'faster']], ['in both, their own last', ['faster', 'own']]] as const) {
+  test(`films have shown too little of this server, ${what}: a slower computer gets the next ones until that is a week old, then it goes, and they begin here again by this server's own test`, (t) => {
+    const day = clock(t);
+    made.thisServer(t, [made.processor({ fullHd: 9 })]);
+    const pc = made.helper(t, 'PC', [made.processor({ fullHd: 1.8 })]);
+    const [here] = made.entriesOf(getDetectReport(false)!);
+    const works = { own: filmWork(made.FULL_HD, here), faster: filmWork(FASTER, here), small: filmWork(SMALL, here) };
+    const goes = () => (filmStarts([pc])[0].workerId ? 'PC' : 'here');
+    assert.equal(goes(), 'here');
+    filmShows(here, works.small, 0.7, another());
+    shows.forEach((kind, i) => {
+      day(1 + i);
+      filmShows(here, works[kind], 0.6, another());
+    });
+    const last = shows.length;
+    for (const d of [0, 1, 6.9]) {
+      day(last + d);
+      assert.deepEqual([goes(), filmSpeed(here, works.own)], ['PC', 0.6], `${d} days later`);
+    }
+    // (One that began here since, and was over before it had shown anything, puts nothing off.)
+    noteChoice('film', here, made.FULL_HD, 'the best that is left');
+    day(last + 7);
+    assert.deepEqual([goes(), goes()], ['PC', 'here'], 'the first one brings it out');
+    assert.deepEqual([filmSpeed(here, works.own), filmSpeed(here, works.faster).toFixed(2), filmSpeed(here, works.small)], [9, '12.60', 0.7], 'only what films of that kind have shown');
+    writeFigures();
+    assert.deepEqual([stored().films.map(({ work: { size } }) => size), pc.toMeasure], [[720], []]);
   });
 }
 

@@ -2,7 +2,7 @@
  * Who converts a film, where that goes by what every device has to spare: puts together what the rule (share.ts) wants to know about the
  * devices that could take the film. How fast they are comes from deviceSpeed.ts, what they have to do from gpuSelect.ts, how their computers
  * are from workers/helpers.ts, and how fast the lines to them from workers/line.ts. All of that is known here: no computer is asked anything. (Only
- * when a figure keeps films from a helper for long is it measured again some time later: lookForKeptOut.)
+ * when a figure keeps films from a device for long does somebody look whether it is still true: lookForKeptOut.)
  *
  * Which devices can take a film at all is for gpuSelect.ts to say (buildChain). It gets from here what stands for choice (candidates), who takes
  * no film just now (notNow) and the order (inRuleOrder), or whether a film that is playing goes elsewhere (inPlaceOf, fasterByRule); and where the list
@@ -150,14 +150,13 @@ export function inRuleOrder(offered: ResolvedTarget[], film: FilmFacts): { entry
 const stepAlone = (d: DeviceNow, asked: Question): Place['step'] => whoConverts({ ...asked, devices: [d] })?.step ?? 5;
 
 /**
- * Which devices of helpers don't do the film comfortably, or well enough, by their figures, and would by better ones: `asked` is what the rule goes by. That is
- * for keptOut to know, or a figure that is too low would leave them out for good. How fast a device is it can only be where no film counts: else the films
- * there can be why it has no more to spare. Where only both would do, a faster device and a faster line, it is the line's turn: its test is short, and after
- * that the device's figure stands alone. `reports`: reportsOf them.
+ * Which devices, this server's too, don't do the film comfortably, or well enough, by their figures, and would by better ones: `asked` is what the rule goes
+ * by. That is for keptOut to know, or a figure that is too low would leave them out for good. How fast a device is it can only be where no film counts: else
+ * the films there can be why it has no more to spare. Where only both would do, a faster device and a faster line, it is the line's turn: its test is short,
+ * and after that the device's figure stands alone. `reports`: reportsOf them.
  */
 function lookForKeptOut(offered: ResolvedTarget[], { opts }: FilmFacts, asked: Question, reports: ReturnType<typeof reportsOf>): void {
   for (const [i, e] of offered.entries()) {
-    if (!e.workerId) continue;
     const d = asked.devices[i];
     const now = stepAlone(d, asked);
     if (now === 3) continue;
@@ -165,7 +164,7 @@ function lookForKeptOut(offered: ResolvedTarget[], { opts }: FilmFacts, asked: Q
     const report = reports.get(e.workerId);
     const atBest = d.films.length ? d : { ...d, speed: Math.max(d.speed, speedAtBest(e, work, report)) };
     if (stepAlone(atBest, asked) < now) keptOut(e, work, 'speed', report);
-    // (No line is in that question then, but there is no other device in it either.)
+    // (No line is in that question then, but there is no other device in it either. For this server's it is the same question again.)
     else if (stepAlone(atBest, { ...asked, lines: new Map() }) < now) keptOut(e, work, 'line', report);
   }
 }

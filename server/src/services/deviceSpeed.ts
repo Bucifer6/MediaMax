@@ -3,8 +3,8 @@
  * kind of film or two (HwSpeed). All other kinds are worked out from that, and a device without a figure gets an assumed one. Once films of
  * a kind have shown there how fast they are, that counts instead (filmShows).
  * It is answered at once, from memory and the last report that is stored here: no computer is asked. (That of a helper is read from the
- * database at every call that doesn't bring it.) Only when a figure has kept films of a kind from a helper for a week is it asked to measure that device
- * again (keptOut), and nobody waits for that.
+ * database at every call that doesn't bring it.) Only when a figure has kept films of a kind from a device for a week does what films have shown of it go,
+ * and a helper is asked to measure that device again (keptOut). Nobody waits for that.
  */
 import type { HwAccel, HwDetectReport, HwMethodResult, HwSpeed, SpeedFigure } from '@mediamax/shared';
 import { logger } from '../util/log.js';
@@ -333,8 +333,8 @@ export function forgetFigures(devices: string): void {
 /* ------------------------------ nobody is left out for good ------------------------------ */
 
 /**
- * A figure can be too low, and where it keeps films away none will ever show that. So it is measured again when it is so old: that of a helper's device,
- * and that of its line. (To be changed here.)
+ * A figure can be too low, and where it keeps films away none will ever show that. So it doesn't do that for longer than this: that of a device, and that of
+ * a helper's line. (To be changed here.)
  */
 export const againTiming = { speedMs: 604_800_000, lineMs: 86_400_000 };
 
@@ -361,13 +361,19 @@ export function getsFilm(device: Device, work: FilmWork): void {
  * A figure keeps such a film from this device (placing.ts lookForKeptOut): how fast the device is, or the line to its computer. The line is tested again once
  * a day. For the device each kind of film has its own week, for one evening can spoil the figure for 4K HDR at a card that gets Full HD films every day. It
  * counts from the latest value that films have shown for that kind, the last such film that the device got, and the last time that the kind was asked about.
- * Then its values go, with those of the faster setting that hold it down as well (filmSpeed), also at an older worker, which can't be asked. The device is measured again as soon as nothing is converted there, unless its test, or
- * the last request for one, is less than a week old: then that one stands. `report`: as for filmSpeed. (When both are to be measured at one computer it does
- * that one after the other: worker/main.ts.)
+ * Then its values go, with those of the faster setting that hold it down as well (filmSpeed), also at an older worker, which can't be asked. The device is
+ * measured again as soon as nothing is converted there, unless its test, or the last request for one, is less than a week old: then that one stands.
+ * `report`: as for filmSpeed. (When both are to be measured at one computer it does that one after the other: worker/main.ts.)
+ *
+ * This server's own devices have the same week: half a minute in which something else ran here would else give every further film to a slower computer, for
+ * good. For them it counts from the latest value alone. Their test stands: hwdetect.ts makes it again by itself when other programs have disturbed it.
  */
 export function keptOut(e: ResolvedTarget, work: FilmWork, by: 'speed' | 'line', report = speedReport(e.workerId)): void {
-  if (!e.workerId) return;
-  if (by === 'line') return lineKeepsOut(e.workerId, againTiming.lineMs);
+  const { workerId } = e;
+  if (by === 'line') {
+    if (workerId) lineKeepsOut(workerId, againTiming.lineMs);
+    return;
+  }
   const { key, row, id, its } = placeOf(e, work, report);
   const faster = shownFaster(e, work, report);
   const shown = latest(shownThere(id, report, its), faster);
@@ -375,14 +381,14 @@ export function keptOut(e: ResolvedTarget, work: FilmWork, by: 'speed' | 'line',
   if (inLastWeek(shown?.at) || inLastWeek(lastTime.get(week))) return;
   // (Of a test that has failed there is no time: it speaks against nothing.)
   const { fullHd, hdr4k } = its?.speed ?? {};
-  const testStands = [fullHd?.at, hdr4k?.at, lastTime.get(row.device)].some(inLastWeek);
+  const testStands = !workerId || [fullHd?.at, hdr4k?.at, lastTime.get(row.device)].some(inLastWeek);
   if (testStands && !shown) return;
   noteNow(week);
   const follows = [shown && 'what films have shown of that goes', !testStands && 'it is to be measured again'].filter(Boolean).join(', and ');
   log.debug(`${e.label}: its speed has kept such films away for a week, so ${follows}`);
   if (!testStands) {
     noteNow(row.device);
-    requestSpeedTest(e.workerId, [key]);
+    requestSpeedTest(workerId, [key]);
   }
   if (!shown) return;
   rows().delete(id);

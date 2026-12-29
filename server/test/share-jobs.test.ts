@@ -19,7 +19,7 @@ const { buildApp } = await import('../src/app.ts');
 const { authenticate, createUser, issueToken } = await import('../src/services/auth.ts');
 const { avoid, avoidedIn, forgetCards, setAside } = await import('../src/services/cardsAside.ts');
 const { jobLoad, softwareTarget, worksOn } = await import('../src/services/gpuSelect.ts');
-const { filmShows, filmSpeed } = await import('../src/services/deviceSpeed.ts');
+const { filmShows, filmSpeed, forgetFigures } = await import('../src/services/deviceSpeed.ts');
 const { toGuid } = await import('../src/services/jellyfin/ids.ts');
 const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');
 const { playChannel, stopAllLive } = await import('../src/services/livetv/livetv.ts');
@@ -233,6 +233,26 @@ for (const way of ['Basic', 'Automatic'] as const) {
     for (const player of [{}, TAKES_HEVC]) assert.equal(await device().asks(title(), player), null);
     const session = await d.plays(id, TAKES_HEVC);
     assert.deepEqual([where(session), session.job!.opts.form, lastChoices().at(-1)!.why], ['here nvenc', FORMS.hevc, 'above the limit, it was playing']);
+  });
+}
+
+for (const way of ['Basic', 'Automatic'] as const) {
+  test(`${way}: HEVC is wished, and what kept films from this server's processor goes with this very start, for it is a week old: the film begins where its form was settled, and the next one here`, NVENC, async (t) => {
+    fakeConverter();
+    // (Of two computers with the same card a film in HEVC can go from one to the other.)
+    const pcs = ['PC', 'Twin'].map((name) => helper(t, name, [card({ fullHd: 1.2 })], { use: 'auto' }));
+    const targets = [{ id: 'here', ...CPU }, ...pcs.map(({ id }) => ({ id, workerId: id }))];
+    thisServer(t, [processor({ fullHd: 9 })], { segmentSeconds: 4, ...(way === 'Basic' ? {} : list('automatic', ...targets)), ...HEVC });
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() - 8 * 86_400_000 });
+    filmShows(softwareTarget(), filmWork(FULL_HD, softwareTarget()), 0.6, 'a film of last week');
+    t.mock.timers.reset();
+    t.after(() => forgetFigures('local:'));
+    const plays = async () => {
+      const session = await device().plays(title(), TAKES_HEVC);
+      return [where(session), session.job!.opts.form, session.job!.info!.videoCodec];
+    };
+    assert.deepEqual(await plays(), ['PC nvenc', FORMS.hevc, 'hevc_nvenc']);
+    assert.deepEqual(await plays(), ['here none', FORMS.h264, 'libx264']);
   });
 }
 
