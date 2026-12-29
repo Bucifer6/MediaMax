@@ -6,7 +6,8 @@
  *
  * First each computer measures how fast it is, and then makes one film alone, until that has corrected its figure: for such small films the speed test says
  * far too little. Then come ten films, one after the other and five at once, the way the web app plays them, with skips, a pause in Admin, a line that
- * slows down to half and a computer that is shut down and comes back. At the end each computer makes one film alone once more, and nothing may be left.
+ * slows down to half and a computer that is shut down and comes back. At the end the line is as fast as before, each computer makes one film alone once more,
+ * and nothing may be left.
  *
  * What happens goes to the error output, and at the end one JSON verdict to the output: each criterion with what was measured and its limit. One that
  * could not be judged isn't met. The exit code is 1 when one isn't met.
@@ -20,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { h264, makeOnce, run, sameFilm, surround } from './lib/films.mjs';
 import { GoBetween } from './lib/goBetween.mjs';
-import { FilmServer, Player } from './lib/player.mjs';
+import { errorsOf, FilmServer, Player } from './lib/player.mjs';
 import { cleanEnv, convertersOf, findProgram, halt, round, runScript, say, startWorker, until, wait } from './lib/programs.mjs';
 
 const USAGE = `npm run build && node scripts/sharing-evening.mjs [options]
@@ -45,10 +46,10 @@ function readOptions() {
 /** No picture stops for longer than the longest start of the evening took, and so many seconds more. */
 const LONGER_THAN_A_START_S = 2;
 /**
- * After a skip the picture is there before the web app's player asks once more. (That isn't held against a start: a skip on a computer with four films takes
- * one to two seconds longer than a start there. The film has to be opened at another place, and nobody has enough in hand to make room.)
+ * A skip may take so many seconds more than that: on a computer with four films it takes one to two seconds longer than a start there. (The film has to be
+ * opened at another place, and nobody has enough in hand to make room.)
  */
-const SKIP_WITHIN_S = 10;
+const SKIP_LONGER_S = 2;
 /**
  * So many films this server may convert at once, and only films that are playing may come on top of that. With two it would never have to say no: while a
  * computer is away the other one takes three of the five films comfortably.
@@ -73,11 +74,11 @@ const WHOLE_EVENING_S = 480;
 const criteria = {
   errors: { limit: 'none at any player' },
   stops: { limit: `none longer than the longest start and ${LONGER_THAN_A_START_S} s more` },
-  skips: { limit: `each answered within ${SKIP_WITHIN_S} s, and at least one` },
+  skips: { limit: `at least one, and each answered within the longest start and ${LONGER_THAN_A_START_S + SKIP_LONGER_S} s more` },
   moves: { limit: 'at least one film left Garage PC when it was shut down, and one when it was paused' },
   serverLimit: { limit: `${AT_ONCE_HERE} at once on this server, above that only films that were playing; and a new film that found it full` },
   slowLine: { limit: 'the server has noticed that the line is slower' },
-  figures: { limit: `each film alone ${1 - FIGURES_WITHIN} to ${1 + FIGURES_WITHIN} times its figure` },
+  figures: { limit: `each film alone ${1 - FIGURES_WITHIN} to ${1 + FIGURES_WITHIN} times its computer's figure` },
   leftOver: { limit: `nothing within ${GONE_WITHIN_S} s, but for one connection of each worker` },
   memory: { limit: `at most ${MORE_MEMORY_MB} MB more than after the first films` },
   time: { limit: `under ${WHOLE_EVENING_S} s` },
@@ -99,7 +100,10 @@ const numbered = (name, n) => Array.from({ length: n }, (_, i) => `${name} ${i +
 const FIRST_FILMS = numbered('First Film', 3);
 const EVENING_FILMS = numbered('Evening Film', 10);
 const LAST_FILMS = numbered('Last Film', 3);
-/** What the line to Attic PC carries each way, in bytes a second: a film alone there needs up to 7 times its bitrate. At half of it the line holds that film up. */
+/**
+ * What the line to Attic PC carries each way, in bytes a second. A film alone there needs up to 7 times its bitrate: so the line never holds it up, but at half
+ * its speed it does.
+ */
 const LINE_BYTES = ((FILM_MBITS + SOUND_MBITS) * 1e6 / 8) * 8;
 
 function makeFilms(folder) {
@@ -249,14 +253,11 @@ async function startAll(films) {
   server = await Server.start();
   here = new Computer('this server', null);
   here.program = server.program;
-  await server.call('POST', '/setup', { serverName: 'Evening', ...ADMIN }, {});
-  server.headers = await server.signIn('evening-admin');
-  await server.call('PUT', '/settings', { updates: { autoCheck: false, autoInstall: false }, trickplay: { enabled: false } });
+  await server.setUp('Evening');
   await server.everybody();
   const titles = [...FIRST_FILMS, ...EVENING_FILMS, ...LAST_FILMS];
   await server.addFilms('Films', films, titles.length);
-  server.version = (await server.call('GET', '/system/info')).version;
-  for (const { title, id } of (await server.call('GET', '/items?type=movie&limit=100')).items) server.items[title] = id;
+  await server.meet();
   // (All of them now: what a sign-in leaves in the server's memory has nothing to do with films.)
   for (let i = 1; i <= AT_ONCE; i++) devices.push(await server.signIn(`tv-${i}`));
   const tested = server.call('POST', '/admin/transcoding/detect');
@@ -322,20 +323,32 @@ async function onePerComputer(titles, begun = () => {}) {
   return theirs;
 }
 
+/** What films have shown of this computer since then, and by that its figure, as the log says it. (All films here are of one kind, and that has one figure.) */
+const shownBy = ({ device }, since = 0) => server.lines(/A film shows .* counts now/, since).filter(({ text }) => text.includes(` at ${device},`));
+
 /** One film alone on each computer, all at the same time, until it has corrected its figure. */
 async function firstFilms() {
   const since = Date.now();
   const theirs = await onePerComputer(FIRST_FILMS);
-  const shown = ({ device }) => server.lines(/A film shows/, since).find(({ text }) => text.includes(` at ${device},`));
+  const shown = (computer) => shownBy(computer, since)[0];
   await until(() => computers.every(shown), 200, 'three films that correct the figures');
   for (const c of computers) say(`${c.name}: ${shown(c).text.replace(/^.*A film/, 'a film')}`);
   await Promise.all(theirs.map((p) => p.close()));
 }
 
-/** The same again, to the end of the films: how fast each was made against the figure by which it was given there. */
+/**
+ * The same again, to the end of the films: how fast each was made (`shown`), against the figure that its computer has after the evening. `toSpare`: what the
+ * server went by when it gave the film there. (Attic PC has less of that than its figure: the line still counts as slow as it was, until films wait for it again.)
+ */
 async function lastFilms() {
+  // (Else it is the line that says how fast the film is made there, and not the computer.)
+  line.bytesPerSecond = LINE_BYTES;
   const made = [];
-  const begun = ({ name }, p, since) => made.push(server.madeInOneGo(since, p.info, `the last film of ${name}`, 120).then((how) => ({ ...how, device: name })));
+  const begun = (computer, p, since) => {
+    const figure = Number(shownBy(computer).at(-1).text.match(/([\d.]+)x counts now/)[1]);
+    made.push(server.madeInOneGo(since, p.info, `the last film of ${computer.name}`, 120)
+      .then(({ figure: toSpare, shown }) => ({ device: computer.name, figure, toSpare, shown, times: round(shown / figure, 2) })));
+  };
   const theirs = await onePerComputer(LAST_FILMS, begun);
   const figures = await Promise.all(made);
   await Promise.all(theirs.map((p) => p.close()));
@@ -441,7 +454,8 @@ function judgeEvening(choices, most) {
   const stops = viewers.flatMap((v) => v.waits.filter(({ why }) => why === 'stop').map(({ ms }) => ({ viewer: v.name, s: round(ms / 1000, 2) })));
   const longestS = Math.max(0, ...stops.map(({ s }) => s));
   judge('stops', !starts.includes(null) && longestS <= longestStartS + LONGER_THAN_A_START_S, { longestS, longestStartS, starts, stops });
-  judge('skips', skipped.length > 0 && skipped.every(({ s, answered }) => answered && s <= SKIP_WITHIN_S), { longestS: Math.max(...skipped.map(({ s }) => s)), all: skipped });
+  const skipWithinS = longestStartS + LONGER_THAN_A_START_S + SKIP_LONGER_S;
+  judge('skips', skipped.length > 0 && skipped.every(({ s, answered }) => answered && s <= skipWithinS), { longestS: Math.max(...skipped.map(({ s }) => s)), longestStartS, all: skipped });
   judge('moves', Object.values(moved).every(({ left }) => left > 0), moved);
 
   const full = choices.filter((c) => c.here >= AT_ONCE_HERE);
@@ -521,7 +535,10 @@ async function main() {
 
     say(`${passed()} s: one film alone on each computer again`);
     const figures = await lastFilms();
-    judge('figures', figures.length === computers.length && figures.every(({ times }) => Math.abs(times - 1) <= FIGURES_WITHIN), figures);
+    // (The other two get their films by that figure as well, for no line is in their way.)
+    const near = (times) => Math.abs(times - 1) <= FIGURES_WITHIN;
+    const isRight = ({ device, toSpare, shown, times }) => near(times) && (device === attic.name || near(round(shown / toSpare, 2)));
+    judge('figures', figures.length === computers.length && figures.every(isRight), figures);
 
     await until(() => nothingLeft(leftOver()), GONE_WITHIN_S, 'gone').catch(() => {});
     const left = leftOver();
@@ -533,7 +550,8 @@ async function main() {
     failed = e.message;
   }
   line?.close();
-  if (viewers.length) judge('errors', !players.some((p) => p.errors.length), players.flatMap((p) => p.errors.map((e) => `${p.name}, ${e.at} s: ${e.what}`)));
+  const errors = errorsOf(players);
+  if (viewers.length) judge('errors', !errors.length, errors);
   judge('time', passed() < WHOLE_EVENING_S, passed());
   const ok = !failed && Object.values(criteria).every((c) => c.ok);
   if (!ok) process.exitCode = 1;

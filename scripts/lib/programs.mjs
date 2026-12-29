@@ -188,6 +188,18 @@ export class VibeServer {
     return { ...about, Authorization: `Bearer ${token}` };
   }
 
+  /**
+   * Makes ready a server that was started here, and says whether it was a new one: that gets this name, and `account` as its administrator. Who asks from now on
+   * is the administrator. Nothing is to begin by itself beside what is tried here. `settings`: more of them.
+   */
+  async setUp(name, settings = {}) {
+    const { setupRequired: isNew } = await this.call('GET', '/system/info', undefined, {});
+    if (isNew) await this.call('POST', '/setup', { serverName: name, ...this.account }, {});
+    this.headers = await this.signIn('rig-admin');
+    await this.call('PUT', '/settings', { updates: { autoCheck: false, autoInstall: false }, trickplay: { enabled: false }, ...settings });
+    return isNew;
+  }
+
   /** A library with the films in this folder. Comes when all of them (`count`) are there. */
   async addFilms(name, folder, count) {
     await this.call('POST', '/libraries', { name, type: 'movies', paths: [folder], fetchMetadata: false });

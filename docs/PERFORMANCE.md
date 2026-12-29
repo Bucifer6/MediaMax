@@ -347,29 +347,38 @@ comes with Vibe. Its speed test said 2.61 and 2.67. All numbers are times the fi
 
 `node scripts/sharing-evening.mjs` plays an evening by these figures: ten films of 360 lines, five at once, with this server and two
 workers. Each of the three has a core of its own, and the server may convert one film at a time. One worker is shut down and comes
-back, and is paused in Admin; the line of the other one carries 16 Mbit/s each way and later half of that. Three runs in a row on
-2026-12-29, on the same kind of machine:
+back, and is paused in Admin; the line of the other one carries 16 Mbit/s each way and later half of that, but for its last film as
+much as before. Three runs in a row on 2026-12-29, on the same kind of machine:
 
 | | Run 1 | Run 2 | Run 3 |
 |---|---|---|---|
-| Longest start, of ten | 2.8 s | 3.2 s | 4.9 s |
-| Longest stop in the middle of a film | 0.7 s | 0.5 s | 1.5 s |
-| Longest wait after a skip, of six | 4.1 s | 3.9 s | 3.9 s |
-| Films that left the worker when it was shut down, and when it was paused | 2 and 2 | 2 and 2 | 2 and 2 |
+| Longest start, of ten | 3.3 s | 2.9 s | 3.8 s |
+| Longest stop in the middle of a film | 0.9 s | 0.8 s | 0.8 s |
+| Longest wait after a skip, of six | 3.9 s | 3.8 s | 3.9 s |
+| Films that left the worker when it was shut down, and when it was paused | 2 and 2 | 2 and 2 | 2 and 1 |
 | Films at once on this server | 1 | 1 | 1 |
-| Film alone ÷ figure afterwards: this server, the first worker, the one with the slow line | 1.06, 1.05, 0.85 | 1.09, 1.05, 0.96 | 1.10, 1.25, 0.89 |
-| Memory of the server, after the first films and at the end | 303 and 324 MB | 315 and 336 MB | 268 and 299 MB |
-| The whole script | 363 s | 368 s | 380 s |
+| Film alone ÷ its computer's figure, afterwards: this server | 1.16 | 0.99 | 0.84 |
+| The same: the first worker | 1.20 | 0.96 | 0.96 |
+| The same: the worker whose line had got slower, over the line as fast as before | 1.08 | 1.00 | 1.00 |
+| Memory of the server, after the first films and at the end | 266 and 299 MB | 318 and 338 MB | 266 and 305 MB |
+| The whole script | 369 s | 361 s | 382 s |
 
-- By the speed test the three can do 1.1 to 1.6 of such small films, by the first film on each 5.2 to 6.2. It takes seven minutes
+- By the speed test the three can do 1.2 to 1.4 of such small films, by the first film on each 4.5 to 5.6. It takes seven minutes
   of film until a figure goes up: here a bit more than a minute.
 - The longest start is at the worker that has four films just then, each made only a third faster than it plays. A skip there takes
   longer still, since the film has to be opened at another place: tried by itself 5.3 and 5.8 s, where a start took 3.9 s. In the
-  evening those who skip are back at the other worker by then; the longest skip is over the line that has just got slower.
-- After the evening a computer is up to a quarter faster than its figure. What a film shows counts from one minute of film on when
-  it is less than the figure, and from seven on when it is more; most films of an evening like this are in between.
+  evening those who skip are back at the other worker by then; the longest skip is over the line that has just got slower. The
+  script allows a stop 2 s more than the longest start of the evening, and a skip 4 s more.
+- After the evening a computer can be faster than its figure. What a film shows counts from one minute of film on when it is less
+  than the figure, and from seven on when it is more; most films of an evening like this are in between.
+- The figure of the worker with the slow line stayed right, though its films waited for that line: what a film shows then only counts
+  when it is more than the figure. The last film there got 4.4 to 4.7 to spare and not 5.4 to 5.6, because the server still went by
+  the slow line, whose figure changes only while films wait for it.
+- Each figure is about the time when it was measured. Another run failed for that reason: all three computers made their last film 25
+  to 35 % slower than the same kind of film three minutes earlier, with nothing else at work here. So the machine itself, which is a
+  shared one, had become slower. When all three are off in the same direction, look there first.
 - A line that gets slower is noticed only while films wait for it, and its figure is the middle one of the last ten looks, one every
-  five seconds. So it took 20 s until it went down at all, and about 45 s until it was right.
+  five seconds. So it took 20 to 35 s until it went down at all, and about 50 s until it was right.
 - Afterwards no converter, no file and no connection was left.
 
 ### Web client (`web/src/`)

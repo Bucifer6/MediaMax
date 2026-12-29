@@ -19,7 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { h264, makeOnce, run, sameFilm, surround } from './lib/films.mjs';
-import { FilmServer, PART_S, Player } from './lib/player.mjs';
+import { errorsOf, FilmServer, PART_S, Player } from './lib/player.mjs';
 import { cleanEnv, findProgram, halt, pids, round, running, runScript, say, stat, until, wait } from './lib/programs.mjs';
 import { sleep } from './screenshots/lib/server.mjs';
 
@@ -285,19 +285,13 @@ class Server extends FilmServer {
 
   /** The first time: an administrator and a library with the films. Always: the settings that are measured. */
   async setUp(preset) {
-    const { setupRequired: isNew } = await this.call('GET', '/system/info', undefined, {});
-    if (isNew) await this.call('POST', '/setup', { serverName: 'Conversion rig', ...ADMIN }, {});
-    this.headers = await this.signIn('rig-admin');
-    await this.call('PUT', '/settings', { transcoding: { mode: 'basic', hwAccel: 'none', targets: [], maxConcurrent: 8, preset }, updates: { autoCheck: false, autoInstall: false }, trickplay: { enabled: false } });
-    if (!isNew) return;
-    await this.addFilms('Conversion rig', films, titles.length);
+    const isNew = await super.setUp('Conversion rig', { transcoding: { mode: 'basic', hwAccel: 'none', targets: [], maxConcurrent: 8, preset } });
+    if (isNew) await this.addFilms('Conversion rig', films, titles.length);
   }
 
   async meet() {
     this.headers ??= await this.signIn('rig-admin');
-    this.version = (await this.call('GET', '/system/info')).version;
-    const { items } = await this.call('GET', '/items?type=movie&search=Rig&limit=100').then((r) => (r.items.length ? r : this.call('GET', '/items?type=movie&limit=100')));
-    for (const { title, id } of items) this.items[title] = id;
+    await super.meet('Rig');
     const missing = titles.filter((t) => !this.items[t]);
     if (missing.length) throw new Error(`The server has no ${missing.join(', ')}: add the folder of --films as a library first`);
   }
@@ -315,7 +309,6 @@ class Server extends FilmServer {
 
 const minutes = (usual) => Number(options.minutes ?? usual);
 const longest = (list) => round(Math.max(0, ...list) / 1000, 2);
-const errorsOf = (players) => players.flatMap((p) => p.errors.map((e) => `${p.name}, ${e.at} s: ${e.what}`));
 
 /** Runs a part of a check on a server of its own, and says what was left behind. */
 async function withServer(how, use) {

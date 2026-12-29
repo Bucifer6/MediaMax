@@ -484,9 +484,7 @@ async function prepare(folder) {
   fs.rmSync(stretch);
 
   const server = await Server.start(folder);
-  await server.call('POST', '/setup', { serverName: 'Drops', ...ADMIN }, {});
-  server.headers = await server.signIn('drops-admin');
-  await server.call('PUT', '/settings', { updates: { autoCheck: false, autoInstall: false }, trickplay: { enabled: false } });
+  await server.setUp('Drops');
   await server.addFilms('Films', path.dirname(films), 1);
   const { items: [{ id: item }] } = await server.call('GET', '/items?type=movie&limit=10');
   const { key } = await server.call('POST', '/admin/workers', { name: 'Garage PC' });
@@ -561,7 +559,7 @@ async function breakLine(base, one) {
     const server = await Server.start(folder);
     server.title = title;
     programs.push(server.program);
-    server.headers = await server.signIn('drops-admin');
+    server.headers = await server.signIn('rig-admin');
     const little = film?.startsWith('little');
     between = new GoBetween(server.port, little ? PASSES_LITTLE_BYTES : PASSES_BYTES);
     await between.listen();

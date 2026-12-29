@@ -13,11 +13,19 @@ export const PART_S = 4;
 
 /**
  * A server whose films are played. `log`: the lines it has written, with their times (of a server that runs already there are none). `items`: its films'
- * ids by their titles. `version`: its own.
+ * ids by their titles, `version`: its own (both when it has been met).
  */
 export class FilmServer extends VibeServer {
   log = [];
   items = {};
+
+  /** Learns its version and its films. `word`: it stands in the titles of those that are meant, on a server that can have many others as well. */
+  async meet(word = null) {
+    this.version = (await this.call('GET', '/system/info')).version;
+    const films = async (which = '') => (await this.call('GET', `/items?type=movie${which}&limit=100`)).items;
+    const meant = word ? await films(`&search=${word}`) : [];
+    for (const { title, id } of meant.length ? meant : await films()) this.items[title] = id;
+  }
 
   /** A line that it has written. */
   note(line) {
@@ -457,3 +465,6 @@ export class Player {
     return { stops: stops.length, seconds: round(stops.reduce((ms, w) => ms + w.ms, 0) / 1000) };
   }
 }
+
+/** What went wrong at these players, each in a line of its own. */
+export const errorsOf = (players) => players.flatMap((p) => p.errors.map((e) => `${p.name}, ${e.at} s: ${e.what}`));
