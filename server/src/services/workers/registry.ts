@@ -25,6 +25,7 @@ import type { Readable } from 'node:stream';
 import { isDeepStrictEqual } from 'node:util';
 import type { HwAccel, HwDetectReport, HwMethodResult, HwSpeed, SpeedFigure, TranscodeWorkerInfo } from '@mediamax/shared';
 import { cardTester, forgetCards, reportArrived, startedOn, type CardRecord, type CardTest } from '../cardsAside.js';
+import { forgetFigures } from '../deviceSpeed.js';
 import { methodDeviceKey, untilTested } from '../gpuSelect.js';
 import { speedMemory } from '../keepUp.js';
 import { getKv, setKv } from '../settings.js';
@@ -206,6 +207,7 @@ export function deleteWorker(id: string): boolean {
     }
   }
   speedMemory.clear(`worker:${id}:`);
+  forgetFigures(`worker:${id}:`);
   // (Only now nothing comes in any more that would be counted.)
   forgetLine(id);
   c?.close(true);

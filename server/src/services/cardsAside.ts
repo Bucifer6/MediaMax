@@ -105,7 +105,7 @@ export function cardAtStart(was: CardRecord, now: number): CardRecord {
 
 /** How the keys of a computer's devices begin (null: this server's). */
 export const cardsOf = (workerId: string | null) => (workerId ? `worker:${workerId}:` : 'local:');
-const workerOf = (key: string): string | null => /^worker:([^:]+):/.exec(key)?.[1] ?? null;
+export const workerOf = (key: string): string | null => /^worker:([^:]+):/.exec(key)?.[1] ?? null;
 
 const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const number = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);

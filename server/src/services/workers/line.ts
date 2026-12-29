@@ -18,6 +18,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { HttpError, unauthorized } from '../../util/errors.js';
 import { logger } from '../../util/log.js';
+import { median } from '../../util/misc.js';
 import { plainAddress } from '../../util/net.js';
 import { askTool } from '../../util/tool.js';
 import { testReading, type Reading } from '../readTest.js';
@@ -281,12 +282,6 @@ function hasCarried(id: string, mbps: number, films: Source[]): void {
   }
   keep(id, { ...line, seen });
   log.debug(`The line to worker ${workerName(id)}: ${seen} Mbit/s, as its films show`);
-}
-
-function median(figures: number[]): number {
-  const sorted = [...figures].sort((a, b) => a - b);
-  const middle = sorted.length / 2;
-  return (sorted[Math.ceil(middle) - 1] + sorted[Math.floor(middle)]) / 2;
 }
 
 /** Whether the disk gives this film clearly faster than the line has carried it. */

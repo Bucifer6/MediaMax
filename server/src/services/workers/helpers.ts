@@ -6,6 +6,7 @@
  */
 import type { UseIt } from '@mediamax/shared';
 import { logger } from '../../util/log.js';
+import { objectOr } from '../../util/misc.js';
 import { getKv, setKv } from '../settings.js';
 import { onWorkerChange, workerGuest, workerIds, workerOnline, workerPaired } from './registry.js';
 
@@ -16,7 +17,6 @@ const log = logger('workers');
 const KV = 'workerComputers';
 /** By worker id. (A later version can have stored more there, and it stays.) */
 interface Stored { format: 1; choices: Record<string, { use?: unknown }> }
-const objectOr = (v: unknown): object => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 /** Always in this shape: what a damaged row has instead isn't carried on. */
 const stored = (): Stored => {
   const row: { choices?: unknown } = objectOr(getKv<unknown>(KV, null));

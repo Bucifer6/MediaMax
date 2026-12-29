@@ -20,8 +20,8 @@ import { askTool } from '../util/tool.js';
 import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.js';
 import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, keepAvoiding, onlyTooSlowIn, placeMade, reportArrived, suspect } from './cardsAside.js';
 import { freesPlace, roomHere } from './conversionLimit.js';
-import type { FilmWork } from './deviceSpeed.js';
-import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, isFull, jobLoad, makersOf, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, takersByRule, whyNothingNew, type Chain, type ChainDeps, type Leaving, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
+import { figureLimits, filmShows, filmSpeed, type FilmWork } from './deviceSpeed.js';
+import { SOFTWARE_ENTRY, atWorkOn, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, isFull, jobLoad, makersOf, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, takersByRule, whyNothingNew, type Chain, type ChainDeps, type Leaving, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
 import { betterElsewhere, candidates, comesLast, fasterByRule, fasterInList, figureAt, filmUsesRule, inPlaceOf, inRuleOrder, mayHelp, notNow, noteChoice, toSpareAt, whyThere, type FilmFacts } from './placing.js';
 import { kindOf, type Kind, type Place } from './share.js';
 import { LAST_WORDS } from './workers/protocol.js';
@@ -1250,6 +1250,13 @@ interface FilmState {
   lent: boolean;
   gaveBack: boolean;
   /**
+   * How fast it is made, for the figure of its device (measureDevice, takeShown), and what that is about: which device, what work, and how many
+   * conversions were at work there. null: not known yet. `mixed`: the part now being made isn't measured, for their number changed in the middle of it.
+   * `sure`: that it wasn't a connection that was slow.
+   */
+  readonly shows: DelayMeter;
+  showsOf: { readonly at: ResolvedTarget; readonly work: FilmWork; readonly atWork: number; mixed: boolean; sure: boolean } | null;
+  /**
    * It goes on with the faster setting, and with no taller picture than this: to the film's end, whatever run comes next (keepUp). `tooSlowAt`: the
    * computer that couldn't keep up without that setting; undefined: this server.
    */
@@ -1459,7 +1466,7 @@ export class TranscodeJob {
       partMs: 0, quietMs: 0, slowestMs: 0, lookedAt: 0, sinceFirstMs: 0, stoodMs: 0, heardAt: undefined, stuck: opts.stuckMemory ?? new Map(), machines: opts.machineMemory ?? { failedOn: new Set(), leftKind: null, helped: false }, fileTest: null, failedLate: false,
       rule: new RetryRule(), failedRun: 0, short: new Map(), whole: new Set(), device: '', shown: -1, nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(), movedFrom: null,
       speed: new DelayMeter(seconds), all: new DelayMeter(seconds), way: '', untimed: false, untimedAll: false, comingIn: null, faster: !!opts.faster, tooSlowAt: opts.tooSlowAt, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
-      spare: new DelayMeter(seconds), among: '', lent: true, gaveBack: false,
+      spare: new DelayMeter(seconds), among: '', lent: true, gaveBack: false, shows: new DelayMeter(seconds), showsOf: null,
       room: null, elsewhere: null, stayedAt: null, leavesAfter: null, reading: { is: 'untested', at: 0, stop: null }, learned: new Map(), nextWhy: null, leaving: null,
       gone: null, trying: null, lastWords: '', startAgain: false,
     } : null;
@@ -2720,6 +2727,10 @@ export class TranscodeJob {
     f.comingIn = null;
     f.nextWhy = null;
     // How fast it was on another device, or with another setting, says nothing about this run.
+    if (f.way !== this.way) {
+      this.takeShown(f);
+      f.showsOf = null;
+    }
     for (const meter of [f.speed, f.all]) if (f.way === this.way) meter.newRun(); else meter.reset();
     f.way = this.way;
     f.stopBefore = stopBefore;
@@ -2776,16 +2787,18 @@ export class TranscodeJob {
 
   /**
    * A film's converter: everything about it is decided here, on every request, when a run ends and every 500 ms, in this
-   * order: which parts are new; whether it has plenty to spare; whether the disk is full; whether each run's header fits; what the
-   * end of a run means; whether a run has lost its header; what becomes of the film when its machine can't go on with it; whether
-   * it leaves a computer that takes no films just now; whether the run is stuck; whether it keeps up with the film; which run there
-   * should be; who makes room for whom (that is decided for all films at once); whether it should pause.
+   * order: which parts are new; what they show of its device's speed; whether it has plenty to spare; whether the disk is full;
+   * whether each run's header fits; what the end of a run means; whether a run has lost its header; what becomes of the film when its
+   * machine can't go on with it; whether it leaves a computer that takes no films just now; whether the run is stuck; whether it keeps
+   * up with the film; which run there should be; who makes room for whom (that is decided for all films at once); whether it should
+   * pause.
    */
   private step() {
     const f = this.film;
     if (!f?.begun || this.killed) return;
     keepAvoiding(this.opts.input);
     this.takeInParts(f);
+    this.measureDevice(f);
     this.lookForPlenty(f);
     this.checkDisk(f);
     if (this.oneHeader) for (const run of f.parts.runs()) if (this.hasHeader(run)) this.fitsHeader(f, run);
@@ -2871,6 +2884,10 @@ export class TranscodeJob {
       if (!f.untimed && first > this.startNumber) {
         f.speed.part(f.partMs, count);
         if (!f.lent) f.spare.part(f.partMs, count);
+        if (f.showsOf && !f.showsOf.mixed) {
+          f.shows.part(f.partMs, count);
+          f.showsOf.sure ||= path.isAbsolute(this.opts.input) && (!f.remote || !!this.proc?.waitsFor);
+        }
       }
       if (!f.untimedAll && first > this.startNumber) f.all.part(f.partMs, count);
       if (f.comingIn !== null) f.comingIn = now;
@@ -2878,6 +2895,7 @@ export class TranscodeJob {
       f.untimed = unknown || f.comingIn !== null;
       f.untimedAll = lost || f.comingIn !== null;
       f.lent = false;
+      if (f.showsOf) f.showsOf.mixed = false;
       f.partMs = f.quietMs = 0;
       f.stuck.delete(this.entry.physicalKey);
       f.lostThere = 0;
@@ -3933,6 +3951,49 @@ export class TranscodeJob {
     log.debug(`Conversion ${this.id}: plenty to spare (${speed.toFixed(2)}x over ${Math.round(film)} s), so the next films ${what} (${workText(device, kind, running)})`);
   }
 
+  /**
+   * The film shows how fast its device is, for the next choices (deviceSpeed.ts). Whatever is at work there gets an equal share of it, so what is measured counts
+   * by itself for as long as their number is the same. (While this one stands still it doesn't matter how many go on.)
+   */
+  private measureDevice(f: FilmState) {
+    if (!this.form || this.exited || f.gone || this.pause?.paused) return;
+    const atWork = atWorkOn(this.device);
+    if (f.showsOf?.atWork === atWork) {
+      if (f.shows.measured.film >= figureLimits.upFilmS) this.takeShown(f);
+      return;
+    }
+    this.takeShown(f);
+    const at = this.onCpuHere ? softwareTarget() : this.entry;
+    f.showsOf = { at, work: filmWork(this.optionsNow(), { ...at, codec: this.codec }), atWork, mixed: true, sure: false };
+  }
+
+  /**
+   * What was measured until now counts for the device that it was measured on, whether or not the film is still there (deviceSpeed.ts figureLimits). From now
+   * on it is measured anew. Where it can have been a connection that was slow it may only raise the figure.
+   */
+  private takeShown(f: FilmState) {
+    const { film, speed } = f.shows.measured;
+    if (!f.showsOf) return;
+    const { at, work, atWork, sure } = f.showsOf;
+    f.shows.reset();
+    f.showsOf.sure = false;
+    if (film < figureLimits.filmS) return;
+    const free = at.workerId && at.hw === 'none' ? helperNow(at.workerId).free : 1;
+    const shown = (speed * atWork) / free;
+    const figure = filmSpeed(at, work);
+    if (shown > figure && film < figureLimits.upFilmS) return;
+    const counts = () => filmShows(at, work, shown, !sure);
+    if (!sure || shown >= figureLimits.diskBelow * figure) return counts();
+    // It may be the disk. What the film has found out about that itself does when it was made no faster than it plays.
+    const reading = speed > 1 ? 'untested' : this.readingNow(f);
+    if (reading === 'fine') return counts();
+    if (reading !== 'untested') return;
+    // Whether it gives the film clearly faster than that was made: as if that was how fast it plays. (When the file is gone that was no fast disk either.)
+    const { input, startSec, durationSec } = this.opts;
+    const next = startSec + (f.made + 1) * f.limits.seconds + READ_AHEAD_S;
+    void readingOrGone(input, next / speed, durationSec! / speed).then((is) => void (is === 'fine' && counts()));
+  }
+
   /** The film's own speed setting. */
   private get preset(): string {
     return this.opts.preset ?? this.film!.settings.preset;
@@ -3991,11 +4052,15 @@ export class TranscodeJob {
     void testFilmReading(input, startSec + (f.made + 1) * f.limits.seconds + READ_AHEAD_S, durationSec!, stop.signal).then(known);
   }
 
+  /** What is known of that now: a slow disk can have become faster. */
+  private readingNow({ reading: { is, at } }: FilmState): KeepUpView['reading'] {
+    return is === 'slow' && filmTiming.now() - at >= READ_AGAIN_MS ? 'untested' : is;
+  }
+
   private keepUpView(f: FilmState, who: FilmFor): KeepUpView {
     const { info, opts: { adaptive, input } } = this;
     const waitedOn = this.open(f).length > 0;
     const now = filmTiming.now();
-    const { is, at } = f.reading;
     const pace = this.paceOf(f);
     return {
       cpu: this.presetCounts, worker: f.remote ? this.proc?.waitsFor ?? 'unknown' : null, address: !path.isAbsolute(input),
@@ -4007,7 +4072,7 @@ export class TranscodeJob {
       height: info?.height ?? 0, stepsDown: f.stepsDown, learned: this.learnedHere(f), adaptive: !!adaptive,
       // (fMP4 has one stream header for the whole film, and the size is in that.)
       midFilm: who.midFilm && this.segmentType === 'mpegts',
-      reading: is === 'slow' && now - at >= READ_AGAIN_MS ? 'untested' : is,
+      reading: this.readingNow(f),
       // (Asked only when it matters: see chooseStep, and converterWord.)
       roomTried: false, elsewhere: false,
     };
@@ -4404,7 +4469,10 @@ export class TranscodeJob {
 
   stop() {
     // (In Auto a quality can be stopped for the next one to begin at all: RenditionManager ensure.)
-    if (this.film) this.quietCountsOn(this.film);
+    if (this.film) {
+      this.quietCountsOn(this.film);
+      this.takeShown(this.film);
+    }
     this.killed = true;
     this.clearLiveTimers();
     jobLoad.delete(this.id);

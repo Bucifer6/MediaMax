@@ -1,15 +1,16 @@
 // How fast a device converts a kind of film (services/deviceSpeed.ts): what is worked out from the figures of a hardware test, what
-// counts where there is none, and where a device's figures are looked up. Only figures: nothing is converted.
-import { after, test } from 'node:test';
+// counts where there is none, where a device's figures are looked up, and what films have shown instead. Only figures: nothing is converted.
+// (What a film shows while it is converted: keep-up-memory.test.ts.)
+import { after, afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import type { HwDetectReport, HwMethodResult, HwSpeed } from '@mediamax/shared';
 
-const { filmSpeed, workedOut } = await import('../src/services/deviceSpeed.ts');
+const { filmShows, filmSpeed, forgetFigures, workedOut } = await import('../src/services/deviceSpeed.ts');
 type FilmWork = Parameters<typeof workedOut>[2];
 const { resolveTarget } = await import('../src/services/gpuSelect.ts');
 const { planCandidates } = await import('../src/services/hwdetect.ts');
-const { getSettings } = await import('../src/services/settings.ts');
+const { getKv, getSettings, kvVersion, setKv, updateSettings } = await import('../src/services/settings.ts');
 const { setDetectReport, workKind } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 
@@ -241,4 +242,220 @@ test('a helper\'s device goes by its own report, and one that nothing is known o
   setDetectReport(null);
   isAbout(filmSpeed(deviceOf('none', here), film()), 2, 'this server without a report');
   isAbout(filmSpeed(deviceOf('nvenc', here, { gpuIndex: 0 }), film()), 4, 'its card without a report');
+});
+
+/* ---------------------------------- what films have shown ---------------------------------- */
+
+const KV = 'deviceSpeeds';
+interface Stored { format: number; films: { device: string; hw: string; work: Record<string, unknown>; values: number[]; at: string; by: Record<string, string | null> }[] }
+const stored = () => getKv<Stored>(KV, { format: 0, films: [] });
+const RYZEN = 'CPU (Ryzen 5, 12 threads)';
+/** This server's processor, which does a Full HD film at 2.4 times by its test. `ffmpeg`: the version that it was tested with. */
+function serverWith(o: Partial<HwMethodResult> = {}, ffmpeg: string | null = '8.1.3') {
+  const r = report(cpu(RYZEN, { speed: figures(2.4), ...o }));
+  r.ffmpeg.version = ffmpeg;
+  setDetectReport(r);
+  return deviceOf('none', r);
+}
+const shows = (device: Parameters<typeof filmShows>[0], ...speeds: number[]) => speeds.forEach((speed) => filmShows(device, film(), speed));
+/** The server is started anew: nothing is left in its memory. */
+let starts = 0;
+const restarted = async (): Promise<typeof import('../src/services/deviceSpeed.ts')> => import(`../src/services/deviceSpeed.ts?start=${++starts}`);
+afterEach(() => {
+  forgetFigures('');
+  setKv(KV, null);
+});
+
+test('what films have shown counts instead of the figure of the hardware test, from the first one on: the median of the last five', () => {
+  const device = serverWith();
+  for (const [speed, expected] of [[2, 2], [3, 2.5], [2.2, 2.2], [9, 2.6], [2.1, 2.2], [2.3, 2.3], [2.3, 2.3], [1.1, 2.3], [1.2, 2.1], [1.3, 1.3]]) {
+    shows(device, speed);
+    isAbout(filmSpeed(device, film()), expected, `after ${speed}`);
+  }
+  assert.deepEqual(stored().films.length, 1);
+});
+
+test('each device and each kind of film has figures of its own', () => {
+  const intel = { deviceKey: 'pci:0000:00:02.0', deviceName: 'Intel UHD 770', speed: figures(10, 5) };
+  const { id: workerId } = reg.createWorker('Its own figures').worker;
+  cleanup.push(() => reg.deleteWorker(workerId));
+  const r = report(cpu(RYZEN, { speed: figures(2.4) }), method({ hwAccel: 'vaapi', ...intel }), method({ hwAccel: 'qsv', ...intel }));
+  setDetectReport(r);
+  reg.saveReport(workerId, r);
+  const [processor, vaapi, qsv] = (['none', 'vaapi', 'qsv'] as const).map((hw) => deviceOf(hw, r, { deviceKey: hw === 'none' ? 'cpu' : intel.deviceKey }));
+  const theirs = deviceOf('none', r, { workerId });
+  const kinds = [{}, { codec: 'hevc' }, FOUR_K, { hdr: true }, { burnIn: true }, { preset: 'superfast' }, { fast: true }, { size: 720 }, { sourceKbps: 30_001 }, { ...FOUR_K, sourceKbps: 80_001 }] as Partial<FilmWork>[];
+  const all = [processor, vaapi, qsv, theirs].flatMap((device) => kinds.map((kind) => ({ device, kind })));
+  const speeds = () => all.map(({ device, kind }) => filmSpeed(device, film(kind)));
+  const before = speeds();
+  all.forEach(({ device, kind }, i) => {
+    filmShows(device, film(kind), 100 + i);
+    assert.deepEqual(speeds(), before.map((speed, j) => (j <= i ? 100 + j : speed)), `${device.physicalKey} ${device.hw} ${JSON.stringify(kind)}`);
+  });
+  // Of the source's bitrate it only counts whether that is more than the limit.
+  for (const sourceKbps of [null, 0, 30_000]) assert.equal(filmSpeed(processor, film({ sourceKbps })), 100, `${sourceKbps}`);
+  assert.equal(filmSpeed(processor, film({ sourceKbps: 90_000 })), filmSpeed(processor, film({ sourceKbps: 30_001 })));
+  assert.equal(filmSpeed(processor, film({ ...FOUR_K, sourceKbps: 80_000 })), filmSpeed(processor, film(FOUR_K)));
+});
+
+test('a film whose speed is only known to be that at least raises a figure, and never lowers it', () => {
+  const device = serverWith();
+  for (const [speed, expected] of [[2, 2.4], [2.4, 2.4], [3, 3], [2.9, 3], [4, 3.5]]) {
+    filmShows(device, film(), speed, true);
+    isAbout(filmSpeed(device, film()), expected, `after ${speed}`);
+  }
+});
+
+test('a speed that can\'t be true shows nothing', () => {
+  const device = serverWith();
+  shows(device, 0, -1, NaN, Infinity, 1e9, 0.001);
+  assert.equal(filmSpeed(device, film()), 2.4);
+});
+
+test('what films have shown is kept over a restart, and written once a minute at most', async (t) => {
+  const device = serverWith({ driverVersion: null });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const one = await restarted();
+  const begun = Date.now();
+  one.filmShows(device, film(), 2);
+  const [{ at, ...row }] = stored().films;
+  assert.deepEqual([stored().format, row], [1, {
+    device: 'local:cpu', hw: 'none', values: [2], by: { ffmpeg: '8.1.3', driver: null, processor: RYZEN },
+    work: { codec: 'h264', above1080: false, hdr: false, burnIn: false, preset: 'veryfast', fast: false, size: 1080, highBitrate: false },
+  }]);
+  assert.ok(Date.parse(at) >= begun && Date.parse(at) <= Date.now(), at);
+  one.filmShows(device, film(), 3);
+  one.filmShows(device, film({ size: 720 }), 5);
+  assert.equal(one.filmSpeed(device, film()), 2.5, 'it counts at once');
+  t.mock.timers.tick(59_000);
+  assert.deepEqual(stored().films.map(({ values }) => values), [[2]]);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(stored().films.map(({ values }) => values), [[2, 3], [5]]);
+  const next = await restarted();
+  assert.deepEqual([next.filmSpeed(device, film()), next.filmSpeed(device, film({ size: 720 })), next.filmSpeed(device, film(FOUR_K))], [2.5, 5, filmSpeed(device, film(FOUR_K))]);
+  // Nothing new, nothing written. And after a minute without anything new the next one is written at once.
+  const version = kvVersion(KV);
+  t.mock.timers.tick(300_000);
+  assert.equal(kvVersion(KV), version);
+  one.filmShows(device, film(), 4);
+  assert.deepEqual([kvVersion(KV), stored().films.at(-1)!.values], [version + 1, [2, 3, 4]]);
+});
+
+for (const [what, now] of [
+  ['another driver', () => serverWith({ driverVersion: '561' })], ['another FFmpeg', () => serverWith({ driverVersion: '560' }, '9.0')],
+  ['another processor', () => serverWith({ driverVersion: '560', deviceName: 'CPU (Core i9, 24 threads)' })],
+] as [string, () => ReturnType<typeof deviceOf>][]) {
+  test(`${what}: what films have shown before counts no more, and when the old one is back it does again; with the next write it goes`, async (t) => {
+    const before = () => serverWith({ driverVersion: '560' });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { filmShows, filmSpeed } = await restarted();
+    filmShows(before(), film(), 3);
+    filmShows(before(), film(FOUR_K), 1);
+    const speeds = (device: ReturnType<typeof deviceOf>) => [film(), film(FOUR_K)].map((work) => filmSpeed(device, work));
+    const usual = [2.4, 2.4 * 0.42];
+    assert.deepEqual(speeds(before()), [3, 1]);
+    assert.deepEqual(speeds(now()), usual);
+    assert.deepEqual(speeds(before()), [3, 1], 'and back');
+    // What isn't known speaks against nothing.
+    assert.deepEqual(speeds(serverWith({ driverVersion: null, deviceName: null }, null)), [3, 1]);
+    setDetectReport(null);
+    assert.equal(filmSpeed(deviceOf('none', null), film()), 3, 'no report');
+    // The next film begins a row of its own.
+    filmShows(now(), film(), 5);
+    assert.deepEqual(speeds(now()), [5, usual[1]]);
+    t.mock.timers.tick(60_000);
+    assert.deepEqual(stored().films.map(({ values }) => values), [[5]]);
+    assert.deepEqual(speeds(before()), usual, 'nothing is left of the old one');
+  });
+}
+
+test('what wasn\'t known of a device at first counts from when it is known', () => {
+  shows(serverWith({ driverVersion: null }), 3);
+  shows(serverWith({ driverVersion: '560' }), 3);
+  assert.equal(filmSpeed(serverWith({ driverVersion: null }), film()), 3);
+  assert.equal(filmSpeed(serverWith({ driverVersion: '561' }), film()), 2.4);
+  // And it stays known when it can't be found out for a while.
+  shows(serverWith({ driverVersion: null }), 3);
+  assert.equal(filmSpeed(serverWith({ driverVersion: '561' }), film()), 2.4);
+});
+
+test('changed settings forget nothing, nor does a new measurement of the same device', () => {
+  const device = serverWith();
+  shows(device, 3);
+  const usual = getSettings().transcoding;
+  cleanup.push(() => updateSettings({ transcoding: usual }));
+  updateSettings({ transcoding: { ...usual, preset: 'medium', threads: 2 } });
+  assert.equal(filmSpeed(device, film()), 3);
+  serverWith({ speed: figures(4) });
+  assert.equal(filmSpeed(device, film()), 3);
+  assert.equal(filmSpeed(device, film(FOUR_K)), 4 * 0.42, 'only for the kind of film that has shown something');
+});
+
+test('an entry made for a card that was replaced goes by what films have shown of the card that is there now', () => {
+  const s = getSettings().transcoding;
+  const place = { id: 'e', enabled: true, hwAccel: 'nvenc', deviceKey: 'pnp:2060', gpuIndex: 0 } as const;
+  /** Windows, where the key names the card's model. */
+  const withCard = (deviceKey: string, fullHd: number) => {
+    const r = { ...report(method({ hwAccel: 'nvenc', gpuIndex: 0, deviceKey, deviceName: deviceKey, speed: figures(fullHd) })), platform: 'win32' };
+    setDetectReport(r);
+    return resolveTarget(place, r, s, 'win32');
+  };
+  shows(withCard('pnp:2060', 12), 10);
+  const now = withCard('pnp:4070', 25);
+  assert.deepEqual([now.physicalKey, filmSpeed(now, film())], ['local:pnp:2060', 25]);
+  shows(now, 22);
+  assert.deepEqual([filmSpeed(now, film()), filmSpeed(resolveTarget({ ...place, deviceKey: 'pnp:4070' }, null, s, 'win32'), film())], [22, 22], 'the same card by its own key');
+  assert.equal(filmSpeed(withCard('pnp:2060', 12), film()), 10, 'the old one is back');
+});
+
+test('the oldest go first when there are too many', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { figureLimits, filmShows, filmSpeed } = await restarted();
+  assert.equal(figureLimits.rows, 500);
+  figureLimits.rows = 3;
+  const device = serverWith();
+  for (const size of [360, 480, 720, 1080]) filmShows(device, film({ size }), 7);
+  // (This one has shown something once more since.)
+  filmShows(device, film({ size: 360 }), 7);
+  filmShows(device, film({ size: 2160 }), 7);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(stored().films.map(({ work }) => work.size), [1080, 360, 2160]);
+  assert.deepEqual([360, 480, 720, 1080, 2160].map((size) => filmSpeed(device, film({ size })) === 7), [true, false, false, true, true]);
+});
+
+test('a computer is removed: nothing is left of what films have shown there, and a film that says it only then brings nothing back', () => {
+  const r = report(cpu(RYZEN, { speed: figures(2.4) }));
+  const at = (name: string) => {
+    const { id } = reg.createWorker(name).worker;
+    cleanup.push(() => reg.deleteWorker(id));
+    reg.saveReport(id, r);
+    return deviceOf('none', r, { workerId: id });
+  };
+  const [stays, goes] = [at('Stays'), at('Goes')];
+  for (const device of [serverWith(), stays, goes]) shows(device, 3);
+  assert.equal(filmSpeed(goes, film()), 3);
+  reg.deleteWorker(goes.workerId!);
+  assert.deepEqual(stored().films.map(({ device }) => device), ['local:cpu', stays.physicalKey], 'at once');
+  shows(goes, 3);
+  assert.deepEqual([filmSpeed(goes, film()), filmSpeed(stays, film())], [2, 3], 'as any processor that nothing is known of');
+  forgetFigures('local:');
+  assert.deepEqual(stored().films.map(({ device }) => device), [stays.physicalKey]);
+});
+
+test('whatever is stored there instead, films begin anew; and what a later version keeps there stays', async () => {
+  const device = serverWith();
+  (await restarted()).filmShows(device, film(), 3);
+  const [good] = stored().films;
+  for (const odd of [null, 'x', 7, [], {}, { films: null }, { films: 'x' }, { films: [null, 7, 'x', [], {}] }, ...([
+    { device: 7 }, { hw: null }, { work: null }, { work: 'x' }, { values: null }, { values: 'x' }, { values: [] }, { values: [null, 'x', 0, -1, 1e9] }, { by: null }, { by: 'x' },
+  ] as object[]).map((more) => ({ format: 1, films: [{ ...good, ...more }] }))]) {
+    setKv(KV, odd);
+    const { filmShows, filmSpeed } = await restarted();
+    assert.equal(filmSpeed(device, film()), 2.4, JSON.stringify(odd));
+    filmShows(device, film(), 2);
+    assert.deepEqual([filmSpeed(device, film()), stored().format, stored().films.map(({ values }) => values)], [2, 1, [[2]]], JSON.stringify(odd));
+  }
+  setKv(KV, { format: 1, films: [{ ...good, seen: 5 }], lines: ['x'] });
+  (await restarted()).filmShows(device, film(), 3);
+  assert.deepEqual(stored(), { format: 1, films: [{ ...good, values: [3, 3], at: stored().films[0].at, seen: 5 }], lines: ['x'] });
 });
