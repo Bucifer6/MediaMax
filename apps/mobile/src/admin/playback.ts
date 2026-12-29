@@ -12,6 +12,7 @@ import type {
   HwMethodResult,
   HwDetectReport,
   ServerSettings,
+  TranscodeBalancing,
   TranscodeTarget,
   TranscodeTargetConditions,
   TranscodeVideoCodec,
@@ -185,6 +186,9 @@ export const newEntryId = () => `t${Date.now().toString(36)}${Math.random().toSt
 export function newTarget(patch: DevicePatch | { hwAccel: 'none' }): TranscodeTarget {
   return { id: newEntryId(), enabled: true, softwareDecode: true, onFailure: 'next', encoderProfile: 'default', ...patch } as TranscodeTarget;
 }
+
+/** The ways of balancing that Advanced mode offers, in this order. The same list as in web/src/admin/balancing.ts. */
+export const BALANCING: TranscodeBalancing[] = ['automatic', 'priority', 'least-busy', 'proportional'];
 
 /** Number of conditions set on an entry (empty lists and "any" don't count). */
 export function conditionCount(c: TranscodeTargetConditions | null | undefined): number {

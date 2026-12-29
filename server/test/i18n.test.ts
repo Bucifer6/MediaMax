@@ -73,6 +73,13 @@ test('texts that must be in every catalogue', () => {
   }
 });
 
+test('the hint of the switch for CPU fallback says what it means with Automatic, by the name that this has in each language', () => {
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    const hint = cat['admin.targets.softwareFallbackHint'] as string;
+    assert.ok(hint.includes(cat['admin.targets.balancing.automatic'] as string), `${code}: ${hint}`);
+  }
+});
+
 test('Romanian uses comma-below ș ț, never cedilla ş ţ', () => {
   const text = JSON.stringify(ro);
   assert.ok(!/[şţŞŢ]/.test(text), 'cedilla diacritics in ro.ts');

@@ -28,7 +28,7 @@ import { Icon } from '@/components/Icon';
 import { SettingSection } from '@/components/SettingRow';
 import { T } from '@/components/Text';
 import { moveItem } from './form';
-import { asideSince, cardAsideText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwReason, hwRecommended, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
+import { asideSince, BALANCING, cardAsideText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwReason, hwRecommended, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
 import { Actions, Badge, Badges, Card, confirmAction, Heading, MultiSelectField, Note, notify, NumberField, SelectField, showError, SwitchField, TextField, type Choice } from './ui';
 import { useTheme } from '@/theme';
 import { t as tr, type MessageKey } from '@/i18n';
@@ -379,7 +379,7 @@ export function TargetsEditor({ value: tc, report, workers, onChange, users, lib
           label={tr('admin.targets.balancing')}
           hint={tr(`admin.targets.balancing.${balancing}.hint` as MessageKey)}
           value={balancing}
-          options={(['priority', 'least-busy', 'proportional'] as TranscodeBalancing[]).map((b) => ({ value: b, label: tr(`admin.targets.balancing.${b}` as MessageKey) }))}
+          options={BALANCING.map((b) => ({ value: b, label: tr(`admin.targets.balancing.${b}` as MessageKey) }))}
           onChange={(b) => onChange({ balancing: b })}
         />
         <SwitchField label={tr('admin.targets.softwareFallback')} hint={tr('admin.targets.softwareFallbackHint')} value={tc.softwareFallback !== false} onChange={(softwareFallback) => onChange({ softwareFallback })} />

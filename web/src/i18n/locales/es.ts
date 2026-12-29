@@ -1236,7 +1236,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.targets.balancing.least-busy.hint': 'Las nuevas transcodificaciones van a la entrada con menos en curso; en caso de empate, se mantiene el orden de la lista.',
   'admin.targets.balancing.proportional.hint': 'Las nuevas transcodificaciones van a la entrada que usa la menor proporción de su límite (máximo de transcodificaciones o el límite de sesiones de la GPU).',
   'admin.targets.softwareFallback': 'Usar la CPU como alternativa',
-  'admin.targets.softwareFallbackHint': 'Cuando ninguna entrada puede aceptar una transcodificación (todas llenas, con fallos o excluidas por sus condiciones), codifica en la CPU. Si está desactivado, las entradas se usan igualmente (aunque estén llenas o excluidas por sus condiciones).',
+  'admin.targets.softwareFallbackHint': 'Cuando ninguna entrada puede aceptar una transcodificación (todas llenas, con fallos o excluidas por sus condiciones), codifica en la CPU. Si está desactivado, las entradas se usan igualmente (aunque estén llenas o excluidas por sus condiciones). Pero entonces una película nueva se rechaza cuando solo otros equipos podrían aceptarla y ninguno tiene capacidad. Si está desactivado y se ha elegido Automático, una película nueva se rechaza cuando ninguna entrada puede con ella.',
   'admin.targets.empty': 'Aún no hay entradas: todas las transcodificaciones se ejecutan en la CPU. Agrega una GPU abajo o con Agregar a la lista en Detectar hardware.',
   'admin.targets.add': 'Agregar entrada',
   'admin.targets.detectFirst': 'Ejecuta primero Detectar hardware para ver las GPU que puedes agregar.',

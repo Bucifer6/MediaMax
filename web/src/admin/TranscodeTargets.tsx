@@ -9,6 +9,7 @@ import { useAsync } from '../hooks';
 import { Badge, Chip, Field, Switch } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { t as tr } from '../i18n';
+import { BALANCING } from './balancing';
 import { RemoteWorkers } from './RemoteWorkers';
 
 type Transcoding = ServerSettings['transcoding'];
@@ -193,9 +194,7 @@ export function TranscodeTargets({ value: t, onChange, extraOptions = [], freshR
       <div className="form-row">
         <Field label={tr('admin.targets.balancing')} hint={tr(`admin.targets.balancing.${t.balancing ?? 'priority'}.hint`)}>
           <select className="select" value={t.balancing ?? 'priority'} onChange={(e) => onChange({ balancing: e.target.value as TranscodeBalancing })}>
-            <option value="priority">{tr('admin.targets.balancing.priority')}</option>
-            <option value="least-busy">{tr('admin.targets.balancing.least-busy')}</option>
-            <option value="proportional">{tr('admin.targets.balancing.proportional')}</option>
+            {BALANCING.map((b) => <option key={b} value={b}>{tr(`admin.targets.balancing.${b}`)}</option>)}
           </select>
         </Field>
       </div>

@@ -1215,7 +1215,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.targets.balancing.least-busy.hint': 'Le nuove transcodifiche vanno alla voce che ne esegue meno; a parità vale l\'ordine dell\'elenco.',
   'admin.targets.balancing.proportional.hint': 'Le nuove transcodifiche vanno alla voce che usa la quota più bassa del proprio limite (transcodifiche massime o limite di sessioni della GPU).',
   'admin.targets.softwareFallback': 'Ripiega sulla CPU',
-  'admin.targets.softwareFallbackHint': 'Quando nessuna voce può accettare una transcodifica (tutte piene, non riuscite o escluse dalle condizioni), codifica sulla CPU. Se disattivato, le voci vengono usate comunque (anche se piene o escluse dalle condizioni).',
+  'admin.targets.softwareFallbackHint': 'Quando nessuna voce può accettare una transcodifica (tutte piene, non riuscite o escluse dalle condizioni), codifica sulla CPU. Se disattivato, le voci vengono usate comunque (anche se piene o escluse dalle condizioni). Ma allora un nuovo film viene rifiutato quando solo altri computer potrebbero accettarlo e nessuno di loro ha posto. Se disattivato con Automatico selezionato, un nuovo film viene rifiutato quando nessuna voce può reggerlo.',
   'admin.targets.empty': 'Ancora nessuna voce: ogni transcodifica viene eseguita sulla CPU. Aggiungi una GPU qui sotto o con Aggiungi all\'elenco in Rileva hardware.',
   'admin.targets.add': 'Aggiungi voce',
   'admin.targets.detectFirst': 'Esegui prima Rileva hardware per elencare le GPU che puoi aggiungere.',

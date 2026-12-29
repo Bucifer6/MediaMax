@@ -1216,7 +1216,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'admin.targets.balancing.least-busy.hint': 'Les nouveaux transcodages vont à l’entrée qui en exécute le moins ; en cas d’égalité, l’ordre de la liste est conservé.',
   'admin.targets.balancing.proportional.hint': 'Les nouveaux transcodages vont à l’entrée qui utilise la plus petite part de sa limite (transcodages max. ou limite de sessions du GPU).',
   'admin.targets.softwareFallback': 'Basculer sur le CPU',
-  'admin.targets.softwareFallbackHint': 'Quand aucune entrée ne peut prendre un transcodage (toutes pleines, en échec ou exclues par leurs conditions), encoder sur le CPU. Si désactivé, les entrées sont utilisées malgré tout (même pleines ou exclues par leurs conditions).',
+  'admin.targets.softwareFallbackHint': 'Quand aucune entrée ne peut prendre un transcodage (toutes pleines, en échec ou exclues par leurs conditions), encoder sur le CPU. Si désactivé, les entrées sont utilisées malgré tout (même pleines ou exclues par leurs conditions). Mais un nouveau film est alors refusé quand seuls d’autres ordinateurs pourraient le prendre et qu’aucun n’a de place. Si désactivé avec Automatique choisi, un nouveau film est refusé quand aucune entrée n’a assez de marge pour lui.',
   'admin.targets.empty': 'Aucune entrée pour l’instant : chaque transcodage s’exécute sur le CPU. Ajoutez un GPU ci-dessous ou avec Ajouter à la liste dans Détecter le matériel.',
   'admin.targets.add': 'Ajouter une entrée',
   'admin.targets.detectFirst': 'Lancez d’abord Détecter le matériel pour lister les GPU que vous pouvez ajouter.',
