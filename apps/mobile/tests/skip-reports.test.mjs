@@ -19,12 +19,14 @@ const watching = (t, { method = 'transcode', olderServer = false, film = true, c
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const sent = [];
   const reloads = [];
+  const subtitle = { moved: 0 };
   const player = { currentTime: 60, duration: streamS };
   const viewerPaused = { current: paused };
   const around = {
     canSeek: true, film, player, viewerPaused, seekAt: { current: 0 }, movieStart: { current: null }, pendingStartRef: { current: null }, durRef: { current: 7_200_000 }, lastStartRef: { current: 0 },
     infoRef: { current: { sessionId: 's1', method, ...(olderServer ? {} : { mainFile: { mediaId: 'm' } }) } }, castingRef: { current: casting }, castSeekRef: { current: () => undefined }, offsetRef: { current: 0 }, posRef: { current: 60_000 },
     setPos: () => undefined, setUpNextDismissed: () => undefined, seekReload: { current: null }, restartAt: (ms) => void reloads.push(ms), skips: { current: skipReports() },
+    subLoad: { current: { moved: () => void subtitle.moved++ } },
     sourceReady: { current: true }, vodItemId: 'film', offlineUri: null, downloadsRef: { current: null }, stalls: { current: stallLog() }, rateRef: { current: rate },
     api: { sessionProgress: async (_id, b) => void sent.push(b) },
   };
@@ -33,7 +35,7 @@ const watching = (t, { method = 'transcode', olderServer = false, film = true, c
     return (...args) => f(...params.map((_, i) => args[i]), ...Object.values(around));
   };
   around.report = made('report', ['state', 'skippedTo']);
-  return { player, viewerPaused, sent, reloads, seekTo: made('seekTo', ['ms']) };
+  return { player, viewerPaused, sent, reloads, subtitle, around, seekTo: made('seekTo', ['ms']) };
 };
 
 test('the viewer skips: the server is told the new place before the player has got there, with its state and speed', (t) => {
@@ -76,4 +78,16 @@ test('nor of a skip that starts another stream, or the one before it that was st
   // As every new stream does, and the end of the player.
   assert.equal(screen.match(/^ *skips\.current\.cancel\(\);/gm)?.length, 3);
   assert.equal(screen.match(/skips\.current\.skipped\(/g)?.length, 1, 'only seekTo tells one');
+});
+
+test('the subtitle that is still loading hears of every skip: in the file itself, in a converted film, and to a new stream', (t) => {
+  for (const [o, to] of [[{ method: 'direct' }, 5_400_000], [{}, 90_000], [{ streamS: 200 }, 900_000]]) {
+    const p = watching(t, o);
+    p.seekTo(to);
+    assert.equal(p.subtitle.moved, 1, JSON.stringify(o));
+    p.around.subLoad.current = null; // subtitles are off
+    p.seekTo(to + 60_000);
+    assert.equal(p.subtitle.moved, 1);
+    t.mock.timers.reset();
+  }
 });

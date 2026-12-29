@@ -24,6 +24,7 @@ import { LibassRenderer, libassSupported } from './assRenderer';
 import type { ParsedText, TextCue } from './types';
 import { prepareText, prepareTimed } from './prepare';
 import type { SyncMap } from '../playerPrefs';
+import { pollSubtitle, type SubtitlePoll } from '../subtitlePoll';
 import { filterAss, textFilter, textFilterKey } from '../profanity';
 import { t as tr } from '../../i18n';
 
@@ -150,6 +151,8 @@ export function SubtitleOverlay(p: SubtitleOverlayProps) {
   liveShownRef.current = liveShown;
 
   /* ------------------------- fetch + parse (with partial polling) ------------------------- */
+  /** The track being loaded: told about skips. */
+  const poll = useRef<SubtitlePoll | null>(null);
   useEffect(() => {
     textIndex.current = null;
     parsedRef.current = null;
@@ -164,14 +167,12 @@ export function SubtitleOverlay(p: SubtitleOverlayProps) {
       return;
     }
     const ctrl = new AbortController();
-    let timer = 0;
-    let delay = 2000;
     const binary = format === 'pgs';
-    const round = async () => {
+    const ask = async () => {
       try {
         const { streamStartMs, video, delayMs } = live.current;
         const r = await fetchTrack(url, binary, subtitleClock(streamStartMs + (video?.currentTime ?? 0) * 1000, delayMs), ctrl.signal);
-        if (ctrl.signal.aborted) return;
+        if (ctrl.signal.aborted) return false;
         if (binary) {
           rawPgs.current = parsePgs(r.data as Uint8Array).events;
           applyPrepared();
@@ -191,22 +192,28 @@ export function SubtitleOverlay(p: SubtitleOverlayProps) {
           }
         }
         setStatus((s) => ({ ...s, loading: !r.complete, progress: r.complete ? null : r.progress, error: null }));
-        if (!r.complete) {
-          timer = window.setTimeout(round, delay);
-          delay = Math.min(10000, delay * 1.5);
-        }
+        return !r.complete;
       } catch (e) {
-        if (ctrl.signal.aborted) return;
-        setStatus((s) => ({ ...s, loading: false, error: (e as Error).message }));
+        if (!ctrl.signal.aborted) setStatus((s) => ({ ...s, loading: false, error: (e as Error).message }));
+        return false;
       }
     };
     setStatus({ renderer: null, loading: true, progress: null, error: null });
-    void round();
+    const mine = pollSubtitle(ask);
+    poll.current = mine;
     return () => {
       ctrl.abort();
-      window.clearTimeout(timer);
+      mine.stop();
+      poll.current = null;
     };
   }, [url, format]);
+  // A skip within what plays. One that needs another stream loads the track anew.
+  useEffect(() => {
+    const v = p.video;
+    const moved = () => poll.current?.moved();
+    v?.addEventListener('seeking', moved);
+    return () => v?.removeEventListener('seeking', moved);
+  }, [p.video]);
 
   // Embedded fonts for libass.
   useEffect(() => {
