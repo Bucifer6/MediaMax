@@ -21,6 +21,7 @@ import { workerName } from './workers/registry.js';
 import { deviceAside, onCardChange } from './cardsAside.js';
 import { conversionsOn, filmsHere, hasRoom, placesAtStart, type Leaving, type ResolvedTarget } from './gpuSelect.js';
 import { noteChoice, takesFilms, usesRule } from './placing.js';
+import { againTiming } from './deviceSpeed.js';
 import { FASTER_PRESET, beginning, cutToSize, isAsFast, speedMemory } from './keepUp.js';
 import { conversionsHere, countEncoders, freesPlace, roomHere } from './conversionLimit.js';
 import { conversionTest } from './pauseControl.js';
@@ -1325,6 +1326,9 @@ function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string, leavin
   if (!target) return asPlanned;
   const kind = workKind(opts, target.hw, target.codec);
   const { running } = conversionsOn(target.physicalKey, opts.film!, leaving.ending);
+  // Where everybody was asked, a size that was learned more than a week ago is why the film is there again (placing.ts needsSmaller): to show whether it
+  // needs that still. (By a list it holds until a film has plenty to spare, as ever.)
+  if (goesByRule(opts)) speedMemory.forgetSizes(target.physicalKey, kind, againTiming.speedMs);
   const { faster: needsFaster, height } = speedMemory.level(target.physicalKey, kind, running);
   const faster = needsFaster && !isAsFast(opts.preset ?? getSettings().transcoding.preset);
   const source = { width: opts.sourceWidth, height: opts.sourceHeight };

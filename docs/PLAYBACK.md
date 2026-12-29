@@ -196,7 +196,9 @@ What the server does while it converts a film:
 - **What a device manages is remembered**, and the next films of the same kind begin with it. *Why* in Stats for nerds then says
   *"Starting at 720p: this server could not keep up at 1080p"*, or names the other computer. A film with plenty to spare gives
   one step back to the ones after it. What a film from an IPTV provider needed isn't remembered: the provider may have been
-  slow. All of it is forgotten when the server restarts, when the transcoding settings change and after a new hardware test.
+  slow. All of it is forgotten when the server restarts, when the transcoding settings change and after a new hardware test. Where
+  films go to whoever has the most to spare, a device that needed a smaller picture gets films of the larger size only when nobody
+  else does them comfortably, and the size is forgotten there after a week.
 - *Admin → Overview* says so beside a film that got the faster setting or a smaller picture, or has moved to another computer.
   The limits behind all this are in [PERFORMANCE.md](PERFORMANCE.md#when-a-conversion-is-too-slow).
 - **A full segment disk stops nothing for good.** The finished parts stay, and the film goes on when there is room;

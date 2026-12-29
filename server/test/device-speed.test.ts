@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { HwDetectReport, HwMethodResult, HwSpeed } from '@mediamax/shared';
+import type { TranscodeOptions } from '../src/services/transcoder.ts';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
@@ -705,6 +706,61 @@ for (const [what, guest] of [['a helper', {}], ['an older one, which doesn\'t kn
     assert.equal(filmStarts([pc])[0].workerId, pc.id, 'the next film goes there');
     writeFigures();
     assert.deepEqual(stored().films.map(({ device, work: { size } }) => [device, size]), [[its.physicalKey, 720], ['local:cpu', 1080]]);
+  });
+}
+
+/** The same with the setting that a film goes over to when it can't keep up. */
+const FASTER = { ...made.FULL_HD, faster: true };
+
+test('films have shown how fast a device is with the faster setting: with a slower one it counts for no more than that, until newer films in that one have shown better', (t) => {
+  const day = clock(t);
+  made.thisServer(t, [made.processor({ fullHd: 2.5 })]);
+  const pc = made.helper(t, 'PC', [EIGHT(5), made.card({ fullHd: 12 })]);
+  for (const its of pc.entries()) {
+    const speeds = (...kinds: TranscodeOptions[]) => kinds.map((o) => Number(filmSpeed(its, filmWork(o, its)).toFixed(2)));
+    const medium = { ...made.FULL_HD, preset: 'medium' };
+    const others = [SMALL, { ...FASTER, hdr: true }, { ...made.FULL_HD, preset: 'ultrafast' }];
+    const before = speeds(...others);
+    day(1);
+    for (let i = 0; i < 3; i++) filmShows(its, filmWork(FASTER, its), 1.05, another());
+    assert.deepEqual(speeds(made.FULL_HD, medium, FASTER), [1.05, 1.05, 1.05], its.hw);
+    assert.deepEqual(speeds(...others), before, 'other kinds of film');
+    // (An older value in that setting itself.)
+    day(0);
+    filmShows(its, filmWork(made.FULL_HD, its), 2, another());
+    day(1);
+    assert.deepEqual(speeds(made.FULL_HD), [1.05], its.hw);
+    day(2);
+    for (let i = 0; i < 5; i++) filmShows(its, filmWork(made.FULL_HD, its), 2.2, another());
+    assert.deepEqual(speeds(made.FULL_HD, FASTER, medium), [2.2, 1.05, 1.05], its.hw);
+  }
+});
+
+for (const later of ['the faster setting', 'its own setting'] as const) {
+  test(`what films have shown with the faster setting keeps a helper from getting films: a week after the latest value, which was in ${later}, both go, and the next film goes there`, (t) => {
+    const day = clock(t);
+    made.thisServer(t, [made.processor({ fullHd: 2.5 })]);
+    const pc = made.helper(t, 'PC', [EIGHT(5)]);
+    const [its] = pc.entries();
+    const [own, faster] = [made.FULL_HD, FASTER].map((o) => filmWork(o, its));
+    const figures = () => [filmSpeed(its, own), filmSpeed(its, faster)];
+    assert.equal(filmStarts([pc])[0].workerId, pc.id);
+    const [first, second] = later === 'the faster setting' ? [[own, 0.75], [faster, 1.05]] as const : [[faster, 1.05], [own, 0.75]] as const;
+    day(1);
+    filmShows(its, first[0], first[1], another());
+    day(3);
+    filmShows(its, second[0], second[1], another());
+    for (const d of [3, 8, 9.9]) {
+      day(d);
+      assert.equal(filmStarts([pc])[0].workerId, null, `day ${d}`);
+      assert.deepEqual([pc.toMeasure, figures()], [[], [0.75, 1.05]], `day ${d}`);
+    }
+    day(10);
+    filmStarts([pc]);
+    assert.deepEqual([pc.toMeasure, figures()], [[['cpu']], [5, 7]]);
+    assert.equal(filmStarts([pc])[0].workerId, pc.id);
+    writeFigures();
+    assert.deepEqual(stored().films, []);
   });
 }
 

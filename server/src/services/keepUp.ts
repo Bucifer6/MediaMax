@@ -7,6 +7,7 @@
  * Pure, but for that memory: TranscodeJob measures the parts, gathers the facts, and acts on the answer.
  */
 import type { ConverterWord, TranscodeVideoCodec } from '@mediamax/shared';
+import { withinLast } from '../util/misc.js';
 
 /**
  * Parts that were found finished in one look count for no more delay than this, one part or several: half of what a step
@@ -306,8 +307,13 @@ export const fits = (size: number, remembered: number | null): boolean => rememb
 /** One step back from a size that was made smaller. */
 export const stepBack = (size: number): number => Math.round(size * 1.5);
 
-/** What was learned with one number of conversions running. `faster`: the largest size that needed it. */
-interface Learned { faster: number | null; height: number | null }
+/** What was learned with one number of conversions running. `faster`: the largest size that needed it. `heightAt`: when a size was last learned (Date.now). */
+interface Learned { faster: number | null; height: number | null; heightAt: number }
+/** The smallest size among these; null: none was learned. */
+const smallest = (all: Learned[]): number | null => {
+  const sizes = all.flatMap(({ height }) => height ?? []);
+  return sizes.length ? Math.min(...sizes) : null;
+};
 
 /**
  * What devices manage, as films have found out there, by kind of work and by how many conversions ran at the time: what
@@ -328,10 +334,11 @@ export class SpeedMemory {
   learn(device: string, kind: WorkKind, level: Partial<Level>, running: number, height: number): void {
     const key = SpeedMemory.key(device, kind);
     const counts = this.known.get(key)?.counts ?? new Map<number, Learned>();
-    const { faster, height: size } = counts.get(running) ?? { faster: null, height: null };
+    const { faster, height: size, heightAt } = counts.get(running) ?? { faster: null, height: null, heightAt: 0 };
     counts.set(running, {
       faster: level.faster ? Math.max(faster ?? 0, height) : faster,
       height: level.height ? Math.min(size ?? Infinity, level.height) : size,
+      heightAt: level.height ? Date.now() : heightAt,
     });
     this.known.set(key, { latest: ++this.lessons, counts });
   }
@@ -346,9 +353,23 @@ export class SpeedMemory {
 
   /** What a film should begin with when so many run, itself included: everything that was learned with as many or fewer. */
   level(device: string, kind: WorkKind, running: number): Level {
-    const all = [...this.known.get(SpeedMemory.key(device, kind))?.counts ?? []].filter(([n]) => n <= running).map(([, learned]) => learned);
-    const sizes = all.flatMap(({ height }) => height ?? []);
-    return { faster: all.some(({ faster }) => faster !== null), height: sizes.length ? Math.min(...sizes) : null };
+    const all = this.upTo(device, kind, running);
+    return { faster: all.some(({ faster }) => faster !== null), height: smallest(all) };
+  }
+
+  /** The size of that alone, as it was learned in the last `ms`. */
+  sizeLearned(device: string, kind: WorkKind, running: number, ms: number): number | null {
+    return smallest(this.upTo(device, kind, running).filter(({ heightAt }) => withinLast(ms, heightAt)));
+  }
+
+  private upTo(device: string, kind: WorkKind, running: number): Learned[] {
+    return [...this.known.get(SpeedMemory.key(device, kind))?.counts ?? []].filter(([n]) => n <= running).map(([, learned]) => learned);
+  }
+
+  /** Sizes that weren't learned in the last `ms` hold no longer for this kind of work. */
+  forgetSizes(device: string, kind: WorkKind, ms: number): void {
+    const counts = this.known.get(SpeedMemory.key(device, kind))?.counts;
+    for (const [n, learned] of counts ?? []) if (!withinLast(ms, learned.heightAt)) counts!.set(n, { ...learned, height: null });
   }
 
   /**

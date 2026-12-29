@@ -13,8 +13,9 @@
  */
 import type { HwDetectReport, ServerSettings, TranscodeTarget } from '@mediamax/shared';
 import { logger } from '../util/log.js';
-import { filmSpeed, getsFilm, keptOut, speedAtBest, speedReport, type FilmWork } from './deviceSpeed.js';
-import { configuredTargets, devicesOf, mbpsOf, newOn, worksOn, type Chain, type Leaving, type ResolvedTarget } from './gpuSelect.js';
+import { againTiming, filmSpeed, getsFilm, keptOut, speedAtBest, speedReport, type FilmWork } from './deviceSpeed.js';
+import { configuredTargets, conversionsOn, devicesOf, mbpsOf, newOn, worksOn, type Chain, type Leaving, type ResolvedTarget } from './gpuSelect.js';
+import { fits, speedMemory } from './keepUp.js';
 import { atLeast, atSkip, fasterPlace, inOrder, shareLimits, toSpare, whoConverts, type DeviceNow, type Here, type Line, type Place, type Question } from './share.js';
 import { sentMbps } from './throughput.js';
 import { filmMbps, filmWork, workKind, type TranscodeOptions } from './transcoder.js';
@@ -96,6 +97,16 @@ export function comesLast(e: ResolvedTarget): boolean {
 /** The hardware report of each computer that one of these devices is in (null: this server). They are looked up once: a worker's comes from the database. */
 const reportsOf = (offered: ResolvedTarget[]) => new Map([...new Set(offered.map((e) => e.workerId))].map((id) => [id, speedReport(id)]));
 
+/**
+ * Whether films have shown in the last week that this device needs a smaller picture than this one's (keepUp.ts speedMemory, as playback.ts levelFor asks it
+ * for the film that begins there). Then it is asked only when nobody else does the film comfortably in its full size. Not for longer: how fast the device is
+ * says nothing of that, so nobody would ever look whether it has become better.
+ */
+function needsSmaller(e: ResolvedTarget, opts: TranscodeOptions, leaving: Leaving = {}): boolean {
+  const { running } = conversionsOn(e.physicalKey, leaving.film ?? opts.film ?? {}, leaving.ending);
+  return !fits(filmWork(opts, e).size, speedMemory.sizeLearned(e.physicalKey, workKind(opts, e.hw, e.codec), running, againTiming.speedMs));
+}
+
 /** What the rule is asked about a film and the devices that can take it now. A device's id is that of its entry. */
 export function question(offered: ResolvedTarget[], { opts, leaving, playing, room }: FilmFacts, reports = reportsOf(offered)): Question {
   const ids = [...reports.keys()];
@@ -109,7 +120,7 @@ export function question(offered: ResolvedTarget[], { opts, leaving, playing, ro
       const card = e.hw !== 'none';
       return {
         id: e.entryId, workerId: e.workerId, card, speed: speed(filmWork(opts, e)), free: card || !helper ? 1 : helper.free,
-        films: worksOn(e.physicalKey, leaving).map((work) => ({ speed: speed(work), above1080: work.above1080 })), onlyWhenBusy: !!helper?.onlyWhenBusy,
+        films: worksOn(e.physicalKey, leaving).map((work) => ({ speed: speed(work), above1080: work.above1080 })), onlyWhenBusy: !!helper?.onlyWhenBusy || needsSmaller(e, opts, leaving),
       };
     }),
     lines: new Map(ids.flatMap((id) => (id === null ? [] : [[id, line(id)] as const]))), serverLine: { mbps: serverLineMbps(), usedMbps: mbpsOf(null, leaving) + sentMbps(leaving?.sessions) }, serverRoom: room,

@@ -430,8 +430,8 @@ test('a film goes on at another machine: what it has shown is about the one that
 /** A film whose player runs short from the start. Each is another one. */
 const runsShort = (o: Partial<TranscodeOptions> = {}) => watched(short(), { ...BIG, ...another(), ...o });
 /** What films have shown there of films like this one: how fast they were, or nothing. */
-const shownAt = ({ physicalKey }: ResolvedTarget, job: Job) => {
-  const { size, preset } = filmWork(job.opts, HERE);
+const shownAt = ({ physicalKey }: ResolvedTarget, job: Job, o: Partial<TranscodeOptions> = {}) => {
+  const { size, preset } = filmWork({ ...job.opts, ...o }, HERE);
   return shownByFilms().filter(({ device, work }) => device === physicalKey && work.size === size && work.preset === preset).flatMap(({ values }) => values);
 };
 const isAway = async (job: Job, there: ResolvedTarget) => {
@@ -455,6 +455,23 @@ test('a film leaves a computer half a minute after it began, for its card is too
   await isAway(job, there);
   near(figureAt(there, job), 0.6, 'its figure there');
   assert.equal(figureAt(HERE, job), 2.5);
+  assert.equal(runsShort().entry.workerId, null, 'the next film');
+});
+
+test('the same on a processor, where the film has gone over to the faster setting before: the next film, which asks for its own one, begins elsewhere too', async (t) => {
+  const runs = standIns();
+  sharedDisk();
+  const pc = await helping('PC', [processor({ fullHd: 5 })]);
+  thisServer(t, [processor({ fullHd: 2.5 })]);
+  const job = runsShort();
+  job.start(0);
+  const there = job.entry;
+  const n = await getsOn(job, runs, [pc], 0, 0.6);
+  assert.deepEqual([job.entry, pc.sizes(job)], [there, [[0, 'veryfast', 0], [n, 'superfast', 0]]]);
+  await getsOn(job, runs, [pc], n, 0.84);
+  await isAway(job, there);
+  assert.deepEqual([shownAt(there, job), shownAt(there, job, FASTER)], [[], [0.84]], 'one value, for the setting that it had when it left');
+  near(figureAt(there, job), 0.84, 'its figure there');
   assert.equal(runsShort().entry.workerId, null, 'the next film');
 });
 

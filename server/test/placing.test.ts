@@ -10,9 +10,10 @@ import type { TranscodeOptions } from '../src/services/transcoder.ts';
 const { betterElsewhere, fasterInList, figuresMatter, inRuleOrder, lastChoices, memoryNeeds, notNow, noteChoice, question, toSpareAt } = await import('../src/services/placing.ts');
 const { db } = await import('../src/db.ts');
 const { jobLoad } = await import('../src/services/gpuSelect.ts');
+const { speedMemory } = await import('../src/services/keepUp.ts');
 const { getSettings } = await import('../src/services/settings.ts');
 const { forgetThroughput, recordSent } = await import('../src/services/throughput.ts');
-const { getDetectReport } = await import('../src/services/transcoder.ts');
+const { getDetectReport, workKind } = await import('../src/services/transcoder.ts');
 const { networkCards } = await import('../src/services/workers/line.ts');
 const { FULL_HD, TO_UHD, UHD_HDR, card, entriesOf, helper, processor, takesPlace, thisServer } = await import('./computers.ts');
 
@@ -87,6 +88,26 @@ const ask = (offered: ResolvedTarget[], opts: TranscodeOptions = FULL_HD, leavin
 /** How fast each device does the asking film, and those that are there. */
 const speeds = (q: Question) => q.devices.map((d) => [rounded(d.speed), d.films.map((film) => rounded(film.speed))]);
 const rounded = (speed: number) => Number(speed.toFixed(2));
+
+test('films have shown that a device needs a smaller picture: it is asked only when nobody else does a film of the larger size comfortably, with as many there as then, and nobody is refused by it', (t) => {
+  t.after(() => speedMemory.clear());
+  thisServer(t, [FOUR_CORES]);
+  const pc = helper(t, 'PC', [card({ fullHd: 10 }), EIGHT_CORES]);
+  const [graphics, cpu] = pc.entries();
+  const all = [...ofServer(), graphics, cpu];
+  const film = {} as TranscodeOptions['film'];
+  const small = { ...FULL_HD, maxHeight: 720, bitrate: 3000 };
+  const asked = (opts: TranscodeOptions, leaving?: Leaving) => ask(all, opts, leaving).devices.map((d) => d.onlyWhenBusy);
+  const goes = (room: Question['serverRoom'], offered = all) => inRuleOrder(offered, { opts: FULL_HD, room }).map(({ entry: { workerId, hw } }) => `${workerId ? 'PC' : 'here'} ${hw}`);
+  assert.deepEqual(goes('yes'), ['PC nvenc', 'PC none', 'here none']);
+  speedMemory.learn(graphics.physicalKey, workKind(FULL_HD, 'nvenc', 'h264'), { height: 720 }, 2, 1080);
+  assert.deepEqual(asked(FULL_HD), [false, false, false], 'alone it did that');
+  const there = takesPlace(t, graphics);
+  takesPlace(t, graphics, { ...FULL_HD, film });
+  assert.deepEqual([asked(FULL_HD), asked(small), asked(UHD_HDR)], [[false, true, false], [false, false, false], [false, false, false]]);
+  assert.deepEqual([asked(FULL_HD, { film }), asked({ ...FULL_HD, film }), asked(FULL_HD, { film, ending: (id) => id === there })], [[false, true, false], [false, true, false], [false, false, false]]);
+  assert.deepEqual([goes('yes'), goes('no'), goes('no', [graphics])], [['PC none', 'here none', 'PC nvenc'], ['PC none', 'PC nvenc'], ['PC nvenc']]);
+});
 
 test('a card that is in the list twice has its films once', (t) => {
   thisServer(t, [card({ fullHd: 10 }), FOUR_CORES]);

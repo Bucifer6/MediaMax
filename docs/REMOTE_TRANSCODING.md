@@ -119,7 +119,8 @@ Everything is known in memory: no computer is asked when a film starts.
    this server's; among equals whoever has most to spare. This server's card keeps a film unless a helper's card has more than
    1.25 times as much, and this server keeps it at all when it has more than twice as much as the helper: every start and skip
    takes longer there. A computer that is to help *only when the server is busy* is asked when nobody else is comfortable. So is
-   one that was lost three times within an hour, until an hour has gone by without another loss.
+   one that was lost three times within an hour, until an hour has gone by without another loss, and for a week a device where films
+   needed a smaller picture, when this one's is larger than that.
 2. Who does it **well enough**, with at least 1.0? A processor needs 1.3 when a source above 1080p is on it. When this server's
    processor and a helper are about equally good (within 1.25), the helper gets it if its line has 1.5 to spare.
 3. Nobody: this server takes it all the same, or a helper with more than 1.25 times as much. When this server is at its limit, a
@@ -184,13 +185,15 @@ line, and names no film and no viewer there.
   conversions that are at work there just then. The median of the last five films counts, over restarts too. A value below the
   figure counts from 60 s of film on, one above it from 420 s on, for an opening is made several times as fast as the rest. A film
   that goes on elsewhere since the device was too slow for it has shown that after 16 s, so the next one doesn't begin there again
-  (not when the line was what was slow, or the disk, nor beside a live channel). With another FFmpeg, driver or card they count no more.
+  (not when the line was what was slow, or the disk, nor beside a live channel). What films have shown with the faster setting is
+  the most that counts for a slower one, unless newer films in that one have shown better. With another FFmpeg, driver or card they count no more.
 - **The line** (`workers/line.ts`): 20 s after a worker has connected, at most once a day and only while nothing is converted
   there, random bytes go for 3 s each way over `GET` and `PUT /api/v1/workers/line`, counted where they arrive. A film that
   begins ends the test at once. After that films correct the figure while one of them waits for the network. This server's own
   line is as fast as its network card says. A line that hasn't been measured is left out.
 - **Nobody is left out for good.** When a figure alone has kept a kind of film from a helper's device for a week, what films
-  have shown of it goes and the device is measured again; a line is tested again after a day.
+  have shown of it goes, with the faster setting too, and the device is measured again; a line is tested again after a day. A size that
+  films needed on a device holds for a week as well: then the next one that goes there begins in its full size.
 
 ## How a job runs
 
@@ -341,7 +344,8 @@ In this order, each only when the one before it hasn't helped:
    list the next entry with room that is so much faster gets it. *Admin → Overview* says *"Moved from Garage PC: it was too slow
    for this film"*. The same goes the other way: a film that is too slow on this server goes to a helper.
 4. **A smaller picture**, when the converter is what is slow and nobody else would take the film: at once where the player can
-   take one, else with the next film. The size is remembered for that device, as it is for this server's.
+   take one, else with the next film. The size is remembered for that device, as it is for this server's (by the rule for a week: see
+   *Nobody is left out for good*).
 
 - **An older worker** (up to 1.0.63) doesn't say what it waits for, so a slow connection looks just like a slow conversion. Its
   film gets the faster setting, perhaps for nothing, but neither moves nor gets a smaller picture.

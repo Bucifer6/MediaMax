@@ -11,7 +11,7 @@ import { logger } from '../util/log.js';
 import { isObject, median, objectOr, withinLast } from '../util/misc.js';
 import { cardsOf, workerOf } from './cardsAside.js';
 import { methodDeviceKey, modelOf, type ResolvedTarget } from './gpuSelect.js';
-import { SETTING_COSTS, isAsFast, type WorkKind } from './keepUp.js';
+import { FASTER_PRESET, SETTING_COSTS, isAsFast, type WorkKind } from './keepUp.js';
 import { getKv, setKv } from './settings.js';
 import { getDetectReport } from './transcoder.js';
 import { lineKeepsOut } from './workers/line.js';
@@ -128,9 +128,24 @@ function withFigures(speed: HwSpeed | undefined, { hw }: Device, its: HwMethodRe
  */
 export function filmSpeed(device: Device, work: FilmWork, report = speedReport(device.workerId)): number {
   const { id, its } = placeOf(device, work, report);
-  const shown = shownThere(id, report, its);
-  return shown ? median(shown.values.map(({ times }) => times)) : withFigures(its?.speed, device, its, work);
+  const [shown, faster] = [shownThere(id, report, its), shownFaster(device, work, report)];
+  const times = shown ? timesShown(shown) : withFigures(its?.speed, device, its, work);
+  return faster && latest(shown, faster) === faster ? Math.min(times, timesShown(faster)) : times;
 }
+const timesShown = ({ values }: Shown) => median(values.map(({ times }) => times));
+
+/**
+ * What films of the same kind have shown there with FASTER_PRESET: with a slower setting it is no faster than that. Films begin with the faster one where it
+ * was needed (playback.ts levelFor), so without this none would ever show there that the figure for their own is too high. (A card goes by no such setting:
+ * there it is the same work.)
+ */
+function shownFaster(device: Device, work: FilmWork, report: HwDetectReport | null): Shown | null {
+  if (isAsFast(work.preset)) return null;
+  const { id, its } = placeOf(device, { ...work, preset: FASTER_PRESET }, report);
+  return shownThere(id, report, its);
+}
+/** Which of them films have shown last: that one knows better. */
+const latest = (own: Shown | null, faster: Shown | null) => (own && faster ? (own.at > faster.at ? own : faster) : own ?? faster);
 
 /** The same, but null while it is only assumed: nothing has been measured there that says anything about such a film, and none has shown it. */
 export function knownSpeed(device: Device, work: FilmWork, report = speedReport(device.workerId)): number | null {
@@ -346,7 +361,7 @@ export function getsFilm(device: Device, work: FilmWork): void {
  * A figure keeps such a film from this device (placing.ts lookForKeptOut): how fast the device is, or the line to its computer. The line is tested again once
  * a day. For the device each kind of film has its own week, for one evening can spoil the figure for 4K HDR at a card that gets Full HD films every day. It
  * counts from the latest value that films have shown for that kind, the last such film that the device got, and the last time that the kind was asked about.
- * Then its values go, also at an older worker, which can't be asked. The device is measured again as soon as nothing is converted there, unless its test, or
+ * Then its values go, with those of the faster setting that hold it down as well (filmSpeed), also at an older worker, which can't be asked. The device is measured again as soon as nothing is converted there, unless its test, or
  * the last request for one, is less than a week old: then that one stands. `report`: as for filmSpeed. (When both are to be measured at one computer it does
  * that one after the other: worker/main.ts.)
  */
@@ -354,7 +369,8 @@ export function keptOut(e: ResolvedTarget, work: FilmWork, by: 'speed' | 'line',
   if (!e.workerId) return;
   if (by === 'line') return lineKeepsOut(e.workerId, againTiming.lineMs);
   const { key, row, id, its } = placeOf(e, work, report);
-  const shown = shownThere(id, report, its);
+  const faster = shownFaster(e, work, report);
+  const shown = latest(shownThere(id, report, its), faster);
   const week = weekOf(e, work);
   if (inLastWeek(shown?.at) || inLastWeek(lastTime.get(week))) return;
   // (Of a test that has failed there is no time: it speaks against nothing.)
@@ -370,5 +386,6 @@ export function keptOut(e: ResolvedTarget, work: FilmWork, by: 'speed' | 'line',
   }
   if (!shown) return;
   rows().delete(id);
+  if (faster) rows().delete(idOf(faster.device, faster.hw, faster.work));
   writeSoon();
 }

@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { isDeepStrictEqual } from 'node:util';
-import type { HwDetectReport, PlaybackInfo, PlaybackRequest } from '@mediamax/shared';
+import type { HwDetectReport, PlaybackInfo, PlaybackRequest, TranscodeTarget } from '@mediamax/shared';
 import { PLENTY_FOR_SIZE, PLENTY_S, SpeedMemory, beginning, cleanSize, cutToSize, pictureSize, plentyForSetting, speedMemory, type Level, type WorkKind } from '../src/services/keepUp.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 import type { Job } from './film-jobs.ts';
@@ -22,21 +22,22 @@ const { buildApp } = await import('../src/app.ts');
 const { config } = await import('../src/config.ts');
 const { db } = await import('../src/db.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
-const { atWorkOn, conversionsOn, jobLoad, otherConversion, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
+const { filmSpeed } = await import('../src/services/deviceSpeed.ts');
+const { atWorkOn, conversionsOn, jobLoad, otherConversion, softwareTarget, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { getSession, registerSession, stopAllSessions, warmSlots, warmTuning } = await import('../src/services/playback.ts');
 const live = await import('../src/services/livetv/livetv.ts');
 const renderers = await import('../src/services/renderers/index.ts');
 const { getSettings, onTranscodingChange, setKv, updateSettings } = await import('../src/services/settings.ts');
 const { buildLadder } = await import('../src/services/abr.ts');
-const { loadDetectReport, setDetectReport } = await import('../src/services/transcoder.ts');
+const { filmWork, loadDetectReport, setDetectReport } = await import('../src/services/transcoder.ts');
 const { setUse } = await import('../src/services/workers/helpers.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { card: theirCard, helper, processor, thisServer } = await import('./computers.ts');
+const { card: theirCard, helper, processor, takesPlace, thisServer } = await import('./computers.ts');
 const { REMOVE, sleep, until } = await import('./film-fake.ts');
 const { FMP4, cleanup, listOf, onCard, said, workerJob } = await import('./film-jobs.ts');
-const { Hand, QUICKEST, allLook, asksFor, atWork, from, getsOn, helping, midFilm, pass, plays, playsOn, settled, sharedDisk, short, sideBySide, sizes, spare, standIns, viewer, watchOn, watched } = await import('./film-stand-in.ts');
+const { Hand, QUICKEST, allLook, asksFor, atWork, from, getsOn, helping, midFilm, pass, plays, playsOn, settled, sharedDisk, short, sideBySide, sizes, spare, standIns, time, viewer, watchOn, watched } = await import('./film-stand-in.ts');
 
 const HD = { width: 1920, height: 1080 };
 const WIDE = { width: 1920, height: 800 };
@@ -102,6 +103,29 @@ test('a film with plenty to spare gives back one step above its own size, for as
   m.learn(CPU, KIND, { faster: true, height: 480 }, 2, 720);
   assert.equal(m.plenty(CPU, KIND, 2, 'height', 480), true);
   assert.deepEqual(m.level(CPU, KIND, 2), { faster: true, height: 720 });
+});
+
+test('a size counts from when it was last learned, each number of films by itself, and what else was learned since doesn\'t matter', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1e12 });
+  const m = new SpeedMemory();
+  const at = (hours: number) => t.mock.timers.setTime(1e12 + hours * 3_600_000);
+  const lately = (ms = 24 * 3_600_000) => [1, 2, 3].map((n) => m.sizeLearned(CPU, KIND, n, ms));
+  m.learn(CPU, KIND, { height: 480 }, 2, 720);
+  at(10);
+  m.learn(CPU, KIND, { faster: true, height: 720 }, 1, 1080);
+  assert.deepEqual([lately(), lately(3_600_000)], [[720, 480, 480], [720, 720, 720]]);
+  at(20);
+  m.learn(CPU, KIND, { faster: true }, 2, 1080);
+  m.plenty(CPU, KIND, 2, 'height', 480);
+  assert.deepEqual(lately(), [720, 720, 720]);
+  at(24);
+  assert.deepEqual(lately(), [720, 720, 720]);
+  at(34);
+  assert.deepEqual([lately(), m.level(CPU, KIND, 2)], [[null, null, null], { faster: true, height: 720 }]);
+  // It holds for whoever asks for all that is known, until it is forgotten.
+  m.learn(CPU, KIND, { height: 640 }, 3, 1080);
+  m.forgetSizes(CPU, KIND, 24 * 3_600_000);
+  assert.deepEqual([1, 2, 3].map((n) => m.level(CPU, KIND, n)), [{ faster: true, height: null }, { faster: true, height: null }, { faster: true, height: 640 }]);
 });
 
 test('each thing that is learned has a number of its own, also when all was forgotten in between', () => {
@@ -984,6 +1008,67 @@ test('a film is too slow at another computer, and nobody would do better: the ne
   setUse(pc.id, 'never');
   const here = await d.play(title());
   assert.deepEqual([sizes(runs), lines(here), here.job.info!.notes], [[[0, 'veryfast', 0]], [[], []], undefined]);
+});
+
+const WEEK = 7 * 86_400_000;
+for (const adaptive of [false, true]) {
+  for (const way of ['what everybody has to spare', 'a list'] as const) {
+    test(`a computer needed a smaller picture on an evening when nobody else had room for the film${adaptive ? ', in Auto' : ''}: ${way === 'a list' ? 'a list gives it further films all the same, and they begin smaller' : 'for a week it gets films of that size only when nobody else does them comfortably, and then one is tried there in its full size'}`, async (t) => {
+      const runs = standIns();
+      sharedDisk();
+      const pc = await helping('PC', [processor({ fullHd: 5 })]);
+      const targets = [{ id: 'pc', enabled: true, hwAccel: 'none', deviceKey: 'cpu', workerId: pc.id }, { id: 'here', enabled: true, hwAccel: 'none', deviceKey: 'cpu' }] as TranscodeTarget[];
+      thisServer(t, [processor({ fullHd: 2.5 })], { maxConcurrent: 6, ...(way === 'a list' ? { mode: 'advanced', balancing: 'priority', targets } : {}) });
+      /** Somebody else's films are converted here, so that nobody else has room. */
+      const fullHere = () => [1, 2, 3, 4, 5, 6].map(() => takesPlace(t, { ...softwareTarget(), ...(way === 'a list' ? { entryId: 'here' } : {}) }));
+      const others = fullHere();
+      const first = await device().play(title(), { midFilmSize: true });
+      runsShort(first);
+      const n = await getsOn(first.job, runs, [pc], 0, 0.6);
+      await getsOn(first.job, runs, [pc], n, 0.8);
+      assert.deepEqual(pc.sizes(first.job).map(([, ...how]) => how), [['veryfast', 0], ['superfast', 0], ['superfast', 720]]);
+      nothingPlays();
+      for (const id of others) jobLoad.delete(id);
+      assert.equal(filmSpeed(first.job.entry, filmWork({ ...first.job.opts, faster: undefined }, first.job.entry)), 5, 'its figure says nothing of that');
+      /** A film starts: where it goes, and the height that its picture is made smaller to. */
+      const goes = async (id = title()) => {
+        const next = await device().play(id, { adaptive });
+        const there = next.job.entry.workerId === pc.id;
+        assert.deepEqual([next.job.entry.workerId === null, lines(next)[0].length], [!there, there && pc.sizes(next.job)[0][2] === 720 ? 1 : 0]);
+        const [, , height] = there ? pc.sizes(next.job)[0] : sizes(runs).at(-1)!;
+        nothingPlays();
+        return `${there ? 'PC' : 'here'} ${height}`;
+      };
+      const small = () => title({ width: 1280, height: 720, bitrate: 4000 });
+      assert.deepEqual([await goes(), await goes(small())], way === 'a list' ? ['PC 720', 'PC 0'] : ['here 0', 'PC 0']);
+      const evening = fullHere();
+      assert.equal(await goes(), 'PC 720', 'nobody else has room');
+      for (const id of evening) jobLoad.delete(id);
+      time.jumped += WEEK - 60_000;
+      assert.equal(await goes(), way === 'a list' ? 'PC 720' : 'here 0', 'the week isn\'t over');
+      time.jumped += 120_000;
+      assert.deepEqual([await goes(), await goes()], way === 'a list' ? ['PC 720', 'PC 720'] : ['PC 0', 'PC 0'], 'after the week');
+    });
+  }
+}
+
+test('a computer does a film at three quarters of its speed, and just fast enough with the faster setting: the next one begins here, where there is plenty to spare', async (t) => {
+  const runs = standIns();
+  sharedDisk();
+  const pc = await helping('PC', [processor({ fullHd: 5 })]);
+  thisServer(t, [processor({ fullHd: 2.5 })]);
+  const first = await device().play(title());
+  runsShort(first);
+  const n = await getsOn(first.job, runs, [pc], 0, 0.75);
+  await getsOn(first.job, runs, [pc], n, 1.05, { most: 20 });
+  assert.deepEqual(pc.sizes(first.job), [[0, 'veryfast', 0], [n, 'superfast', 0]], 'there it stays');
+  nothingPlays();
+  const next = await device().play(title());
+  assert.deepEqual([next.job.entry.workerId, sizes(runs)], [null, [[0, 'veryfast', 0]]]);
+  // This server is at its limit: that computer still does it well enough.
+  for (let i = 0; i < getSettings().transcoding.maxConcurrent; i++) takesPlace(t, softwareTarget());
+  const third = await device().play(title());
+  assert.deepEqual([third.job.entry.workerId, pc.sizes(third.job)], [pc.id, [[0, 'superfast', 0]]]);
 });
 
 for (const adaptive of [false, true]) {
