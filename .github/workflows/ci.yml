@@ -88,12 +88,16 @@ jobs:
 
   # The shipped ffmpeg.exe itself: pausing with keys, ending while paused, stopping at a finished part, a speed test. Then
   # the server's tests of film conversions, which Windows pauses, ends and cleans up after in its own way, of the small
-  # programs that hardware detection asks, of which card a conversion gets, and of the speed test. The token is for the
-  # GitHub API's rate limit (fetch-ffmpeg.mjs).
+  # programs that hardware detection asks, of which card a conversion gets, and of the speed test. Two machines share the
+  # test files between them: one alone takes 24 minutes. The token is for the GitHub API's rate limit (fetch-ffmpeg.mjs).
   windows-converter:
-    name: Windows converter checks
+    name: Windows converter checks (${{ matrix.part }} of 2)
     runs-on: windows-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     env:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
@@ -103,7 +107,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg
-      - run: node scripts/windows-converter-check.mjs --ffmpeg build/ffmpeg/ffmpeg.exe
+      - if: matrix.part == 1
+        run: node scripts/windows-converter-check.mjs --ffmpeg build/ffmpeg/ffmpeg.exe
       - run: npm ci
       - run: npm run build -w shared
       # Two files at a time: most of these tests look at how long something takes. None of them may be skipped here, or
@@ -118,7 +123,7 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: |
-          node --disable-warning=ExperimentalWarning --import tsx --import ./test/setup.ts --test --test-concurrency=2 --test-reporter=tap \
+          node --disable-warning=ExperimentalWarning --import tsx --import ./test/setup.ts --test --test-concurrency=2 --test-shard=${{ matrix.part }}/2 --test-reporter=tap \
             test/{pause-control,pause-keys,film-form,film-runs,film-job,film-headers,film-header-per-part,player-headers,film-job-failures,film-requests,film-in-hand,film-away,film-away-job,film-start-again,film-cut-short,film-disk-full,film-source-lost,room,room-jobs,room-converter,keep-up,keep-up-job,keep-up-auto,keep-up-memory,read-test,remote-workers,worker-socket,worker-reconnect,worker-relay,worker-helpers,worker-tickets,worker-line,worker-line-films,hwdetect-tools,hardware-test,gpu-select,share,share-jobs,placing,conversion-limit,instant-play,device-speed,device-speed-films,device-work,speed-test,cards-aside}.test.ts \
             | tee "$RUNNER_TEMP/film-tests.txt"
           if ! grep -Eq '^# skipped 0\s*$' "$RUNNER_TEMP/film-tests.txt"; then
