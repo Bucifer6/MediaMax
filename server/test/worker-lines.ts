@@ -135,10 +135,10 @@ export function computer({ reaches = server, here, ...hello }: { reaches?: strin
   cleanup.push(() => reg.deleteWorker(id));
   const heard: ServerToWorker[] = [];
   let send: Parameters<typeof reg.attach>[2];
-  /** Its line is new. */
-  const comes = () => {
+  /** Its line is new. `runs`: those that it still has. */
+  const comes = (runs: string[] = []) => {
     send = (m) => void heard.push(m);
-    reg.attach(id, { type: 'hello', version: 't', host: 'pc', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: reaches, runs: [], oneAddress: true, ...hello }, send, () => {}, '127.0.0.1', here);
+    reg.attach(id, { type: 'hello', version: 't', host: 'pc', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: reaches, runs, oneAddress: true, ...hello }, send, () => {}, '127.0.0.1', here);
   };
   comes();
   const says = (m: WorkerToServer) => reg.onWorkerMessage(id, m, send);
@@ -151,6 +151,7 @@ export function computer({ reaches = server, here, ...hello }: { reaches?: strin
       comes();
     },
     leaves: () => reg.detach(id, send),
+    welcomes: () => heard.filter((m) => m.type === 'welcome').length,
     /** How often it was asked to test its line, */
     asked: () => heard.filter((m) => m.type === 'line.test').length,
     /** and to measure a device. */

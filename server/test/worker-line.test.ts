@@ -13,12 +13,13 @@ import type { Computer } from './worker-lines.ts';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
+const { db } = await import('../src/db.ts');
 const { againTiming, filmShows } = await import('../src/services/deviceSpeed.ts');
 const { inRuleOrder } = await import('../src/services/placing.ts');
 const { joinRoom } = await import('../src/services/room.ts');
 const { helperLineMbps, lineTiming, networkCards, serverLineMbps } = await import('../src/services/workers/line.ts');
 const reg = await import('../src/services/workers/registry.ts');
-const { giveTicket } = await import('../src/services/workers/tickets.ts');
+const { giveTicket, takeTicket } = await import('../src/services/workers/tickets.ts');
 const { filmWork, getDetectReport, hasEncoder } = await import('../src/services/transcoder.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { FULL_HD, card, entriesOf, processor, report, takesPlace, thisServer } = await import('./computers.ts');
@@ -642,6 +643,36 @@ test('an older worker doesn\'t know the question: it is asked once a day all the
     assert.equal(old.asked(), asked);
   }
 });
+
+for (const [what, goes, why] of [
+  ['says goodbye', (pc: Computer) => pc.says({ type: 'goodbye', why: 'shutdown' }), 'goodbye'],
+  ['loses its line', (pc: Computer) => pc.leaves(), 'line'],
+] as const) {
+  test(`the disk is full when a computer ${what}: only the log says so. Its film hears of it, its ticket is good no more, and the next computer has its test; and so it is when it comes back`, async (t) => {
+    times({ afterMs: 50, lookMs: 100 });
+    const pc = computer();
+    const run = filmAt(pc.id);
+    run.kill('SIGSTOP');
+    await until('the question', () => pc.asked() === 1);
+    const ticket = giveTicket(pc.id, 'network');
+    db.exec("CREATE TRIGGER disk_full BEFORE INSERT ON settings WHEN NEW.key = 'transcodeWorkers' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+    const thereIsRoom = () => db.exec('DROP TRIGGER IF EXISTS disk_full');
+    t.after(thereIsRoom);
+    const said = () => recentLogLines(1000).filter((l) => /\[WARN\] workers: .*database or disk is full/.test(l) && l.includes(pc.name)).length;
+    goes(pc);
+    assert.deepEqual([reg.workerOnline(pc.id), run.away, run.exited, takeTicket(ticket, 'network', '127.0.0.1')], [false, why, false, null]);
+    if (why === 'goodbye') pc.leaves();
+    assert.equal(said(), 2, 'when it was here last, and since when it is gone');
+    const welcomes = pc.welcomes();
+    pc.comes([run.jobId]);
+    assert.deepEqual([reg.workerOnline(pc.id), run.away, run.exited, pc.welcomes() - welcomes, said()], [true, null, false, 1, 3]);
+    pc.leaves();
+    thereIsRoom();
+    const next = computer();
+    await until('the question to the next one', () => next.asked() === 1);
+    next.answers(94);
+  });
+}
 
 test('a computer goes away, or is removed, in the middle of its test: the next one has its turn, and of one that is removed nothing is left', async () => {
   times({ afterMs: 50, lookMs: 100 });

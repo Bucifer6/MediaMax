@@ -92,6 +92,17 @@ const hashKey = (key: string) => crypto.createHash('sha256').update(key).digest(
 const records = (): WorkerRecord[] => getKv<WorkerRecord[]>(KV, []);
 const save = (list: WorkerRecord[]) => setKv(KV, list);
 const update = (id: string, patch: Partial<WorkerRecord>) => save(records().map((r) => (r.id === id ? { ...r, ...patch } : r)));
+/**
+ * The same for what this server notes when a line comes or goes. When it can't be written, as on a full disk, only the log says so: the films there are to hear
+ * of the line all the same, and what waits for it ends.
+ */
+function note(id: string, patch: Partial<WorkerRecord>): void {
+  try {
+    update(id, patch);
+  } catch (e) {
+    log.warn(`Could not store that the line to worker ${workerName(id)} has changed: ${(e as Error).message}`);
+  }
+}
 
 /** What a computer is doing, as Admin says it: the first that holds. `films`: how many are there. */
 function stateOf({ id, lastSeenAt, gone, report }: WorkerRecord, films: number): Pick<TranscodeWorkerInfo, 'state' | 'since'> {
@@ -336,7 +347,7 @@ const REASONS: Goodbye['why'][] = ['sleep', 'shutdown', 'update', 'stop'];
  * for us.
  */
 function lineGone(id: string, goodbye?: Goodbye): void {
-  update(id, { gone: { why: REASONS.find((r) => r === goodbye?.why) ?? null, at: new Date().toISOString() } });
+  note(id, { gone: { why: REASONS.find((r) => r === goodbye?.why) ?? null, at: new Date().toISOString() } });
   endCardQuestions(id);
   endTickets(id);
   lineIsGone(id);
@@ -365,7 +376,7 @@ export function attach(id: string, said: Hello, send: Connection['send'], close:
   connections.set(id, { send, close, hello, detecting: !!hello.detecting, keepsRuns: !!named, leaving: false });
   lineAddresses.set(id, { address: plainAddress(address), silentProxy });
   lineIsNew(id, here);
-  update(id, { hello, lastSeenAt: new Date().toISOString(), gone: undefined });
+  note(id, { hello, lastSeenAt: new Date().toISOString(), gone: undefined });
   log.info(`Worker ${workerName(id)} connected from ${hello.host} (${hello.platform}/${hello.arch}, ffmpeg ${hello.ffmpegVersion ?? '?'})`);
   const answers = named?.map((jobId): RunAnswer => {
     const run = remoteJobs.get(jobId);
@@ -398,7 +409,7 @@ export function detach(id: string, send: Connection['send']): void {
   const c = connections.get(id);
   if (!c || c.send !== send) return;
   connections.delete(id);
-  update(id, { lastSeenAt: new Date().toISOString() });
+  note(id, { lastSeenAt: new Date().toISOString() });
   // (After a goodbye they know.)
   if (!c.leaving) {
     noteLoss(id);
