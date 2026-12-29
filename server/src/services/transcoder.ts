@@ -2288,6 +2288,9 @@ export class TranscodeJob {
    * order that it had when the film began.)
    */
   private askAnew(): void {
+    // (Somebody can have gone over to a list since that was asked last: what everybody had to spare then isn't why the film goes anywhere now.)
+    this.places = new Map();
+    this.oddFirst = null;
     if (!this.byRule) return;
     const { entry } = this;
     const asked = this.asPlaying(entry);
@@ -3477,13 +3480,14 @@ export class TranscodeJob {
    * The computer that converts the film takes none just now: it is paused, runs on battery, or somebody uses it. Then the film goes on elsewhere, if it can
    * do that without a stop and somebody does it comfortably, or at least well enough (placing.ts betterElsewhere). Any other finishes there. It leaves with
    * enough in hand, right after a part or while nothing is being made. (Nothing has failed there, and its run goes on until then: so this isn't `gone`.)
+   * One that is only prepared stays: no converter begins elsewhere for a film that nobody watches.
    */
   private leaveIfUnwelcome(f: FilmState) {
     const { entry: { workerId } } = this;
     const now = filmTiming.now();
     const partIsHere = f.made >= this.startNumber && (f.partMs === 0 || f.leavesAfter === f.made);
     f.leavesAfter = null;
-    if (!workerId || f.leaving || f.fileTest || !f.wanted || f.done || !this.movesFreely) return;
+    if (!workerId || this.holdUntil !== null || f.leaving || f.fileTest || !f.wanted || f.done || !this.movesFreely) return;
     if (f.stayedAt !== null && now - f.stayedAt < LEAVES_AGAIN_MS) return;
     if (helperNow(workerId).takesNew) return void (f.stayedAt = now);
     if (!this.exited && !this.pause?.paused && !partIsHere) return;
@@ -3617,15 +3621,16 @@ export class TranscodeJob {
     const next = nextRun({ ...view, running: false, arriving: [] }, has, f.limits);
     if (next.do !== 'start' || next.from !== f.made + 1) return;
     if (firstMissing((n) => has(n) || view.waiting.includes(n), f.made + 1, f.asked) !== null) return;
-    // This can be decided in the middle of a part (NO_ROOM_MS, the disk's answer). One that is more than half done is there
-    // sooner than one begun again, and its player may be standing still for it. The step comes right after it then: by the
-    // time that the player asks for the next one, that can be more than half done as well.
-    // (And one whose machine the film leaves, or that a worker made, has to be known to be whole.)
+    // A smaller picture or another machine can be decided in the middle of a part (NO_ROOM_MS, the disk's answer). One that is more
+    // than half done is there sooner than one begun again, and its player may be standing still for it. The step comes right after it
+    // then: by the time that the player asks for the next one, that can be more than half done as well.
+    // Its newest part has to be known to be whole when the film leaves its machine or a worker made it, whichever step ends the run.
     const pace = this.paceOf(f);
     const partTakesMs = (f.limits.seconds * 1000) / pace.averageUpTo(16)!;
-    const after = step.do !== 'smaller' && step.do !== 'move' ? null
-      : f.partMs > partTakesMs / 2 ? f.made + 1
-      : (step.do === 'move' || f.remote) && this.newestMayBeShort(f, Math.min(DOUBT_MS, partTakesMs / 4)) ? f.made : null;
+    const finishesPart = step.do === 'smaller' || step.do === 'move';
+    const endsRun = finishesPart || step.do === 'faster';
+    const after = finishesPart && f.partMs > partTakesMs / 2 ? f.made + 1
+      : endsRun && (step.do === 'move' || f.remote) && this.newestMayBeShort(f, Math.min(DOUBT_MS, partTakesMs / 4)) ? f.made : null;
     if (after !== null) {
       if (f.room) f.room = { ...f.room, smallerAfter: after };
       return;
@@ -3677,7 +3682,7 @@ export class TranscodeJob {
   }
 
   /**
-   * Before the run is ended since the film goes on elsewhere, or at a worker with a smaller picture: whether its newest part can still turn out to have
+   * Before the run is ended since the film goes on elsewhere, or at a worker in another way (keepUp): whether its newest part can still turn out to have
    * been cut short. Its converter can have ended in the middle of it, and the list that says so comes right after the part. Once the run is over nothing
    * of a worker's list is taken any more. After `ms` that list is lost, and as the run goes on the part is whole.
    */
@@ -3815,6 +3820,8 @@ export class TranscodeJob {
   leftForSmaller() {
     const { film: f, opts: { film: who, input, startSec, durationSec } } = this;
     if (!f || !who || !this.info || !conversionTest.keepUp) return;
+    // The film goes on at another machine, whose first run is still to come: what was measured until now says nothing about that one.
+    if (f.way !== this.way) return;
     const view = { ...this.keepUpView(f, who), short: littleInHand(who.hand.before(filmTiming.now())) };
     // Also when the next films learn nothing of it, or only the faster setting.
     const { largest } = who;

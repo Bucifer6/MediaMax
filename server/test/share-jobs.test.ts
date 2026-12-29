@@ -1140,6 +1140,22 @@ test('a skip has taken a film to another computer, and then somebody chooses ano
   assert.deepEqual([where(session), b.runs.length], ['here none', 1]);
 });
 
+test('a film has moved by what everybody had to spare, and then somebody chooses another way of balancing: when it has to go on once more, the log says that the settings decide', async (t) => {
+  fakeConverter();
+  const [a, b] = processors(t, { A: 9, B: 7 });
+  house(t, 'Automatic', [processor({ fullHd: 2.5 })], [a, b]);
+  const session = await device().plays(title());
+  a.leaves();
+  assert.equal(where(session), 'B none');
+  settingsNow({ balancing: 'priority' });
+  b.fails('A damaged place');
+  assert.equal(where(session), 'here none');
+  assert.deepEqual(choicesOf(session).slice(1), [
+    `B · ${CPU_NAME}, 7.00 to spare (comfortable, in the place of A · ${CPU_NAME})`,
+    `${CPU_NAME} (by the settings, in the place of B · ${CPU_NAME})`,
+  ]);
+});
+
 test('somebody changes the settings while films play: nothing ends or moves by that, and the next skip goes by the new ones', async (t) => {
   fakeConverter();
   const pc = helper(t, 'PC', [card({ fullHd: 8 })], { use: 'auto' });
@@ -1701,6 +1717,27 @@ test('a film leaves a computer that is paused only with 15 s in hand, or as much
     assert.equal(where(session), 'here none', what);
     stopAllSessions();
   }
+});
+
+test('a film that is only prepared stays at a computer that is paused, also when its first parts are so long that one that plays would leave: nothing begins elsewhere for a film that nobody watches', async (t) => {
+  const { pc, fake } = aFastComputer(t, 'Basic', { fullHd: 6, segmentSeconds: 6 });
+  const [d, next] = [device(), title()];
+  const plays = await device().plays(title());
+  assert.equal((await d.prepares(next)).warm, 'job');
+  const prepared = warmSlots.entries()[0].job.spawned;
+  assert.deepEqual([where(plays), where(prepared)], ['PC none', 'PC none']);
+  pc.is({ paused: true });
+  for (const film of [plays, prepared]) {
+    const run = runAt(pc, film as Playing);
+    for (const n of [0, 1, 2]) await arrives(run, n, `part ${n} from PC`.padEnd(200, '.'));
+    await arrives(run, 'ff.m3u8', listOf({ 0: 6, 1: 6, 2: 6 }));
+  }
+  pass(500);
+  assert.deepEqual([where(plays), where(prepared), fake.begun], ['here none', 'PC none', 1]);
+  stopSession(plays.id);
+  // (Longer than until it is asked again.)
+  pass(35_000);
+  assert.deepEqual([where(prepared), fake.begun, choicesOf(prepared as Playing).length, prepared.job.info!.notes], ['PC none', 1, 1, undefined]);
 });
 
 test('one stream header for each quality in Auto, and the player has asked for nothing yet: what is made at a computer wouldn\'t go with the film, so that stays there when the computer is paused, and finishes there', async (t) => {

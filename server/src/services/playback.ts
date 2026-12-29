@@ -1270,7 +1270,7 @@ interface SpawnedJob {
   startSegment: number;
   /** Media position (ms) that HLS timeline 0 corresponds to (non-zero for mid-file remuxes). */
   streamStartMs: number;
-  /** The qualities its player can choose from, without those that are too much for this server, and the one it starts with. */
+  /** The qualities its player can choose from, without those that are too much for the machine that converts it, and the one it starts with. */
   ladder: HlsRendition[];
   startRendition: number | null;
   /** For the viewer: that it begins with a smaller picture for that reason. */

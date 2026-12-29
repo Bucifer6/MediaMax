@@ -35,7 +35,7 @@ const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { card: theirCard, helper, processor, thisServer } = await import('./computers.ts');
 const { REMOVE, sleep, until } = await import('./film-fake.ts');
-const { FMP4, cleanup, onCard, said, workerJob } = await import('./film-jobs.ts');
+const { FMP4, cleanup, listOf, onCard, said, workerJob } = await import('./film-jobs.ts');
 const { Hand, QUICKEST, allLook, asksFor, from, getsOn, helping, midFilm, pass, plays, playsOn, settled, sharedDisk, short, sizes, spare, standIns, watched } = await import('./film-stand-in.ts');
 
 const HD = { width: 1920, height: 1080 };
@@ -397,6 +397,7 @@ test('on a worker the faster setting is remembered for that worker', async () =>
     const part = w.job.waitForSegment(n);
     pass(4000 / 0.9);
     await w.put(n, 'a part'.padEnd(300));
+    await w.put('list', listOf(Object.fromEntries(Array.from({ length: n + 1 }, (_, i) => [i, 4]))));
     allLook();
     await part;
   }

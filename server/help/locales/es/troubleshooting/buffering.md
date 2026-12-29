@@ -63,7 +63,7 @@ Administradores: esto es lo que significan las notas de **Administración → Re
 
 | Nota | Qué significa |
 |---|---|
-| *"Se usa un ajuste más rápido: Garage PC no daba abasto"* | Otro equipo convierte esta película y sigue con un ajuste más rápido. La imagen queda casi igual. |
+| *"Se usa un ajuste más rápido: Garage PC no daba abasto"* | El equipo que indica la nota era demasiado lento para esta película con el ajuste habitual. La película sigue con uno más rápido, aunque ahora se convierta en otro sitio. La imagen queda casi igual. |
 | *"Imagen reducida a 720p: este servidor no podía convertir a 1080p al ritmo de la reproducción"* | La película sigue con una imagen más pequeña. |
 | *"Imagen reducida a 720p: Garage PC no podía convertir a 1080p al ritmo de la reproducción"* | El equipo que convierte esta película era demasiado lento y ningún otro lo haría mejor. La película sigue allí con una imagen más pequeña. |
 | *"Empieza en 720p: este servidor no daba abasto con 1080p"* | Una película anterior fue demasiado para el servidor en 1080p, así que esta ha empezado con una resolución menor. |

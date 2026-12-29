@@ -1,3 +1,5 @@
+import { plainAddress } from './net.js';
+
 /** Shared bits of the sign-in failure lockouts (services/auth, services/profiles, routes/auth, routes/subsonic). */
 export type Failure = { n: number; until: number };
 
@@ -7,9 +9,8 @@ export type Failure = { n: number; until: number };
  */
 export function limitAddress(ip: string | null | undefined): string {
   if (!ip) return '?';
-  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
-  if (v4) return v4[1];
-  if (!ip.includes(':')) return ip;
+  const plain = plainAddress(ip);
+  if (!plain.includes(':')) return plain;
   const [head, tail] = ip.split('%')[0].toLowerCase().split('::');
   const h = head ? head.split(':') : [];
   const t = tail ? tail.split(':') : [];

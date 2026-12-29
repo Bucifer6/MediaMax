@@ -63,7 +63,7 @@ Amministratori: ecco che cosa significano le note in **Amministrazione → Panor
 
 | Nota | Che cosa significa |
 |---|---|
-| *"Impostazione più veloce in uso: Garage PC non riusciva a stare al passo"* | Un altro computer converte questo film e continua con un'impostazione più veloce. L'immagine resta quasi la stessa. |
+| *"Impostazione più veloce in uso: Garage PC non riusciva a stare al passo"* | Il computer indicato nella nota era troppo lento per questo film con l'impostazione abituale. Il film continua con una più veloce, anche se ora viene convertito altrove. L'immagine resta quasi la stessa. |
 | *"Immagine ridotta a 720p: questo server non riusciva a convertire in 1080p al ritmo della riproduzione"* | Il film continua con un'immagine più piccola. |
 | *"Immagine ridotta a 720p: Garage PC non riusciva a convertire in 1080p al ritmo della riproduzione"* | Il computer che converte questo film era troppo lento e nessun altro farebbe meglio. Il film continua lì con un'immagine più piccola. |
 | *"Parte in 720p: questo server non riusciva a stare al passo in 1080p"* | Un film precedente era troppo per il server in 1080p, quindi questo è partito da una risoluzione più bassa. |

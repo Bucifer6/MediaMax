@@ -63,7 +63,7 @@ Admins: this is what the notes on **Admin → Overview** mean. The *Starting at*
 
 | Note | What it means |
 |---|---|
-| *"Faster setting used: Garage PC could not keep up"* | Another computer converts this film, and goes on with a faster setting. The picture stays almost the same. |
+| *"Faster setting used: Garage PC could not keep up"* | The computer in the note was too slow for this film with the usual setting. The film goes on with a faster one, even if it is converted somewhere else by now. The picture stays almost the same. |
 | *"Picture lowered to 720p: this server could not convert 1080p as fast as it plays"* | The film goes on with a smaller picture. |
 | *"Picture lowered to 720p: Garage PC could not convert 1080p as fast as it plays"* | The computer that converts this film was too slow, and no other one would do better. The film goes on there with a smaller picture. |
 | *"Starting at 720p: this server could not keep up at 1080p"* | An earlier film was too much for the server at 1080p, so this one began smaller. |

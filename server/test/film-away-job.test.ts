@@ -1391,6 +1391,8 @@ test('a film that its worker converts too slowly gets the faster setting when th
     pass(6000);
     await gives(w, n);
   }
+  // (A real converter sends its list with each of them.)
+  await w.put('list', listOf(Object.fromEntries(Array.from({ length: 28 }, (_, n) => [n, 4]))));
   w.leaves();
   pass(25_000);
   void open(w.job, 28);

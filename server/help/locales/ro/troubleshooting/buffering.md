@@ -63,7 +63,7 @@ Administratori: iată ce înseamnă notele din **Administrare → Prezentare gen
 
 | Notă | Ce înseamnă |
 |---|---|
-| *"Se folosește o setare mai rapidă: Garage PC nu a ținut pasul"* | Alt computer convertește acest film și continuă cu o setare mai rapidă. Imaginea rămâne aproape la fel. |
+| *"Se folosește o setare mai rapidă: Garage PC nu a ținut pasul"* | Computerul din notă era prea lent pentru acest film cu setarea obișnuită. Filmul continuă cu una mai rapidă, chiar dacă acum este convertit în altă parte. Imaginea rămâne aproape la fel. |
 | *"Imagine micșorată la 720p: serverul nu a putut converti la 1080p în ritmul redării"* | Filmul continuă cu o imagine mai mică. |
 | *"Imagine micșorată la 720p: Garage PC nu a putut converti la 1080p în ritmul redării"* | Computerul care convertește acest film era prea lent și niciun altul nu s-ar descurca mai bine. Filmul continuă acolo cu o imagine mai mică. |
 | *"Începe la 720p: serverul nu a ținut pasul la 1080p"* | Un film anterior a fost prea greu pentru server la 1080p, așa că acesta a început la o rezoluție mai mică. |

@@ -726,6 +726,8 @@ for (const why of ['the player has settled on another one', 'a third one is aske
   });
 }
 
+/** A worker's run has finished these parts: with each comes its list, as from a real converter. */
+const listUpTo = (first: number, last: number) => listOf(Object.fromEntries(Array.from({ length: last + 1 - first }, (_, i) => [first + i, 4])));
 /** A film on a worker's processor that this server's would take over, 2.4 s behind. */
 async function slowWorker(name: string, encoderProfile: 'default' | 'speed' = 'default', { midFilm = false, ...o }: Partial<TranscodeOptions> & { midFilm?: boolean } = {}) {
   const runs = standIns();
@@ -737,6 +739,7 @@ async function slowWorker(name: string, encoderProfile: 'default' | 'speed' = 'd
     const part = w.job.waitForSegment(n);
     pass(4000 / 0.9);
     await w.put(n, 'by the first run'.padEnd(300));
+    await w.put('list', listUpTo(10, n));
     allLook();
     await part;
   }
@@ -787,6 +790,7 @@ async function talkingWorker(name: string) {
       const part = w.job.waitForSegment(n);
       pass(4000 / speed);
       await w.put(n, 'a part'.padEnd(300));
+      await w.put('list', listUpTo(w.first().at(-1)!, n));
       allLook();
       await part;
     }
@@ -2037,6 +2041,80 @@ test('the picture gets smaller at another computer right after a part, whose lis
   allLook();
   assert.deepEqual(pc.sizes(job).slice(1), [[6, 'superfast', 720]]);
 });
+
+for (const [what, seconds, begins] of [['whole', 4, 3], ['cut short, for the converter there has ended in the middle of it', 1.5, 2], ['lost', null, 3]] as const) {
+  test(`the faster setting comes at another computer right after a part, whose list comes a moment later and says how long that is: it is ${what}`, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    const pc = await helping('PC', [processor({ fullHd: 5 })]);
+    house(t, 'Basic', [TOO_WEAK], []);
+    const job = film({ preset: 'veryfast' });
+    job.start(0);
+    assert.equal(await getsOn(job, runs, [pc], 0, 0.7, { most: 2 }), 2);
+    asksFor(job, 2);
+    pass(4000 / 0.7);
+    await pc.put(2, 'part 2 from PC'.padEnd(300, '.'));
+    allLook();
+    // It is 2 s behind now, and its player waits for the next part.
+    asksFor(job, 3);
+    assert.equal(pc.sizes(job).length, 1, 'for a moment nobody can say whether that part is whole');
+    if (seconds === null) pass(1000);
+    else {
+      await pc.put('list', listOf({ 0: 4, 1: 4, 2: seconds }));
+      allLook();
+    }
+    assert.deepEqual([where(job), pc.sizes(job).slice(1)], ['PC none', [[begins, 'superfast', 0]]]);
+    if (begins === 2) await pc.part(job, 2);
+    assert.match(await gets(job, 2), /^part 2 from PC/);
+    assert.equal(job.info!.notes?.[0], 'Faster setting used: PC could not keep up');
+  });
+}
+
+test('the faster setting on this server comes at once, as ever: nobody waits there until the list has the newest part', async () => {
+  const runs = standIns();
+  const job = watched(short());
+  job.start(0);
+  await plays(job, runs, 0, 1, 0.7);
+  asksFor(job, 2);
+  pass(4000 / 0.7);
+  fs.writeFileSync(job.segmentPath(2), 'part 2'.padEnd(400, '.'));
+  allLook();
+  asksFor(job, 3);
+  assert.deepEqual([runs[0].sent, said(job, STEP).length], [['SIGKILL'], 1]);
+});
+
+for (const [what, isGone] of [['the converter here has yet to end', false], ['that computer is gone again before its first run', true]] as const) {
+  test(`Auto, and this server has shown that it is too slow for a film: it goes to another computer, and ${what}: a player that goes down a size then says nothing about that one`, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    const pc = await helping('PC', [processor({ fullHd: 5 })]);
+    house(t, 'Basic', [TOO_WEAK], []);
+    pc.leaves();
+    const job = film({ adaptive: true });
+    job.start(0);
+    const known = () => ['local:cpu', `worker:${pc.id}:cpu`].map((device) => speedMemory.level(device, HD_FILMS, 1).height);
+    assert.equal(await getsOn(job, runs, [pc], 0, 0.7, { most: 12 }), 12);
+    assert.deepEqual([where(job), known()], ['here none', [720, null]]);
+    pc.returns([]);
+    runs[0].lingers = true;
+    const at = await getsOn(job, runs, [pc], 12, 0.7);
+    assert.deepEqual([where(job), pc.starts().length], ['PC none', 0]);
+    if (isGone) {
+      pc.leaves();
+      runs[0].end(null, 'SIGKILL');
+    }
+    job.leftForSmaller();
+    await sleep(20);
+    assert.deepEqual([pc.starts().length, known()], [0, [720, null]], 'nothing has been made there yet');
+    if (isGone) return;
+    // Once it has shown that it is too slow as well, that counts.
+    runs[0].end(null, 'SIGKILL');
+    await getsOn(job, runs, [pc], at, 0.7, { most: 4 });
+    job.leftForSmaller();
+    await sleep(20);
+    assert.deepEqual([where(job), known()], ['PC none', [720, 720]]);
+  });
+}
 
 test('the file of a film at another computer is read too slowly for a while: that note goes, and the one with the name of that computer is back', async (t) => {
   const runs = standIns();

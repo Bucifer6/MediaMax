@@ -16,6 +16,7 @@ const { getNetwork, saveNetwork } = await import('../src/services/network.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { throughRelay } = await import('../src/services/workers/protocol.ts');
 const { giveTicket, takeTicket } = await import('../src/services/workers/tickets.ts');
+const { recentLogLines } = await import('../src/util/log.ts');
 const { Relay, relayTiming } = await import('../src/worker/relay.ts');
 const { cleanup, inLibrary, sourceFile } = await import('./film-jobs.ts');
 const { REMOVE, sleep, until } = await import('./film-fake.ts');
@@ -162,6 +163,33 @@ test('an IPv4 address in the form of an IPv6 one is the same address', async () 
     const { read, put } = await (await computer(line)).film();
     assert.deepEqual([await read(request), await put(0, request), await read(OTHER)], [200, 200, NOT_NOW], `a line from ${line}`);
   }
+});
+
+test('a proxy also says the port, another one for each connection, or writes an IPv6 form in capitals: only the address counts', async () => {
+  for (const line of [`${HOME}:50001`, `::ffff:${HOME}:50001`, `::FFFF:${HOME}`, HOME]) {
+    const { id, film } = await computer(line);
+    const { read, put, remove } = await film();
+    assert.deepEqual([await read(`${HOME}:50002`), await put(0, `${HOME}:50003`), await remove(0, `::FFFF:${HOME}`), await read(HOME)], [200, 200, 200, 200], `a line from ${line}`);
+    assert.deepEqual([await read(`${OTHER}:50001`), await put(1, OTHER)], [NOT_NOW, NOT_NOW], `a line from ${line}`);
+    assert.equal(takeTicket(giveTicket(id, 'network'), 'network', `${HOME}:50004`), id);
+  }
+});
+
+test('the first request of a run that is refused leaves a line in the log, with the computer\'s name and both addresses, and nothing that would let anybody in', async () => {
+  const w = await computer(HOME);
+  const name = reg.workerName(w.id);
+  const lines = () => recentLogLines(5000).filter((l) => l.includes(name) && l.includes(OTHER));
+  const first = await w.film();
+  assert.deepEqual([await first.read(HOME), lines()], [200, []]);
+  assert.deepEqual([await first.read(OTHER), await first.put(0, `${OTHER}:50001`), await first.remove(0, OTHER), await first.read(OTHER)], [NOT_NOW, NOT_NOW, NOT_NOW, NOT_NOW]);
+  assert.equal(lines().length, 1);
+  assert.match(lines()[0], new RegExp(`\\[WARN\\] workers: Worker ${name} is connected from 192\\.168\\.1\\.5, .* 192\\.168\\.1\\.6\\b`));
+  // Its film goes on in another run.
+  const second = await w.film();
+  assert.deepEqual([await second.put(0, HOME), await second.put(1, OTHER), await second.read(OTHER)], [200, NOT_NOW, NOT_NOW]);
+  assert.equal(lines().length, 2);
+  const secrets = [first, second].map(({ args }) => new URL(args[args.indexOf('-i') + 1]).pathname.split('/').at(-1)!);
+  for (const secret of [...secrets, '/api/', server]) assert.ok(secret.length > 4 && !lines().some((l) => l.includes(secret)), secret);
 });
 
 test('a line that is gone: its address stays the one for its runs until the worker is back, from wherever that is', async () => {

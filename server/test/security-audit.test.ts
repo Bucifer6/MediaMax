@@ -19,7 +19,10 @@ process.env.MEDIAMAX_WEB_DIR = webDir;
 const { createUser, issueToken, updateUser, authenticate, _resetLinks, LINK_LIMITS } = await import('../src/services/auth.ts');
 const { getSettings, updateSettings, publicSettings, SECRET_MASK } = await import('../src/services/settings.ts');
 const { buildApp, routeTable, webAppCsp } = await import('../src/app.ts');
-const { safeFetch, setResolverForTests, isPrivateAddress } = await import('../src/util/net.ts');
+const { safeFetch, setResolverForTests, isLocalAddress, isPrivateAddress, plainAddress } = await import('../src/util/net.ts');
+const { limitAddress } = await import('../src/util/lockout.ts');
+const { securityEvent } = await import('../src/util/securityLog.ts');
+const { config } = await import('../src/config.ts');
 const { lbFetch } = await import('../src/services/listenbrainz.ts');
 const { escapeFilterPath } = await import('../src/services/transcoder.ts');
 const { caddyfile, DEFAULT_NETWORK } = await import('../src/services/network.ts');
@@ -395,6 +398,21 @@ test('safeFetch still works for allowed hosts: gzip, redirects, POST → 303 →
 test('private address detection covers IPv4-compatible, site-local and NAT64 IPv6 forms', () => {
   for (const ip of ['::127.0.0.1', '::7f00:1', 'fec0::1', '64:ff9b::a00:1', '::ffff:7f00:1', '::ffff:10.0.0.1']) assert.ok(isPrivateAddress(ip), ip);
   for (const ip of ['2606:4700:4700::1111', '2001:4860:4860::8888', '8.8.4.4']) assert.ok(!isPrivateAddress(ip), ip);
+});
+
+test('an IPv4 client is one and the same, also in the form of an IPv6 address and with the port that a proxy writes behind it; nobody else counts as at home by that', () => {
+  const log = path.join(config.logDir, 'security.log');
+  const logged = (ip: string) => {
+    securityEvent('AUTH_FAIL', ip, { reason: 'password' });
+    return fs.readFileSync(log, 'utf8').trim().split('\n').at(-1)!.match(/ ip=(\S+)/)![1];
+  };
+  for (const ip of ['203.0.113.9', '::ffff:203.0.113.9', '::FFFF:203.0.113.9', '203.0.113.9:50001', '::ffff:203.0.113.9:50001']) {
+    assert.deepEqual([plainAddress(ip), limitAddress(ip), logged(ip)], ['203.0.113.9', '203.0.113.9', '203.0.113.9'], ip);
+  }
+  for (const ip of ['2001:db8::5', '::1', '::ffff:7f00:1', 'fe80::1%eth0', '[2001:db8::5]:50001', 'unknown', '']) assert.equal(plainAddress(ip), ip);
+  assert.equal(limitAddress('2001:db8:1:2::5'), '2001:db8:1:2::/64');
+  for (const ip of ['127.0.0.1', '::1', '192.168.1.5', '::ffff:192.168.1.5', '192.168.1.5:50001', 'fd00::5']) assert.ok(isLocalAddress(ip), ip);
+  for (const ip of ['203.0.113.9', '203.0.113.9:50001', '127.0.0.1:50001', '::FFFF:192.168.1.5', '2001:db8::5']) assert.ok(!isLocalAddress(ip), ip);
 });
 
 test("a non-admin's self-hosted ListenBrainz URL can't reach the LAN; an admin's can", async () => {

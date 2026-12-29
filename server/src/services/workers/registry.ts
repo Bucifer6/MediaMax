@@ -30,7 +30,7 @@ import { HttpError } from '../../util/errors.js';
 import { noRoom } from '../../util/freeSpace.js';
 import { newId } from '../../util/ids.js';
 import { logger } from '../../util/log.js';
-import { isLocalAddress } from '../../util/net.js';
+import { isLocalAddress, plainAddress } from '../../util/net.js';
 import { forgetHelper, helperNow, noteLoss } from './helpers.js';
 import { rewriteArgsForWorker, type GuestState, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
 import { endTickets, giveTicket } from './tickets.js';
@@ -67,7 +67,7 @@ interface Connection {
 }
 
 const connections = new Map<string, Connection>();
-/** By worker id: where its present line comes from, or its last one if that is gone. */
+/** By worker id: where its present line comes from, or its last one if that is gone (plainAddress). */
 const lineAddresses = new Map<string, string>();
 /** Running remote runs by run id. A job that restarts (seek, fallback) gets a new run id, so messages about an earlier
  * run (its exit after we killed it, late stderr) can never end or feed the current one. */
@@ -115,15 +115,13 @@ export const workerOnline = (id: string): boolean => !!readyConnection(id);
 export const workerGuest = (id: string): GuestState | null => readyConnection(id)?.hello.guest ?? null;
 /** Whether all that a worker asks for its runs comes from the address of its line, also while that is gone. Older ones don't say so. */
 export const workerOneAddress = (id: string): boolean => (connections.get(id)?.hello ?? records().find((r) => r.id === id)?.hello)?.oneAddress === true;
-/** (An IPv4 address can come in the form of an IPv6 one.) */
-const plainAddress = (address: string) => address.replace(/^::ffff:/i, '');
 /**
  * Whether a request from this address can be this worker's: it comes from where the worker's line does, or did last. That is only known of a
  * worker at home that keeps to one address. Over the internet one computer can have several, so there every address will do.
  */
 export function fromItsLine(id: string, address: string): boolean {
   const line = lineAddresses.get(id);
-  return !line || !isLocalAddress(line) || !workerOneAddress(id) || plainAddress(address) === plainAddress(line);
+  return !line || !isLocalAddress(line) || !workerOneAddress(id) || plainAddress(address) === line;
 }
 
 /**
@@ -323,7 +321,7 @@ export function attach(id: string, said: Hello, send: Connection['send'], close:
   endCardQuestions(id);
   endTickets(id);
   connections.set(id, { send, close, hello, detecting: !!hello.detecting, keepsRuns: !!named, leaving: false });
-  lineAddresses.set(id, address);
+  lineAddresses.set(id, plainAddress(address));
   update(id, { hello, lastSeenAt: new Date().toISOString(), gone: undefined });
   log.info(`Worker ${workerName(id)} connected from ${hello.host} (${hello.platform}/${hello.arch}, ffmpeg ${hello.ffmpegVersion ?? '?'})`);
   const answers = named?.map((jobId): RunAnswer => {
@@ -349,7 +347,7 @@ export function attach(id: string, said: Hello, send: Connection['send'], close:
  * (An old line of the worker can still be open. Where it is now, the present one says.)
  */
 export function lineComesFrom(id: string, send: Connection['send'], address: string): void {
-  if (connections.get(id)?.send === send) lineAddresses.set(id, address);
+  if (connections.get(id)?.send === send) lineAddresses.set(id, plainAddress(address));
 }
 
 /** The socket closed. */
@@ -659,6 +657,8 @@ export class RemoteProcess extends EventEmitter {
   private readonly uploads = new Set<Upload>();
   /** The film on its way to the converter there, once for each of its requests. */
   private readonly sending = new Set<Readable>();
+  /** Something was asked for it from another address than its worker's (onlyForItsWorker): that is said once. */
+  private refusalSaid = false;
   /** How its ffmpeg ended, as the worker says. */
   private last: { code: number | null; signal: string | null } | null = null;
   /** Looks after the uploads once its ffmpeg has ended. */
@@ -819,6 +819,13 @@ export class RemoteProcess extends EventEmitter {
     upload.body.destroy(new Error(why));
   }
 
+  /** A request for it from `address` was refused, for its worker's line comes from `line`. When that lasts nothing else shows why its film stands still. */
+  refused(address: string, line: string): void {
+    if (this.refusalSaid) return;
+    this.refusalSaid = true;
+    log.warn(`Worker ${workerName(this.workerId)} is connected from ${line}, and a request for its conversion ${this.job} came from ${address}: refused until both are the same address (said once for each run)`);
+  }
+
   /** The film is being sent to the converter there: that breaks off when nothing is left of the run (release). */
   sends(film: Readable): void {
     this.sending.add(film);
@@ -876,9 +883,10 @@ export class RemoteProcess extends EventEmitter {
  * worker itself, whose relay can't use that address for a moment (worker/relay.ts) or whose new line isn't here yet. This is thrown and not
  * answered, so that nobody takes it for a film that can't be read.
  */
-function onlyForItsWorker<T extends { workerId: string }>(job: T, address: string): T {
-  if (!fromItsLine(job.workerId, address)) throw new HttpError(503, 'Not now: this address isn\'t the one that the worker is connected from', 'not_now');
-  return job;
+function onlyForItsWorker<T extends { workerId: string; run: RemoteProcess }>(job: T, address: string): T {
+  if (fromItsLine(job.workerId, address)) return job;
+  job.run.refused(plainAddress(address), lineAddresses.get(job.workerId)!);
+  throw new HttpError(503, 'Not now: this address isn\'t the one that the worker is connected from', 'not_now');
 }
 /** What a job token gives access to while its run is at work (routes/workers.ts). `address`: where the request comes from. */
 export function jobAccess(token: string, address: string) {

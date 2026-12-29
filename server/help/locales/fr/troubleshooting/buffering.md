@@ -63,7 +63,7 @@ Administrateurs : voici ce que signifient les notes de **Administration → Vue 
 
 | Note | Ce qu’elle signifie |
 |---|---|
-| *"Réglage plus rapide utilisé : Garage PC n’arrivait pas à suivre"* | Un autre ordinateur convertit ce film et continue avec un réglage plus rapide. L’image reste presque la même. |
+| *"Réglage plus rapide utilisé : Garage PC n’arrivait pas à suivre"* | L’ordinateur nommé dans la note était trop lent pour ce film avec le réglage habituel. Le film continue avec un réglage plus rapide, même s’il est maintenant converti ailleurs. L’image reste presque la même. |
 | *"Image réduite à 720p : ce serveur n’arrivait pas à convertir en 1080p au rythme de la lecture"* | Le film continue avec une image plus petite. |
 | *"Image réduite à 720p : Garage PC n’arrivait pas à convertir en 1080p au rythme de la lecture"* | L’ordinateur qui convertit ce film était trop lent et aucun autre ne ferait mieux. Le film y continue avec une image plus petite. |
 | *"Démarrage en 720p : ce serveur n’arrivait pas à suivre en 1080p"* | Un film précédent était trop lourd pour le serveur en 1080p, donc celui-ci a démarré à une résolution plus basse. |
