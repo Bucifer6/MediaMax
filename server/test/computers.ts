@@ -75,8 +75,12 @@ export function helper(t: TestContext, name: string, methods: HwMethodResult[], 
   if (mbps) setKv('transcodeWorkers', getKv<{ id: string }[]>('transcodeWorkers', []).map((r) => (r.id === id ? { ...r, line: { down: mbps, up: mbps, at: new Date().toISOString() } } : r)));
   let line: Parameters<typeof reg.attach>[2];
   const runs: Extract<ServerToWorker, { type: 'job.start' }>[] = [];
+  const toMeasure: string[][] = [];
   const comes = () => {
-    line = (m) => void (m.type === 'job.start' && runs.push(m));
+    line = (m) => {
+      if (m.type === 'job.start') runs.push(m);
+      if (m.type === 'speeds.test') toMeasure.push(m.devices);
+    };
     reg.attach(id, {
       type: 'hello', version: 't', host: 'pc', platform: 'linux', arch: 'x64', ffmpegVersion: ffmpeg, serverUrl: 'http://127.0.0.1:1', ...(guest ? { guest: { ...WELL, ...guest } } : {}),
       ...(keepsRuns ? { runs: runs.map(({ jobId }) => jobId) } : {}),
@@ -92,6 +96,8 @@ export function helper(t: TestContext, name: string, methods: HwMethodResult[], 
     is: (now: Partial<GuestState>) => reg.onWorkerMessage(id, { type: 'guest', guest: { ...WELL, ...guest, ...now } }, line),
     /** The runs that it was told to start: it takes them, and makes nothing. */
     runs,
+    /** The devices that it was asked to measure again, each time that it was asked. (It never does.) */
+    toMeasure,
     /** The converter of its latest run has ended with an error. */
     fails: (message: string) => {
       const { jobId } = runs.at(-1)!;

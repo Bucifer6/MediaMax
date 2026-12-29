@@ -1,7 +1,8 @@
 /**
  * Who converts a film, where that goes by what every device has to spare: puts together what the rule (share.ts) wants to know about the
  * devices that could take the film. How fast they are comes from deviceSpeed.ts, what they have to do from gpuSelect.ts, how their computers
- * are from workers/helpers.ts, and how fast the lines to them from workers/line.ts. All of that is known here: no computer is asked anything.
+ * are from workers/helpers.ts, and how fast the lines to them from workers/line.ts. All of that is known here: no computer is asked anything. (Only
+ * when a figure keeps films from a helper for long is it measured again some time later: lookForKeptOut.)
  *
  * Which devices can take a film at all is for gpuSelect.ts to say (buildChain). It gets from here what stands for choice (candidates), who takes
  * no film just now (notNow) and the order (inRuleOrder), or whether a film that is playing goes elsewhere (inPlaceOf, fasterByRule); and where the list
@@ -12,9 +13,9 @@
  */
 import type { HwDetectReport, ServerSettings, TranscodeTarget } from '@mediamax/shared';
 import { logger } from '../util/log.js';
-import { filmSpeed, speedReport, type FilmWork } from './deviceSpeed.js';
+import { assumedSpeed, filmSpeed, getsFilm, keptOut, speedReport, type FilmWork } from './deviceSpeed.js';
 import { configuredTargets, devicesOf, mbpsOf, newOn, worksOn, type Chain, type Leaving, type ResolvedTarget } from './gpuSelect.js';
-import { atLeast, atSkip, fasterPlace, inOrder, shareLimits, toSpare, type DeviceNow, type Here, type Line, type Place, type Question } from './share.js';
+import { atLeast, atSkip, fasterPlace, inOrder, shareLimits, toSpare, whoConverts, type DeviceNow, type Here, type Line, type Place, type Question } from './share.js';
 import { sentMbps } from './throughput.js';
 import { filmMbps, filmWork, workKind, type TranscodeOptions } from './transcoder.js';
 import { chosenToHelp, helperNow, helpers, useOf } from './workers/helpers.js';
@@ -122,7 +123,31 @@ export const toSpareAt = (e: ResolvedTarget, film: FilmFacts): number => (worksO
 /** Everybody who would take the film, best first, with what each has to spare then. None: it is refused. */
 export function inRuleOrder(offered: ResolvedTarget[], film: FilmFacts): { entry: ResolvedTarget; place: Place }[] {
   const byId = new Map(offered.map((entry) => [entry.entryId, entry]));
-  return inOrder(question(offered, film)).map((place) => ({ entry: byId.get(place.id)!, place }));
+  const asked = question(offered, film);
+  const order = inOrder(asked).map((place) => ({ entry: byId.get(place.id)!, place }));
+  lookForKeptOut(offered, film, asked);
+  return order;
+}
+
+/** How well a device would do the film if there were no other (share.ts Place.step): 3 comfortably, 4 well enough, 5 less than that. */
+const stepAlone = (d: DeviceNow, asked: Question): Place['step'] => whoConverts({ ...asked, devices: [d] })?.step ?? 5;
+
+/**
+ * Which devices of helpers don't do the film comfortably, or well enough, by one figure alone, and would without it: `asked` is what the rule goes by. That is
+ * for keptOut to know, or a figure that is too low would leave them out for good. How fast a device is it can only be where no film counts: else the films
+ * there can be why it has no more to spare.
+ */
+function lookForKeptOut(offered: ResolvedTarget[], { opts }: FilmFacts, asked: Question): void {
+  for (const [i, e] of offered.entries()) {
+    if (!e.workerId) continue;
+    const d = asked.devices[i];
+    const now = stepAlone(d, asked);
+    if (now === 3) continue;
+    const work = filmWork(opts, e);
+    if (!d.films.length && stepAlone({ ...d, speed: assumedSpeed(e, work) }, asked) < now) keptOut(e, work, 'speed');
+    // (No line is in that question then, but there is no other device in it either.)
+    else if (stepAlone(d, { ...asked, lines: new Map() }) < now) keptOut(e, work, 'line');
+  }
 }
 
 /**
@@ -188,6 +213,7 @@ export function whyThere(place: Place | null, odd: Chain['odd'], goesAhead: stri
 /** Somebody has chosen who gets a conversion (by its job's id): one line in the log for each choice. */
 export function noteChoice(id: string, e: ResolvedTarget, why: string, place: Pick<Place, 'toSpare'> | null = null): void {
   log.debug(`Conversion ${id}: goes to ${e.label}${place ? `, ${place.toSpare.toFixed(2)} to spare` : ''} (${why})`);
+  getsFilm(e);
   choices.push({ at: new Date().toISOString(), id, to: e.label, toSpare: place?.toSpare ?? null, why });
   if (choices.length > KEPT) choices.shift();
 }

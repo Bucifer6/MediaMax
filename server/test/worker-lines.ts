@@ -144,9 +144,10 @@ export function computer({ reaches = server, here, ...hello }: { reaches?: strin
   const says = (m: WorkerToServer) => reg.onWorkerMessage(id, m, send);
   return {
     id, name, comes, says,
-    /** Its line was tested so long ago, with this figure for both ways, and is new now. */
-    wasTested: (mbps: number, ago = 0) => {
-      setKv('transcodeWorkers', getKv<{ id: string }[]>('transcodeWorkers', []).map((r) => (r.id === id ? { ...r, line: { down: mbps, up: mbps, at: new Date(Date.now() - ago).toISOString() } } : r)));
+    /** Its line was tested so long ago, with this figure for both ways, and is new now. `seen`: what films have shown since. */
+    wasTested: (mbps: number, ago = 0, seen?: number) => {
+      const line = { down: mbps, up: mbps, at: new Date(Date.now() - ago).toISOString(), ...(seen ? { seen } : {}) };
+      setKv('transcodeWorkers', getKv<{ id: string }[]>('transcodeWorkers', []).map((r) => (r.id === id ? { ...r, line } : r)));
       comes();
     },
     leaves: () => reg.detach(id, send),

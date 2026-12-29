@@ -1,9 +1,10 @@
 /**
  * How fast the line to each computer that helps is, and this server's own.
  *
- * A helper's line is tested when it is new, at most once a day, and while nobody needs it: for `ms` it gets random bytes from this server, and then
- * sends some (routes/workers.ts, worker/main.ts testLine). They are counted where they arrive: what the sender has got rid of can still stand in
- * front of the line. After that films correct the figure: while one of them waits for the network, its line carries as much as it can.
+ * A helper's line is tested when it is new, and again when its figure keeps films away; at most once a day, and while nobody needs it: for `ms` it gets
+ * random bytes from this server, and then sends some (routes/workers.ts, worker/main.ts testLine). They are counted where they arrive: what the sender has
+ * got rid of can still stand in front of the line. After that films correct the figure: while one of them waits for the network, its line carries as much
+ * as it can.
  *
  * This server's own line is as fast as the network card says that has the address at which a helper has reached it.
  *
@@ -18,7 +19,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { HttpError, unauthorized } from '../../util/errors.js';
 import { logger } from '../../util/log.js';
-import { median } from '../../util/misc.js';
+import { median, withinLast } from '../../util/misc.js';
 import { plainAddress } from '../../util/net.js';
 import { askTool } from '../../util/tool.js';
 import { testReading, type Reading } from '../readTest.js';
@@ -79,6 +80,8 @@ const figure = (mbps: unknown): number | null => (typeof mbps === 'number' && mb
 
 /** By worker id: the next look whether its line can be tested. */
 const looks = new Map<string, NodeJS.Timeout>();
+/** By worker id: when it was last asked to test its line. (An older worker never answers.) */
+const askedAt = new Map<string, number>();
 /** The helper that has been asked to test its line, and when its answer isn't waited for any more. One at a time: two would share this server's own line. */
 let asked: { id: string; until: NodeJS.Timeout } | null = null;
 
@@ -93,6 +96,7 @@ function look(id: string): void {
   looks.delete(id);
   // (An older worker doesn't know the question. It isn't asked again on this line.)
   asked = { id, until: setTimeout(() => (asked = null), lineTiming.answerMs).unref() };
+  askedAt.set(id, Date.now());
   requestLineTest(id);
 }
 
@@ -115,9 +119,14 @@ export function lineIsNew(id: string, here: string | undefined): void {
     reached.set(id, plainAddress(here));
     cardMbps(plainAddress(here));
   }
-  const ago = Date.now() - Date.parse(line?.at ?? '');
-  // (Not a time to come either: then the clock was wrong.)
-  if (!(ago >= 0 && ago < lineTiming.onceMs)) lookIn(id, lineTiming.afterMs);
+  if (!withinLast(lineTiming.onceMs, line?.at)) lookIn(id, lineTiming.afterMs);
+}
+
+/** Its figure keeps films from this helper: it is tested again, unless it was, or has been asked, within the last `againMs`. */
+export function lineKeepsOut(id: string, againMs: number): void {
+  if (looks.has(id) || withinLast(againMs, lines.get(id)?.at) || withinLast(againMs, askedAt.get(id))) return;
+  // (Not at once: somebody is just starting a film.)
+  lookIn(id, lineTiming.lookMs);
 }
 
 /** Its line is gone, or another one has taken its place. */
@@ -141,7 +150,7 @@ export function lineIsNeeded(id: string): void {
 /** The computer was removed. */
 export function forgetLine(id: string): void {
   lineIsGone(id);
-  for (const kept of [lines, traffic, samples, reasons]) kept.delete(id);
+  for (const kept of [lines, traffic, samples, reasons, askedAt]) kept.delete(id);
 }
 
 /** What has come of the test. Two times null: it was broken off, or couldn't be just now. Then it is as if there had been none. */

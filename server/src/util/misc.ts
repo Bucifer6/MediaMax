@@ -23,6 +23,12 @@ export function median(figures: number[]): number {
   return (sorted[Math.ceil(middle) - 1] + sorted[Math.floor(middle)]) / 2;
 }
 
+/** Whether this moment is less than `ms` ago. Not one that is still to come either: then a clock was wrong. (Nor one that isn't known.) */
+export function withinLast(ms: number, at: string | number | null | undefined): boolean {
+  const ago = Date.now() - (typeof at === 'number' ? at : Date.parse(at ?? ''));
+  return ago >= 0 && ago < ms;
+}
+
 export function parseJson<T>(s: string | null | undefined, fallback: T): T {
   if (s == null || s === '') return fallback;
   try {

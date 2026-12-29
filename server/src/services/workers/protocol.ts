@@ -60,6 +60,11 @@ export type ServerToWorker =
    * don't.)
    */
   | { type: 'line.test' }
+  /**
+   * Measure anew how fast these devices are (their keys, as in the worker's report), as soon as nothing is converted there; the next report says it. (Older
+   * ones don't know it, and don't.)
+   */
+  | { type: 'speeds.test'; devices: string[] }
   | { type: 'ping' };
 
 /** Worker → server. The detect report is large, so it goes by HTTP POST (/workers/report), not over the socket. */

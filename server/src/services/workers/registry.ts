@@ -146,6 +146,8 @@ export const storedLine = (id: string): HelperLine | undefined => records().find
 export const storeLine = (id: string, line: HelperLine): void => update(id, { line });
 /** Ask a worker to test its line; it answers with `line.tested`. */
 export const requestLineTest = (id: string): void => readyConnection(id)?.send({ type: 'line.test' });
+/** Ask a worker to measure anew how fast these devices are (their keys there). Its next report says it. */
+export const requestSpeedTest = (id: string, devices: string[]): void => readyConnection(id)?.send({ type: 'speeds.test', devices });
 /** The runs that a worker has now. */
 export const runsAt = (id: string): RemoteProcess[] => [...remoteJobs.values()].filter((run) => run.workerId === id && !run.exited);
 

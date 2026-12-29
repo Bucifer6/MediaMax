@@ -1,6 +1,7 @@
-// How fast the line to each computer that helps is (workers/line.ts), by the test that a new line gets: with the real worker program behind a line of a
-// known speed, and with computers of which a test only says what they say. What films show of it afterwards: worker-line-films.test.ts.
-import { test } from 'node:test';
+// How fast the line to each computer that helps is (workers/line.ts), by the test that a new line gets, and one whose figure keeps films away: with the real
+// worker program behind a line of a known speed, and with computers of which a test only says what they say. What films show of it afterwards:
+// worker-line-films.test.ts.
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -12,12 +13,15 @@ import type { Computer } from './worker-lines.ts';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
+const { againTiming } = await import('../src/services/deviceSpeed.ts');
+const { inRuleOrder } = await import('../src/services/placing.ts');
 const { joinRoom } = await import('../src/services/room.ts');
-const { helperLineMbps, lineTiming } = await import('../src/services/workers/line.ts');
+const { helperLineMbps, lineTiming, networkCards, serverLineMbps } = await import('../src/services/workers/line.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { giveTicket } = await import('../src/services/workers/tickets.ts');
-const { hasEncoder } = await import('../src/services/transcoder.ts');
+const { getDetectReport, hasEncoder } = await import('../src/services/transcoder.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
+const { FULL_HD, card, entriesOf, processor, report, takesPlace, thisServer } = await import('./computers.ts');
 const { cleanup } = await import('./film-jobs.ts');
 const { FAKE, REMOVE, sleep, until } = await import('./film-fake.ts');
 const { WORKS, convert, program, say, tested, upToDate, workerProgram } = await import('./worker-program.ts');
@@ -330,6 +334,37 @@ test('no speed test begins while the line is tested', { skip: !hasEncoder('libx2
   await w.until('the speed test', begun, 10_000);
 });
 
+test('the server wants a device measured again: that comes when the test of the line is over, also where the last one had failed since the disk was full', { skip: !hasEncoder('libx264') && 'no libx264' }, async () => {
+  const report = tested('1');
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-line-'));
+  // (What the picture is written to: nothing can be here.)
+  const picture = path.join(data, 'cache', 'hwdetect', 'speed-fullhd-1.tmp.mp4');
+  fs.mkdirSync(picture, { recursive: true });
+  const { w, link, asked } = await atServer({}, {
+    data, report: { ...report, devices: [], methods: report.methods.slice(-1) }, cards: [], lineTest: { ms: 2000 },
+    speeds: { watch: { lookMs: 50 }, timing: { film: 1, leastMs: 0 }, picture: ['-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=24', '-c:v', 'libx264', '-preset', 'ultrafast'] },
+  });
+  /** What the reports that have come say of its processor. (Each is answered, or the next one would wait.) */
+  const speeds = () => w.reports.splice(0).map((answered) => (answered(), answered.report.methods[0].speed));
+  let speed: ReturnType<typeof speeds>[number];
+  await w.until('the test that fails', () => (speed = speeds().at(-1) ?? speed) !== undefined, 20_000);
+  assert.deepEqual(speed, { fullHd: null });
+  fs.rmSync(picture, { recursive: true });
+  /** Another test has begun. (Its picture stays.) */
+  const begun = () => fs.readdirSync(path.dirname(picture)).some((f) => f.endsWith('.mp4'));
+  // It has nothing to do with these.
+  for (const devices of [['pci:0000:01:00.0'], [], undefined]) say(link, { type: 'speeds.test', devices });
+  await sleep(300);
+  assert.equal(begun(), false);
+  say(link, { type: 'line.test' });
+  await w.until('the test of the line', () => asked.length === 1);
+  say(link, { type: 'speeds.test', devices: ['cpu'] });
+  await sleep(1000);
+  assert.deepEqual([asked.length, begun()], [1, false], 'the line is still being tested');
+  await w.until('its figure', () => !!(speed = speeds().at(-1) ?? speed)?.fullHd, 20_000);
+  assert.ok(link.heard.some((m) => m.type === 'line.tested'));
+});
+
 /* ---------------------------------- when ---------------------------------- */
 
 /** A film whose player runs short, until this is called. */
@@ -418,6 +453,125 @@ test('an older worker never answers: there is no figure, the next computer has i
   pc.answers(94);
   await sleep(700);
   assert.deepEqual([helperLineMbps(old.id), old.asked(), helperLineMbps(pc.id)], [null, 1, 94]);
+});
+
+/** The clock stands still here, and what this answers puts it on by so many hours. (Nothing else waits by it.) */
+function clock(t: TestContext) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  return (hours: number) => t.mock.timers.setTime(Date.now() + hours * 3_600_000);
+}
+/** Long enough for some looks. */
+const someLooks = () => sleep(300);
+/** A computer with this card, and a film that starts now: this server or that one converts it. `here`: as for computer. */
+function withCard(fullHd: number, here?: string) {
+  const pc = computer({ here });
+  reg.saveReport(pc.id, report([card({ fullHd })]));
+  const entries = () => entriesOf(reg.workerReport(pc.id)!, pc.id);
+  return { ...pc, entries, filmStarts: () => void inRuleOrder([...entriesOf(getDetectReport(false)!), ...entries()], { opts: FULL_HD, room: 'yes' }) };
+}
+
+test('films have lowered the line to 40 Mbit/s, with one film there each evening: it is tested again after 24 h, without a new line, and not while a film is converted there', async (t) => {
+  assert.equal(againTiming.lineMs, 86_400_000);
+  times({ afterMs: 60_000, lookMs: 50 });
+  const later = clock(t);
+  thisServer(t, [processor({ fullHd: 4 })]);
+  const pc = withCard(10);
+  pc.wasTested(100, 0, 40);
+  // (That leaves 1.1 for another one, and without the line it would be 5.)
+  takesPlace(t, pc.entries()[0]);
+  const run = filmAt(pc.id);
+  later(23.9);
+  pc.filmStarts();
+  run.kill('SIGSTOP');
+  await someLooks();
+  assert.equal(pc.asked(), 0, 'not within a day');
+  run.kill('SIGCONT');
+  later(0.1);
+  pc.filmStarts();
+  await someLooks();
+  assert.equal(pc.asked(), 0, 'a film is converted there');
+  run.kill('SIGKILL');
+  await someLooks();
+  assert.deepEqual([pc.asked(), helperLineMbps(pc.id)], [1, 40], 'the last figure counts until then');
+  pc.filmStarts();
+  await someLooks();
+  assert.equal(pc.asked(), 1);
+  pc.answers(94);
+  assert.equal(helperLineMbps(pc.id), 94);
+});
+
+test('by its test a line is too slow: tested again once a day, and not in the moment in which a film starts. No figure is no test, and one of the two ways is one', async (t) => {
+  times({ afterMs: 60_000, lookMs: 50 });
+  const later = clock(t);
+  thisServer(t, [processor({ fullHd: 4 })]);
+  const pc = withCard(10);
+  pc.wasTested(20);
+  /** Whether it is asked when a film starts. That another one starts meanwhile doesn't put it off. */
+  const isAsked = async () => {
+    const before = pc.asked();
+    pc.filmStarts();
+    assert.equal(pc.asked(), before, 'at once');
+    for (let i = 0; i < 10; i++) {
+      await sleep(30);
+      pc.filmStarts();
+    }
+    return pc.asked() > before;
+  };
+  assert.equal(await isAsked(), false);
+  later(24);
+  assert.equal(await isAsked(), true);
+  pc.answers(null);
+  await someLooks();
+  assert.equal(pc.asked(), 2, 'by itself');
+  pc.answers(20, null);
+  assert.equal(await isAsked(), false);
+  later(23.9);
+  assert.equal(await isAsked(), false);
+  later(0.1);
+  assert.equal(await isAsked(), true);
+  pc.answers(94);
+  later(48);
+  assert.equal(await isAsked(), false, 'with 94 Mbit/s nothing keeps films from it');
+});
+
+test('a line isn\'t tested again where that would change nothing: the device is too slow as well, or does it comfortably as it is, or this server\'s own line is as slow', async (t) => {
+  times({ afterMs: 60_000, lookMs: 50 });
+  const later = clock(t);
+  thisServer(t, [processor({ fullHd: 4 })]);
+  const [slow, good] = [withCard(0.9), withCard(10)];
+  slow.wasTested(16);
+  good.wasTested(30);
+  later(240);
+  for (const pc of [slow, good]) pc.filmStarts();
+  await someLooks();
+  assert.deepEqual([slow.asked(), good.asked()], [0, 0]);
+  const { speed } = networkCards;
+  cleanup.push(() => void (networkCards.speed = speed));
+  networkCards.speed = async () => 20;
+  const pc = withCard(10, '192.168.1.24');
+  pc.wasTested(20);
+  await someLooks();
+  assert.equal(serverLineMbps(pc.id), 20);
+  later(48);
+  pc.filmStarts();
+  await someLooks();
+  assert.equal(pc.asked(), 0);
+});
+
+test('an older worker doesn\'t know the question: it is asked once a day all the same', async (t) => {
+  times({ afterMs: 50, lookMs: 50, answerMs: 100 });
+  const later = clock(t);
+  thisServer(t, [processor({ fullHd: 4 })]);
+  const old = withCard(10);
+  old.wasTested(20, 25 * 3_600_000);
+  await someLooks();
+  assert.equal(old.asked(), 1, 'its line is new');
+  for (const [hours, asked] of [[0, 1], [23.9, 1], [0.1, 2], [0, 2]]) {
+    later(hours);
+    old.filmStarts();
+    await someLooks();
+    assert.equal(old.asked(), asked);
+  }
 });
 
 test('a computer goes away, or is removed, in the middle of its test: the next one has its turn, and of one that is removed nothing is left', async () => {

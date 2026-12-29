@@ -149,7 +149,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   if (process.platform === 'win32') raiseToNormal();
   const base = trimBase(server);
   const { converterSpawn, ffmpegVersionString, getDetectReport } = await import('../services/transcoder.js');
-  const { detectHardware, measureSpeeds, onHardwareTest, speedTestRunning, testCard, watchHardware } = await import('../services/hwdetect.js');
+  const { detectHardware, measureAgain, measureSpeeds, onHardwareTest, speedTestRunning, testCard, watchHardware } = await import('../services/hwdetect.js');
   const { Guest } = await import('./guest.js');
   /** Tells the server that this is another start of the program, and not only another connection. */
   const startId = newId();
@@ -483,6 +483,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
         break;
       }
       case 'line.test': void tryLine(); break;
+      case 'speeds.test': if (Array.isArray(m.devices)) measureAgain(m.devices); break;
       case 'detect':
         if (!m.card) void detect(true);
         // (Without a name for it there is nothing to look up.)

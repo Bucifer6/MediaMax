@@ -3,17 +3,19 @@
  * kind of film or two (HwSpeed). All other kinds are worked out from that, and a device without a figure gets an assumed one. Once films of
  * a kind have shown there how fast they are, that counts instead (filmShows).
  * It is answered at once, from memory and the last report that is stored here: no computer is asked. (That of a helper is read from the
- * database at every call that doesn't bring it.)
+ * database at every call that doesn't bring it.) Only when its figure has kept films from a helper for a week is it asked to measure that device again
+ * (keptOut), and nobody waits for that.
  */
 import type { HwAccel, HwDetectReport, HwMethodResult, HwSpeed, SpeedFigure } from '@mediamax/shared';
 import { logger } from '../util/log.js';
-import { isObject, median, objectOr } from '../util/misc.js';
+import { isObject, median, objectOr, withinLast } from '../util/misc.js';
 import { cardsOf, workerOf } from './cardsAside.js';
 import { methodDeviceKey, type ResolvedTarget } from './gpuSelect.js';
 import { SETTING_COSTS, isAsFast, type WorkKind } from './keepUp.js';
 import { getKv, setKv } from './settings.js';
 import { getDetectReport } from './transcoder.js';
-import { workerPaired, workerReport } from './workers/registry.js';
+import { lineKeepsOut } from './workers/line.js';
+import { requestSpeedTest, workerPaired, workerReport } from './workers/registry.js';
 
 const log = logger('speed');
 
@@ -113,17 +115,26 @@ export const speedReport = (workerId: string | null): HwDetectReport | null => (
 /** What a report says of the device with this key there. */
 const resultOf = (hw: HwAccel, key: string, report: HwDetectReport | null) => report?.methods.find((m) => m.hwAccel === hw && methodDeviceKey(m, report.platform) === key);
 
+/** The speed of a device with these figures, by what else the report says of it (`its`). */
+function withFigures(speed: HwSpeed | undefined, { hw }: Device, its: HwMethodResult | undefined, work: FilmWork): number {
+  // (Where none is known to work it counts as done by the processor.)
+  const toneMap = its?.toneMapping.path ?? 'software';
+  return workedOut(speed, { processor: hw === 'none', threads: threadsOf(its?.deviceName), toneMapsOnCard: toneMap !== 'software' }, work);
+}
+
 /**
  * How fast this device converts such a film: as films have shown, else by its computer's last hardware report. (Not by `fps` there: that is a
  * clean picture's, which is far easier.) `report`: that report, for whoever asks about several films or devices of one computer.
  */
 export function filmSpeed(device: Device, work: FilmWork, report = speedReport(device.workerId)): number {
   const { id, its } = placeOf(device, work, report);
-  const shown = rows().get(id);
-  if (shown && fits(shown.by, testedWith(report, its))) return median(shown.values.map(({ times }) => times));
-  // (Where none is known to work it counts as done by the processor.)
-  const toneMap = its?.toneMapping.path ?? 'software';
-  return workedOut(its?.speed, { processor: device.hw === 'none', threads: threadsOf(its?.deviceName), toneMapsOnCard: toneMap !== 'software' }, work);
+  const shown = shownThere(id, report, its);
+  return shown ? median(shown.values.map(({ times }) => times)) : withFigures(its?.speed, device, its, work);
+}
+
+/** What it would count for with this film if nothing had been measured there, and no film had shown anything. */
+export function assumedSpeed(device: Device, work: FilmWork): number {
+  return withFigures(undefined, device, placeOf(device, work, speedReport(device.workerId)).its, work);
 }
 
 /* ------------------------------ what films have shown ------------------------------ */
@@ -159,11 +170,11 @@ let kept: Map<string, Shown> | null = null;
 
 const idOf = (device: string, hw: HwAccel, w: Kind) => [device, hw, w.codec, w.above1080, w.hdr, w.burnIn, w.preset, w.fast, w.size, w.highBitrate].join('|');
 
-/** Where the values for this device and film are, and what its computer's report says of it. The card that is there now counts (keyOf). */
+/** Where the values for this device and film are, its key at its computer, and what the report of that says of it. The card that is there now counts (keyOf). */
 function placeOf(device: Device, { sourceKbps, ...film }: FilmWork, report: HwDetectReport | null) {
   const key = keyOf(device, report?.platform ?? process.platform);
   const row = { device: cardsOf(device.workerId) + key, hw: device.hw, work: { ...film, highBitrate: highBitrate({ ...film, sourceKbps }) } };
-  return { row, id: idOf(row.device, row.hw, row.work), its: resultOf(device.hw, key, report) };
+  return { key, row, id: idOf(row.device, row.hw, row.work), its: resultOf(device.hw, key, report) };
 }
 
 const testedWith = (report: HwDetectReport | null, its: HwMethodResult | undefined): TestedWith => ({
@@ -184,6 +195,12 @@ function rows(): Map<string, Shown> {
     if (typeof device === 'string' && typeof hw === 'string' && isObject(work) && isObject(by) && good.length) all.set(idOf(device, hw, work), { ...row, values: good.map((times) => ({ times })) });
   }
   return (kept = all);
+}
+
+/** What films have shown there, if it still counts. */
+function shownThere(id: string, report: HwDetectReport | null, its: HwMethodResult | undefined): Shown | null {
+  const shown = rows().get(id);
+  return shown && fits(shown.by, testedWith(report, its)) ? shown : null;
 }
 
 /** Until then nothing is written. */
@@ -207,6 +224,12 @@ function write(): void {
     if (!failing) log.warn(`Could not save how fast films show the devices to be. They count all the same, and it is tried again: ${(e as Error).message}`);
     failing = true;
   }
+}
+
+/** The same at once when the last time is long enough ago, else as soon as it is. */
+function writeSoon(): void {
+  if (resting) unwritten = true;
+  else write();
 }
 
 /** The server ends: what isn't written yet can't wait. */
@@ -260,15 +283,56 @@ export function filmShows(device: Device, work: FilmWork, speed: number, film: s
   const kind = [codec, above1080 && 'above 1080p', hdr && 'HDR', burnIn && 'burned-in subtitles', highBitrate && 'high bitrate', fast && 'above 30 pictures/s', `to ${size}`, preset];
   const counts = `${filmSpeed(device, work, report).toFixed(2)}x counts now, ${before.toFixed(2)}x before`;
   log.debug(`A film shows ${speed.toFixed(2)}x at ${[row.device, row.hw, ...kind].filter(Boolean).join(', ')}: ${counts}`);
-  if (resting) unwritten = true;
-  else write();
+  writeSoon();
 }
 
 /** A computer was removed: nothing is left of what films have shown there, also when the server ends right after. `devices`: how their keys begin (cardsOf). */
 export function forgetFigures(devices: string): void {
+  for (const device of weekFrom.keys()) if (device.startsWith(devices)) weekFrom.delete(device);
   const all = rows();
   const theirs = [...all].filter(([, { device }]) => device.startsWith(devices));
   if (!theirs.length) return;
   for (const [id] of theirs) all.delete(id);
   write();
+}
+
+/* ------------------------------ nobody is left out for good ------------------------------ */
+
+/**
+ * A figure can be too low, and where it keeps films away none will ever show that. So it is measured again when it is so old: that of a helper's device,
+ * and that of its line. (To be changed here.)
+ */
+export const againTiming = { speedMs: 604_800_000, lineMs: 86_400_000 };
+
+/**
+ * By device (`physicalKey`), only of helpers: when it got its last film, or was last asked to be measured again. Only known in memory: after a restart the
+ * week counts from the figure's own time.
+ */
+const weekFrom = new Map<string, number>();
+
+/** A film goes to this device, so nothing keeps all of them away: its week begins anew. */
+export function getsFilm({ workerId, physicalKey }: Device): void {
+  if (workerId) weekFrom.set(physicalKey, Date.now());
+}
+
+/**
+ * One figure alone keeps such a film from this device (placing.ts lookForKeptOut): how fast the device is, or the line to its computer. When that is old
+ * enough it is measured again, as soon as nothing is converted there. What films of this kind have shown goes at once, also at an older worker, which
+ * can't be asked. (When both are to be measured at one computer it does that one after the other: worker/main.ts.)
+ */
+export function keptOut(e: ResolvedTarget, work: FilmWork, by: 'speed' | 'line'): void {
+  if (!e.workerId) return;
+  if (by === 'line') return lineKeepsOut(e.workerId, againTiming.lineMs);
+  const report = speedReport(e.workerId);
+  const { key, id, its } = placeOf(e, work, report);
+  const shown = shownThere(id, report, its);
+  // (Of a test that has failed there is no time: it speaks against nothing.)
+  const { fullHd, hdr4k } = its?.speed ?? {};
+  if ([shown?.at, fullHd?.at, hdr4k?.at, weekFrom.get(e.physicalKey)].some((at) => withinLast(againTiming.speedMs, at))) return;
+  weekFrom.set(e.physicalKey, Date.now());
+  log.debug(`${e.label}: its speed keeps films away and is a week old, so it is to be measured again${shown ? ', and what films have shown goes' : ''}`);
+  requestSpeedTest(e.workerId, [key]);
+  if (!shown) return;
+  rows().delete(id);
+  writeSoon();
 }
