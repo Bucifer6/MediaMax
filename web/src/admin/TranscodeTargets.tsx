@@ -10,7 +10,6 @@ import { Badge, Chip, Field, Switch } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { t as tr } from '../i18n';
 import { BALANCING } from './balancing';
-import { RemoteWorkers } from './RemoteWorkers';
 
 type Transcoding = ServerSettings['transcoding'];
 
@@ -153,12 +152,11 @@ function Entry({ t, index, count, options, running, onChange, onMove, onRemove, 
  * Server settings → Transcoding in Advanced mode: the ordered list of transcoding entries (GPUs, the same GPU with other
  * settings, remote workers, the CPU), how new transcodes are spread over them, and the CPU fallback.
  */
-/** `freshReport`: the newest one that this page has been given (HardwareDetect asks for it again and again). */
-export function TranscodeTargets({ value: t, onChange, extraOptions = [], freshReport = null }: { value: Transcoding; onChange: (p: Partial<Transcoding>) => void; extraOptions?: DeviceOption[]; freshReport?: HwDetectReport | null }) {
+/** `freshReport`: the newest one that this page has been given (HardwareDetect asks for it again and again). `computers`: the others that help (from OtherComputers). */
+export function TranscodeTargets({ value: t, onChange, extraOptions = [], freshReport = null, computers }: { value: Transcoding; onChange: (p: Partial<Transcoding>) => void; extraOptions?: DeviceOption[]; freshReport?: HwDetectReport | null; computers: TranscodeWorkerInfo[] }) {
   const [loaded, setReport] = useState<HwDetectReport | null>(null);
   const report = freshReport ?? loaded;
   const [load, setLoad] = useState<Record<string, number>>({});
-  const [workers, setWorkers] = useState<TranscodeWorkerInfo[]>([]);
   const users = useAsync(() => api.users.list(), []);
   const libs = useAsync(() => api.libraries.list(), []);
 
@@ -173,9 +171,9 @@ export function TranscodeTargets({ value: t, onChange, extraOptions = [], freshR
 
   const options = useMemo(() => [
     ...methodOptions(report),
-    ...workers.flatMap((w) => methodOptions(w.report, w.id, `${w.name}${w.online ? '' : ` (${tr('admin.workers.offline')})`}: `)),
+    ...computers.flatMap((w) => methodOptions(w.report, w.id, `${w.name}${w.online ? '' : ` (${tr('admin.workers.offline')})`}: `)),
     ...extraOptions,
-  ], [report, workers, extraOptions]);
+  ], [report, computers, extraOptions]);
   const targets = t.targets ?? [];
   const setTargets = (targets: TranscodeTarget[]) => onChange({ targets });
   const add = () => {
@@ -208,7 +206,6 @@ export function TranscodeTargets({ value: t, onChange, extraOptions = [], freshR
       <button type="button" className="btn" onClick={add} disabled={!options.length}><Icon name="plus" size={16} /> {tr('admin.targets.add')}</button>
       {!options.length && <p className="muted">{tr('admin.targets.detectFirst')}</p>}
       {(load.software ?? 0) > 0 && <p className="muted">{tr('admin.targets.softwareRunning', { count: load.software })}</p>}
-      <RemoteWorkers onWorkers={setWorkers} />
     </section>
   );
 }

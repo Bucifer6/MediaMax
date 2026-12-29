@@ -2099,7 +2099,7 @@ export type ComputerState = 'new' | 'ready' | 'converting' | 'paused' | 'battery
 
 /**
  * A remote transcoding worker: another computer running `vibe worker`, whose GPUs transcode for this server. It connects
- * to the server, reads media over HTTP and uploads the stream back (Admin → Transcoding → Remote workers).
+ * to the server, reads media over HTTP and uploads the stream back (Admin → Transcoding → Other computers).
  */
 export interface TranscodeWorkerInfo {
   id: string;

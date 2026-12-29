@@ -134,7 +134,7 @@ async function testLine(relay: Relay, askTicket: () => Promise<string | null>, s
 
 export function usage(): string {
   return 'Usage: vibe worker --server <http://server:port> --key <worker key> [--ffmpeg <path>] [--data <folder>]\n'
-    + 'Pair a worker in Admin → Server settings → Transcoding → Remote workers to get its key.';
+    + 'Pair a worker in Admin → Server settings → Transcoding → Other computers to get its key.';
 }
 
 /** `platform`: the system it pauses its converters for (tests give another one). */
@@ -561,7 +561,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
       if (code === 4003) {
         // Another connection has taken the place of this one, and not one of ours: those are over before that is heard, see above.
         // The two programs would throw each other out once a second, and no run would get anywhere.
-        if (!saidWhy) log.warn('Another program has connected to the server with the key of this worker, and only one of them can use it at a time. Each computer needs a pairing of its own (Admin → Server settings → Transcoding → Remote workers) and runs the worker once.');
+        if (!saidWhy) log.warn('Another program has connected to the server with the key of this worker, and only one of them can use it at a time. Each computer needs a pairing of its own (Admin → Server settings → Transcoding → Other computers) and runs the worker once.');
         saidWhy = true;
         pause = workerTiming.replacedMs;
       } else {

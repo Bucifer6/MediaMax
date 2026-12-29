@@ -124,6 +124,25 @@ test('an *arr address that redirects elsewhere is explained in every language, w
   assert.equal(arrErrorText('Radarr rejected the API key'), 'Radarr rejected the API key');
 });
 
+test('why another computer can\'t be paused or tested is said in every language', async () => {
+  const says = {
+    en: ['That computer isn\'t connected right now. Try again when it is back.', 'Vibe on that computer is too old to be paused. Update it there.'],
+    es: ['Ese equipo no está conectado en este momento. Inténtalo de nuevo cuando vuelva a estarlo.', 'El Vibe de ese equipo es demasiado antiguo para ponerlo en pausa. Actualízalo allí.'],
+    fr: ['Cet ordinateur n’est pas connecté pour le moment. Réessayez quand il le sera de nouveau.', 'Le Vibe de cet ordinateur est trop ancien pour être mis en pause. Mettez-le à jour sur cet ordinateur.'],
+    it: ['Quel computer non è connesso in questo momento. Riprova quando lo sarà di nuovo.', 'Il Vibe di quel computer è troppo vecchio per essere messo in pausa. Aggiornalo lì.'],
+    ro: ['Acel calculator nu este conectat acum. Încearcă din nou când revine.', 'Vibe de pe acel calculator este prea vechi ca să poată fi pus în pauză. Actualizează-l acolo.'],
+  } as const;
+  for (const [locale, texts] of Object.entries(says)) {
+    i18n.syncLocale(locale);
+    await i18n.ensureLocale(locale as keyof typeof says);
+    assert.deepEqual([
+      errorMessage(new ApiRequestError(409, 'worker_offline', 'The worker is offline')),
+      errorMessage(new ApiRequestError(409, 'worker_too_old', 'This worker is too old to be paused: update Vibe on that computer')),
+    ], texts, locale);
+  }
+  assert.equal(errorMessage(new ApiRequestError(404, 'not_found', 'No such worker')), 'No such worker', 'another error keeps the server\'s words');
+});
+
 test('unknown text and technical labels pass through', () => {
   i18n.syncLocale('es');
   for (const s of ['Something new from the server', 'HLS', 'Vibe', 'H264 1080p · 8.0 Mbps', '4K HEVC']) assert.equal(sessionText(s), s);

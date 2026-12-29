@@ -13,7 +13,7 @@ import type { JellyfinAdminState, JellyfinDevice, JellyfinWebState, ActivitySumm
 } from '@mediamax/shared';
 import type { BeatModelStatus, MusicVideosResponse, TrackMusicVideoResponse } from '@mediamax/shared';
 import type { SourceBrowseRow, SourceCatalogRow, SourcePlay, SourceSearchKind, SourceSearchResponse, SourceStartRequest, SourceStartResponse, SourceStreamsResponse } from '@mediamax/shared';
-import type { TranscodeWorkerInfo } from '@mediamax/shared';
+import type { CreatedTranscodeWorker, TranscodeWorkerInfo, UseIt } from '@mediamax/shared';
 import type { JfQuickConnectPreview, LinkCodeResponse, LinkPollResponse, LinkPreview } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
 import type { SelfImportInfo, SelfImportJob, SelfImportPlexPin, SelfImportPlexPinState, SelfImportRequest } from '@mediamax/shared';
@@ -446,7 +446,11 @@ export const api = {
     jellyfinWebUpload: (file: File) => upload<JellyfinWebState>('/admin/jellyfin/web/upload', file, 'file'),
     jellyfinWebFromFile: () => http.post<JellyfinWebState>('/admin/jellyfin/web/from-file'),
     jellyfinDevices: () => http.get<JellyfinDevice[]>('/admin/jellyfin/devices'),
-    updateWorker: (id: string, body: { name?: string; paused?: boolean }) => http.patch<TranscodeWorkerInfo>(`/admin/workers/${enc(id)}`, body),
+    workers: () => http.get<TranscodeWorkerInfo[]>('/admin/workers'),
+    pairWorker: (name: string) => http.post<CreatedTranscodeWorker>('/admin/workers', { name }),
+    updateWorker: (id: string, body: { name?: string; use?: UseIt; paused?: boolean }) => http.patch<TranscodeWorkerInfo>(`/admin/workers/${enc(id)}`, body),
+    detectWorker: (id: string) => http.post<Ok>(`/admin/workers/${enc(id)}/detect`),
+    removeWorker: (id: string) => http.del<Ok>(`/admin/workers/${enc(id)}`),
   },
 
   /** Built-in metadata providers (Server settings → Metadata) and Fix match. */

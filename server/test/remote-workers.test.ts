@@ -639,6 +639,8 @@ test('an admin pauses a worker: that counts at once, before it has answered, and
   assert.deepEqual([w.info().name, w.info().paused, w.sent.length], ['Hall', true, length]);
   w.says({ type: 'goodbye', why: 'sleep' });
   assert.equal(await patch(w.id, { name: 'Attic', paused: false }), '409 worker_offline');
+  const detect = await app.inject({ method: 'POST', url: `/api/v1/admin/workers/${w.id}/detect`, headers: { authorization: `Bearer ${admin}` } });
+  assert.deepEqual([detect.statusCode, detect.json().error], [400, 'worker_offline'], 'nor can its hardware be tested');
   w.leaves();
   assert.equal(await patch(w.id, { name: 'Attic', paused: false }), '409 worker_offline');
   assert.deepEqual([w.info().name, w.info().paused, w.sent.length], ['Hall', true, length], 'as it last said');

@@ -98,7 +98,7 @@ export function HardwareDetect({ value, onUse, onReport }: { value: T; onUse: (p
     if (now.report && JSON.stringify(now.report) !== JSON.stringify(before.report)) onReport?.(now.report);
   };
   // A card that has failed is tested again by itself, so what is known of the cards changes while the page is open. (As often as
-  // RemoteWorkers asks for the workers.)
+  // OtherComputers asks for the computers.)
   useEffect(() => {
     asks.current = askAgain(() => http.get<Detected>('/admin/transcoding/detect'), show, 5000);
     return asks.current.stop;

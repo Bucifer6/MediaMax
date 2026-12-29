@@ -2,7 +2,7 @@
 // what holds it back, in every language.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computerLines, filmsAtOnce, lineText, type ComputerFacts, type Line } from '../src/admin/computerLines.ts';
+import { computerLines, filmsAtOnce, lineText, waitsFor, type ComputerFacts, type Line } from '../src/admin/computerLines.ts';
 import { createTranslator, type Catalog } from '../src/i18n/core.ts';
 import { en } from '../src/i18n/locales/en.ts';
 import { es } from '../src/i18n/locales/es.ts';
@@ -110,6 +110,23 @@ test('an older server says only whether a computer is connected; and a state tha
     assert.deepEqual(reads({ online, state: 'dreaming' }), [text]);
   }
   assert.deepEqual(['asleep', 'away'].map((state) => reads({ online: false, state })), [['offline'], ['offline']], 'nobody knows since when');
+});
+
+test('what is missing before a computer gets films: in Basic mode a choice, in Advanced mode an entry of the list that is on', () => {
+  const [garage, attic] = [{ workerId: 'garage', enabled: true }, { workerId: 'attic', enabled: true }];
+  const here = { workerId: null, enabled: true };
+  const asks = (use: string | null | undefined, transcoding: Parameters<typeof waitsFor>[1]) => waitsFor({ id: 'garage', use }, transcoding);
+  const [choose, list] = ['admin.workers.chooseFirst', 'admin.workers.listFirst'];
+  // (Settings that were never saved with a mode are Basic. An entry of the list counts for nothing there.)
+  for (const basic of [{}, { mode: 'basic' }, { mode: 'basic', targets: [garage] }]) {
+    assert.deepEqual([null, 'auto', 'busy', 'never'].map((use) => asks(use, basic)), [choose, null, null, null]);
+    assert.equal(asks(undefined, basic), null, 'an older server says nothing of a choice');
+  }
+  for (const use of [null, 'auto', 'busy', 'never', undefined]) {
+    const inAdvanced = [undefined, [], [here, attic], [{ ...garage, enabled: false }], [here, garage], [{ ...garage, enabled: false }, garage]].map((targets) => asks(use, { mode: 'advanced', targets }));
+    assert.deepEqual(inAdvanced, [list, list, list, list, null, null], `use: ${use}`);
+  }
+  for (const [language, texts] of Object.entries(CATALOGUES)) for (const key of [choose, list]) assert.ok(key in texts, `${language}: ${key}`);
 });
 
 test('every text of these lines is in every catalogue, and says all that it is given', () => {

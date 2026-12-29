@@ -66,6 +66,9 @@ const IN_EVERY_CATALOGUE = [
   'admin.workers.online', 'admin.workers.offline', ...['new', 'asleep', 'away', 'paused', 'battery', 'inUse', 'testing', 'converting', 'ready'].map((state) => `admin.workers.state.${state}`),
   'admin.workers.processor', 'admin.workers.processorCores', 'admin.workers.card', 'admin.workers.cardFails', 'admin.workers.films', 'admin.workers.filmWhenBusy', 'admin.workers.smallerFilms',
   'admin.workers.films4k', 'admin.workers.network', 'admin.workers.lostOften', 'admin.workers.fullScreen',
+  'admin.workers.title', 'admin.workers.intro', 'admin.workers.none', 'admin.workers.add', 'admin.workers.pair', 'admin.workers.removeMessage', 'admin.targets.modeBasicHint',
+  'admin.workers.use', ...['none', 'auto', 'busy', 'never'].map((use) => `admin.workers.use.${use}`), 'admin.workers.chooseFirst', 'admin.workers.listFirst',
+  'admin.workers.pause', 'admin.workers.goOn', 'admin.workers.testAgain', 'admin.workers.notConnected', 'admin.workers.tooOldToPause',
   ...Object.keys(en).filter((k) => k.startsWith('player.reason.')),
 ];
 test('texts that must be in every catalogue', () => {
@@ -80,6 +83,13 @@ test('the hint of the switch for CPU fallback says what it means with Automatic,
   for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
     const hint = cat['admin.targets.softwareFallbackHint'] as string;
     assert.ok(hint.includes(cat['admin.targets.balancing.automatic'] as string), `${code}: ${hint}`);
+  }
+});
+
+test('what a computer waits for in Basic mode names the choice by the name that this has in each language', () => {
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    const hint = cat['admin.workers.chooseFirst'] as string;
+    assert.ok(hint.includes(cat['admin.workers.use.auto'] as string), `${code}: ${hint}`);
   }
 });
 

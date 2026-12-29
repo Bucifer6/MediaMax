@@ -136,6 +136,55 @@ async function tvDropdownInPlayer(page, url) {
   must((await value()) === 'credits', `a click picked ${await value()}`);
 }
 
+/**
+ * Server settings → Transcoding → Other computers, in Basic mode: what is chosen for a computer is saved at once, and it stays so when the page is
+ * loaded again and when settings are saved on it.
+ */
+async function otherComputers(page, url) {
+  const must = (ok, what) => {
+    if (!ok) throw new Error(what);
+  };
+  const section = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Other computers', exact: true }) });
+  const use = section.getByLabel('Use it');
+  const saveChanges = page.getByRole('button', { name: 'Save changes', exact: true });
+  const atOnce = page.getByLabel('Max concurrent transcodes');
+  const answered = (method, path) => page.waitForResponse((r) => r.request().method() === method && new URL(r.url()).pathname.startsWith(`/api/v1${path}`), { timeout: 5000 });
+  const open = async () => {
+    await page.goto(url, { waitUntil: 'networkidle' });
+    must((await page.getByRole('radiogroup', { name: 'Configuration mode' }).locator('[aria-checked="true"]').textContent({ timeout: 3000 })) === 'Basic', 'the page is not in Basic mode');
+    await section.waitFor({ timeout: 3000 }).catch(() => must(false, 'there is no section "Other computers" in Basic mode'));
+  };
+  const choice = () => use.locator('option:checked').textContent();
+  const choose = async (label) => {
+    const saved = answered('PATCH', '/admin/workers/');
+    await use.selectOption({ label });
+    must((await saved).ok(), `"${label}" was refused`);
+    must(await saveChanges.isDisabled(), 'the choice waits for "Save changes"');
+  };
+  const still = async (label, when) => {
+    await use.waitFor({ timeout: 3000 }).catch(() => must(false, `${when}: the computer is gone`));
+    must((await choice()) === label, `${when}: "Use it" is "${await choice()}", not "${label}"`);
+    must(await section.getByText('Garage PC', { exact: true }).isVisible(), `${when}: the computer has another name`);
+  };
+  await open();
+  await section.getByLabel('Name of the computer').fill('Garage PC');
+  await section.getByRole('button', { name: 'Pair', exact: true }).click();
+  await section.getByText(/^vibe worker --server \S+ --key \S+$/).waitFor({ timeout: 5000 }).catch(() => must(false, 'the command for that computer is not shown'));
+  must((await choice()) === 'Not chosen yet', `"Use it" is "${await choice()}" before anybody has chosen`);
+  await choose('Automatically');
+  await open();
+  await still('Automatically', 'after a reload');
+  // Chosen after the page has loaded its settings: saving those must not bring the choice of before back.
+  await choose('Only when the server is busy');
+  await atOnce.fill('7');
+  const stored = answered('PUT', '/settings');
+  await saveChanges.click();
+  must((await stored).ok(), 'the settings were refused');
+  await open();
+  must((await atOnce.inputValue()) === '7', 'the changed setting was not saved');
+  await still('Only when the server is busy', 'after saving other settings');
+}
+
 (async () => {
   makeMedia();
   const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/dist/index.js'], {
@@ -221,6 +270,8 @@ async function tvDropdownInPlayer(page, url) {
     current = 'TV dropdown in the player';
     await tvDropdownInPlayer(page, `${B}/play/${movie}?start=0`).catch((e) => failures.push(`TV dropdown in the player: ${e.message.split('\n')[0]}`));
     await page.goto(`${B}/?tv=0`);
+    current = 'Other computers';
+    await otherComputers(page, `${B}/admin/settings?tab=transcoding`).catch((e) => failures.push(`Other computers: ${e.message.split('\n')[0]}`));
     // Help Centre API: index, search, an article, and admin-only articles hidden from signed-out readers.
     const helpIdx = await (await fetch(`${B}/api/v1/help`)).json();
     if (!helpIdx.sections?.length) failures.push('help: empty index');

@@ -253,6 +253,9 @@ export function signInErrorMessage(e: unknown): string {
 
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiRequestError && e.code === 'arr_redirected') return arrErrorText(e.message);
+  // Another computer that helps convert can't do what was asked of it.
+  if (e instanceof ApiRequestError && e.code === 'worker_offline') return tr('admin.workers.notConnected');
+  if (e instanceof ApiRequestError && e.code === 'worker_too_old') return tr('admin.workers.tooOldToPause');
   if (e instanceof Error) return e.message;
   return String(e);
 }

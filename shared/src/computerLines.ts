@@ -75,6 +75,15 @@ function cardLine({ name, works, fullHd, fourKHdr, error }: NonNullable<Computer
   return { key: 'admin.workers.card', vars: { name }, more: [...manages(fullHd), ...(goodFor4k ? [{ key: 'admin.workers.films4k' }] : [])] };
 }
 
+/**
+ * What is missing before a computer gets films at all: in Basic mode a choice when it is to help, in Advanced mode an entry of the list that is on it
+ * and switched on, whatever is chosen. null: nothing is, or somebody has chosen that it isn't to help. (An older server says nothing of a choice.)
+ */
+export function waitsFor({ id, use }: { id: string; use?: string | null }, { mode, targets = [] }: { mode?: string; targets?: { workerId?: string | null; enabled: boolean }[] }): string | null {
+  if (mode !== 'advanced') return use === null ? 'admin.workers.chooseFirst' : null;
+  return targets.some((x) => x.enabled && x.workerId === id) ? null : 'admin.workers.listFirst';
+}
+
 /** What is said of a computer: its state first, then what it converts with, then its network, then what holds it back. */
 export function computerLines(c: ComputerFacts): Line[] {
   const { processor, cards = [], networkMbps, last } = c;
