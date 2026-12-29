@@ -46,17 +46,17 @@ const TEST_TIMEOUT_MS = 20000;
 
 /* ------------------------------ helpers ------------------------------ */
 
-/** `stderr`: when it has failed, all that it said, or the end of that; `error` is only the last lines. */
+/** `stderr`: when it has failed, all that it said, or the end of that; `error` is only the reason, as people read it. */
 export interface RunResult { ok: boolean; error: string | null; fps: number | null; timedOut: boolean; stillThere?: () => boolean; stderr?: string }
 
 /** Run ffmpeg with a timeout; parse -progress output for the frame rate. */
 export async function runFfmpeg(args: string[], timeoutMs = TEST_TIMEOUT_MS, bin = config.ffmpeg): Promise<RunResult> {
   const t0 = Date.now();
-  // (Some drivers say a great deal, which `-loglevel` doesn't change, and work all the same.)
-  const r = await askTool(bin, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:1', '-nostats', ...args], timeoutMs, 8000);
+  // (Some drivers say a great deal, which `-loglevel` doesn't change, and work all the same. `+level`: so ffmpeg's own errors can be told from that.)
+  const r = await askTool(bin, ['-hide_banner', '-nostdin', '-loglevel', '+level+error', '-progress', 'pipe:1', '-nostats', ...args], timeoutMs, 8000);
   const ended = { timedOut: r.timedOut, ...(r.stillThere ? { stillThere: r.stillThere } : {}) };
   if (r.status !== 0) {
-    const error = r.failed ?? (r.timedOut ? `Timed out after ${Math.round(timeoutMs / 1000)}s` : errorSnippet(r.stderr) || `ffmpeg exited with code ${r.status}`);
+    const error = r.failed ?? (r.timedOut ? `Timed out after ${Math.round(timeoutMs / 1000)}s` : firstErrors(r.stderr) || `ffmpeg exited with code ${r.status}`);
     return { ok: false, error, fps: null, stderr: r.stderr, ...ended };
   }
   const frames = Number([...r.stdout.matchAll(/^frame=(\d+)/gm)].pop()?.[1] ?? 0);
@@ -79,12 +79,6 @@ const cardList = (cards: HwDevice[] | CardList): CardList => (Array.isArray(card
 
 /** What the hardware tests run, and the devices they are for (tests give others). `speed` and `picture`: for how fast those are. */
 export const hardwareTest = { run: runFfmpeg, cards: (): Cards => askCards(), speed: runSpeed, picture: speedPicture };
-
-/** The useful part of ffmpeg's error output: the last few distinct lines. */
-export function errorSnippet(stderr: string): string {
-  const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
-  return [...new Set(lines)].slice(-4).join(' | ').slice(0, 500);
-}
 
 /** What a program says; null when it can't be started, fails or isn't done in time. Exported for tests. */
 export async function cmd(bin: string, args: string[], timeout = 5000): Promise<string | null> {

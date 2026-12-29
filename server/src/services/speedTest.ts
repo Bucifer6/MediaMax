@@ -70,16 +70,19 @@ export function conversionBegins(): void {
 /** Aborted when that happens the next time. (For another test that has to give way to films: worker/main.ts testLine.) */
 export const nextConversion = (): AbortSignal => untilConversion.signal;
 
+/** What the converter puts before its words: which part of it says them, with an address, and their level. People have no use for it. */
+const MARKS = /^(?:\[[^\]]+ @ (?:0x)?[0-9a-f]+\] )*(?:\[(?:error|fatal|panic)\] )?/i;
+
 /**
- * Why a test has failed, from what its converter has said (`stderr` of runSpeed): its first errors. Those after them only come of the
- * first, and FFmpeg 8 has eight of these when an encoder can't be opened. Where it tells of none, what others have said: the system when
- * it couldn't be started, a driver that took it along. Empty: nobody has said anything.
+ * Why a test has failed, from what its converter has said when it marks each line with its level (`-loglevel +level+…`): its first errors, as people read
+ * them. Those after them only come of the first, and FFmpeg 8 has eight of these when an encoder can't be opened. Where it tells of none, what others have
+ * said: the system when it couldn't be started, a driver that took it along. Empty: nobody has said anything.
  */
 export function firstErrors(stderr: string): string {
-  const lines = [...new Set(stderr.split('\n').map((l) => l.trim()).filter(Boolean))];
+  const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
   const errors = lines.filter((l) => /\[(error|fatal|panic)\]/.test(l));
   const others = lines.filter((l) => !/\[(info|warning|q)\]|^Last message repeated/.test(l));
-  return (errors.length ? errors : others).slice(0, 4).join(' | ').slice(0, 500);
+  return [...new Set((errors.length ? errors : others).map((l) => l.replace(MARKS, '')))].slice(0, 4).join(' | ').slice(0, 500);
 }
 
 /** What a converter that has been ended gets to be gone. */

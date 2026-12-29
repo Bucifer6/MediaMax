@@ -380,7 +380,6 @@ test('parsers: hwaccels, nvidia-smi, vainfo, vendor names', () => {
   assert.equal(hwa.vendorFromName('AMD Radeon RX 7600'), 'amd');
   assert.equal(hwa.vendorFromName('Intel(R) UHD Graphics 770'), 'intel');
   assert.equal(hwa.vendorFromName('NVIDIA GeForce GTX 1660'), 'nvidia');
-  assert.match(det.errorSnippet('a\nb\nb\nc\nd\ne\n'), /^b \| c \| d \| e$/);
 });
 
 const allEnc = new Set(Object.values(ENCODERS).flatMap((m) => Object.values(m)) as string[]);

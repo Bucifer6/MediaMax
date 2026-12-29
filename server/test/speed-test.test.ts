@@ -191,7 +191,9 @@ test('of all that a converter says, what went wrong first is its reason: neither
   assert.match(firstErrors(r.stderr), /Error setting profile baseline/);
   assert.doesNotMatch(firstErrors(r.stderr), /\[info\]|bench:|Conversion failed/);
 
-  assert.match(firstErrors(NO_DRIVER), /^\[h264_nvenc @ 0x5613962d6880\] \[error\] Cannot load libcuda\.so\.1 \| /);
+  assert.match(firstErrors(NO_DRIVER), /^Cannot load libcuda\.so\.1 \| Error while opening encoder/);
+  // (On Windows an address has no 0x.)
+  assert.equal(firstErrors('[AVHWDeviceContext @ 000001E2B5C0A4C0] [fatal] No device\n[error] No device\n[error] Device creation failed: -22.'), 'No device | Device creation failed: -22.');
   assert.equal(firstErrors(NOTHING_MADE), '');
   // What isn't the converter's own word: the system's, when it can't be started, and a driver's that takes it along.
   assert.equal(firstErrors('spawn ffmpeg ENOENT'), 'spawn ffmpeg ENOENT');

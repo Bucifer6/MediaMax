@@ -79,6 +79,35 @@ test('a program that says a great deal, as some drivers do, passes or fails as a
   }
 });
 
+/** What FFmpeg 8.1.3 says of NVIDIA's encoder without the driver of its card, each with what has said it. */
+const NO_DRIVER = [
+  ['h264_nvenc @ 0x5574be7fc9c0', 'Cannot load libcuda.so.1'],
+  ['vost#0:0/h264_nvenc @ 0x5574be7fc480] [enc:h264_nvenc @ 0x5574be7fc940', 'Error while opening encoder - maybe incorrect parameters such as bit_rate, rate, width or height.'],
+  ['vf#0:0 @ 0x5574be817bc0', 'Error sending frames to consumers: Operation not permitted'],
+  ['vf#0:0 @ 0x5574be817bc0', 'Task finished with error code: -1 (Operation not permitted)'],
+  ['vf#0:0 @ 0x5574be817bc0', 'Terminating thread with return code -1 (Operation not permitted)'],
+  ['vost#0:0/h264_nvenc @ 0x5574be7fc480] [enc:h264_nvenc @ 0x5574be7fc940', 'Could not open encoder before EOF'],
+  ['vost#0:0/h264_nvenc @ 0x5574be7fc480', 'Task finished with error code: -22 (Invalid argument)'],
+  ['vost#0:0/h264_nvenc @ 0x5574be7fc480', 'Terminating thread with return code -22 (Invalid argument)'],
+  ['out#0/null @ 0x5574be7fc100', 'Nothing was written into output file, because at least one of its streams received no packets.'],
+];
+
+test('a test that fails says why, in the converter\'s first words: neither what only comes of that, nor what a driver has said before it, nor who has said it', { skip: lacking('h264_nvenc') }, async () => {
+  if (scripts) {
+    // (Like FFmpeg it marks its lines with their level when it is asked to.)
+    const says = (words: string) => `case "$*" in *+level+*) l='[error] ';; esac\n${words}\nexit 1`;
+    const driver = ['libva info: VA-API version 1.22.0', 'MESA: warning: something'].map((l) => `echo '${l}' >&2`);
+    const bad = await runFfmpeg([], 10_000, script('no-driver', says([...driver, ...NO_DRIVER.map(([who, what]) => `echo "[${who}] \${l}${what}" >&2`)].join('\n'))));
+    assert.deepEqual([bad.ok, bad.error], [false, NO_DRIVER.slice(0, 4).map(([, what]) => what).join(' | ')]);
+    // One that marks none of its lines keeps its own words.
+    const other = await runFfmpeg([], 10_000, script('other', 'echo "[drm] No card" >&2\necho "Aborted" >&2\nexit 1'));
+    assert.equal(other.error, '[drm] No card | Aborted');
+  }
+  // The real one, unless this computer has such a card.
+  const { ok, error } = await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30', '-t', '1', '-c:v', 'h264_nvenc', '-f', 'null', '-']);
+  assert.ok(ok || /^(Cannot load \S+|No capable devices found|OpenEncodeSessionEx failed|dl_fn->)/.test(error!), error!);
+});
+
 const fine: RunResult = { ok: true, error: null, fps: 100, timedOut: false };
 const fails: RunResult = { ok: false, error: 'Cannot load the driver', fps: null, timedOut: false };
 const late = (stillThere = () => false): RunResult => ({ ok: false, error: 'Timed out after 20s', fps: null, timedOut: true, stillThere });
@@ -1064,7 +1093,7 @@ test('one that has made nothing, and one that was given up, say that', async (t)
     measureAgain();
   }
   await until('its figure', () => !!method('none')!.speed!.fullHd);
-  assert.deepEqual(speedLines().slice(lines).map((l) => l.split('can\'t be measured: ')[1]), ['the test made nothing', 'Timed out after 18s', 'Timed out after 18s | [error] No answer from the driver']);
+  assert.deepEqual(speedLines().slice(lines).map((l) => l.split('can\'t be measured: ')[1]), ['the test made nothing', 'Timed out after 18s', 'Timed out after 18s | No answer from the driver']);
 });
 
 /** The notes of speed tests that haven't come to their end, by the names of their files. */
