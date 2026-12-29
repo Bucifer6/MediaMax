@@ -1049,7 +1049,10 @@ function speedArgs({ method: m, film, report }: SpeedTest, picture: string, thre
     ...encoderArgs(pipe.encoder, { bitrate: kbps, preset: 'veryfast', threads, height, fps: 24, lowPower }), ...rateArgs(kbps), ...keyframeArgs(4, 24), '-f', 'null', '-'];
 }
 
-/** What came out of this test goes into the report that is stored now. null: the device can't be measured with this film. */
+/**
+ * What came out of this test goes into the report that is stored now. null: the device can't be measured with this film. Not so when there is a figure already:
+ * then it could be, and something was in the way this time (a game can have filled the card's memory). That figure stays, and the test comes again.
+ */
 function storeFigure({ id, film }: SpeedTest, figure: SpeedFigure | null) {
   const last = getDetectReport(false);
   const now = last && speedTestsOf(last).find((t) => t.id === id);
@@ -1057,11 +1060,12 @@ function storeFigure({ id, film }: SpeedTest, figure: SpeedFigure | null) {
   const { method, report } = now;
   const before = method.speed?.[film];
   const disturbed = !!figure && figure.others > speedWatch.quiet;
-  if (disturbed) laterAgain(id);
+  if (disturbed || (!figure && before)) laterAgain(id);
   else if (figure) nextAt.delete(id);
   else nextAt.set(id, { at: Infinity });
   // (What other programs take only lowers a figure.)
-  const speed = { fullHd: null, ...method.speed, [film]: disturbed && before && before.times > figure.times ? before : figure };
+  const stays = before && (!figure || (disturbed && before.times > figure.times));
+  const speed = { fullHd: null, ...method.speed, [film]: stays ? before : figure };
   const measured = { ...method, speed, ...(method.hwAccel === 'none' && cores ? { cores } : {}) };
   store({ ...report, methods: report.methods.map((m) => (m === method ? measured : m)) }, []);
 }

@@ -798,7 +798,7 @@ test('it is measured again only while the computer is quiet: however long others
 
 test('a first test begins on a busy computer all the same, also when its picture couldn\'t be written at first, and so does one that somebody has asked for', async (t) => {
   setDetectReport(reportOf(foundProcessor(), foundCard(0, { toneMapping: { path: null, tried: [] }, speed: { fullHd: figure(14) } })));
-  const { tried } = measuring(t, { others: 0.5, watch: { soonMs: 50, hourMs: 100 }, run: () => ({ figure: figure(2, 0.5) }) });
+  const { tried } = measuring(t, { others: 0.5, watch: { soonMs: 50, hourMs: 100 } });
   let full = true;
   hardwareTest.picture = async () => {
     if (full) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
@@ -818,16 +818,17 @@ test('a first test begins on a busy computer all the same, also when its picture
 
 test('somebody begins to use the computer during the first of several repeats: the others wait until it is quiet again', async (t) => {
   setDetectReport(reportOf(foundProcessor({ speed: { fullHd: figure(1.6, 0.2) } }), foundCard(0, { speed: { fullHd: figure(9, 0.2), hdr4k: figure(3, 0.2) } })));
-  const { tried } = measuring(t, { watch: { soonMs: 100, hourMs: 60_000 }, run: (what) => {
-    if (what === 'processor') othersUse(0.4);
-    return { figure: figure(20, what === 'processor' ? 0.4 : 0) };
+  const { tried } = measuring(t, { watch: { soonMs: 100, hourMs: 1000 }, run: () => {
+    if (tried.length > 1) return { figure: figure(20) };
+    othersUse(0.4);
+    return { figure: figure(20, 0.4) };
   } });
   await until('the first one', () => tried.length === 1);
   await sleep(500);
   assert.deepEqual(tried, ['processor']);
   othersUse(0);
-  await until('the others', () => tried.length === 3);
-  assert.deepEqual(tried, ['processor', 'on 0', '4K on 0']);
+  await until('the others, and an hour later that one', () => tried.length === 4);
+  assert.deepEqual(tried, ['processor', 'on 0', '4K on 0', 'processor']);
 });
 
 test('a computer that has just woken up doesn\'t count as quiet for the time it was asleep', async (t) => {
@@ -872,6 +873,32 @@ test('a speed test that fails says so once, and isn\'t tried again until its dev
   assert.deepEqual([tried.slice(3), figuresOf(method('nvenc'))], [['on 0', '4K on 0'], { fullHd: 2, hdr4k: 2 }]);
   measureAgain();
   await until('all of them', () => tried.length === 8);
+});
+
+test('a repeat that fails leaves the figure that is there, and comes again after 10 minutes and then every hour; a first test that fails leaves none and isn\'t tried again', async (t) => {
+  // (A game that has filled the card's memory.)
+  const full: Partial<SpeedRun> = { figure: null, ended: 'failed', stderr: '[AVHWDeviceContext @ 0x5566] [error] cu->cuCtxCreate failed -> CUDA_ERROR_OUT_OF_MEMORY: out of memory\n' };
+  const card = (n: number, last: SpeedFigure) => foundCard(n, { toneMapping: { path: null, tried: [] }, speed: { fullHd: last } });
+  setDetectReport(reportOf(foundProcessor(), card(0, figure(12, 0.2)), card(1, figure(9))));
+  const fullHd = () => stored()!.methods.map((m) => m.speed && figuresOf(m)!.fullHd);
+  const counted: unknown[][] = [];
+  t.after(onHardwareTest({ stored: () => void counted.push(fullHd()) }));
+  const { tried, times } = measuring(t, { watch: { soonMs: 200, hourMs: 1500 }, run: (what) => (tried.filter((x) => x === what).length < 3 ? full : { figure: figure(13) }) });
+  // Somebody has asked for the second card's, whose figure nobody has disturbed.
+  measureAgain(['pci:0000:01:00.0']);
+  await until('their new figures', () => fullHd().slice(1).join() === '13,13', 10_000);
+  await sleep(1700);
+  assert.deepEqual([fullHd(), tried.length], [[null, 13, 13], 7], 'and no more of them');
+  assert.ok(counted.every(([processor, first, second]) => !processor && [12, 13].includes(first as number) && [9, 13].includes(second as number)), JSON.stringify(counted));
+  const pauses = (what: string) => times.filter((_, i) => tried[i] === what).map((at, i, all) => at - all[i - 1]).slice(1);
+  const [soon, ...hours] = [...pauses('on 1'), ...pauses('on 0')];
+  assert.ok(soon >= 200 && soon < 1400 && hours.length === 3 && hours.every((ms) => ms >= 1500), `${[soon, ...hours].map(Math.round)}`);
+
+  // The same when its picture can't be made.
+  hardwareTest.picture = async () => null;
+  measureAgain();
+  await sleep(LOOKS_MS);
+  assert.deepEqual([fullHd(), tried.length], [[null, 13, 13], 7]);
 });
 
 test('the converter can\'t make the picture for it: that is a failed test. Broken off it says nothing', async (t) => {
