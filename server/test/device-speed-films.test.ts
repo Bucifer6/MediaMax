@@ -291,6 +291,44 @@ for (const [what, mbps, speed, expected] of [
   });
 }
 
+for (const [what, parts] of [['made to its last part', 60], ['stopped 40 s before its end', 50]] as const) {
+  test(`far slower than the figure, and the film was ${what}: nothing is left that the disk could be asked for, so nobody knows whether that was why. Nothing changes`, async (t) => {
+    const runs = standIns();
+    thisServer(t, [processor({ fullHd: 5 })]);
+    const files = sharedDisk();
+    files.mbps = 5;
+    // Its last four minutes.
+    const film = atWork(runs, { startSec: 6960 });
+    await sideBySide([film], parts, 3);
+    if (parts === 60) film.run.end(0);
+    await sleep(5);
+    assert.equal(measured(film.job).film, (parts - 1) * 4);
+    film.job.stop();
+    await until('the disk\'s answer', () => files.asked === 1 && files.open === 0);
+    await sleep(5);
+    assert.deepEqual([files.at.length, figureAt(HERE, film.job)], [0, 5]);
+  });
+}
+
+for (const leaves of [true, false]) {
+  test(`a film is too slow in its last minutes, where nothing is left that its disk could be asked for, and ${leaves ? 'leaves the computer that has it' : 'is played to its end where it is'}: it shows nothing of the device`, async (t) => {
+    const runs = standIns();
+    const files = sharedDisk();
+    files.mbps = 0.6;
+    const pc = await helping('PC', [card({ fullHd: 12 })]);
+    thisServer(t, [processor({ fullHd: leaves ? 2.5 : 0.2 })]);
+    const job = runsShort({ startSec: leaves ? 7140 : 7128 });
+    job.start(0);
+    const there = job.entry;
+    await getsOn(job, runs, [pc], 0, 0.6, { most: leaves ? 15 : 18 });
+    assert.deepEqual([job.entry.workerId, files.asked > 0, files.at.length], [leaves ? null : pc.id, true, 0]);
+    job.stop();
+    await until('the disk\'s answer', () => files.open === 0);
+    await sleep(5);
+    assert.deepEqual(shownAt(there, job), []);
+  });
+}
+
 for (const [what, mbps, expected] of [['too slow', 1.5, 7], ['fast enough', 1000, 0.9]] as const) {
   test(`slower than it plays, and the film has found out already that its disk is ${what}: that isn't asked again`, async (t) => {
     const runs = standIns();

@@ -126,6 +126,15 @@ test('a file that can\'t be opened, or read, is left to the converter', async ()
   assert.equal(await readingOrGone(path.join(tmp, 'gone.mkv'), 600, 7200), 'gone');
 });
 
+test('who has to know can also ask whether there was nothing to test', async () => {
+  for (const [size, second, length] of [[7200 * MB, 7199.5, 7200], [7200 * MB, 7300, 7200], [7200 * MB, 600, 0], [0, 600, 7200]]) {
+    const it = share({ mbps: 0.01, size });
+    assert.equal(await readingOrGone(it.file, second, length), 'end', `${size} bytes, at ${second} of ${length} s`);
+    assert.deepEqual(it.reads, []);
+    closed(it);
+  }
+});
+
 for (const [what, hangsAt] of [['open', 1], ['stat', 2], ['read', 3], ['read', 5]] as const) {
   test(`a share that hangs at its call ${hangsAt} (${what}): the answer is there all the same, and it is closed when that comes back`, async () => {
     const it = share({ hangsAt });

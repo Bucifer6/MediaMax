@@ -33,7 +33,7 @@ import { RetryRule, firstFinished, firstMissing, leadOf, listedParts, listedWhol
 import { DelayMeter, FASTER_PRESET, PLENTY_FOR_SIZE, PLENTY_S, SURE_FILM_S, cleanSize, converterWord, fits, isAsFast, leaving, nextStep, pictureSize, plentyForSetting, smallerHeight, speedMemory, stepBack, tooMuch, wasTooMuch, type Beginning, type KeepUpView, type Level, type WorkKind } from './keepUp.js';
 import { PartStore } from './partStore.js';
 import { conversionTest, converterStart, pauseWay, pausing, usableWay, type HoldReason, type PauseControl } from './pauseControl.js';
-import { readingOrGone, testFilmReading, type Reading } from './readTest.js';
+import { orFine, readingOrGone, testFilmReading, type FileReading } from './readTest.js';
 import { joinRoom, littleInHand, lookAtRoom, roomTried, runningShort, wakeRoom, type FilmFor, type Gives, type RoomView } from './room.js';
 import { convertedLabel } from './sessionDetails.js';
 import { conversionBegins } from './speedTest.js';
@@ -1331,8 +1331,11 @@ interface FilmState {
    */
   stayedAt: number | null;
   leavesAfter: number | null;
-  /** Whether the film's file can be read fast enough (testReading): since when that is known, and what ends the test. */
-  reading: { readonly is: KeepUpView['reading']; readonly at: number; readonly stop: AbortController | null };
+  /**
+   * Whether the film's file can be read fast enough (testReading): since when that is known, and what ends the test. `tested`: some of it was read for that,
+   * and it doesn't only count as fine.
+   */
+  reading: { readonly is: KeepUpView['reading']; readonly tested: boolean; readonly at: number; readonly stop: AbortController | null };
   /** What the next films should begin with, as far as this one has found out, by device (TranscodeJob.device): learnedHere. */
   readonly learned: Map<string, KeepUpView['learned']>;
   /** A step has ended the run (keepUp). Why the next one begins; and the converter before it, for as long as that has to be waited for. */
@@ -1519,7 +1522,7 @@ export class TranscodeJob {
       rule: new RetryRule(), failedRun: 0, short: new Map(), whole: new Set(), device: '', shown: -1, nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(), movedFrom: null,
       speed: new DelayMeter(seconds), all: new DelayMeter(seconds), way: '', untimed: false, untimedAll: false, comingIn: null, faster: !!opts.faster, tooSlowAt: opts.tooSlowAt, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
       spare: new DelayMeter(seconds), among: '', lent: true, gaveBack: false, shows: new DelayMeter(seconds), showsOf: null,
-      room: null, elsewhere: null, stayedAt: null, leavesAfter: null, reading: { is: 'untested', at: 0, stop: null }, learned: new Map(), nextWhy: null, leaving: null,
+      room: null, elsewhere: null, stayedAt: null, leavesAfter: null, reading: { is: 'untested', tested: false, at: 0, stop: null }, learned: new Map(), nextWhy: null, leaving: null,
       gone: null, trying: null, lastWords: '', startAgain: false,
     } : null;
     if (opts.faster) this.film?.notes.set('speed', filmNotes.faster(opts.tooSlowAt));
@@ -4058,11 +4061,12 @@ export class TranscodeJob {
     const counts = () => filmShows(at, work, shown, input, upwardsOnly);
     if (upwardsOnly || shown >= figureLimits.diskBelow * figure) return counts();
     // It may be the disk. What the film has found out about that itself does when it was made no faster than it plays, and when that isn't long ago.
-    const { is, at: knownAt } = f.reading;
-    const reading = speed > 1 || (is !== 'testing' && filmTiming.now() - knownAt >= READ_AGAIN_MS) ? 'untested' : is;
+    const { is, tested, at: knownAt } = f.reading;
+    const reading = speed > 1 || (is !== 'testing' && (!tested || filmTiming.now() - knownAt >= READ_AGAIN_MS)) ? 'untested' : is;
     if (reading === 'fine') return counts();
     if (reading !== 'untested') return;
-    // Whether it gives the film clearly faster than that was made: as if that was how fast it plays. (When the file is gone that was no fast disk either.)
+    // Whether it gives the film clearly faster than that was made: as if that was how fast it plays. (When the file is gone that was no fast disk either. And
+    // at the film's end nothing is left to ask for: nobody knows then.)
     const next = startSec + (f.made + 1) * f.limits.seconds + READ_AHEAD_S;
     if (await readingOrGone(input, next / speed, durationSec! / speed) === 'fine') counts();
   }
@@ -4115,14 +4119,15 @@ export class TranscodeJob {
   /** Ask the disk whether it is fast enough for this film. The next looks go on without the answer. */
   private testReading(f: FilmState) {
     const { input, startSec, durationSec } = this.opts;
-    const known = (is: Reading) => {
-      f.reading = { is, at: filmTiming.now(), stop: null };
+    const known = (answer: FileReading) => {
+      const is = orFine(answer);
+      f.reading = { is, tested: is === answer, at: filmTiming.now(), stop: null };
       // What was said before that holds again, whatever comes now: for many players only the next film gets a smaller picture.
       if (is === 'fine' && !this.killed && f.notes.get('speed') === filmNotes.slowReading) this.note(f, 'speed', f.faster ? filmNotes.faster(f.tooSlowAt) : null);
     };
     const stop = new AbortController();
-    f.reading = { is: 'testing', at: 0, stop };
-    void testFilmReading(input, startSec + (f.made + 1) * f.limits.seconds + READ_AHEAD_S, durationSec!, stop.signal).then(known);
+    f.reading = { is: 'testing', tested: false, at: 0, stop };
+    void readingOrGone(input, startSec + (f.made + 1) * f.limits.seconds + READ_AHEAD_S, durationSec!, stop.signal).then(known);
   }
 
   /** What is known of that now: a slow disk can have become faster. */
