@@ -504,16 +504,16 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
 }
 
 /**
- * By device: what a report says it can do, but not where it is, which number or model it has, how fast it is or whether another one is better.
- * Its driver, where one isn't known, is that of the `other` report: to learn it is no new result.
+ * By device: what a report says it can do, but not where it is, which number it has, how fast it is or whether another one is better.
+ * Its driver and its model, where one isn't known, are those of the `other` report: to learn them is no new result.
  */
 function resultsByDevice(r: HwDetectReport, other: HwDetectReport): Map<string, object[]> {
-  const drivers = new Map(other.methods.map((m) => [methodDeviceKey(m, other.platform), m.driverVersion]));
+  const there = new Map(other.methods.map((m) => [methodDeviceKey(m, other.platform), m]));
   const out = new Map<string, object[]>();
   for (const m of r.methods.filter((x) => x.available)) {
-    const { id: _id, device: _device, gpuIndex: _gpuIndex, deviceKey: _deviceKey, recommended: _recommended, speed: _speed, cores: _cores, pciId: _pciId, driverVersion, ...result }: HwMethodResult = m;
+    const { id: _id, device: _device, gpuIndex: _gpuIndex, deviceKey: _deviceKey, recommended: _recommended, speed: _speed, cores: _cores, pciId, driverVersion, ...result }: HwMethodResult = m;
     const key = methodDeviceKey(m, r.platform);
-    out.set(key, [...(out.get(key) ?? []), { ...result, driver: driverVersion ?? drivers.get(key) }]);
+    out.set(key, [...(out.get(key) ?? []), { ...result, driver: driverVersion ?? there.get(key)?.driverVersion, model: pciId ?? there.get(key)?.pciId }]);
   }
   return out;
 }

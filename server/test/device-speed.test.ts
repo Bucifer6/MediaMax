@@ -544,7 +544,7 @@ for (const where of ['this server', 'a helper']) {
     writeFigures();
     assert.deepEqual([stored().films[0].by.device, stored().films[0].by.pciId], [name, A380]);
     // (Its results are those of the one before until it has been tried: a helper sends reports from the middle of a test.)
-    if (workerId) assert.equal(filmSpeed(withCard(B580, { incomplete: true, encode: { ...method({}).encode, h264: { works: false, error: 'not tested', fps: null, skipped: true, encoder: null } } }), film()), 12, 'not tried yet');
+    if (workerId) assert.equal(filmSpeed(withCard(B580, { incomplete: true, encode: { ...method({}).encode, h264: { works: false, error: 'not tested', fps: null, skipped: true, encoder: null } } }), film()), 4, 'not tried yet: nor does the figure of its test, so it is as fast as is assumed of any card');
     shows(withCard(B580), 20);
     assert.equal(filmSpeed(withCard(B580), film()), 20, 'and it begins anew');
   });

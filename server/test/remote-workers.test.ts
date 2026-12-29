@@ -639,8 +639,35 @@ test('a worker\'s new figure forgets nothing that films have shown there, nor do
   assert.deepEqual([reg.workerReport(id)!.methods[0].speed, reg.workerReport(id)!.methods[0].cores], [{ fullHd: null }, 4]);
   sends({ speed: { fullHd: null }, cores: 4, pciId: '8086:56a5' });
   assert.deepEqual([reg.workerReport(id)!.methods[0].pciId, known()], ['8086:56a5', true], 'nor does it when the model of a card is known from now on');
+  sends({ speed: { fullHd: null }, cores: 4 });
+  assert.equal(known(), true, 'nor when it isn\'t known any more');
   sends({ speed: { fullHd: null }, cores: 4, encode: { h264: { works: true, fps: 151 } } });
   assert.equal(known(), false);
+  // Another model in the same slot, and its results are the same.
+  const tested = { cores: 4, encode: { h264: { works: true, fps: 151 } } };
+  for (const [pciId, stays] of [['8086:56a5', true], ['8086:e20b', false]] as const) {
+    learn();
+    sends({ ...tested, pciId });
+    assert.equal(known(), stays, pciId);
+  }
+});
+
+test('a worker sends that it hasn\'t tried a card yet: what is known of it here still counts, but not how fast another model in its slot was', (t) => {
+  const { worker: { id } } = reg.createWorker('Swaps');
+  t.after(() => void reg.deleteWorker(id));
+  const works = { works: true, error: null, fps: 100 };
+  const speed = { fullHd: { times: 12, at: '2026-12-28T05:10:00.000Z', others: 0 } };
+  /** Its report with this card. `more`: what its test has found; without that it hasn't been tried. */
+  const sends = (pciId: string | undefined, more: object = { works: false, incomplete: true }) => reg.saveReport(id, reg.normaliseReport({
+    ffmpeg: {}, methods: [{ hwAccel: 'vaapi', deviceKey: 'pci:0000:03:00.0', pciId, available: true, ...more }],
+  })!);
+  const now = () => reg.workerReport(id)!.methods.map((m) => [m.works, m.speed?.fullHd?.times, m.pciId])[0];
+  const tested = () => sends('8086:56a5', { works: true, encode: { h264: works }, speed });
+  for (const [pciId, is] of [['8086:56a5', [true, 12, '8086:56a5']], [undefined, [true, 12, '8086:56a5']], ['8086:e20b', [true, undefined, '8086:e20b']]] as const) {
+    tested();
+    sends(pciId);
+    assert.deepEqual(now(), is, String(pciId));
+  }
 });
 
 test('while a worker is in the middle of a hardware test, its reports don\'t end it', () => {

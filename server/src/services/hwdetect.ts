@@ -31,7 +31,7 @@ import { logger } from '../util/log.js';
 import { askTool } from '../util/tool.js';
 import { cardTester, type CardRecord, type CardTest } from './cardsAside.js';
 import { getKv, getSettings, setKv, updateSettings } from './settings.js';
-import { asPlacedNow, configuredTargets, methodDeviceKey, resolveTarget, untested, untilTested } from './gpuSelect.js';
+import { anotherModel, asPlacedNow, configuredTargets, methodDeviceKey, resolveTarget, untested, untilTested } from './gpuSelect.js';
 import { conversionTest } from './pauseControl.js';
 import { firstErrors, runSpeed, speedPicture, speedTiming, type speedPictures } from './speedTest.js';
 import { askFeatures, autoDetectEnabled, ffmpegCaps, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
@@ -272,15 +272,16 @@ export const findDevices = async (platform = process.platform): Promise<HwDevice
 /** A device as it is now. What nobody has said of it this time is as it was. */
 const stillKnown = (now: HwDevice, before: HwDevice): HwDevice => ({
   ...now,
-  ...(!now.pci && before.pci ? { pci: before.pci, ...(before.pciId ? { pciId: before.pciId } : {}) } : {}),
+  ...(!now.pci && before.pci ? { pci: before.pci } : {}),
+  ...(!now.pciId && before.pciId ? { pciId: before.pciId } : {}),
   // (On Linux the name of an Intel or AMD card is what its driver says of itself.)
   ...(!now.driverVersion && before.driverVersion ? { name: before.name, driver: before.driver, driverVersion: before.driverVersion } : {}),
 });
 
 /**
  * What is different now from the cards that a report is about. `devices` and `runsIn`: what is known now, the new answers with those
- * from before where there is none. `test`: a card that wasn't there, or has another driver; all of them when Vibe runs in another
- * way, in which Windows may keep them from it. Its name alone says nothing. Pure.
+ * from before where there is none. `test`: a card that wasn't there, is another model than the one in its place before, or has another driver;
+ * all of them when Vibe runs in another way, in which Windows may keep them from it. Its name alone says nothing. Pure.
  */
 export function compareCards(before: Pick<HwDetectReport, 'devices' | 'runsIn'>, now: CardList): {
   devices: HwDevice[]; runsIn: CardList['runsIn'];
@@ -303,7 +304,9 @@ export function compareCards(before: Pick<HwDetectReport, 'devices' | 'runsIn'>,
 
   const changed: HwDevice[] = [];
   const devices = here.map((d) => {
-    const b = known.get(d);
+    const inItsPlace = known.get(d);
+    // (On Linux two Intel cards with one driver have one name, and in one slot one key.)
+    const b = inItsPlace && !anotherModel(inItsPlace, d) ? inItsPlace : undefined;
     const card = b ? stillKnown(d, b) : d;
     if (!b || (b.driverVersion && d.driverVersion && b.driverVersion !== d.driverVersion)) changed.push(card);
     return card;
@@ -313,6 +316,12 @@ export function compareCards(before: Pick<HwDetectReport, 'devices' | 'runsIn'>,
   const keys = (list: HwDevice[]) => [...new Set(list.flatMap((d) => deviceKeyOf(d) ?? []))];
   return { devices, runsIn: now.runsIn ?? before.runsIn ?? null, test: keys(otherWay ? devices : changed), gone: keys(left) };
 }
+
+/** Whether there is another card now where the one with this key was: what was measured there says nothing about it. */
+const hasReplaced = (now: HwDevice[], before: HwDevice[] | undefined, key: string | null | undefined): boolean => {
+  const at = (list: HwDevice[]) => list.filter((d) => deviceKeyOf(d) === key);
+  return !!key && at(now).some((d) => at(before ?? []).some((b) => anotherModel(b, d)));
+};
 
 /** The name that a hardware test gives this computer's processor. */
 const processorName = () => `CPU (${os.cpus()[0]?.model?.trim() ?? os.arch()}, ${os.cpus().length} threads)`;
@@ -924,7 +933,7 @@ async function lookAtCards({ progress, cards = () => hardwareTest.cards(), wante
       if (gone.length) log.info(`Gone since the last hardware test: ${names(gone)}`);
       if (incomplete.length) log.info(`Not completely tested in the last hardware test: ${names(incomplete)}`);
       found = test.length + gone.length + incomplete.length > 0;
-      // (A version that wasn't known before, or another number for a card, is only stored.)
+      // (A version or a model that wasn't known before, or another number for a card, is only stored.)
       if (found || !isDeepStrictEqual(devices, before) || runsIn !== (last.runsIn ?? null)) await testDevices([...test, ...incomplete], progress);
       else log.debug('Hardware unchanged since the last hardware test');
     }
@@ -1009,7 +1018,7 @@ export function measureAgain(devices?: string[]): void {
 
 /**
  * A new result with the figures that its device had: they count until it is measured anew. Not those of another card or processor in its
- * place, or of another driver.
+ * place, or of another driver. (Another card with the same name and driver isn't seen here, but by hasReplaced.)
  */
 function withItsFigures(m: HwMethodResult, before: HwMethodResult[] = []): HwMethodResult {
   const { speed: _speed, cores: _cores, ...result } = m;
@@ -1190,8 +1199,10 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   const build: Build = { platform, encoders, filters, pixFmts, features };
   /** The results that this test leaves as they are. */
   const kept = candidates.map((cand) => (only && cand.deviceKey && !only.has(cand.deviceKey) ? last!.methods.find((m) => m.hwAccel === cand.hwAccel && m.deviceKey === cand.deviceKey) : undefined));
+  /** With the figures of the last report, unless there was another card in its place. */
+  const withFigures = (m: HwMethodResult) => withItsFigures(m, hasReplaced(devices, last?.devices, m.deviceKey) ? [] : last?.methods);
   /** In the report's order. What hasn't been tested yet is as the last report has it. */
-  const methods = candidates.map((cand, i) => (kept[i] ? asPlacedNow(kept[i], untried(cand)) : withItsFigures(untilTested(untried(cand), last?.methods), last?.methods)));
+  const methods = candidates.map((cand, i) => (kept[i] ? asPlacedNow(kept[i], untried(cand)) : withFigures(untilTested(untried(cand), last?.methods))));
   const keys = candidates.map(cardOf);
   // What is stuck on a card that has gone keeps no other one from its test. (On which card a program of Vulkan's is nobody knows:
   // it can have been that one.)
@@ -1233,7 +1244,7 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   const samples = versionOut && (cards.length || !kept[cpu]) ? await ensureSamples(encoders) : { h264: null, hdr: null, notes: ['ffmpeg was not found.'] };
   if (!kept[cpu]) {
     const tested = await testRest(encoded, processor, samples);
-    methods[cpu] = withItsFigures({ ...tested, notes: [...tested.notes, ...samples.notes] }, last?.methods);
+    methods[cpu] = withFigures({ ...tested, notes: [...tested.notes, ...samples.notes] });
   }
   /** Cards that have hung in this test. */
   const hung = new Set<string>();
@@ -1251,7 +1262,7 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
       leftOut.add(i);
     } else {
       storeSoFar();
-      methods[i] = withItsFigures(await withQsvFallback(await testMethod(candidates[i], build, samples), candidates[i], (c) => testMethod(c, build, samples)), last?.methods);
+      methods[i] = withFigures(await withQsvFallback(await testMethod(candidates[i], build, samples), candidates[i], (c) => testMethod(c, build, samples)));
       if (methods[i].timedOutAt) hung.add(keys[i]);
     }
     progressAfter(2 + done);

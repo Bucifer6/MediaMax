@@ -22,6 +22,7 @@ const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
 const { getDetectReport, hasEncoder, hasFilter, pickToneMap, setDetectReport, workerEncoderWorks } = await import('../src/services/transcoder.ts');
 const { withCudaIndex } = await import('../src/services/workers/protocol.ts');
+const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-hardware-test-'));
@@ -982,6 +983,11 @@ const answer = (more: Partial<CardList>): CardList => ({ devices: [], unanswered
 /** A card as Windows lists it, with this driver. */
 const rtx = (driverVersion: string | null, index = 0): HwDevice => ({ ...nvidia(0, index, true), driverVersion });
 const KEY = deviceKeyOf(rtx(null))!;
+/** An Intel card as Linux lists it: its name is what its driver says of itself, so another model in the same slot has the same one. */
+const arc = (pciId: string | null, more: Partial<HwDevice> = {}): HwDevice => ({
+  kind: 'dri', path: '/dev/dri/renderD128', name: 'Intel iHD driver 25.2', driver: 'i915 / Intel iHD driver 25.2', vendor: 'intel', index: null, pci: '0000:03:00.0', pciId, driverVersion: 'Intel iHD driver 25.2', ...more,
+});
+const [A380, B580] = ['8086:56a5', '8086:e20b'];
 
 test('compareCards', () => {
   const diff = (before: HwDevice[], now: HwDevice[] | Partial<CardList>) => {
@@ -997,6 +1003,9 @@ test('compareCards', () => {
   assert.deepEqual(diff([rtx('1')], [{ ...rtx('1'), name: 'NVIDIA GeForce RTX 3060 Ti' }]), { test: [], gone: [] }, 'only its name');
   assert.deepEqual(diff([rtx('1')], [nvidia(1, 0, true), rtx('1', 1)]), { test: [deviceKeyOf(nvidia(1, 0, true))], gone: [] }, 'a second one');
   assert.deepEqual(diff([rtx('1')], [nvidia(1, 0, true)]), { test: [deviceKeyOf(nvidia(1, 0, true))], gone: [KEY] }, 'another one in its place');
+  assert.deepEqual(diff([arc(A380)], [arc(A380)]), { test: [], gone: [] });
+  assert.deepEqual(diff([arc(A380)], [arc(B580)]), { test: [deviceKeyOf(arc(null))], gone: [] }, 'another model in the same slot, with the same driver');
+  assert.deepEqual([diff([arc(null)], [arc(B580)]), diff([arc(A380)], [arc(null)])], Array(2).fill({ test: [], gone: [] }), 'a model that isn\'t known says nothing');
   // Another driver, and this time nobody has said the address: it is to be tested under the key that the list has.
   const { test, devices } = compareCards({ devices: [rtx('1')] }, answer({ devices: [{ ...rtx('2'), pci: null }] }));
   assert.deepEqual([test, devices], [[KEY], [rtx('2')]]);
@@ -1011,6 +1020,10 @@ test('what nobody has said of a card this time is as it was', () => {
   // On Linux the name of an Intel or AMD card is what its driver says of itself.
   const intel: HwDevice = { kind: 'dri', path: '/dev/dri/renderD128', name: 'Intel iHD driver 24.1', driver: 'i915 / Intel iHD driver 24.1', vendor: 'intel', index: null, pci: '0000:00:02.0', pciId: '8086:4680', driverVersion: 'Intel iHD driver 24.1' };
   assert.deepEqual(now([intel], { devices: [{ ...intel, name: 'INTEL (i915)', driver: 'i915', driverVersion: null }] }), [intel]);
+  // Its model too: so another one is noticed also when nobody could say it in between. (Of that one the last list says nothing.)
+  assert.deepEqual(now([arc(A380)], { devices: [arc(null)] }), [arc(A380)]);
+  const another = arc(B580, { name: 'INTEL (xe)', driver: 'xe', driverVersion: null });
+  assert.deepEqual(now([arc(A380)], { devices: [another] }), [another]);
   // Each question by itself: nvidia-smi hasn't answered, and an Intel card has been put in.
   assert.deepEqual(now([nvidia(0, 0, false)], { devices: [intel], unanswered: ['nvidia'] }), [intel, nvidia(0, 0, false)]);
   assert.deepEqual(now([nvidia(0, 0, false)], { devices: [intel] }), [intel]);
@@ -1018,6 +1031,76 @@ test('what nobody has said of a card this time is as it was', () => {
   const twice = [{ ...intel, vendor: 'nvidia' as const, pci: '0000:01:00.0' }, { ...nvidia(0, 0, false), pci: '0000:01:00.0', driverVersion: '560.35' }];
   assert.deepEqual(compareCards({ devices: twice }, answer({ devices: twice })), { devices: twice, runsIn: null, test: [], gone: [] });
 });
+
+// (On Windows a card's key names its model as well.)
+if (process.platform === 'linux') {
+  test('another Intel card in the same slot, with the same driver and so with the same name: it is tested and measured anew, and what was known of the last one\'s speed says nothing about it, here or at the server that this computer helps', { skip: lacking('h264_vaapi', 'h264_qsv') }, async (t) => {
+    /** Two cards; the second one is this model. */
+    const cards = (pciId: string | null) => [arc('8086:4680', { path: '/dev/dri/renderD128', pci: '0000:00:02.0' }), arc(pciId, { path: '/dev/dri/renderD129' })];
+    const keys = cards(null).map((d) => deviceKeyOf(d)!);
+    const cardIn = (args: string[]) => args.join(' ').match(/renderD\d+/)?.[0];
+    /** On which cards something is tested, and by which method. */
+    const tested = new Set<string>();
+    const has = (pciId: string | null) => {
+      tested.clear();
+      computer(t, { cards: cards(pciId), run: (what, _, args) => {
+        const by = what.match(/_(vaapi|qsv)$/)?.[1];
+        if (by && cardIn(args)) tested.add(`${by} on ${cardIn(args)}`);
+        return fine;
+      } });
+    };
+    // The same computer as a worker: its server gets each report that it stores, as it comes there.
+    const { worker: { id } } = reg.createWorker('This one');
+    const reports: HwDetectReport[] = [];
+    const deaf = onHardwareTest({ stored: (r) => {
+      reports.push(r);
+      reg.saveReport(id, reg.normaliseReport(JSON.parse(JSON.stringify(r)))!);
+    } });
+    t.after(() => {
+      deaf();
+      reg.deleteWorker(id);
+    });
+    const computers = ['local', `worker:${id}`];
+    const learn = () => computers.forEach((computer) => keys.forEach((key) => speedMemory.learn(`${computer}:${key}`, FILM, { faster: true }, 1, 1080)));
+    /** The figure of each method, VA-API of both cards first, and whether films have shown something about the speed of each card: here, and at the server. */
+    const known = () => [stored()!, reg.workerReport(id)!].map((r, i) => [
+      r.methods.filter((m) => m.works && m.hwAccel !== 'none').map((m) => m.speed?.fullHd?.times), keys.map((key) => speedMemory.level(`${computers[i]}:${key}`, FILM, 1).faster),
+    ]);
+
+    has(A380);
+    await detectHardware();
+    const run = (figures: Record<string, number>) => measuring(t, { run: (_, args) => ({ figure: figure(figures[cardIn(args) ?? ''] ?? 2.4) }) });
+    const measured = run({ renderD128: 14, renderD129: 9 });
+    await until('the first figures', () => stored()!.methods.every((m) => !m.works || (m.speed?.fullHd && (m.speed.hdr4k || !m.toneMapping.path || m.hwAccel === 'none'))) && !speedTestRunning());
+    measured.end();
+    learn();
+    const before = known();
+    assert.deepEqual(before, Array(2).fill([[14, 9, 14, 9], [true, true]]));
+
+    // Nobody knows its model this time: that says nothing.
+    has(null);
+    assert.deepEqual([await detectIfChanged(), [...tested], known()], [false, [], before]);
+
+    has(B580);
+    reports.length = 0;
+    assert.equal(await detectIfChanged(), true);
+    assert.deepEqual([[...tested], stored()!.devices], [['vaapi on renderD129', 'qsv on renderD129'], cards(B580)]);
+    assert.deepEqual(known(), Array(2).fill([[14, undefined, 14, undefined], [true, false]]));
+    // (One that is broken off there must not leave the last one's figure for this one.)
+    assert.ok(reports.length > 1 && reports.every((r) => !r.methods.some((m) => m.deviceKey === keys[1] && m.speed)));
+    tested.clear();
+    assert.deepEqual([await detectIfChanged(), [...tested]], [false, []], 'that was all');
+    const again = run({ renderD128: 15, renderD129: 20 });
+    await until('its figures', () => known()[0][0].join() === '14,20,14,20' && !speedTestRunning());
+    again.end();
+    assert.deepEqual(known()[1][0], [14, 20, 14, 20]);
+
+    // Somebody presses Detect before Vibe has seen that the first one is back.
+    has(A380);
+    await detectHardware();
+    assert.deepEqual(known()[0][0], [14, undefined, 14, undefined]);
+  });
+}
 
 // (macOS has no cards to choose from.)
 if (process.platform !== 'darwin') {
@@ -1124,6 +1207,7 @@ if (process.platform !== 'darwin') {
     const next = computer(t, { cards: cards('2') });
     assert.deepEqual([await detectIfChanged(), triedOn(next.tried)], [true, ['on 1']]);
   });
+
 
   test('another model with the same name and driver in the same place is in the stored list at once', NVENC, async (t) => {
     const card = (pciId: string) => [{ ...nvidia(0), driverVersion: '1', pciId }];

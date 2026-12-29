@@ -165,14 +165,19 @@ export function conditionsMatch(c: TranscodeTargetConditions | undefined, r: Sel
 /** Not tried yet: neither a yes nor a no. (One that was tried and took too long is a no.) */
 export const untested = (m: Pick<HwMethodResult, 'incomplete' | 'encode'>): boolean => !!m.incomplete && !!m.encode.h264.skipped;
 
+/** Whether these are two cards, by their model (HwDevice.pciId). One that isn't known says nothing. */
+export const anotherModel = (a: { pciId?: string | null }, b: { pciId?: string | null }): boolean => !!a.pciId && !!b.pciId && a.pciId !== b.pciId;
+
 /**
  * A method in a new report. One that hasn't been tried yet keeps what is known of its device from `before`, but where it is and
- * its numbers are those of now.
+ * its numbers are those of now. How fast another model was that had its place says nothing.
  */
 export function untilTested(m: HwMethodResult, before: HwMethodResult[] = []): HwMethodResult {
   if (!untested(m)) return m;
   const known = before.find((b) => b.hwAccel === m.hwAccel && b.available && !untested(b) && (m.deviceKey ? b.deviceKey === m.deviceKey : b.id === m.id));
-  return known ? asPlacedNow(known, m) : m;
+  if (!known) return m;
+  const { speed, ...rest } = asPlacedNow(known, m);
+  return speed && !anotherModel(known, m) ? { ...rest, speed } : rest;
 }
 
 /** What is known of a device, with where it is and its numbers as in `now`. (Its driver is the one it was tested with, if that is known.) */
