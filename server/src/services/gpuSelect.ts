@@ -315,8 +315,8 @@ function decodeFails(m: HwMethodResult | null, r: Pick<SelectionRequest, 'source
 
 /**
  * Whether an entry can take one more: by its own limit, and by that of its card or of the PC's cards together. What a start replaces isn't in its
- * way at a worker's own limit: nobody is turned away because of their own film. The driver goes on counting it until its converter has ended. (The
- * entries of this server count it too.)
+ * way at a worker's own limit: nobody is turned away because of their own film. The driver goes on counting it until its converter has ended. (In a list
+ * the entries of this server count it too, as ever: there a full one comes after the others. Where the rule decides: takingNow.)
  */
 export function hasRoom(e: ResolvedTarget, load: LoadView): boolean {
   const films = (e.workerId && load.goingOn) || load.entry;
@@ -635,13 +635,19 @@ export interface Chain {
 /** This server's processor, where it may take what nobody else takes. */
 const lastResort = (t: Transcoding): ResolvedTarget | null => (t.mode !== 'advanced' || t.softwareFallback !== false ? softwareTarget() : null);
 
-/** Those of a list that have room and take films now. The one that wrote the header which the player has does so whatever speaks against it. */
-const takingNow = (among: ResolvedTarget[], deps: ChainDeps, whyNot: string[] = []): ResolvedTarget[] => among.filter((e) => {
-  if (deps.wroteHeader?.(e)) return true;
-  const why = deps.notNow?.(e);
-  if (why) whyNot.push(`${e.label}: ${why}`);
-  return !why && hasRoom(e, deps.load);
-});
+/**
+ * Those that have room and take films now, for the rule. The one that wrote the header which the player has does so whatever speaks against it. A full one
+ * isn't offered at all, so at an entry of this server too what a start replaces isn't in its way: the film would have to leave its card for a slower machine.
+ */
+function takingNow(among: ResolvedTarget[], deps: ChainDeps, whyNot: string[] = []): ResolvedTarget[] {
+  const load = { ...deps.load, entry: deps.load.goingOn ?? deps.load.entry };
+  return among.filter((e) => {
+    if (deps.wroteHeader?.(e)) return true;
+    const why = deps.notNow?.(e);
+    if (why) whyNot.push(`${e.label}: ${why}`);
+    return !why && hasRoom(e, load);
+  });
+}
 
 /**
  * Who could convert a film, where the rule decides: what stands for choice, and this server's processor where that is the last resort. `among`:

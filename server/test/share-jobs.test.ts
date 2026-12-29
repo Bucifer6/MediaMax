@@ -26,11 +26,11 @@ const { playChannel, stopAllLive } = await import('../src/services/livetv/livetv
 const { lastChoices } = await import('../src/services/placing.ts');
 const { encoderLoad, getSession, stopAllSessions, stopSession, transcodeCodecFor, warmSlots, warmTuning } = await import('../src/services/playback.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
-const { chooseMachine, filmWork } = await import('../src/services/transcoder.ts');
+const { chooseMachine, filmWork, getDetectReport } = await import('../src/services/transcoder.ts');
 const { setUse } = await import('../src/services/workers/helpers.ts');
 const { onWorkerMessage, workerName } = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { FULL_HD, card, helper, processor, takesPlace, thisServer } = await import('./computers.ts');
+const { FULL_HD, card, entriesOf, helper, processor, takesPlace, thisServer } = await import('./computers.ts');
 const { REMOVE, fakeConverter, lacking, until } = await import('./film-fake.ts');
 const { filmJob, hurry, listOf, pass, player, refused, still } = await import('./film-jobs.ts');
 
@@ -313,7 +313,36 @@ test('NVIDIA\'s limit counts the film that a start replaces: its place is free o
   assert.equal(where(await d.plays(title())), 'here none');
 });
 
-test('an entry of this server with a limit of its own counts the film that a start replaces, as ever', NVENC, async (t) => {
+for (const other of [true, false]) {
+  test(`Automatic, this server's card takes one film: its viewer asks again before that has ended, and stays on the card${other ? ', though another computer has room' : ''}; nobody else gets that place`, NVENC, async (t) => {
+    fakeConverter();
+    const pc = other ? helper(t, 'PC', [processor({ fullHd: 1.2 })]) : null;
+    thisServer(t, [card({ fullHd: 10 }), processor()], {
+      maxConcurrent: 4, segmentSeconds: 4, ...list('automatic', { id: 'card', maxJobs: 1 }, ...(pc ? [{ id: 'pc', workerId: pc.id, ...CPU }] : [])), softwareFallback: false,
+    });
+    const same = title();
+    for (const [what, first, next] of [['the same title', same, same], ['the next title', title(), title()]]) {
+      const d = device();
+      const { id } = await d.plays(first);
+      assert.equal(goesTo(await d.asks(next)), 'here nvenc', what);
+      assert.equal(getSession(id), undefined, 'it was replaced');
+      assert.equal(goesTo(await device().asks(title())), pc ? 'PC none' : null, `another viewer, after ${what}`);
+      stopAllSessions();
+    }
+  });
+}
+
+test('Automatic: NVIDIA\'s limit counts the film that a start replaces on this server\'s card too', NVENC, async (t) => {
+  fakeConverter();
+  thisServer(t, [card({ fullHd: 100 }), processor()], { maxConcurrent: 20, segmentSeconds: 4, ...list('automatic', { id: 'card', maxJobs: 12 }) });
+  const d = device();
+  assert.equal(where(await d.plays(title())), 'here nvenc');
+  const [at] = entriesOf(getDetectReport(false)!);
+  for (let n = 0; n < 11; n++) takesPlace(t, { ...at, entryId: 'card' });
+  assert.equal(where(await d.plays(title())), 'here none');
+});
+
+test('by a list an entry of this server with a limit of its own counts the film that a start replaces, as ever', NVENC, async (t) => {
   fakeConverter();
   thisServer(t, [card({ fullHd: 10 }), processor()], { maxConcurrent: 5, segmentSeconds: 4, ...list('priority', { id: 'card', maxJobs: 1 }) });
   const d = device();
