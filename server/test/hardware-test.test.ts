@@ -20,6 +20,7 @@ const { cmd, compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwar
 const { forgetCards, isAside, setAside } = await import('../src/services/cardsAside.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
+const { cpuTimes } = await import('../src/services/speedTest.ts');
 const { getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
 const { getDetectReport, hasEncoder, hasFilter, pickToneMap, setDetectReport, workerEncoderWorks } = await import('../src/services/transcoder.ts');
 const { withCudaIndex } = await import('../src/services/workers/protocol.ts');
@@ -592,16 +593,24 @@ const reportOf = (...methods: HwMethodResult[]): HwDetectReport => ({
 type SpeedRun = Awaited<ReturnType<typeof hardwareTest.speed>>;
 /** This computer's converter, with a command that it refuses: what it really says of that. */
 const refusedRun = () => usual.speed(['-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=24', '-pix_fmt', 'yuv444p', '-c:v', 'libx264', '-profile:v', 'baseline', '-f', 'null', '-']);
-const usualSpeeds = { ...speedWatch };
+const [usualSpeeds, usualTimes] = [{ ...speedWatch }, { ...cpuTimes }];
+/** This computer's clock, also where a test puts that of the server forward. */
+const clock = performance.now.bind(performance);
+/** Other programs use this part of the processor from now on, whatever else is at work on this computer. (It has so many threads that what this program itself uses is next to nothing.) */
+function othersUse(share: number) {
+  const [threads, since, before] = [1000, clock(), cpuTimes.busy()];
+  Object.assign(cpuTimes, { threads: () => threads, busy: () => before + (clock() - since) * share * threads });
+}
 /**
  * Until the end of the test the speed of this computer's devices is measured, and looked at every 10 ms. `run` stands for the
- * converter: it hears what is tested ("processor", "on 0", "4K on 0") and the command. Without it each has a figure of 2. Gives what has
- * been tried, in order, and when.
+ * converter: it hears what is tested ("processor", "on 0", "4K on 0") and the command. Without it each has a figure of 2. `others`: what other
+ * programs use of the processor (othersUse); without it that is nothing. Gives what has been tried, in order, and when.
  */
-function measuring(t: TestContext, o: { run?: (what: string, args: string[]) => Partial<SpeedRun> | void | Promise<Partial<SpeedRun> | void>; idle?: () => boolean; wanted?: () => boolean; below?: boolean; watch?: Partial<typeof speedWatch> } = {}) {
+function measuring(t: TestContext, o: { run?: (what: string, args: string[]) => Partial<SpeedRun> | void | Promise<Partial<SpeedRun> | void>; idle?: () => boolean; wanted?: () => boolean; below?: boolean; watch?: Partial<typeof speedWatch>; others?: number } = {}) {
   const tried: string[] = [];
   const times: number[] = [];
   Object.assign(speedWatch, { lookMs: 10, ...o.watch });
+  othersUse(o.others ?? 0);
   hardwareTest.picture = async (kind) => `list of ${kind}`;
   hardwareTest.speed = async (args) => {
     const card = args.join(' ').match(/cuda=cu:(\d)/)?.[1];
@@ -616,6 +625,7 @@ function measuring(t: TestContext, o: { run?: (what: string, args: string[]) => 
     await until('the last speed test', () => !speedTestRunning());
     Object.assign(hardwareTest, usual);
     Object.assign(speedWatch, usualSpeeds);
+    Object.assign(cpuTimes, usualTimes);
     asNew();
   });
   return { tried, times, end };
@@ -771,6 +781,65 @@ test('a figure that other programs have disturbed is measured again, after 10 mi
   const [soon, hour, next] = times.slice(1).map((at, i) => at - times[i]);
   assert.ok(soon >= 200 && soon < 1400 && hour >= 1500 && next >= 1500, `${[soon, hour, next].map(Math.round)}`);
   assert.deepEqual([counted, stored()!.methods[0].speed], [[1.6, 1.9, 1.9, 1.8], { fullHd: figure(1.8, 0.1) }]);
+});
+
+test('it is measured again only while the computer is quiet: however long others keep it busy, no test begins. Once it is quiet there is one, and none after that', async (t) => {
+  setDetectReport(reportOf(foundProcessor()));
+  const answers = [figure(1.6, 0.2), figure(1.9, 0.05)];
+  const { tried } = measuring(t, { others: 0.2, watch: { soonMs: 50, hourMs: 100 }, run: () => ({ figure: answers[tried.length - 1] }) });
+  await until('the first test, which waits for nothing', () => tried.length === 1);
+  await sleep(1500);
+  assert.equal(tried.length, 1, 'after some hours');
+  othersUse(0.05);
+  await until('the next one', () => tried.length === 2);
+  await sleep(500);
+  assert.deepEqual([tried.length, stored()!.methods[0].speed], [2, { fullHd: figure(1.9, 0.05) }]);
+});
+
+test('a first test begins on a busy computer all the same, also when its picture couldn\'t be written at first, and so does one that somebody has asked for', async (t) => {
+  setDetectReport(reportOf(foundProcessor(), foundCard(0, { toneMapping: { path: null, tried: [] }, speed: { fullHd: figure(14) } })));
+  const { tried } = measuring(t, { others: 0.5, watch: { soonMs: 50, hourMs: 100 }, run: () => ({ figure: figure(2, 0.5) }) });
+  let full = true;
+  hardwareTest.picture = async () => {
+    if (full) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    return 'list of fullHd';
+  };
+  await sleep(300);
+  assert.deepEqual(tried, []);
+  full = false;
+  await until('the first test', () => tried.length === 1);
+  await sleep(300);
+  assert.deepEqual(tried, ['processor']);
+  measureAgain(['pci:0000:00:00.0']);
+  await until('that one', () => tried.length === 2);
+  await sleep(300);
+  assert.deepEqual(tried, ['processor', 'on 0']);
+});
+
+test('somebody begins to use the computer during the first of several repeats: the others wait until it is quiet again', async (t) => {
+  setDetectReport(reportOf(foundProcessor({ speed: { fullHd: figure(1.6, 0.2) } }), foundCard(0, { speed: { fullHd: figure(9, 0.2), hdr4k: figure(3, 0.2) } })));
+  const { tried } = measuring(t, { watch: { soonMs: 100, hourMs: 60_000 }, run: (what) => {
+    if (what === 'processor') othersUse(0.4);
+    return { figure: figure(20, what === 'processor' ? 0.4 : 0) };
+  } });
+  await until('the first one', () => tried.length === 1);
+  await sleep(500);
+  assert.deepEqual(tried, ['processor']);
+  othersUse(0);
+  await until('the others', () => tried.length === 3);
+  assert.deepEqual(tried, ['processor', 'on 0', '4K on 0']);
+});
+
+test('a computer that has just woken up doesn\'t count as quiet for the time it was asleep', async (t) => {
+  setDetectReport(reportOf(foundProcessor({ speed: { fullHd: figure(1.6, 0.2) } })));
+  const { tried } = measuring(t, { others: 0.4 });
+  await sleep(LOOKS_MS);
+  // (As on Windows, where the clock goes on meanwhile.)
+  t.mock.method(performance, 'now', () => clock() + 8 * 3_600_000);
+  await sleep(LOOKS_MS);
+  assert.deepEqual(tried, [], 'somebody uses it again');
+  othersUse(0);
+  await until('its test', () => tried.length === 1);
 });
 
 test('a disturbed figure from before a restart is measured again as well, but not at once', async (t) => {

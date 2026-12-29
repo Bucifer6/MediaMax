@@ -334,6 +334,45 @@ test('no speed test begins while the line is tested', { skip: !hasEncoder('libx2
   await w.until('the speed test', begun, 10_000);
 });
 
+test('a computer that is paused tests neither how fast it is nor its line, also not for the first time, and a pause ends what is running, without a figure. When it goes on they come', { skip: !hasEncoder('libx264') && 'no libx264' }, async () => {
+  const report = tested('1');
+  const { w, link, asked, tests, why } = await atServer({}, {
+    report: { ...report, devices: [], methods: report.methods.slice(-1) }, cards: [], env: { VIBE_LOG_LEVEL: 'debug' }, lineTest: { ms: 2000 },
+    // (A picture that keeps it busy for the whole 2 s.)
+    speeds: { watch: { lookMs: 1000 }, timing: { film: 1000, leastMs: 2000, mostMs: 2000 }, picture: ['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24', '-c:v', 'libx264', '-preset', 'ultrafast'] },
+  });
+  const pause = async (on: boolean) => {
+    say(link, { type: 'pause', on });
+    await w.until('its answer', () => link.heard.findLast((m) => m.type === 'guest')?.guest?.paused === on);
+  };
+  const folder = path.join(w.data, 'cache', 'hwdetect');
+  const begun = (what: string) => fs.existsSync(folder) && fs.readdirSync(folder).some((f) => f.startsWith(what));
+  const hasFigure = () => /The speed of .* is [\d.]+ times its playing speed/.test(w.said());
+  await pause(true);
+  for (let n = 0; n < 2; n++) assert.deepEqual([await tests(), asked], [NONE, []]);
+  await sleep(1500);
+  assert.equal(begun('speed-'), false, 'no speed test, nor its picture');
+  await pause(false);
+  await w.until('the picture of the speed test', () => begun('speed-fullhd-1.mp4'), 20_000);
+  await sleep(300);
+  assert.equal(hasFigure(), false);
+  await pause(true);
+  await sleep(3000);
+  assert.equal(hasFigure(), false, 'the test is over without one');
+  await pause(false);
+  await w.until('its figure', hasFigure, 20_000);
+
+  const answer = tests();
+  await w.until('the test of the line', () => asked.length === 1);
+  const from = performance.now();
+  await pause(true);
+  assert.deepEqual(await answer, NONE);
+  assert.ok(performance.now() - from < 1000, `after ${performance.now() - from} ms`);
+  await pause(false);
+  assert.ok(near((await tests()).down, 80, 0.4));
+  assert.deepEqual(await why(1), ['No figure for the line to the server: this computer is paused']);
+});
+
 test('the server wants a device measured again: that comes when the test of the line is over, also where the last one had failed since the disk was full', { skip: !hasEncoder('libx264') && 'no libx264' }, async () => {
   const report = tested('1');
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-line-'));

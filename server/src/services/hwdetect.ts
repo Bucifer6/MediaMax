@@ -33,7 +33,7 @@ import { cardTester, type CardRecord, type CardTest } from './cardsAside.js';
 import { getKv, getSettings, setKv, updateSettings } from './settings.js';
 import { anotherModel, asPlacedNow, configuredTargets, methodDeviceKey, resolveTarget, untested, untilTested } from './gpuSelect.js';
 import { conversionTest } from './pauseControl.js';
-import { firstErrors, runSpeed, speedPicture, speedTiming, type speedPictures } from './speedTest.js';
+import { firstErrors, runSpeed, speedPicture, speedTiming, watchOthers, type speedPictures } from './speedTest.js';
 import { askFeatures, autoDetectEnabled, ffmpegCaps, initDetectReport, setDetectReport, getDetectReport } from './transcoder.js';
 import { GPU_OVERLAY_FILTER, HW_LABELS, PRIORITY, TONEMAP_FILTERS, buildVideoPipeline, cudaIndexes, encoderArgs, encoderFor, hwInputArgs, keyframeArgs, noFreePlace, rateArgs, toneMapCandidates, vendorFromName, type FfmpegFeatures, type HwTarget } from './hwaccel.js';
 
@@ -961,10 +961,12 @@ export async function detectIfChanged(progress?: Progress, force = false, cards?
 
 /**
  * `lookMs`: how often it is looked whether there is something to measure. A figure is disturbed when other programs have used more than
- * `quiet` of the processor meanwhile: it is measured again after `soonMs`, and then every `hourMs`. So is one whose picture couldn't be
- * written. (Tests shorten them.)
+ * `quiet` of the processor meanwhile: it is measured again after `soonMs`, and then every `hourMs`, each time as soon as they have used no more
+ * than that between two looks. One whose picture couldn't be written is tried again at the same times. (Tests shorten them.)
  */
 export const speedWatch = { lookMs: 60_000, soonMs: 600_000, hourMs: 3_600_000, quiet: 0.1 };
+/** A look that comes so much later than it should: the computer was asleep, or held up by something. What was used of it on average says nothing then. */
+const LATE_MS = 30_000;
 
 type Film = keyof typeof speedPictures;
 /** The films of the speed tests: the height of the picture, which stays as it is, and the bitrate. */
@@ -994,8 +996,11 @@ const nextAt = new Map<string, { at: number; again?: boolean }>();
 /** After `soonMs`, and from then on every `hourMs`, until there is a figure that is good. */
 const laterAgain = (id: string) => void nextAt.set(id, { at: performance.now() + (nextAt.get(id)?.again ? speedWatch.hourMs : speedWatch.soonMs), again: true });
 
-/** The tests whose time has come. */
-function dueTests(): SpeedTest[] {
+/**
+ * The tests whose time has come. One that only makes a figure better that is there already waits until the computer is `quiet`: on one that others keep busy
+ * for hours it would begin every hour, and be disturbed again. (A first one doesn't wait, nor does one that somebody has asked for: measureAgain.)
+ */
+function dueTests(quiet: boolean): SpeedTest[] {
   const report = getDetectReport(false);
   const now = performance.now();
   return !report ? [] : speedTestsOf(report).filter(({ id, method, film }) => {
@@ -1003,7 +1008,7 @@ function dueTests(): SpeedTest[] {
     // (From before this program started.)
     if (figure && figure.others > speedWatch.quiet && !nextAt.has(id)) laterAgain(id);
     const next = nextAt.get(id);
-    return next ? now >= next.at : !figure;
+    return next ? now >= next.at && (quiet || !next.again || !figure) : !figure;
   });
 }
 
@@ -1067,7 +1072,7 @@ export const speedTestRunning = (): boolean => measuring;
 
 /**
  * From now on measure how fast the devices are that work here, one after the other, whenever a figure is missing or is to be measured
- * again. Only while `idle` (no conversion is at work on this computer) and `wanted`; one that begins ends the test. `below`: at the
+ * again. Only while `idle` (no conversion is at work on this computer, and nobody has paused it) and `wanted`; one that begins ends the test. `below`: at the
  * priority of a worker's films, and with all threads: the setting for those is about the server's processor. Call what this answers to
  * end it.
  */
@@ -1076,9 +1081,12 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
   const end = new AbortController();
   const o = { below, stop: end.signal };
   const goesOn = () => !end.signal.aborted && idle() && wanted();
+  /** Since the last look, and what that has shown. */
+  let used = watchOthers();
+  let quiet = false;
   /** One step of this test, in a turn of its own: a card that is set aside is asked about within a minute. undefined: not now. */
   const inItsTurn = <T>(id: string, step: (t: SpeedTest) => Promise<T>): Promise<T | undefined> => inQueue(async () => {
-    const t = goesOn() ? dueTests().find((x) => x.id === id) : undefined;
+    const t = goesOn() ? dueTests(quiet).find((x) => x.id === id) : undefined;
     if (!t) return undefined;
     measuring = true;
     try {
@@ -1114,14 +1122,19 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
     else if (r.ended === 'stopped' || !goesOn() || noFreePlace(r.stderr)) return;
     else log.warn(says(t, `can't be measured: ${[r.stillThere && timedOut, firstErrors(r.stderr)].filter(Boolean).join(' | ') || 'the test made nothing'}`));
     storeFigure(t, r.figure);
+    // (Somebody has begun to use this computer: what else is to be measured again waits too.)
+    if (r.figure && r.figure.others > speedWatch.quiet) quiet = false;
   };
 
   let looking = false;
   const look = async () => {
     if (looking) return;
     looking = true;
+    const { ms, others } = used();
+    quiet = others <= speedWatch.quiet && ms < speedWatch.lookMs + LATE_MS;
+    used = watchOthers();
     try {
-      for (const { id } of goesOn() ? dueTests() : []) {
+      for (const { id } of goesOn() ? dueTests(quiet) : []) {
         const picture = await inItsTurn(id, pictureFor);
         if (picture !== undefined) await inItsTurn(id, (t) => run(t, picture));
       }

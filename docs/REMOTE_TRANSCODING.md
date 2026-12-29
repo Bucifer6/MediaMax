@@ -64,7 +64,7 @@ has the exact shape of each message.
 | `welcome` | The first message on every line: the worker's name, and what becomes of the runs that it has named |
 | `job.start`, `job.signal` | Start this command; pause it, let it go on, end it |
 | `detect` | Test the hardware, or only one card (`card`) |
-| `pause` | `on`: take no new films from now on, or take some again. The worker keeps that over a restart |
+| `pause` | `on`: take no new films from now on, or take some again. The worker keeps that over a restart. While it is paused it tests neither its speed nor its line |
 | `ticket` | The ticket that it has asked for |
 | `line.test` | Test how fast this line is |
 | `speeds.test` | Measure anew how fast these devices are (`devices`: their keys in the worker's report) as soon as nothing is converted there |
@@ -177,8 +177,9 @@ line, and names no film and no viewer there.
   server's own command, and on a graphics card one in 4K HDR too. The figure is the film made divided by the time it took, the
   start included. A slow device stops after 15 s, a fast one goes on until 5 s are over. The pictures are made on each computer,
   once. A test waits for Vibe's own films and ends when one begins. When other programs used more than a tenth of the processor
-  meanwhile it is made again later, after 10 minutes and then every hour. This server tests itself only when another computer
-  could get films, or *Automatic* is chosen.
+  meanwhile it is made again later, after 10 minutes and then every hour, each time only once they have used no more than that for
+  a minute: a computer that they keep busy has its first test and no other. One that is paused has none, not even the first, and
+  a pause ends one that is running. This server tests itself only when another computer could get films, or *Automatic* is chosen.
 - **Other kinds of film** are worked out from that (`deviceSpeed.ts speedFactors`): 4K, HDR, 50 pictures a second, other sizes
   and settings. [PERFORMANCE.md](PERFORMANCE.md#who-converts-a-film-measured) has what was measured.
 - **No figure yet**: a processor counts as 0.5 for each thread, 4 at most, a card as 4 (2 for sources above 1080p).
@@ -189,7 +190,7 @@ line, and names no film and no viewer there.
   (not when the line was what was slow, or the disk, nor beside a live channel). What films have shown with the faster setting is
   the most that counts for a slower one, unless newer films in that one have shown better. With another FFmpeg, driver or card they count no more.
 - **The line** (`workers/line.ts`): 20 s after a worker has connected, at most once a day and only while nothing is converted
-  there, random bytes go for 3 s each way over `GET` and `PUT /api/v1/workers/line`, counted where they arrive. A film that
+  there and it isn't paused, random bytes go for 3 s each way over `GET` and `PUT /api/v1/workers/line`, counted where they arrive. A film that
   begins ends the test at once. After that films correct the figure while one of them waits for the network. This server's own
   line is as fast as its network card says. A line that hasn't been measured is left out.
 - **Nobody is left out for good.** When a figure alone has kept a kind of film from a device for a week, what films have shown of it

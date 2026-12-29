@@ -296,13 +296,13 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     if (!noFigure.has(why)) say();
     noFigure.add(why);
   };
-  /** The server wants to know how fast the line is. While something else is at work here it hears that there is no figure, and asks again later. */
+  /** The server wants to know how fast the line is. While something else is at work here, or this computer is paused, it hears that there is no figure, and asks again later. */
   const tryLine = async () => {
     if (lineTest) return;
     const { signal } = (lineTest = new AbortController());
     let figures: Pick<TestedLine, 'down' | 'up'> = { down: null, up: null };
     try {
-      const busy = !idle() ? 'a film is converted here' : speedTestRunning() ? 'a speed test is running here' : null;
+      const busy = guest.paused ? 'this computer is paused' : !idle() ? 'a film is converted here' : speedTestRunning() ? 'a speed test is running here' : null;
       if (busy) sayWhy(busy, () => log.debug(`No figure for the line to the server: ${busy}`));
       else {
         const { why, unsure: isUnsure, ...ways } = await testLine(relay, askTicket, AbortSignal.any([signal, nextConversion()]));
@@ -470,13 +470,17 @@ export async function runWorker(platform: string = process.platform): Promise<vo
         // (A test that is running sends its report when it is over.)
         else if (!detecting) void detect(false);
         if (!endWatch) {
-          const ends = [watchHardware({ firstMs: 0, restMs: LOOK_MS }), measureSpeeds({ idle: () => idle() && !lineTest, wanted: () => true, below: true })];
+          const ends = [watchHardware({ firstMs: 0, restMs: LOOK_MS }), measureSpeeds({ idle: () => idle() && !lineTest && !guest.paused, wanted: () => true, below: true })];
           endWatch = () => ends.forEach((end) => end());
         }
         break;
       }
       case 'ping': send({ type: 'pong' }); break;
-      case 'pause': guest.paused = m.on === true; break;
+      case 'pause':
+        guest.paused = m.on === true;
+        // (It is to have its rest now: a test of its speed or of its line ends as it does for a film.)
+        if (guest.paused) conversionBegins();
+        break;
       case 'ticket': {
         const [first] = forTicket;
         if (typeof m.ticket === 'string') first?.(m.ticket);

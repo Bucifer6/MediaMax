@@ -33,6 +33,24 @@ export const cpuTimes = {
   threads: (): number => os.cpus().length,
 };
 
+const ownMs = () => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};
+/** (Also where the system tells no times: then it is 0.) */
+const fraction = (n: number) => Math.min(1, Math.max(0, n || 0));
+/**
+ * Watches the processor from now on. Call what this gives to hear for how long that has been, in ms, and how much of the processor other programs have used in
+ * that time, 0 to 1. `converterMs`: what a converter of this one has used of it.
+ */
+export function watchOthers(): (converterMs?: number) => { ms: number; others: number } {
+  const [begun, busy, own] = [performance.now(), cpuTimes.busy(), ownMs()];
+  return (converterMs = 0) => {
+    const ms = performance.now() - begun;
+    return { ms, others: fraction((cpuTimes.busy() - busy - (ownMs() - own) - converterMs) / (ms * cpuTimes.threads())) };
+  };
+}
+
 interface Options {
   /** At the priority of a worker's films. */
   below?: boolean;
@@ -43,7 +61,7 @@ interface Options {
 /** Aborted by the next conversion that begins. */
 let untilConversion = new AbortController();
 
-/** A film's conversion begins on this computer, or one that stood still goes on: a test that is running, or the making of its picture, ends without a figure. */
+/** A film's conversion begins on this computer, one that stood still goes on, or somebody pauses the computer: a test that is running, or the making of its picture, ends without a figure. */
 export function conversionBegins(): void {
   untilConversion.abort();
   untilConversion = new AbortController();
@@ -144,13 +162,6 @@ export async function speedPicture(kind: 'fullHd' | 'hdr4k', o: Options = {}): P
 
 /* ------------------------------- the test ------------------------------- */
 
-const ownMs = () => {
-  const { user, system } = process.cpuUsage();
-  return (user + system) / 1000;
-};
-/** (Also where the system tells no times: then it is 0.) */
-const fraction = (n: number) => Math.min(1, Math.max(0, n || 0));
-
 /**
  * One test. `args`: the whole command, from what it reads (a list of speedPicture) to where it writes (nowhere: `-f null -`), without an
  * end of its own. The figure goes by the converter's last word before it was asked to end, with its start, so one that then has to be ended
@@ -161,7 +172,7 @@ const fraction = (n: number) => Math.min(1, Math.max(0, n || 0));
 export async function runSpeed(args: string[], o: Options = {}): Promise<{ figure: SpeedFigure | null; ended: 'ok' | 'failed' | 'stopped' | 'stillThere'; stderr: string; maxMb: number | null } & Pick<ToolResult, 'stillThere'>> {
   const begun = performance.now();
   const passed = () => performance.now() - begun;
-  const before = { busy: cpuTimes.busy(), own: ownMs() };
+  const used = watchOthers();
   /** At its last word before it was asked to end: seconds of film, and the time since the start. `asked`: why it was. */
   const made = { film: 0, ms: 0, asked: null as 'enough' | 'time' | null };
   let most: ReturnType<typeof setTimeout> | undefined;
@@ -192,7 +203,7 @@ export async function runSpeed(args: string[], o: Options = {}): Promise<{ figur
   clearTimeout(most);
   clearTimeout(hard);
   const its = /bench: utime=([\d.]+)s stime=([\d.]+)s/.exec(r.stderr);
-  const others = its ? fraction((cpuTimes.busy() - before.busy - (ownMs() - before.own) - (Number(its[1]) + Number(its[2])) * 1000) / (passed() * cpuTimes.threads())) : 0;
+  const others = its ? used((Number(its[1]) + Number(its[2])) * 1000).others : 0;
   const maxKb = /bench: maxrss=(\d+)/.exec(r.stderr)?.[1];
   const stopped = r.stopped();
   const figure = !stopped && made.film > 0 && (made.asked || r.status === 0)
