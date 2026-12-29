@@ -4,7 +4,7 @@
  *
  * registry.ts, which knows the workers and their lines, needs this file as well. So nothing of it is called while the modules load.
  */
-import type { UseIt } from '@mediamax/shared';
+import type { ComputerState, UseIt } from '@mediamax/shared';
 import { logger } from '../../util/log.js';
 import { objectOr } from '../../util/misc.js';
 import { getKv, setKv } from '../settings.js';
@@ -83,7 +83,7 @@ export function forgetHelper(id: string): void {
 export interface HelperNow {
   use: UseIt | null;
   reachable: boolean;
-  /** It is there, and nothing at that computer speaks against a new film. (Whether it is to help at all is `use`.) */
+  /** It is there, and nothing at that computer speaks against a new film (speaksAgainst). Whether it is to help at all is `use`. */
   takesNew: boolean;
   /** Why it gets a film only when nobody else does it comfortably: the first of these that holds. null: it needn't wait for that. */
   onlyWhenBusy: 'lostOften' | 'fullScreen' | 'chosen' | null;
@@ -93,14 +93,24 @@ export interface HelperNow {
   freeMemory: number | null;
 }
 
-/** (An older worker says nothing about its computer: it takes films.) */
+/**
+ * What at a computer speaks against a new film there: the first of these that holds. null: nothing. (An older worker says nothing about its computer:
+ * it takes films.) Who chooses a machine goes by it (`takesNew`), and so do the pages (registry.ts stateOf).
+ */
+export function speaksAgainst(id: string): Extract<ComputerState, 'paused' | 'battery' | 'inUse'> | null {
+  const guest = workerGuest(id);
+  if (guest?.paused) return 'paused';
+  if (guest?.battery) return 'battery';
+  return guest?.inUse && guest.onlyWhenUnused ? 'inUse' : null;
+}
+
 export function helperNow(id: string): HelperNow {
   const use = useOf(id);
   const reachable = workerOnline(id);
   const guest = workerGuest(id);
   return {
     use, reachable,
-    takesNew: reachable && !(guest?.paused || guest?.battery || (guest?.inUse && guest.onlyWhenUnused)),
+    takesNew: reachable && speaksAgainst(id) === null,
     onlyWhenBusy: losses.get(id)?.often ? 'lostOften' : guest?.fullScreen ? 'fullScreen' : use === 'busy' ? 'chosen' : null,
     free: guest?.free ?? 1, freeMemory: guest?.freeMemory ?? null,
   };

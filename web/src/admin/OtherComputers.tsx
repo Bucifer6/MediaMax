@@ -49,9 +49,7 @@ function Computer({ c, transcoding, onChanged, reload }: {
   const renameButton = useRef<HTMLButtonElement>(null);
 
   const waits = waitsFor(c, transcoding);
-  // (That it helps only when nobody else can would be wrong for one that gets no films at all.)
-  const last = waits || c.use === 'never' ? null : c.last;
-  const [state, ...rest] = computerLines({ ...c, since: c.since && asideSince(c.since), last });
+  const [state, ...rest] = computerLines(c, { time: asideSince, waits });
 
   /** True: it is saved. */
   const change = async (body: Parameters<typeof api.admin.updateWorker>[1]) => {

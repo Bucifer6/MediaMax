@@ -15,14 +15,16 @@ export interface ComputerFacts {
   online: boolean;
   /** ComputerState. Missing: the server is an older one, which says only whether the computer is connected. */
   state?: string;
-  /** Since when it has been away. It is said as it stands here, so a page puts the time into its own words first. */
+  /** Since when it has been away, as the server writes a time. */
   since?: string;
   films?: number;
   /** The figures: how many times as fast as it plays such a film is converted there; null: not known. */
   processor?: { name: string; cores: number | null; fullHd: number | null };
-  /** `error`: what the test of a card that doesn't work has found, in English as the hardware report has it. (A page has a line of its own for cards that are set aside.) */
+  /** `error`: what the test of a card that doesn't work has found, in English as the hardware report has it. (Cards that are set aside aren't here: a page has a line of its own for them.) */
   cards?: { name: string; works: boolean; fullHd: number | null; fourKHdr: number | null; error?: string | null }[];
   networkMbps?: number | null;
+  /** UseIt: what somebody has chosen for it. */
+  use?: string | null;
   last?: 'lostOften' | 'fullScreen' | null;
 }
 
@@ -54,12 +56,12 @@ function manages(fullHd: number | null): Pick<Line, 'key' | 'vars'>[] {
   return [{ key: fullHd >= 1 ? 'admin.workers.filmWhenBusy' : 'admin.workers.smallerFilms' }];
 }
 
-function stateLine({ online, state, since, films }: ComputerFacts): Line {
+function stateLine({ online, state, since, films }: ComputerFacts, time: (iso: string) => string): Line {
   if (state === 'ready') return { key: 'admin.workers.state.ready', tone: 'ok' };
   if (state === 'converting' && films) return { key: 'admin.workers.state.converting', vars: { count: films }, tone: 'ok' };
   if (state === 'new' || state === 'paused' || state === 'battery' || state === 'inUse' || state === 'testing') return { key: `admin.workers.state.${state}` };
-  if (state === 'asleep' && since) return { key: 'admin.workers.state.asleep', vars: { time: since } };
-  if (state === 'away' && since) return { key: 'admin.workers.state.away', vars: { time: since }, tone: 'warn' };
+  if (state === 'asleep' && since) return { key: 'admin.workers.state.asleep', vars: { time: time(since) } };
+  if (state === 'away' && since) return { key: 'admin.workers.state.away', vars: { time: time(since) }, tone: 'warn' };
   // An older server says no more than this, a newer one can have a state that isn't known here, and sometimes nobody knows since when.
   return online ? { key: 'admin.workers.online', tone: 'ok' } : { key: 'admin.workers.offline' };
 }
@@ -84,11 +86,16 @@ export function waitsFor({ id, use }: { id: string; use?: string | null }, { mod
   return targets.some((x) => x.enabled && x.workerId === id) ? null : 'admin.workers.listFirst';
 }
 
-/** What is said of a computer: its state first, then what it converts with, then its network, then what holds it back. */
-export function computerLines(c: ComputerFacts): Line[] {
-  const { processor, cards = [], networkMbps, last } = c;
+/**
+ * What is said of a computer: its state first, then what it converts with, then its network, then what holds it back. `time`: how the page writes a time.
+ * `waits`: what is missing before it gets films at all (waitsFor).
+ */
+export function computerLines(c: ComputerFacts, { time, waits }: { time: (iso: string) => string; waits?: string | null }): Line[] {
+  const { processor, cards = [], networkMbps, use } = c;
+  // (That it helps only when nobody else can would be wrong for one that gets no films at all.)
+  const last = waits || use === 'never' ? null : c.last;
   return [
-    stateLine(c),
+    stateLine(c, time),
     ...(processor ? [processorLine(processor)] : []),
     ...cards.map(cardLine),
     ...(typeof networkMbps === 'number' ? [{ key: 'admin.workers.network', vars: { mbps: Math.round(networkMbps) } }] : []),

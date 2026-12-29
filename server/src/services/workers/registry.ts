@@ -35,7 +35,7 @@ import { noRoom } from '../../util/freeSpace.js';
 import { newId } from '../../util/ids.js';
 import { logger } from '../../util/log.js';
 import { isLocalAddress, plainAddress } from '../../util/net.js';
-import { forgetHelper, helperNow, noteLoss } from './helpers.js';
+import { forgetHelper, helperNow, noteLoss, speaksAgainst } from './helpers.js';
 import { forgetLine, forgetSource, lineIsGone, lineIsNeeded, lineIsNew, lineMbps, lineTested, waitsForLine, type HelperLine } from './line.js';
 import { rewriteArgsForWorker, type GuestState, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
 import { endTickets, giveTicket } from './tickets.js';
@@ -97,10 +97,8 @@ function stateOf({ id, lastSeenAt, gone, report }: WorkerRecord, films: number):
     // (`lastSeenAt` is no answer: after a sudden end of this server it is when the worker came, not when it went.)
     return { state: gone?.why === 'sleep' ? 'asleep' : 'away', ...(gone ? { since: gone.at } : {}) };
   }
-  const guest = workerGuest(id);
-  if (guest?.paused) return { state: 'paused' };
-  if (guest?.battery) return { state: 'battery' };
-  if (guest?.inUse && guest.onlyWhenUnused) return { state: 'inUse' };
+  const against = speaksAgainst(id);
+  if (against) return { state: against };
   if (!report) return { state: 'testing' };
   return { state: films ? 'converting' : 'ready' };
 }

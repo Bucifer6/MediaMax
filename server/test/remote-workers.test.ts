@@ -10,6 +10,7 @@ process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { rewriteArgsForWorker, validateWorkerArgs, withCudaIndex, withInputProtocols, OUTPUT_FILE } = await import('../src/services/workers/protocol.ts');
 const { buildArgs, firstTarget } = await import('../src/services/transcoder.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
+const { helperNow } = await import('../src/services/workers/helpers.ts');
 const { getKv, getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
 
 const BASE = 'http://192.168.1.10:8096';
@@ -442,6 +443,7 @@ test('what a computer is doing, the first that holds, and since when it has been
     ] as const) {
       is(now);
       assert.deepEqual(doing(w.info()), { state, films: 1 }, JSON.stringify(now));
+      assert.equal(helperNow(w.id).takesNew, state === 'converting', 'what the page says is what holds for the next film');
     }
 
     // Away: that comes before all of it, also while it still has a film.
@@ -550,14 +552,20 @@ test('what a computer converts with: the names of its processor and its cards, a
   assert.deepEqual([(await figures()).slice(1), chosenBy().slice(1)], [[6, 1.2], [6, 1.2]], 'as films have shown');
   updateSettings({ transcoding: { preset: 'veryfast' } as any });
 
-  // A card that is set aside gets no films.
+  // A card that is set aside isn't here, also when its newest test has failed: `cardsAside` names it, with the time.
+  const sendsFrom = (platform: string, ...methods: ReturnType<typeof computers.card>[]) =>
+    reg.saveReport(w.id, reg.normaliseReport({ ...computers.report(methods), platform, ranAt: '2026-12-29T04:00:00.000Z' })!);
+  const sends = (...methods: ReturnType<typeof computers.card>[]) => sendsFrom('linux', ...methods);
+  const hangs = { works: false, error: 'Timed out after 30s' };
   t.after(() => forgetCards(`worker:${w.id}:`));
   setAside({ key: `worker:${w.id}:pci:1`, hwAccel: 'nvenc', deviceKey: 'pci:1', name: 'NVIDIA GeForce RTX 4070', driverVersion: null, why: 'It hangs', film: path.resolve('/films/one.mkv'), reportRanAt: null, computer: 'Garage' });
-  assert.deepEqual((await shown(w.id)).cards, [{ ...nvidia, works: false, fullHd: null, fourKHdr: null }, uhd], 'its test has found no error, and cardsAside says why');
+  assert.deepEqual((await shown(w.id)).cards, [uhd]);
+  sends(i5, { ...rtx, ...hangs }, intel('vaapi'));
+  assert.deepEqual((await shown(w.id)).cards, [uhd]);
+  forgetCards(`worker:${w.id}:`);
+  assert.deepEqual((await shown(w.id)).cards, [{ ...nvidia, ...hangs, fullHd: null, fourKHdr: null }, uhd], 'it isn\'t set aside any more');
 
   // What has only been assumed is no figure. For 4K HDR a card's Full HD figure says something as well.
-  const sends = (...methods: ReturnType<typeof computers.card>[]) => reg.saveReport(w.id, reg.normaliseReport({ ...computers.report(methods), ranAt: '2026-12-29T04:00:00.000Z' })!);
-  forgetCards(`worker:${w.id}:`);
   sends(computers.processor({ threads: 8 }), computers.card({ key: 'pci:5' }), computers.card({ key: 'pci:6', gpuIndex: 1, fullHd: 10 }));
   assert.deepEqual(await shown(w.id), { processor: { name: 'a processor', cores: null, fullHd: null }, cards: [null, 10].map((fullHd) => ({ name: 'NVIDIA GeForce RTX 3060', works: true, fullHd, fourKHdr: fullHd && 2.5 })) });
   // An older worker measures nothing, and its films show it all the same.
@@ -578,6 +586,20 @@ test('what a computer converts with: the names of its processor and its cards, a
     sends(i5, ...methods);
     assert.deepEqual((await shown(w.id)).cards, [{ ...uhd, error }]);
   }
+
+  // Windows also lists what is no card: a virtual display, the adapter of a virtual machine. Its test fails, and that is no fault of that PC.
+  const adapter = (deviceName: string, o: object = hangs) => (['nvenc', 'qsv'] as const).map((hw) => ({ ...computers.card({ hw, key: `pnp:${deviceName}`, deviceName }), ...o }));
+  const cards = async (platform: string, ...names: string[]) => {
+    sendsFrom(platform, i5, ...names.flatMap((name) => adapter(name)));
+    return (await shown(w.id)).cards!.map(({ name, error }) => `${name}: ${error}`);
+  };
+  const virtual = ['Parsec Virtual Display Adapter', 'VMware SVGA 3D', 'Microsoft Hyper-V Video'];
+  assert.deepEqual(await cards('win32', ...virtual), []);
+  assert.deepEqual(await cards('win32', virtual[0], 'Intel(R) UHD Graphics 630', 'AMD Radeon(TM) Graphics', 'NVIDIA GeForce GT 710'),
+    ['Intel UHD Graphics 630', 'AMD Radeon Graphics', 'NVIDIA GeForce GT 710'].map((name) => `${name}: Timed out after 30s`), 'a real card that fails');
+  assert.deepEqual(await cards('linux', 'Some other card'), ['Some other card: Timed out after 30s'], 'elsewhere only cards are tried');
+  sendsFrom('win32', i5, ...adapter('Some other card', {}));
+  assert.deepEqual((await shown(w.id)).cards!.map(({ name, works }) => [name, works]), [['Some other card', true]], 'and one that works is one');
 
   const { worker } = reg.createWorker('Never there');
   t.after(() => void reg.deleteWorker(worker.id));

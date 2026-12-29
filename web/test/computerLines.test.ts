@@ -12,9 +12,14 @@ import { ro } from '../src/i18n/locales/ro.ts';
 
 const CATALOGUES: Record<string, Catalog> = { en, es, fr, it, ro };
 type Language = 'en' | 'es' | 'fr' | 'it' | 'ro';
+/** A time as the server says it. This page writes it as 22:10. */
+const AT = '2026-12-29T21:10:00.000Z';
+const time = (iso: string) => (iso === AT ? '22:10' : iso);
+/** `waits`: what is missing before it gets films at all, as waitsFor says it. */
+const linesOf = (c: ComputerFacts, waits?: string | null) => computerLines(c, { time, waits });
 /** What people read of a computer, line by line. `because`: how the page words what a card's test has found; here as it is. */
 const reads = (c: ComputerFacts, language: Language = 'en', because = (error: string) => error) =>
-  computerLines(c).map((line) => lineText(line, createTranslator(language, CATALOGUES[language], en), because));
+  linesOf(c).map((line) => lineText(line, createTranslator(language, CATALOGUES[language], en), because));
 
 const READY: ComputerFacts = { online: true, state: 'ready' };
 const PROCESSOR = { name: 'Intel Core i5-8500', cores: 6, fullHd: 3 };
@@ -25,8 +30,8 @@ const withCard = (more: Partial<typeof CARD> | { fullHd: null } | { fourKHdr: nu
 /** One computer for each state, what is said of it, and in which tone. */
 const STATES: [ComputerFacts, string, Line['tone']][] = [
   [{ online: false, state: 'new' }, 'Not connected yet. Run the command on that computer.', undefined],
-  [{ online: false, state: 'asleep', since: '22:10' }, 'Asleep since 22:10', undefined],
-  [{ online: false, state: 'away', since: '22:10' }, 'Not reachable since 22:10', 'warn'],
+  [{ online: false, state: 'asleep', since: AT }, 'Asleep since 22:10', undefined],
+  [{ online: false, state: 'away', since: AT }, 'Not reachable since 22:10', 'warn'],
   [{ online: true, state: 'paused' }, 'Paused', undefined],
   [{ online: true, state: 'battery' }, 'On battery', undefined],
   [{ online: true, state: 'inUse' }, 'Waiting because somebody uses that computer', undefined],
@@ -52,7 +57,7 @@ const LINES: [ComputerFacts, string][] = [
 ];
 
 test('what a computer is doing comes first, one line for each state', () => {
-  for (const [c, text, tone] of STATES) assert.deepEqual([reads(c), computerLines(c)[0].tone], [[text], tone], c.state);
+  for (const [c, text, tone] of STATES) assert.deepEqual([reads(c), linesOf(c)[0].tone], [[text], tone], c.state);
 });
 
 test('what it converts with, how fast its network is and what holds it back', () => {
@@ -79,18 +84,30 @@ test('a card that can\'t convert films: why stands behind it, in the words of th
   const said = (error?: string | null) => reads({ ...READY, cards: [{ ...failed, error }, CARD] }, 'fr', inFrench)[1];
   assert.equal(said('Timed out after 30s'), 'Intel UHD Graphics 630 ne peut pas convertir de films. Délai dépassé après 30 s');
   assert.equal(said('No capable devices found'), 'Intel UHD Graphics 630 ne peut pas convertir de films. No capable devices found');
-  // Nobody knows it, or the card is only set aside: then the page has a line of its own about that.
+  // Nobody knows it.
   for (const error of [undefined, null, '']) assert.equal(said(error), 'Intel UHD Graphics 630 ne peut pas convertir de films.');
-  assert.deepEqual(computerLines({ ...READY, cards: [{ ...failed, error: 'Timed out after 30s' }] })[1], {
+  assert.deepEqual(linesOf({ ...READY, cards: [{ ...failed, error: 'Timed out after 30s' }] })[1], {
     key: 'admin.workers.cardFails', vars: { name: 'Intel UHD Graphics 630' }, tone: 'warn', error: 'Timed out after 30s',
   }, 'a page that shows it in another way finds it here');
 });
 
 test('a computer that is away is still described, and what isn\'t known is left out', () => {
-  assert.deepEqual(reads({ online: false, state: 'asleep', since: '22:10', processor: PROCESSOR, networkMbps: 640, last: null }), [
+  assert.deepEqual(reads({ online: false, state: 'asleep', since: AT, processor: PROCESSOR, networkMbps: 640, last: null }), [
     'Asleep since 22:10', 'Processor: Intel Core i5-8500, 6 cores · about 2 Full HD films at a time', 'Network to this server: 640 Mbit/s',
   ]);
   assert.deepEqual(reads({ ...READY, cards: [], networkMbps: null, last: null }), ['Ready']);
+});
+
+test('a computer that gets no films at all isn\'t said to help only when nobody else can', () => {
+  for (const last of ['lostOften', 'fullScreen'] as const) {
+    const keys = (use: string | null | undefined, waits?: string | null) => linesOf({ ...READY, use, last }, waits).slice(1).map(({ key }) => key);
+    for (const use of ['auto', 'busy', null, undefined]) {
+      for (const nothing of [undefined, null]) assert.deepEqual(keys(use, nothing), [`admin.workers.${last}`], `use: ${use}`);
+      for (const waits of ['admin.workers.chooseFirst', 'admin.workers.listFirst']) assert.deepEqual(keys(use, waits), [], `use: ${use}, ${waits}`);
+    }
+    // Somebody has chosen that it isn't to help: then nothing is missing either.
+    for (const waits of [undefined, null, 'admin.workers.listFirst']) assert.deepEqual(keys('never', waits), []);
+  }
 });
 
 test('how many films a computer manages at once: 0 is never said', () => {
@@ -106,7 +123,7 @@ test('an older server says only whether a computer is connected; and a state tha
   // As 1.0.60 to 1.0.66 answer, with more in it that these lines don't read.
   const older = { id: 'w', name: 'Garage', lastSeenAt: null, detecting: false, activeJobs: 2, report: null };
   for (const [online, text, tone] of [[true, 'Connected', 'ok'], [false, 'offline', undefined]] as const) {
-    assert.deepEqual([reads({ ...older, online } as ComputerFacts), computerLines({ ...older, online } as ComputerFacts)[0].tone], [[text], tone]);
+    assert.deepEqual([reads({ ...older, online } as ComputerFacts), linesOf({ ...older, online } as ComputerFacts)[0].tone], [[text], tone]);
     assert.deepEqual(reads({ online, state: 'dreaming' }), [text]);
   }
   assert.deepEqual(['asleep', 'away'].map((state) => reads({ online: false, state })), [['offline'], ['offline']], 'nobody knows since when');
@@ -131,7 +148,7 @@ test('what is missing before a computer gets films: in Basic mode a choice, in A
 
 test('every text of these lines is in every catalogue, and says all that it is given', () => {
   const computers = [...STATES.map(([c]) => c), ...LINES.map(([c]) => c), { online: true }, { online: false }];
-  const lines = computers.flatMap(computerLines);
+  const lines = computers.flatMap((c) => linesOf(c));
   const keys = [...new Set(lines.flatMap((line) => [line, ...(line.more ?? [])]).map(({ key }) => key))];
   assert.equal(keys.length, 22);
   for (const [language, texts] of Object.entries(CATALOGUES)) {

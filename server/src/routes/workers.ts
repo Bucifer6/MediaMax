@@ -7,9 +7,9 @@ import { requireAdmin, requireAdminDevice } from '../http.js';
 import { HttpError, badRequest, notFound, unauthorized } from '../util/errors.js';
 import { sendFileRange } from './playback.js';
 import { logActivity } from '../services/activity.js';
-import { cardsAsideInfo, cardsOf, deviceAside } from '../services/cardsAside.js';
+import { cardsAsideInfo, cardsOf, deviceAside, isAside } from '../services/cardsAside.js';
 import { knownSpeed } from '../services/deviceSpeed.js';
-import { devicesOf, methodDeviceKey, methodFor, resolveTarget, untested, type ResolvedTarget } from '../services/gpuSelect.js';
+import { devicesOf, makerOf, methodDeviceKey, methodFor, resolveTarget, untested, type ResolvedTarget } from '../services/gpuSelect.js';
 import { mayHelp } from '../services/placing.js';
 import { getSettings } from '../services/settings.js';
 import { anotherCardFor, filmWork, workerEncoderWorks } from '../services/transcoder.js';
@@ -271,23 +271,23 @@ export default async function workerRoutes(app: FastifyInstance) {
   const FOUR_K_HDR = { sourceWidth: 3840, sourceHeight: 2160, hdr: true };
 
   /**
-   * What a computer converts with, by its hardware report: its processor, then its cards, each once however many methods it has, and first those that work.
-   * The figures are those by which films are given to it (placing.ts), so that the pages say what will happen.
+   * What a computer converts with, by its hardware report: its processor, then its cards, each once however many methods it has, and first those that passed
+   * their test. Not those that are set aside: `cardsAside` names them. The figures are those by which films are given to it (placing.ts), so that the
+   * pages say what will happen.
    */
   const convertsWith = (workerId: string, report: HwDetectReport | null): Pick<TranscodeWorkerInfo, 'processor' | 'cards'> => {
     if (!report) return {};
     const { transcoding } = getSettings();
     const devices = devicesOf(report, workerId).map((x) => resolveTarget(x, report, transcoding, report.platform));
     const speed = (e: Omit<ResolvedTarget, 'codec'>, film: typeof FULL_HD) => knownSpeed(e, filmWork(film, { ...e, codec: 'h264' }), report);
-    const cards = devices.filter((e) => e.hw !== 'none').map((e) => {
-      const works = !deviceAside(e);
-      return { name: plainName(e.label), works, fullHd: works ? speed(e, FULL_HD) : null, fourKHdr: works ? speed(e, FOUR_K_HDR) : null };
-    });
+    const cards = devices.filter((e) => e.hw !== 'none' && !deviceAside(e)).map((e) => ({ name: plainName(e.label), works: true, fullHd: speed(e, FULL_HD), fourKHdr: speed(e, FOUR_K_HDR) }));
     /** By key: the others that have been tried, and why they don't work. (A method for which there is no card has no name.) */
     const failed = new Map<string, { name: string; tested: boolean; error: string | null }>();
     for (const m of report.methods) {
       const key = cardsOf(workerId) + methodDeviceKey(m, report.platform);
-      if (!m.deviceName || untested(m) || devices.some((e) => e.physicalKey === key)) continue;
+      if (!m.deviceName || untested(m) || isAside(key) || devices.some((e) => e.physicalKey === key)) continue;
+      // (Most likely that is no card at all, and a PC without one has no fault.)
+      if (report.platform === 'win32' && makerOf(m) === 'unknown') continue;
       // The first of its methods that was tested says why, if one was: that the FFmpeg there lacks another one's encoder says nothing about the card.
       const known = failed.get(key);
       if (!known || (m.available && !known.tested)) failed.set(key, { name: plainName(m.deviceName), tested: m.available, error: m.error });

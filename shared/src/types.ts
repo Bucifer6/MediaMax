@@ -2146,8 +2146,8 @@ export interface TranscodeWorkerInfo {
    */
   processor?: { name: string; cores: number | null; fullHd: number | null };
   /**
-   * Its graphics cards. One that is set aside doesn't work, and one that hasn't been tried yet isn't here. `fourKHdr`: as `fullHd`, for a film in 4K HDR.
-   * `error`: why one that has failed its test doesn't work, as HwMethodResult.error (null: not known). One that is only set aside has none: `cardsAside` says it.
+   * Its graphics cards: those that passed their test, and those that failed it. One that is set aside isn't here, for `cardsAside` names it, nor is one that
+   * hasn't been tried yet. `fourKHdr`: as `fullHd`, for a film in 4K HDR. `error`: why one doesn't work, as HwMethodResult.error (null: not known).
    */
   cards?: { name: string; works: boolean; fullHd: number | null; fourKHdr: number | null; error?: string | null }[];
 }

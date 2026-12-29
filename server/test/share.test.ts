@@ -2,7 +2,8 @@
 // film at a skip and on a machine that is too slow for it, and what holds in any house. Only figures: no device, no converter.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { atSkip, fasterPlace, inOrder, toSpare, whoConverts, type DeviceNow, type Here, type Line, type Place, type Question } from '../src/services/share.ts';
+import { computerLines, filmsAtOnce } from '../../shared/src/computerLines.ts';
+import { atSkip, fasterPlace, inOrder, shareLimits, toSpare, whoConverts, type DeviceNow, type Here, type Line, type Place, type Question } from '../src/services/share.ts';
 
 /** What a film takes on the way to a helper and back, in Mbit/s. */
 const FILM_MBPS = 19;
@@ -331,6 +332,14 @@ function numbers(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
   };
 }
+
+test('the pages count films by the same limits: at once are as many as a device does comfortably, and one while the others are busy when it does that well enough', () => {
+  const { comfortable, enough } = shareLimits;
+  assert.deepEqual([comfortable - 0.01, comfortable, 2 * comfortable - 0.01, 2 * comfortable].map(filmsAtOnce), [0, 1, 1, 2]);
+  const says = (speed: number) =>
+    computerLines({ online: true, cards: [{ name: 'A card', works: true, fullHd: speed, fourKHdr: speed }] }, { time: String })[1].more!.map(({ key }) => key.replace('admin.workers.', ''));
+  assert.deepEqual([enough - 0.01, enough, comfortable - 0.01, comfortable].map(says), [['smallerFilms'], ['filmWhenBusy'], ['filmWhenBusy'], ['films', 'films4k']]);
+});
 
 test('2000 houses by chance: what always holds', () => {
   const random = numbers(1);

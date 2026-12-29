@@ -209,7 +209,8 @@ function namedMethod(t: Choice, report: HwDetectReport | null, s: Defaults, plat
   return same.find((m) => (m.device ? m.device === dev : m.gpuIndex == null || m.gpuIndex === idx || (!win && t.hwAccel !== 'nvenc')) && (!m.qsvApi || m.qsvApi === api)) ?? null;
 }
 
-const makerOf = (m: HwMethodResult) => vendorFromName(m.deviceName ?? '');
+/** Who has made the card that a result is about. On Windows also a virtual display is tried, and that of a virtual machine: 'unknown'. */
+export const makerOf = (m: HwMethodResult) => vendorFromName(m.deviceName ?? '');
 
 /**
  * The detect result of the device a choice stands for, on a computer with this system: the one it names. A device that hasn't been
