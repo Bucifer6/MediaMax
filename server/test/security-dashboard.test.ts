@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { decode, encodeCommand } from '../src/services/security/pickle.ts';
-import { proxyStats } from '../src/services/security/dashboard.ts';
+import { ban, proxyStats } from '../src/services/security/dashboard.ts';
 
 test('pickle: encodes fail2ban commands and decodes fail2ban replies', () => {
   // Python: pickle.dumps(['status', 'mediamax'], 2) == this encoding's structure; decode round-trips it.
@@ -25,6 +25,18 @@ test('pickle: refuses anything that would run code', () => {
   // builtins.eval is not an allowed constructor
   const evalPickle = Buffer.from('80058c086275696c74696e73948c046576616c94939458010000003194855294' + '2e', 'hex');
   assert.throws(() => decode(evalPickle), /refusing builtins\.eval/);
+});
+
+test('the address that an admin is using right now can\'t be banned, however a proxy or the system writes it', async () => {
+  const tries = (ip: string, from: string | null) => ban({ tool: 'crowdsec', ip }, from).then(() => 'banned', (e: Error) => e.message);
+  for (const [ip, from] of [
+    ['203.0.113.9', '203.0.113.9'], ['203.0.113.9', '::ffff:203.0.113.9'], ['203.0.113.9', '203.0.113.9:50001'], ['203.0.113.9', '::FFFF:203.0.113.9'],
+    ['::ffff:203.0.113.9', '203.0.113.9'], [' ::ffff:203.0.113.9 ', '203.0.113.9:50001'], ['2001:db8::9', '2001:db8::9'],
+  ]) assert.match(await tries(ip, from), /using right now/, `${ip} from ${from}`);
+  // (No tool is connected here, so another address only gets as far as that.)
+  for (const [ip, from] of [['203.0.113.9', '203.0.113.90:50001'], ['203.0.113.9', '2001:db8::9'], ['203.0.113.9', null]] as const) {
+    assert.match(await tries(ip, from), /not connected/, `${ip} from ${from}`);
+  }
 });
 
 test('proxy stats from Caddy JSON and Nginx combined logs', () => {

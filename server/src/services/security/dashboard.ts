@@ -6,6 +6,7 @@ import type { SecurityBanRequest, SecurityCount, SecurityDashboardSettings, Secu
 import { config } from '../../config.js';
 import { getKv, setKv, SECRET_MASK as MASK } from '../settings.js';
 import { badRequest } from '../../util/errors.js';
+import { plainAddress } from '../../util/net.js';
 import { keptSecret } from '../../util/secrets.js';
 import { csBan, csOverview, csUnban, type CsConfig } from './crowdsec.js';
 import { f2bBan, f2bStatus, f2bUnban } from './fail2ban.js';
@@ -266,7 +267,7 @@ function validIp(ip: string) {
 export async function ban(req: SecurityBanRequest, requesterIp: string | null) {
   const ip = String(req.ip ?? '').trim();
   if (!validIp(ip)) throw badRequest('Enter an IP address or range (e.g. 203.0.113.9 or 203.0.113.0/24)');
-  if (requesterIp && (ip === requesterIp || ip === requesterIp.replace(/^::ffff:/, ''))) throw badRequest("That's the address you're using right now — banning it would lock you out");
+  if (requesterIp && plainAddress(ip) === plainAddress(requesterIp)) throw badRequest("That's the address you're using right now — banning it would lock you out");
   const s = getSecuritySettings();
   const reason = (req.reason ?? 'manual ban').slice(0, 120);
   if (req.tool === 'fail2ban') {
