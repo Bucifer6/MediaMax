@@ -1,6 +1,6 @@
 /**
- * What conversion-rig.mjs and worker-drops.mjs share: starting Vibe from a checkout or a release, talking to its server, and
- * ending everything again, however the script itself ends.
+ * What conversion-rig.mjs, worker-drops.mjs and sharing-evening.mjs share: starting Vibe from a checkout or a release, talking to its
+ * server, and ending everything again, however the script itself ends.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -118,6 +118,27 @@ export class Program {
   }
 }
 
+/** A worker by command, for the server that it reaches at this port. `data`: its folder, `env`: the rest of its environment. Everything else: see Program. */
+export function startWorker(program, { port, key, data, env, ...how }) {
+  return new Program(program, ['worker', '--server', `http://127.0.0.1:${port}`, '--key', key, '--ffmpeg', program.converter('ffmpeg'), '--data', data], {
+    name: 'the worker', onLine: () => {}, ownGroup: true, ...how, env: { ...env, NODE_ENV: 'production', VIBE_LOG_LEVEL: 'debug', VIBE_FFPROBE: program.converter('ffprobe') },
+  });
+}
+
+/** Linux only. The converters of a server or a worker (`ownGroup`), each by its command. They are in its group, also when they have outlived it. */
+export function convertersOf({ child }) {
+  return pids().flatMap((pid) => {
+    const seen = stat(pid);
+    if (seen?.group !== child.pid || seen.state === 'Z') return [];
+    try {
+      const command = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+      return command.includes('\0-f\0hls\0') ? command : [];
+    } catch {
+      return []; // it has just ended
+    }
+  });
+}
+
 /* -------------------------------- a server -------------------------------- */
 
 /** A server and its API. `account`: who signs in there, `headers`: who asks when a call doesn't say. */
@@ -165,6 +186,12 @@ export class VibeServer {
     const about = { 'X-Kinora-Device-Id': device, 'X-Kinora-Device-Name': name, 'X-Kinora-Platform': 'web', 'X-Kinora-Version': '0.1.0', 'Accept-Language': 'en' };
     const { token } = await this.call('POST', '/auth/login', { ...this.account, deviceId: device, deviceName: name, platform: 'web' }, about);
     return { ...about, Authorization: `Bearer ${token}` };
+  }
+
+  /** A library with the films in this folder. Comes when all of them (`count`) are there. */
+  async addFilms(name, folder, count) {
+    await this.call('POST', '/libraries', { name, type: 'movies', paths: [folder], fetchMetadata: false });
+    await until(async () => !(await this.call('GET', '/libraries')).some((l) => l.scanning || l.itemCount < count), 120, 'the scan of the films');
   }
 }
 

@@ -18,12 +18,12 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { cleanEnv, findProgram, halt, pids, Program, round, running, runScript, say, stat, until, VibeServer, wait } from './lib/programs.mjs';
+import { GoBetween } from './lib/goBetween.mjs';
+import { cleanEnv, convertersOf, findProgram, halt, round, running, runScript, say, startWorker, until, VibeServer, wait } from './lib/programs.mjs';
 import { sleep } from './screenshots/lib/server.mjs';
 
 const USAGE = `node scripts/worker-drops.mjs <short|long|<how>:<seconds>[:<film>[:<player>]]> [options]
@@ -134,19 +134,6 @@ const root = path.resolve(options.root ?? path.join(path.dirname(fileURLToPath(i
 /** No proxy: everything here talks to this computer only. */
 const env = cleanEnv(/_proxy$/i);
 
-/** How many converters a server or a worker has. They are in its group, also when they have outlived it. */
-function converters({ child }) {
-  return pids().filter((pid) => {
-    const seen = stat(pid);
-    if (seen?.group !== child.pid || seen.state === 'Z') return false;
-    try {
-      return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('\0-f\0hls\0');
-    } catch {
-      return false; // it has just ended
-    }
-  }).length;
-}
-
 /** Runs ffmpeg or ffprobe to its end, without holding up the players of the other cases. */
 async function convert(name, args) {
   if (halt.forGood) throw halt.why;
@@ -168,103 +155,6 @@ async function convert(name, args) {
     return { ended: signal ?? code, ...said };
   } finally {
     running.delete(job);
-  }
-}
-
-/* ------------------------------ the go-between ------------------------------ */
-
-/** Never comes. */
-const NEVER = new Promise(() => {});
-
-/** Stands between a worker and its server. All of their connections go through here, and can be broken here. */
-class GoBetween {
-  lines = new Set();
-  /** While the line is silent: a promise that comes when it is mended. */
-  silence = null;
-  /** The line is broken, in whatever way. */
-  broken = false;
-  /** Of the break: how many lines were open then, and how many bytes got through all the same. */
-  drop = { open: 0, passed: 0 };
-
-  /** `bytesPerSecond`: what passes from the server until the line breaks. From then on it is `PASSES_BYTES`. */
-  constructor(serverPort, bytesPerSecond) {
-    Object.assign(this, { serverPort, bytesPerSecond });
-  }
-
-  async listen(port = 0) {
-    this.listener = net.createServer({ allowHalfOpen: true }, (worker) => void this.connect(worker));
-    this.listener.listen(port, '127.0.0.1');
-    await once(this.listener, 'listening');
-    this.port = this.listener.address().port;
-  }
-
-  async connect(worker) {
-    const line = { worker, server: null, cut: false };
-    this.lines.add(line);
-    worker.setNoDelay(true).on('error', () => {});
-    await this.open(line);
-    line.server = net.connect({ port: this.serverPort, host: '127.0.0.1', allowHalfOpen: true });
-    line.server.setNoDelay(true).on('error', () => {});
-    await Promise.all([this.pass(line, worker, line.server, () => Infinity), this.pass(line, line.server, worker, () => this.bytesPerSecond)]);
-    this.lines.delete(line);
-  }
-
-  /** Comes when something can pass: at once, when the line is mended, or never. */
-  async open(line) {
-    while (this.silence) await this.silence;
-    if (line.cut) await NEVER;
-  }
-
-  /** Whatever one side does, also closing its end, reaches the other only while the line is open. */
-  async pass(line, from, to, rate) {
-    let free = performance.now();
-    try {
-      for await (const data of from) {
-        await this.open(line);
-        if (this.broken && !to.destroyed) this.drop.passed += data.length;
-        if (!to.write(data)) await once(to, 'drain');
-        free = Math.max(free, performance.now() - 100) + (data.length / rate()) * 1000;
-        const early = free - performance.now();
-        if (early > 0) await sleep(early);
-      }
-      await this.open(line);
-      to.end();
-    } catch {
-      await this.open(line);
-      from.destroy();
-      to.destroy();
-    }
-  }
-
-  break(how) {
-    this.broken = true;
-    this.drop.open = [...this.lines].filter(({ worker, server }) => server && !worker.destroyed && !server.destroyed).length;
-    this.bytesPerSecond = PASSES_BYTES;
-    if (how === 'silent') {
-      this.silence = new Promise((mended) => (this.mended = mended));
-      return;
-    }
-    this.listener.close();
-    for (const line of this.lines) {
-      if (how === 'closed-worker') line.cut = true;
-      else line.server?.resetAndDestroy();
-      line.worker.resetAndDestroy();
-    }
-  }
-
-  async mend() {
-    this.broken = false;
-    if (!this.silence) return this.listen(this.port);
-    this.silence = null;
-    this.mended();
-  }
-
-  close() {
-    this.listener.close();
-    for (const { worker, server } of this.lines) {
-      worker.destroy();
-      server?.destroy();
-    }
   }
 }
 
@@ -307,9 +197,8 @@ class Server extends VibeServer {
   }
 }
 
-const startWorker = (folder, port, key) => new Program(program, ['worker', '--server', `http://127.0.0.1:${port}`, '--key', key, '--ffmpeg', converter('ffmpeg'), '--data', path.join(folder, 'worker')], {
-  name: 'the worker', env: { ...env, NODE_ENV: 'production', VIBE_LOG_LEVEL: 'debug', VIBE_CONVERSION_TEST: 'no-speed', VIBE_FFPROBE: converter('ffprobe') }, log: path.join(folder, 'worker.log'), onLine: () => {}, ownGroup: true,
-});
+/** (Nobody measures how fast it is: that would come in the middle of the films.) */
+const workerIn = (folder, port, key) => startWorker(program, { port, key, data: path.join(folder, 'worker'), env: { ...env, VIBE_CONVERSION_TEST: 'no-speed' }, log: path.join(folder, 'worker.log') });
 
 /* -------------------------------- the player -------------------------------- */
 
@@ -598,11 +487,10 @@ async function prepare(folder) {
   await server.call('POST', '/setup', { serverName: 'Drops', ...ADMIN }, {});
   server.headers = await server.signIn('drops-admin');
   await server.call('PUT', '/settings', { updates: { autoCheck: false, autoInstall: false }, trickplay: { enabled: false } });
-  await server.call('POST', '/libraries', { name: 'Films', type: 'movies', paths: [path.dirname(films)], fetchMetadata: false });
-  await until(async () => !(await server.call('GET', '/libraries')).some((l) => l.scanning || l.itemCount < 1), 60, 'the scan of the film');
+  await server.addFilms('Films', path.dirname(films), 1);
   const { items: [{ id: item }] } = await server.call('GET', '/items?type=movie&limit=10');
   const { key } = await server.call('POST', '/admin/workers', { name: 'Garage PC' });
-  const worker = startWorker(folder, server.port, key);
+  const worker = workerIn(folder, server.port, key);
   // To its end: a report is there after the first result already, and a worker that is stopped in mid-test would test everything again
   // in every case, beside its films.
   const isTested = ({ report, detecting }) => report && !report.incomplete && !detecting;
@@ -677,7 +565,7 @@ async function breakLine(base, one) {
     const little = film?.startsWith('little');
     between = new GoBetween(server.port, little ? PASSES_LITTLE_BYTES : PASSES_BYTES);
     await between.listen();
-    const worker = startWorker(folder, between.port, base.key);
+    const worker = workerIn(folder, between.port, base.key);
     programs.unshift(worker);
     await until(async () => (await server.worker()).online, 60, 'the worker\'s connection');
     // The server's own processor comes after the list. With "Higher quality" the worker's encoder writes another header than that.
@@ -696,7 +584,7 @@ async function breakLine(base, one) {
     const ready = () => viewers.map((v) => round(v.ready()));
     await until(() => ready().every((s) => s >= (little ? LITTLE_S : READY_S)) && viewers.every((v) => v.position >= PLAYED_S), 60, 'enough film');
     // Without these the case would show nothing: both films come from the worker, and with little ready it isn't too much.
-    const at = [worker, server].map(converters);
+    const at = [worker, server].map((p) => convertersOf(p).length);
     if (at[0] !== 2 || at[1] !== 0) throw new Error(`the worker has ${at[0]} converters and the server ${at[1]}, instead of 2 and 0`);
     if (little && Math.max(...ready()) > LITTLE_S + 2 * PART_S) throw new Error(`more than a little film is ready: ${ready().join(' and ')} s`);
 
@@ -704,10 +592,10 @@ async function breakLine(base, one) {
     const change = viewers.map((v) => v.nextToMake());
     const known = server.lines.length;
     const broken = performance.now();
-    between.break(how);
+    between.break(how, PASSES_BYTES);
     if (seconds > CONVERTERS_GONE_S) {
       await wait(CONVERTERS_GONE_S, broken);
-      const still = converters(worker);
+      const still = convertersOf(worker).length;
       if (still) why.push(`the worker still has ${still} converters ${CONVERTERS_GONE_S} s after the line broke`);
     }
     await wait(seconds, broken);
@@ -726,13 +614,13 @@ async function breakLine(base, one) {
     await wait(AFTER_S);
     const beyond = () => viewers.every((v, i) => v.session.parts.has(change[i] + AFTER_PARTS - 1));
     await until(beyond, 60, 'the film after the change').catch((e) => why.push(e.message));
-    if (seconds > CONVERTERS_GONE_S && converters(worker)) why.push(`the worker converts again after ${seconds} s without a server`);
+    if (seconds > CONVERTERS_GONE_S && convertersOf(worker).length) why.push(`the worker converts again after ${seconds} s without a server`);
 
     films = viewers.map((v) => ({ name: v.name, sessions: v.sessions.length, startAgain: v.startedAgain.length, runs: v.runs() }));
     const words = viewers.map((v) => server.lines.slice(known).filter((line) => v.sessions.some((s) => line.includes(s.conversion)))
       .map((line) => line.match(/(run from part|the run from part|ended the run|[^:]*; continued on).*$/)?.[0].trim()).filter(Boolean));
     await Promise.all(viewers.map((v) => v.close()));
-    const left = () => programs.reduce((sum, p) => sum + converters(p), 0);
+    const left = () => programs.reduce((sum, p) => sum + convertersOf(p).length, 0);
     await until(() => !left(), 10, 'the end of the converters').catch(() => {});
     convertersLeft = left();
     if (convertersLeft) why.push(`${convertersLeft} converters are left`);

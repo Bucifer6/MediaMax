@@ -8,7 +8,7 @@ app, so the client numbers below are taken with the CPU slowed down 4× to stand
 
 ## Measuring it yourself
 
-The tools live in `scripts/perf/`, except the last one, and use the built server (`npm run build` first).
+The tools live in `scripts/perf/`, except the last two, and use the built server (`npm run build` first).
 
 | Command | What it does |
 |---|---|
@@ -18,6 +18,7 @@ The tools live in `scripts/perf/`, except the last one, and use the built server
 | `node scripts/perf/playback.mjs` | Generates short test files with ffmpeg and measures `POST /playback` → first media bytes for direct play, remux and transcode. |
 | `node scripts/perf/trace.mjs /home` | Every SQLite statement one request runs, with timings (cold, then warm). |
 | `node scripts/conversion-rig.mjs <check>` | How long viewers wait when films are converted, one alone and several at once: see [Conversions, measured](#conversions-measured). `speed`: how fast this computer converts each kind of film: see [Who converts a film, measured](#who-converts-a-film-measured). `--help` lists the checks; `--root` takes another build or an unpacked release. Needs ffmpeg and about 5 GB for its test films. |
+| `node scripts/sharing-evening.mjs` | One evening of ten films with three computers, and whether anybody had to wait, as one JSON verdict: see [Who converts a film, measured](#who-converts-a-film-measured). Linux with 4 cores, under 8 minutes. |
 
 Useful options: `--label=name`, `--repo=<other checkout>` (benchmark an older build side by side, which is how the
 "before" numbers below were taken), `--scale=0.25` (smaller seed), `--quick`, `--only=home,search`.
@@ -343,6 +344,33 @@ comes with Vibe. Its speed test said 2.61 and 2.67. All numbers are times the fi
 - Films differ, too: one of the other checks, whose picture is easier to read, was made 1.4 times as fast as the figure (3.8 for
   2.77, once).
 - Not measured here: graphics cards, for which `speed` tests each one that works, and other processors.
+
+`node scripts/sharing-evening.mjs` plays an evening by these figures: ten films of 360 lines, five at once, with this server and two
+workers. Each of the three has a core of its own, and the server may convert one film at a time. One worker is shut down and comes
+back, and is paused in Admin; the line of the other one carries 16 Mbit/s each way and later half of that. Three runs in a row on
+2026-12-29, on the same kind of machine:
+
+| | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Longest start, of ten | 2.8 s | 3.2 s | 4.9 s |
+| Longest stop in the middle of a film | 0.7 s | 0.5 s | 1.5 s |
+| Longest wait after a skip, of six | 4.1 s | 3.9 s | 3.9 s |
+| Films that left the worker when it was shut down, and when it was paused | 2 and 2 | 2 and 2 | 2 and 2 |
+| Films at once on this server | 1 | 1 | 1 |
+| Film alone ÷ figure afterwards: this server, the first worker, the one with the slow line | 1.06, 1.05, 0.85 | 1.09, 1.05, 0.96 | 1.10, 1.25, 0.89 |
+| Memory of the server, after the first films and at the end | 303 and 324 MB | 315 and 336 MB | 268 and 299 MB |
+| The whole script | 363 s | 368 s | 380 s |
+
+- By the speed test the three can do 1.1 to 1.6 of such small films, by the first film on each 5.2 to 6.2. It takes seven minutes
+  of film until a figure goes up: here a bit more than a minute.
+- The longest start is at the worker that has four films just then, each made only a third faster than it plays. A skip there takes
+  longer still, since the film has to be opened at another place: tried by itself 5.3 and 5.8 s, where a start took 3.9 s. In the
+  evening those who skip are back at the other worker by then; the longest skip is over the line that has just got slower.
+- After the evening a computer is up to a quarter faster than its figure. What a film shows counts from one minute of film on when
+  it is less than the figure, and from seven on when it is more; most films of an evening like this are in between.
+- A line that gets slower is noticed only while films wait for it, and its figure is the middle one of the last ten looks, one every
+  five seconds. So it took 20 s until it went down at all, and about 45 s until it was right.
+- Afterwards no converter, no file and no connection was left.
 
 ### Web client (`web/src/`)
 
