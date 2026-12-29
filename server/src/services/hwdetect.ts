@@ -28,6 +28,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import type { HwAccel, HwDetectReport, HwDevice, HwMethodResult, HwTestResult, QsvWindowsApi, SpeedFigure, ToneMapPath, TranscodeVideoCodec } from '@mediamax/shared';
 import { config } from '../config.js';
+import { freeMemory } from '../util/freeMemory.js';
 import { logger } from '../util/log.js';
 import { askTool } from '../util/tool.js';
 import { cardTester, type CardRecord, type CardTest } from './cardsAside.js';
@@ -964,9 +965,10 @@ export async function detectIfChanged(progress?: Progress, force = false, cards?
 /**
  * `lookMs`: how often it is looked whether there is something to measure. A figure is disturbed when other programs have used more than
  * `quiet` of the processor meanwhile: it is measured again after `soonMs`, and then every `hourMs`, each time as soon as they have used no more
- * than that between two looks. One whose picture couldn't be written is tried again at the same times. (Tests shorten them.)
+ * than that between two looks. One whose picture couldn't be written is tried again at the same times, and so is one with a film in 4K while less than
+ * `memory` bytes are free: its picture alone takes 0.9 GB. (Tests shorten them.)
  */
-export const speedWatch = { lookMs: 60_000, soonMs: 600_000, hourMs: 3_600_000, quiet: 0.1 };
+export const speedWatch = { lookMs: 60_000, soonMs: 600_000, hourMs: 3_600_000, quiet: 0.1, memory: 2e9 };
 /** A look that comes so much later than it should: the computer was asleep, or held up by something. What was used of it on average says nothing then. */
 const LATE_MS = 30_000;
 
@@ -1126,7 +1128,7 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
   /** One step of this test, in a turn of its own: a card that is set aside is asked about within a minute. undefined: not now. */
   const inItsTurn = <T>(id: string, step: (t: SpeedTest) => Promise<T>): Promise<T | undefined> => inQueue(async () => {
     const t = goesOn() ? dueTests(quiet).find((x) => x.id === id) : undefined;
-    if (!t) return undefined;
+    if (!t || lacksMemory(t)) return undefined;
     measuring = true;
     try {
       const over = await noteTest(notedAs(t)).catch((e) => notNow(t, e));
@@ -1141,6 +1143,18 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
     }
   });
   const says = ({ method: { deviceName, label }, film }: SpeedTest, what: string) => `The speed of ${deviceName ?? label} with ${SPEED_FILMS[film].name} ${what}`;
+  /** Those of which the log has said that they lack memory. It can be so for good. */
+  const lacked = new Set<string>();
+  /** The computer hasn't so much memory free as this test takes: it would begin to swap, or the system would end some program. That says nothing about the device. */
+  const lacksMemory = (t: SpeedTest): boolean => {
+    const free = t.film === 'hdr4k' ? freeMemory.bytes() : null;
+    if (free === null || free >= speedWatch.memory) return false;
+    const gb = (bytes: number) => (bytes / 1e9).toFixed(1);
+    if (!lacked.has(t.id)) log.info(says(t, `isn't measured while less than ${gb(speedWatch.memory)} GB of memory are free (now: ${gb(free)} GB)`));
+    lacked.add(t.id);
+    laterAgain(t);
+    return true;
+  };
   /** The system hasn't let something be written: that says nothing about the device. */
   const notNow = (t: SpeedTest, e: unknown): undefined => {
     log.warn(says(t, `can't be measured now: ${(e as Error).message}`));

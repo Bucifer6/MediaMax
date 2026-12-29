@@ -25,6 +25,7 @@ const { getSettings, setKv, updateSettings } = await import('../src/services/set
 const { getDetectReport, hasEncoder, hasFilter, pickToneMap, setDetectReport, workerEncoderWorks } = await import('../src/services/transcoder.ts');
 const { withCudaIndex } = await import('../src/services/workers/protocol.ts');
 const reg = await import('../src/services/workers/registry.ts');
+const { freeMemory } = await import('../src/util/freeMemory.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-hardware-test-'));
@@ -593,7 +594,7 @@ const reportOf = (...methods: HwMethodResult[]): HwDetectReport => ({
 type SpeedRun = Awaited<ReturnType<typeof hardwareTest.speed>>;
 /** This computer's converter, with a command that it refuses: what it really says of that. */
 const refusedRun = () => usual.speed(['-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=24', '-pix_fmt', 'yuv444p', '-c:v', 'libx264', '-profile:v', 'baseline', '-f', 'null', '-']);
-const [usualSpeeds, usualTimes] = [{ ...speedWatch }, { ...cpuTimes }];
+const [usualSpeeds, usualTimes, usualMemory] = [{ ...speedWatch }, { ...cpuTimes }, { ...freeMemory }];
 /** This computer's clock, also where a test puts that of the server forward. */
 const clock = performance.now.bind(performance);
 /**
@@ -614,6 +615,8 @@ function measuring(t: TestContext, o: { run?: (what: string, args: string[]) => 
   const times: number[] = [];
   Object.assign(speedWatch, { lookMs: 10, ...o.watch });
   othersUse(o.others ?? 0);
+  // (Whatever this computer has: as on macOS, where nobody knows how much is free. Then all is measured.)
+  freeMemory.bytes = () => null;
   hardwareTest.picture = async (kind) => `list of ${kind}`;
   hardwareTest.speed = async (args) => {
     const card = args.join(' ').match(/cuda=cu:(\d)/)?.[1];
@@ -629,6 +632,7 @@ function measuring(t: TestContext, o: { run?: (what: string, args: string[]) => 
     Object.assign(hardwareTest, usual);
     Object.assign(speedWatch, usualSpeeds);
     Object.assign(cpuTimes, usualTimes);
+    Object.assign(freeMemory, usualMemory);
     asNew();
   });
   return { tried, times, end };
@@ -832,7 +836,7 @@ test('nor after whoever wanted them has gone; the test that runs then ends witho
 });
 
 test('a figure that other programs have disturbed is measured again, after 10 minutes and then every hour, until they use a tenth at most; the higher one counts meanwhile', async (t) => {
-  assert.deepEqual(usualSpeeds, { lookMs: 60_000, soonMs: 600_000, hourMs: 3_600_000, quiet: 0.1 });
+  assert.deepEqual(usualSpeeds, { lookMs: 60_000, soonMs: 600_000, hourMs: 3_600_000, quiet: 0.1, memory: 2e9 });
   const answers = [figure(1.6, 0.2), figure(1.9, 0.3), figure(1.5, 0.11), figure(1.8, 0.1)];
   setDetectReport(reportOf(foundProcessor()));
   const counted: (number | undefined)[] = [];
@@ -1014,6 +1018,39 @@ test('the picture can\'t be written, or something holds it: that says nothing ab
   await until('both tests', () => speeds().every((speed) => speed?.fullHd === 2), 5000);
   await sleep(LOOKS_MS);
   assert.deepEqual([tried, asked.length], [['processor', 'on 0'], 8]);
+});
+
+test('the computer hasn\'t so much memory free as a film in 4K takes: its picture isn\'t made and its test doesn\'t begin, but Full HD is measured, and 4K has no figure. Later, when there is enough, it is measured', async (t) => {
+  setDetectReport(reportOf(foundProcessor(), foundCard(0)));
+  const { tried } = measuring(t, { watch: { soonMs: 300, hourMs: 600 } });
+  const said = () => recentLogLines(2000).filter((l) => l.includes(' hwdetect: The speed of ') && l.includes('memory')).length;
+  const before = said();
+  let free = 1.9e9;
+  const asked: number[] = [];
+  freeMemory.bytes = () => {
+    asked.push(performance.now());
+    return free;
+  };
+  const pictures: string[] = [];
+  hardwareTest.picture = async (kind) => {
+    pictures.push(kind);
+    // (Something else takes it while the picture is made.)
+    if (kind === 'hdr4k') free = 1.9e9;
+    return `list of ${kind}`;
+  };
+  const speeds = () => stored()!.methods.map(figuresOf);
+  await until('two looks for the memory', () => asked.length === 2);
+  assert.ok(asked[1] - asked[0] >= 300, `after ${Math.round(asked[1] - asked[0])} ms`);
+  assert.deepEqual([tried, pictures, speeds(), Object.keys(notes())], [['processor', 'on 0'], ['fullHd', 'fullHd'], [{ fullHd: 2 }, { fullHd: 2 }], []]);
+  free = 2e9;
+  await until('the picture', () => pictures.length === 3);
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried.length, speeds()[1]], [2, { fullHd: 2 }]);
+  assert.equal(said() - before, 1, 'that is said once');
+  hardwareTest.picture = async (kind) => `list of ${kind}`;
+  free = 2e9;
+  await until('its figure', () => speeds()[1]?.hdr4k === 2);
+  assert.deepEqual(tried, ['processor', 'on 0', '4K on 0']);
 });
 
 test('one that has made nothing, and one that was given up, say that', async (t) => {

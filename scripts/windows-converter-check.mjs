@@ -213,9 +213,11 @@ async function withConverter(found, film, use, options) {
 
 /* ------------------------------- test films ------------------------------- */
 
+/** Runs the converter to its end. Answers what it has said: only errors, unless `args` ask for more. */
 function runToEnd(what, args) {
   const r = spawnSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args], { stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8', timeout: 120_000, killSignal: 'SIGKILL' });
   if (r.status !== 0) throw new Error(`Could not make ${what}: ${r.error?.message ?? r.signal ?? `exit ${r.status}`} ${r.stderr?.trim().split('\n').slice(-5).join(' | ') ?? ''}`);
+  return r.stderr;
 }
 
 const films = new Map();
@@ -542,7 +544,7 @@ const PICTURES = {
     '-c:v', 'libx264', '-preset', 'faster', '-b:v', '10M', '-maxrate', '20M', '-bufsize', '20M', '-g', '48', '-sc_threshold', '0'],
   'speed-4khdr-1': ['-f', 'lavfi', '-i', 'testsrc2=size=3840x2160:rate=24,noise=alls=16:allf=t,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc', '-pix_fmt', 'yuv420p10le',
     '-c:v', 'libx265', '-preset', 'ultrafast', '-b:v', '40M', '-tag:v', 'hvc1',
-    '-x265-params', 'log-level=error:keyint=48:vbv-maxrate=52000:vbv-bufsize=40000:hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400'],
+    '-x265-params', 'log-level=error:frame-threads=1:rc-lookahead=0:bframes=0:b-adapt=0:keyint=48:vbv-maxrate=52000:vbv-bufsize=40000:hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400'],
 };
 
 /** All threads together, in ms: what the computer has done so far, and what this script has. */
@@ -614,8 +616,12 @@ async function checkSpeedTest(found) {
   for (const [name, recipe] of Object.entries(PICTURES)) {
     const file = path.join(work, `${name}.mp4`);
     const start = performance.now();
-    runToEnd(name, [...recipe, '-frames:v', '48', file]);
-    found.note(`${name}: ${(fs.statSync(file).size / 1e6).toFixed(1)} MB, made in ${((performance.now() - start) / 1000).toFixed(1)} s`);
+    const said = runToEnd(name, ['-loglevel', 'info', '-nostats', '-benchmark', ...recipe, '-frames:v', '48', file]);
+    const seconds = (performance.now() - start) / 1000;
+    const memory = Number(/bench: maxrss=(\d+)/.exec(said)?.[1] ?? NaN) / 1024 ** 2;
+    found.note(`${name}: ${(fs.statSync(file).size / 1e6).toFixed(1)} MB, made in ${seconds.toFixed(1)} s with ${memory.toFixed(2)} GB of memory`);
+    // (Vibe begins with it when 2 GB are free.)
+    if (!(memory < 1.2)) found.problem(`${name}: making it takes more memory than it may`);
     lists[name] = path.join(work, `${name}.txt`);
     fs.writeFileSync(lists[name], `file '${name}.mp4'\n`.repeat(200));
   }

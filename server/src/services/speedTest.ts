@@ -112,7 +112,11 @@ const TIMES = 200;
 /** (With one thread the 4K picture took 28 s.) */
 const MAKE_MS = 600_000;
 
-/** How each picture is made. The number in its name goes up with every change here, or the old one stays in use. (Tests make smaller ones.) */
+/**
+ * How each picture is made. The number in its name goes up with every change here, or the old one stays in use. (Tests make smaller ones.)
+ *
+ * The 4K one takes 0.9 GB of memory. With what x265 does otherwise (pictures that point ahead, a look at the next ones, several at a time) it would be 1.8.
+ */
 export const speedPictures = {
   fullHd: {
     name: 'speed-fullhd-1',
@@ -123,7 +127,7 @@ export const speedPictures = {
     name: 'speed-4khdr-1',
     make: ['-f', 'lavfi', '-i', 'testsrc2=size=3840x2160:rate=24,noise=alls=16:allf=t,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc', '-pix_fmt', 'yuv420p10le',
       '-c:v', 'libx265', '-preset', 'ultrafast', '-b:v', '40M', '-tag:v', 'hvc1',
-      '-x265-params', `log-level=error:keyint=${FRAMES}:vbv-maxrate=52000:vbv-bufsize=40000:hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400`],
+      '-x265-params', `log-level=error:frame-threads=1:rc-lookahead=0:bframes=0:b-adapt=0:keyint=${FRAMES}:vbv-maxrate=52000:vbv-bufsize=40000:hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400`],
   },
 };
 

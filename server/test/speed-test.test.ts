@@ -372,6 +372,9 @@ test('the Full HD picture: 2 s, one key picture, about 10 Mbit/s, repeated by a 
 });
 
 test('the 4K HDR picture has 10 bits and says that it is HDR, and a test reads it on and on', { skip: lacking('libx265') }, async () => {
+  // Without these making it takes 1.8 GB of memory, twice as much. (How much it is in its real size: scripts/windows-converter-check.mjs.)
+  const options = speedPictures.hdr4k.make.at(-1)!.split(':');
+  for (const option of ['frame-threads=1', 'rc-lookahead=0', 'bframes=0', 'b-adapt=0']) assert.ok(options.includes(option), option);
   small('hdr4k');
   const list = await speedPicture('hdr4k');
   const is = probe('speed-4khdr-1.mp4');
