@@ -865,8 +865,9 @@ function chainFacts(o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => bo
 export const chainFor = (o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => boolean, asked?: Asked): Chain =>
   buildChain(getSettings().transcoding, ...chainFacts(o, wroteHeader, asked));
 
+type Selected = Pick<Chain, 'chain' | 'refused' | 'odd'> & { places: Map<ResolvedTarget, Place> };
 /** The same for a job that is made now (`id`): the log says which ones are left out. `places`: what they have to spare, where the rule chose. */
-function selectChain(id: string, o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => boolean, asked: Asked = {}): Pick<Chain, 'chain' | 'refused' | 'odd'> & { places: Map<ResolvedTarget, Place> } {
+function selectChain(id: string, o: TranscodeOptions, wroteHeader?: (t: ResolvedTarget) => boolean, asked: Asked = {}): Selected {
   const places = new Map<ResolvedTarget, Place>();
   const { chain, skipped, refused, odd } = chainFor(o, wroteHeader, { ...asked, places });
   if (skipped.length && getSettings().transcoding.mode === 'advanced') log.debug(`Conversion ${id}: Transcoding entries skipped: ${skipped.join('; ')}`);
@@ -880,6 +881,17 @@ const WAS_PLAYING = 'it was playing';
  * chooses. `place` and `why` (whyThere) are about the first one.
  */
 export interface Chosen { chain: ResolvedTarget[]; form: FilmForm; places: ReadonlyMap<ResolvedTarget, Place>; place: Place | null; why: string }
+
+/**
+ * Who makes a film that the first of `wished` has settled as HEVC or AV1. Then everybody was asked once more (`settled`), and whoever makes that codec does,
+ * by how fast it is in that: also a helper for which only H.264 came into question before, since the film couldn't leave it again without a stop
+ * (gpuSelect.ts movesOn). What films have shown there in H.264 wouldn't even count. So it doesn't begin at such a one, but where it was settled.
+ */
+function canGoOn(wished: Selected, settled: Selected): Selected {
+  const [[own], [first]] = [wished.chain, settled.chain];
+  if (!first.workerId || wished.chain.some((e) => sameEntry(e, first) && e.codec === first.codec)) return settled;
+  return { ...wished, chain: [own, ...settled.chain.filter((e) => !sameEntry(e, own))], places: new Map([...settled.places, ...wished.places]) };
+}
 
 /** Whether a film that starts goes by what everybody has to spare: only one that a worker could convert. Else its list decides. */
 export const goesByRule = (o: TranscodeOptions): boolean => isFilm(o) && remoteEligible(o) && filmUsesRule(getSettings().transcoding, false);
@@ -909,9 +921,12 @@ export function chooseMachine(
   const ask = (load: LoadView): { refused: boolean; chosen: Chosen } => {
     const asked = { leaving, playing: !!goesAhead, room: roomHere(leaving), at, load };
     // When HEVC or AV1 is wished, the first one for that settles the form, and with the form it is asked again: that is the answer. (Settled as H.264,
-    // the others make that as well, so the film can go on there; settled as HEVC, every one that makes it does.)
-    const form = (o.videoCodec ?? 'h264') === 'h264' ? undefined : settledBy(chainFor(o, undefined, asked).chain[0]);
-    const { chain, places, refused, odd } = selectChain(id, { ...o, form }, undefined, asked);
+    // the others make that as well, so the film can go on there; settled as HEVC, every one that makes it does, but it doesn't begin at just any: canGoOn.)
+    const before = new Map<ResolvedTarget, Place>();
+    const wished = (o.videoCodec ?? 'h264') === 'h264' ? null : { ...chainFor(o, undefined, { ...asked, places: before }), places: before };
+    const form = wished ? settledBy(wished.chain[0]) : undefined;
+    const settled = selectChain(id, { ...o, form }, undefined, asked);
+    const { chain, places, refused, odd } = wished && form!.codec !== 'h264' ? canGoOn(wished, settled) : settled;
     const place = places.get(chain[0]) ?? null;
     return { refused, chosen: { chain, form: form ?? settledBy(chain[0]), places, place, why: whyThere(place, odd, refused ? goesAhead : null) } };
   };

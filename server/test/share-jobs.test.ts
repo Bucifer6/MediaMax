@@ -189,6 +189,65 @@ test('HEVC is wished, and a computer gets the film that nobody else could go on 
   assert.deepEqual(pc.runs.map(({ args }) => args.includes('h264_nvenc')), [true]);
 });
 
+const FORMS = { hevc: { codec: 'hevc', segmentType: 'fmp4' }, h264: { codec: 'h264', segmentType: 'mpegts' } } as const;
+/** This server's card does a film at 10 times. That of another computer, of another make, does it at 13.5 times by its test, and films have shown this in H.264. */
+function twoCards(t: TestContext, way: typeof WAYS[number], { shown, twin, ...more }: { shown?: number; twin?: boolean } & Partial<Transcoding> = {}) {
+  const its = card({ hw: 'qsv', fullHd: 13.5 });
+  const pc = helper(t, 'PC', [its], { use: 'auto' });
+  // (Slower, but it has the same encoder of the same FFmpeg, so a film in HEVC could go on there.)
+  const other = twin ? helper(t, 'Twin', [card({ hw: 'qsv', fullHd: 2 })], { use: 'auto' }) : null;
+  const targets = [{ id: 'pc', workerId: pc.id, hwAccel: 'qsv' as const }, { id: 'here' }, ...(other ? [{ id: 'twin', workerId: other.id, hwAccel: 'qsv' as const }] : [])];
+  thisServer(t, [card({ fullHd: 10 }), processor({ fullHd: 1 })], {
+    ...HEVC, segmentSeconds: 4, ...(way === 'Basic' ? { hwAccel: 'nvenc' } : { ...list(way === 'Automatic' ? 'automatic' : 'priority', ...targets), ...HEVC }), ...more,
+  });
+  const [at] = pc.entries();
+  if (shown) filmShows(at, filmWork(FULL_HD, at), shown, 'a film in H.264');
+  return { ...pc, at: { ...at, ...(way === 'Basic' ? {} : { entryId: 'pc' }) } };
+}
+for (const way of ['Basic', 'Automatic'] as const) {
+  test(`${way}: HEVC is wished, and a computer that nobody could go on for in HEVC has shown too little in H.264: the film begins at this server's card, in HEVC, whatever that computer's figure for HEVC says`, NVENC, async (t) => {
+    // (12 is more than this server has, but not so much that it gives the film away.)
+    for (const shown of [12, 3, 0.6]) {
+      fakeConverter();
+      const pc = twoCards(t, way, { shown });
+      const session = await device().plays(title(), TAKES_HEVC);
+      assert.deepEqual([where(session), session.job!.opts.form, pc.runs.length], ['here nvenc', FORMS.hevc, 0], `${shown}`);
+      assert.deepEqual([lastChoices().at(-1)!.toSpare, lastChoices().at(-1)!.why], [10, 'comfortable'], `${shown}`);
+      stopAllSessions();
+      pc.isRemoved();
+    }
+  });
+
+  test(`${way}: the same, and another computer that is there has the same encoder: the film can go on there, so the first one gets it in HEVC`, NVENC, async (t) => {
+    twoCards(t, way, { shown: 0.6, twin: true });
+    const session = await device().plays(title(), TAKES_HEVC);
+    assert.deepEqual([where(session), session.job!.opts.form, session.job!.info!.videoCodec], ['PC qsv', FORMS.hevc, 'hevc_qsv']);
+  });
+
+  test(`${way}: this server is at its limit, and a computer that nobody could go on for in HEVC is too slow in H.264: the film is refused, as for a player that takes H.264 alone, and one that was playing goes on here`, NVENC, async (t) => {
+    fakeConverter();
+    twoCards(t, way, { shown: 0.6, maxConcurrent: 1 });
+    const [d, id] = [device(), title()];
+    stopSession((await d.plays(id, TAKES_HEVC)).id);
+    filmsHere(t, 1);
+    for (const player of [{}, TAKES_HEVC]) assert.equal(await device().asks(title(), player), null);
+    const session = await d.plays(id, TAKES_HEVC);
+    assert.deepEqual([where(session), session.job!.opts.form, lastChoices().at(-1)!.why], ['here nvenc', FORMS.hevc, 'above the limit, it was playing']);
+  });
+}
+
+for (const twin of [false, true]) {
+  test(`a list, HEVC is wished, and its first computer has no room for one more film in H.264, but would have for one in HEVC: ${twin ? 'another one has the same encoder, so it gets the film' : 'nobody could go on for it, so the film begins at the next entry'}`, NVENC, async (t) => {
+    fakeConverter();
+    const { at } = twoCards(t, 'a list', { shown: 1.5, twin });
+    takesPlace(t, at);
+    const session = await device().plays(title(), TAKES_HEVC);
+    assert.deepEqual([where(session), session.job!.opts.form], [twin ? 'PC qsv' : 'here nvenc', FORMS.hevc]);
+    // The others stand behind it, in the order of the list.
+    assert.deepEqual(session.job!.opts.chain!.map(({ entryId }) => entryId).slice(0, 2), twin ? ['pc', 'here'] : ['here', 'pc']);
+  });
+}
+
 test('a list without other computers, its first card for H.264 alone, and HEVC is wished: when that card fails the film goes on at the second one, in H.264', NVENC, async (t) => {
   fakeConverter(() => ({ FAKE_FAIL_AT: jobLoad.view().entry('first') ? 0 : '' }));
   thisServer(t, [card(), card({ key: 'pci:2', gpuIndex: 1 }), processor()], { ...HEVC, segmentSeconds: 4, ...list('priority', { id: 'first', conditions: { codecs: ['h264'] } }, { id: 'second', deviceKey: 'pci:2' }) });
