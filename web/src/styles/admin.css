@@ -620,6 +620,7 @@ a.session-art:hover { transform: scale(1.04); }
 .oc .field-hint { font-size: var(--t-sm); color: var(--text-2); }
 .oc-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .oc .btn { --btn-h: 44px; }
+.oc [aria-disabled='true'] { opacity: 0.45; cursor: progress; }
 .oc .input, .oc .select { height: 44px; font-size: 16px; }
 .oc .select { padding: 0 32px 0 12px; }
 .oc-created { border-color: var(--accent); gap: var(--s-2); }

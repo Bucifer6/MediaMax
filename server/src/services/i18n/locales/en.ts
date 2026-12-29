@@ -1396,6 +1396,8 @@ export const en = {
   'admin.workers.testAgain': 'Test hardware again',
   'admin.workers.notConnected': 'That computer isn\'t connected right now. Try again when it is back.',
   'admin.workers.tooOldToPause': 'Vibe on that computer is too old to be paused. Update it there.',
+  'admin.workers.notPaired': 'That computer isn\'t paired any more: it has been removed.',
+  'admin.workers.noAnswer': 'The server doesn\'t answer just now. This page keeps trying.',
   'admin.serverSettings.offerQualityLevelsRenditions': 'Offer quality levels (renditions) for transcodes',
   'admin.serverSettings.playersOnAutoQuality': 'Players on Auto quality get a 1080p/720p/480p/360p ladder and switch with the connection. Only the level being watched is encoded; with a single hardware encoder session, switches restart the encoder at the new bitrate.',
   'admin.serverSettings.remoteBitrateLimitKbps': 'Remote bitrate limit (kbps)',

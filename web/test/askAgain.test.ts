@@ -5,11 +5,11 @@ import assert from 'node:assert/strict';
 import { askAgain, withReport } from '../src/admin/askAgain.ts';
 
 /** A page that asks every 5 s. `shown`: all that it has shown; `answers`: how each of its questions can be answered. */
-function page(t: TestContext) {
+function page(t: TestContext, failing?: (times: number, error: unknown) => void) {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const shown: string[] = [];
   const answers: { ok: (answer: string) => void; fails: (e: Error) => void }[] = [];
-  const asks = askAgain(() => new Promise<string>((ok, fails) => void answers.push({ ok, fails })), (answer) => void shown.push(answer), 5000);
+  const asks = askAgain(() => new Promise<string>((ok, fails) => void answers.push({ ok, fails })), (answer) => void shown.push(answer), 5000, failing);
   /** Until what has been answered has been heard. */
   const heard = () => new Promise((resolve) => setImmediate(resolve));
   return { asks, shown, answers, heard, wait: (ms: number) => t.mock.timers.tick(ms) };
@@ -69,6 +69,39 @@ test('a question that fails changes nothing, and it goes on asking', async (t) =
   answers[2].ok('none is');
   await heard();
   assert.deepEqual(shown, ['one card is set aside', 'none is']);
+});
+
+test('a page can hear how many questions have failed since the last answer; one that is older than what is shown doesn\'t count', async (t) => {
+  const heardOf: string[] = [];
+  const { asks, answers, shown, heard, wait } = page(t, (times, error) => void heardOf.push(`${times}: ${(error as Error).message}`));
+  const fails = async (question: number, why: string) => {
+    answers[question].fails(new Error(why));
+    await heard();
+  };
+  await fails(0, 'no network');
+  wait(5000);
+  await fails(1, 'no answer');
+  assert.deepEqual(heardOf.splice(0), ['1: no network', '2: no answer']);
+  // Three more are on their way when the second of them is answered.
+  wait(15_000);
+  answers[3].ok('one card is set aside');
+  await heard();
+  await fails(2, 'too late to say anything');
+  assert.deepEqual(heardOf, []);
+  await fails(4, 'no answer');
+  assert.deepEqual(heardOf.splice(0), ['1: no answer'], 'it counts from the answer on');
+  // What the server has said in another way is an answer too.
+  wait(5000);
+  asks.newest('none is');
+  await fails(5, 'no answer');
+  wait(5000);
+  await fails(6, 'no answer');
+  assert.deepEqual(heardOf.splice(0), ['1: no answer']);
+  assert.deepEqual(shown, ['one card is set aside', 'none is']);
+  wait(5000);
+  asks.stop();
+  await fails(7, 'the page is closed');
+  assert.deepEqual(heardOf, []);
 });
 
 test('an answer without a report leaves the last one where it is, and the rest of it counts; the next report is shown again', () => {

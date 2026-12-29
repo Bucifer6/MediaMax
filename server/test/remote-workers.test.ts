@@ -657,7 +657,7 @@ test('an admin pauses a worker: that counts at once, before it has answered, and
   const { length } = w.sent;
   assert.equal(await patch(w.id, { name: 'Mine', paused: false }, viewer), '403 forbidden');
   assert.equal(await patch(w.id, { name: 'Attic', paused: 'no' }), '400 bad_request');
-  assert.equal(await patch('nobody', { paused: false }), '404 not_found');
+  assert.equal(await patch('nobody', { paused: false }), '404 worker_unknown');
   assert.deepEqual([w.info().name, w.info().paused, w.sent.length], ['Hall', true, length]);
   w.says({ type: 'goodbye', why: 'sleep' });
   assert.equal(await patch(w.id, { name: 'Attic', paused: false }), '409 worker_offline');
@@ -669,6 +669,13 @@ test('an admin pauses a worker: that counts at once, before it has answered, and
   w.comes({});
   assert.equal(await patch(w.id, { name: 'Attic', paused: true }), '409 worker_too_old');
   assert.deepEqual([w.info().name, w.info().paused, w.sent.filter((m) => m.type === 'pause').length], ['Hall', undefined, 3]);
+
+  // Removed twice, as from two windows: the second hears why there is nothing to remove, and so does whoever renames it.
+  const remove = async () => {
+    const r = await app.inject({ method: 'DELETE', url: `/api/v1/admin/workers/${w.id}`, headers: { authorization: `Bearer ${admin}` } });
+    return `${r.statusCode} ${r.json().error}`;
+  };
+  assert.deepEqual([await remove(), await remove(), await patch(w.id, { name: 'Attic' })], ['200 undefined', '404 worker_unknown', '404 worker_unknown']);
 });
 
 test('a paused worker gets no new film, nor does its processor in the place of a card; one whose header it wrote goes on there', () => {

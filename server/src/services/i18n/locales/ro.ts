@@ -1385,6 +1385,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.workers.testAgain': 'Testează din nou hardware-ul',
   'admin.workers.notConnected': 'Acel calculator nu este conectat acum. Încearcă din nou când revine.',
   'admin.workers.tooOldToPause': 'Vibe de pe acel calculator este prea vechi ca să poată fi pus în pauză. Actualizează-l acolo.',
+  'admin.workers.notPaired': 'Acel calculator nu mai este asociat: a fost eliminat.',
+  'admin.workers.noAnswer': 'Serverul nu răspunde acum. Pagina încearcă în continuare.',
   'admin.serverSettings.offerQualityLevelsRenditions': 'Oferă niveluri de calitate (renditions) pentru transcodări',
   'admin.serverSettings.playersOnAutoQuality': 'Playerele pe calitate Auto primesc o scară 1080p/720p/480p/360p și comută după conexiune. Doar nivelul vizionat este codat; cu o singură sesiune de encoder hardware, comutarea repornește encoderul la noul bitrate.',
   'admin.serverSettings.remoteBitrateLimitKbps': 'Limită de bitrate la distanță (kbps)',

@@ -347,7 +347,7 @@ test('an admin chooses whether a computer is to help: its name and its pause sta
   assert.deepEqual(await patch(w.id, { use: 'busy', name: 'Den', paused: false }), { name: 'Den', use: 'busy', paused: false });
 
   for (const use of ['at night', '', null, true, ['auto'], {}]) assert.equal(await patch(w.id, { use, name: 'Other', paused: true }), '400 bad_request', JSON.stringify(use));
-  assert.equal(await patch('nobody', { use: 'auto' }), '404 not_found');
+  assert.equal(await patch('nobody', { use: 'auto' }), '404 worker_unknown');
   w.leaves();
   assert.equal(await patch(w.id, { use: 'never', paused: true }), '409 worker_offline');
   assert.deepEqual([w.info().name, w.info().use, w.info().paused], ['Den', 'busy', false]);

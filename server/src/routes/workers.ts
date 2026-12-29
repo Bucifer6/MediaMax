@@ -330,6 +330,9 @@ export default async function workerRoutes(app: FastifyInstance) {
     return { ...created, worker: withCards(created.worker) };
   });
 
+  /** Removed meanwhile, in another window or in the app. (With a code of its own, by which the pages say it in the viewer's language.) */
+  const notPaired = () => new HttpError(404, 'No such worker', 'worker_unknown');
+
   /**
    * Rename a worker, choose whether it is to help, pause it or let it go on: what isn't given stays as it is, and so does all of it when
    * it can't be paused.
@@ -338,7 +341,7 @@ export default async function workerRoutes(app: FastifyInstance) {
     requireAdmin(req);
     const { id } = req.params;
     const { name, use, paused } = req.body ?? {};
-    if (!workerPaired(id)) throw notFound('No such worker');
+    if (!workerPaired(id)) throw notPaired();
     if (use !== undefined && !isUse(use)) throw badRequest('use: auto, busy or never expected');
     if (paused !== undefined) {
       if (typeof paused !== 'boolean') throw badRequest('paused: true or false expected');
@@ -352,7 +355,7 @@ export default async function workerRoutes(app: FastifyInstance) {
 
   app.delete<{ Params: { id: string } }>('/admin/workers/:id', async (req) => {
     requireAdmin(req);
-    if (!deleteWorker(req.params.id)) throw notFound('No such worker');
+    if (!deleteWorker(req.params.id)) throw notPaired();
     return { ok: true };
   });
 

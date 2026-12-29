@@ -1,7 +1,8 @@
 /**
  * An admin page that shows something of the server which changes by itself asks for it again and again while it is open. An
  * answer can be late: it never replaces that to a later question, nor what the server has said meanwhile in another way
- * (`newest`: the report of a detection that has just ended). A question that fails changes nothing.
+ * (`newest`: the report of a detection that has just ended). A question that fails changes nothing of what is shown; a page that is to say so
+ * hears of it (`failing`).
  * (Tests: web/test/askAgain.test.ts, apps/mobile/tests/ask-again.test.mjs.)
  *
  * The canonical copy lives in shared/src/askAgain.ts; `node scripts/sync-types.mjs` copies it verbatim to web/src/admin and
@@ -25,18 +26,23 @@ export function withReport<T extends { report: object | null }>(shown: T, answer
   return answer.report ? answer : { ...answer, report: shown.report };
 }
 
-export function askAgain<T>(ask: () => Promise<T>, show: (answer: T) => void, everyMs: number): AskAgain<T> {
+/** `failing`: a question has failed, and so many have since the last answer. One that is older than what is shown doesn't count. */
+export function askAgain<T>(ask: () => Promise<T>, show: (answer: T) => void, everyMs: number, failing?: (times: number, error: unknown) => void): AskAgain<T> {
   /** The questions are numbered: the last one so far, and the one whose answer is shown. */
   let last = 0;
   let shown = 0;
+  let failed = 0;
   const take = (question: number, answer: T) => {
     if (question < shown) return;
     shown = question;
+    failed = 0;
     show(answer);
   };
   const again = () => {
     const question = ++last;
-    ask().then((answer) => take(question, answer), () => {});
+    ask().then((answer) => take(question, answer), (error) => {
+      if (question > shown) failing?.(++failed, error);
+    });
   };
   again();
   const timer = setInterval(again, everyMs);

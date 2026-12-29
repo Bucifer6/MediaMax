@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CreatedTranscodeWorker, ServerSettings, TranscodeWorkerInfo, UseIt } from '@mediamax/shared';
+import { ApiRequestError, errorMessage } from '../api/client';
 import { api } from '../api/endpoints';
 import { copyText } from '../pages/SecuritySettings';
 import { useToast } from '../state/toast';
-import { useConfirm, Badge, Field, Spinner } from '../components/ui';
-import { Icon } from '../components/Icon';
+import { useConfirm, Badge, ErrorState, Field, Spinner } from '../components/ui';
+import { Icon, type IconName } from '../components/Icon';
 import { t as tr, type MessageKey } from '../i18n';
 import { asideSince, hwText } from '../utils/hwText';
 import { askAgain, type AskAgain } from './askAgain';
 import { CardsAside } from './CardsAside';
+import { changedElsewhere, oneAtATime } from './computerCards';
 import { computerLines, lineText, waitsFor, type Line } from './computerLines';
 
 const LOOPBACK = /^(localhost|127(\.\d+){3}|\[?::1\]?)$/i;
@@ -24,9 +26,6 @@ function workerCommand(serverUrl: string, key: string, windows = false): string 
   return `${windows ? 'vibe.exe' : 'vibe'} worker --server ${serverUrl} --key ${key}`;
 }
 
-/** What the rest of the page shows of the computers. */
-const elsewhere = (computers: TranscodeWorkerInfo[]) => JSON.stringify(computers.map(({ id, name, online, report }) => [id, name, online, report]));
-
 function LineOf({ line }: { line: Line }) {
   return (
     <p className={`oc-line${line.tone ? ` oc-${line.tone}` : ''}`}>
@@ -36,69 +35,80 @@ function LineOf({ line }: { line: Line }) {
   );
 }
 
-/** One computer. Everything here is a request of its own and saved at once; an error is about that request alone. */
-function Computer({ c, transcoding, onChanged, reload }: {
-  c: TranscodeWorkerInfo; transcoding: ServerSettings['transcoding']; onChanged: (c: TranscodeWorkerInfo) => void; reload: () => void;
+/** What the server has been asked for about a computer. `use`: what was chosen. */
+interface Asked {
+  what: 'use' | 'pause' | 'rename' | 'test' | 'remove';
+  use?: UseIt;
+}
+
+/**
+ * One computer. Everything here is a request of its own and saved at once; an error is about that request alone. While one is on its way, nothing else
+ * can be pressed here, and what was chosen is shown. (That is said with aria-disabled: an element that is really disabled loses the focus.)
+ * `onGone`: it isn't paired any more. `focusLost`: with its card the focus goes, or it is nowhere already, as after the question whether to remove it.
+ */
+function Computer({ c, transcoding, onChanged, onGone, reload }: {
+  c: TranscodeWorkerInfo; transcoding: ServerSettings['transcoding']; onChanged: (c: TranscodeWorkerInfo) => void; onGone: (id: string, focusLost: boolean) => void; reload: () => void;
 }) {
   const toast = useToast();
   const confirm = useConfirm();
-  /** Chosen just now: the server hasn't answered yet. */
-  const [choosing, setChoosing] = useState<UseIt | null>(null);
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const [one] = useState(() => oneAtATime<Asked>(setAsked));
   /** The new name while somebody writes it; null: nobody does. */
   const [newName, setNewName] = useState<string | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
 
   const waits = waitsFor(c, transcoding);
   const [state, ...rest] = computerLines(c, { time: asideSince, waits });
 
-  /** True: it is saved. */
-  const change = async (body: Parameters<typeof api.admin.updateWorker>[1]) => {
+  const gone = () => onGone(c.id, document.activeElement === document.body || !!card.current?.contains(document.activeElement));
+  const ask = (what: Asked, request: () => Promise<void>) => one(what, async () => {
     try {
-      onChanged(await api.admin.updateWorker(c.id, body));
-      return true;
+      await request();
     } catch (e) {
       toast.error(e);
-      reload();
-      return false;
+      if (e instanceof ApiRequestError && e.code === 'worker_unknown') gone();
+      else reload();
     }
-  };
-  const choose = async (use: UseIt) => {
-    setChoosing(use);
-    await change({ use });
-    // (Somebody can have chosen again meanwhile.)
-    setChoosing((now) => (now === use ? null : now));
+  });
+  const change = (what: Asked, body: Parameters<typeof api.admin.updateWorker>[1], saved?: () => void) => void ask(what, async () => {
+    onChanged(await api.admin.updateWorker(c.id, body));
+    saved?.();
+  });
+  const openRename = () => {
+    if (asked) return;
+    if (newName === null) setNewName(c.name);
+    else nameField.current?.focus();
   };
   const endRename = () => {
     setNewName(null);
     renameButton.current?.focus();
   };
-  const rename = async (e: FormEvent) => {
+  const rename = (e: FormEvent) => {
     e.preventDefault();
-    if (newName?.trim() && (await change({ name: newName.trim() }))) endRename();
+    const name = newName?.trim();
+    if (name) change({ what: 'rename' }, { name }, endRename);
   };
-  const testAgain = async () => {
-    try {
-      await api.admin.detectWorker(c.id);
-      toast.success(tr('admin.workers.detectStarted', { name: c.name }));
-    } catch (e) {
-      toast.error(e);
-    }
+  const testAgain = () => void ask({ what: 'test' }, async () => {
+    await api.admin.detectWorker(c.id);
+    toast.success(tr('admin.workers.detectStarted', { name: c.name }));
     reload();
-  };
+  });
   const remove = async () => {
-    if (!(await confirm({ title: tr('admin.workers.removeTitle', { name: c.name }), message: tr('admin.workers.removeMessage'), confirmLabel: tr('admin.targets.remove'), danger: true }))) return;
-    try {
+    if (asked || !(await confirm({ title: tr('admin.workers.removeTitle', { name: c.name }), message: tr('admin.workers.removeMessage'), confirmLabel: tr('admin.targets.remove'), danger: true }))) return;
+    void ask({ what: 'remove' }, async () => {
       await api.admin.removeWorker(c.id);
-    } catch (e) {
-      toast.error(e);
-    }
-    reload();
+      gone();
+    });
   };
+  const waiting = asked ? true : undefined;
+  const icon = (what: Asked['what'], name: IconName) => (asked?.what === what ? <Spinner size={16} /> : <Icon name={name} size={16} />);
 
   const about = [c.host, c.platform && `${c.platform}/${c.arch}`, c.version && `Vibe ${c.version}`, c.ffmpegVersion?.replace(/^ffmpeg version (\S+).*/, 'ffmpeg $1')].filter(Boolean).join(' · ');
-  const use = choosing ?? c.use ?? '';
+  const use = asked?.use ?? c.use ?? '';
   return (
-    <div className="oc-card" role="group" aria-label={c.name}>
+    <div ref={card} className="oc-card" role="group" aria-label={c.name}>
       <div className="oc-head">
         <strong className="oc-name">{c.name}</strong>
         <LineOf line={state} />
@@ -110,35 +120,38 @@ function Computer({ c, transcoding, onChanged, reload }: {
         {about && <p className="oc-line muted">{about}</p>}
       </div>
       {newName !== null && (
-        <form className="oc-form" onSubmit={(e) => void rename(e)}>
+        <form className="oc-form" onSubmit={rename}>
           <Field label={tr('admin.workers.pairName')}>
-            <input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={60} autoFocus />
+            <input ref={nameField} className="input" value={newName} readOnly={asked?.what === 'rename'} onChange={(e) => setNewName(e.target.value)} maxLength={60} autoFocus />
           </Field>
           <div className="oc-actions">
-            <button type="submit" className="btn" disabled={!newName.trim()}>{tr('settings.audio.save')}</button>
-            <button type="button" className="btn" onClick={endRename}>{tr('player.cancel')}</button>
+            <button type="submit" className="btn" disabled={!newName.trim()} aria-disabled={waiting}>{asked?.what === 'rename' && <Spinner size={16} />} {tr('settings.audio.save')}</button>
+            <button type="button" className="btn" aria-disabled={waiting} onClick={() => !asked && endRename()}>{tr('player.cancel')}</button>
           </div>
         </form>
       )}
       <Field className="oc-use" label={tr('admin.workers.use')} hint={waits && tr(waits as MessageKey)}>
-        <select className="select" value={use} onChange={(e) => void choose(e.target.value as UseIt)}>
+        <select className="select" value={use} aria-disabled={waiting} onChange={(e) => { const use = e.target.value as UseIt; change({ what: 'use', use }, { use }); }}>
           {!use && <option value="">{tr('admin.workers.use.none')}</option>}
           {USES.map((o) => <option key={o.value} value={o.value}>{o.label()}</option>)}
         </select>
       </Field>
       <div className="oc-actions">
         {c.paused !== undefined && (
-          <button type="button" className="btn" disabled={!c.online} onClick={() => void change({ paused: !c.paused })}>
-            <Icon name={c.paused ? 'play' : 'pause'} size={16} /> {c.paused ? tr('admin.workers.goOn') : tr('admin.workers.pause')}
+          <button type="button" className="btn" disabled={!c.online} aria-disabled={waiting} onClick={() => change({ what: 'pause' }, { paused: !c.paused })}>
+            {icon('pause', c.paused ? 'play' : 'pause')} {c.paused ? tr('admin.workers.goOn') : tr('admin.workers.pause')}
           </button>
         )}
-        <button ref={renameButton} type="button" className="btn" onClick={() => setNewName(c.name)}><Icon name="edit" size={16} /> {tr('web.playlist.rename')}</button>
-        <button type="button" className="btn" disabled={!c.online || c.detecting} onClick={() => void testAgain()}><Icon name="zap" size={16} /> {tr('admin.workers.testAgain')}</button>
-        <button type="button" className="btn" onClick={() => void remove()}><Icon name="trash" size={16} /> {tr('admin.targets.remove')}</button>
+        <button ref={renameButton} type="button" className="btn" aria-disabled={waiting} aria-expanded={newName !== null} onClick={openRename}><Icon name="edit" size={16} /> {tr('web.playlist.rename')}</button>
+        <button type="button" className="btn" disabled={!c.online || c.detecting} aria-disabled={waiting} onClick={testAgain}>{icon('test', 'zap')} {tr('admin.workers.testAgain')}</button>
+        <button type="button" className="btn" aria-disabled={waiting} onClick={() => void remove()}>{icon('remove', 'trash')} {tr('admin.targets.remove')}</button>
       </div>
     </div>
   );
 }
+
+/** Why there is no list of the computers: nobody answers, or what the server says. */
+const whyNot = (error: unknown) => (error instanceof ApiRequestError && error.code === 'network' ? tr('admin.workers.noAnswer') : errorMessage(error));
 
 /**
  * Server settings → Transcoding → Other computers, in both modes: which other computers convert films for this server, what each is doing
@@ -151,6 +164,10 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
   const [name, setName] = useState('');
   const [created, setCreated] = useState<CreatedTranscodeWorker | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The server hasn't answered the last questions: so many, and why. */
+  const [failing, setFailing] = useState<{ times: number; error: unknown } | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
   const asks = useRef<AskAgain<TranscodeWorkerInfo[]> | null>(null);
   const shown = useRef<TranscodeWorkerInfo[] | null>(null);
 
@@ -158,16 +175,25 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
     const before = shown.current;
     shown.current = now;
     setComputers(now);
-    // (Not with every answer: that draws the whole page again, also a field in which something is just being typed.)
-    if (!before || elsewhere(now) !== elsewhere(before)) onComputers(now);
+    setFailing(null);
+    if (changedElsewhere(before, now)) onComputers(now);
   };
   useEffect(() => {
-    asks.current = askAgain(api.admin.workers, show, 5000);
+    asks.current = askAgain(api.admin.workers, show, 5000, (times, error) => setFailing({ times, error }));
     return asks.current.stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const reload = () => asks.current?.again();
   const changed = (c: TranscodeWorkerInfo) => asks.current?.newest((shown.current ?? []).map((x) => (x.id === c.id ? c : x)));
+  const gone = (id: string, focusLost: boolean) => {
+    asks.current?.newest((shown.current ?? []).filter((x) => x.id !== id));
+    // (Or the next Tab would begin at the top of the page.)
+    if (focusLost) heading.current?.focus({ preventScroll: true });
+  };
+  const done = () => {
+    setCreated(null);
+    nameField.current?.focus();
+  };
 
   const pair = async (e: FormEvent) => {
     e.preventDefault();
@@ -201,15 +227,18 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
   return (
     <section className="oc">
       <div>
-        <h3 className="section-title">{tr('admin.workers.title')}</h3>
+        <h3 ref={heading} tabIndex={-1} className="section-title">{tr('admin.workers.title')}</h3>
         <p className="muted oc-intro">{tr('admin.workers.intro')}</p>
       </div>
-      {computers === null ? <Spinner size={18} /> : computers.length === 0 ? <p className="muted">{tr('admin.workers.none')}</p>
-        : computers.map((c) => <Computer key={c.id} c={c} transcoding={transcoding} onChanged={changed} reload={reload} />)}
+      {computers !== null && failing && failing.times > 1 && (
+        <p className="oc-line oc-warn" role="status"><Icon name="alert" size={14} /> <span>{tr('admin.workers.noAnswer')}</span></p>
+      )}
+      {computers === null ? (failing ? <ErrorState message={whyNot(failing.error)} /> : <Spinner size={18} />) : computers.length === 0 ? <p className="muted">{tr('admin.workers.none')}</p>
+        : computers.map((c) => <Computer key={c.id} c={c} transcoding={transcoding} onChanged={changed} onGone={gone} reload={reload} />)}
       <form className="oc-form" onSubmit={(e) => void pair(e)}>
         <h4 className="oc-add">{tr('admin.workers.add')}</h4>
         <Field label={tr('admin.workers.pairName')}>
-          <input className="input" value={name} placeholder={tr('admin.workers.defaultName')} onChange={(e) => setName(e.target.value)} maxLength={60} />
+          <input ref={nameField} className="input" value={name} placeholder={tr('admin.workers.defaultName')} onChange={(e) => setName(e.target.value)} maxLength={60} />
         </Field>
         <div className="oc-actions">
           <button type="submit" className="btn" disabled={busy}>{busy ? <Spinner size={16} /> : <Icon name="plus" size={16} />} {tr('admin.workers.pair')}</button>
@@ -224,7 +253,7 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
           <div className="oc-actions">
             <button type="button" className="btn" onClick={() => copy(workerCommand(serverUrl, created.key))}><Icon name="copy" size={16} /> {tr('admin.workers.copyCommand')}</button>
             <button type="button" className="btn" onClick={() => copy(workerCommand(serverUrl, created.key, true))}><Icon name="copy" size={16} /> {tr('admin.workers.copyWindows')}</button>
-            <button type="button" className="btn" onClick={() => setCreated(null)}>{tr('admin.workers.done')}</button>
+            <button type="button" className="btn" onClick={done}>{tr('admin.workers.done')}</button>
           </div>
         </div>
       )}

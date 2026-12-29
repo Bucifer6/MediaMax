@@ -139,10 +139,11 @@ test('what is missing before a computer gets films: in Basic mode a choice, in A
     assert.deepEqual([null, 'auto', 'busy', 'never'].map((use) => asks(use, basic)), [choose, null, null, null]);
     assert.equal(asks(undefined, basic), null, 'an older server says nothing of a choice');
   }
-  for (const use of [null, 'auto', 'busy', 'never', undefined]) {
-    const inAdvanced = [undefined, [], [here, attic], [{ ...garage, enabled: false }], [here, garage], [{ ...garage, enabled: false }, garage]].map((targets) => asks(use, { mode: 'advanced', targets }));
-    assert.deepEqual(inAdvanced, [list, list, list, list, null, null], `use: ${use}`);
-  }
+  const inAdvanced = (use: string | null | undefined) =>
+    [undefined, [], [here, attic], [{ ...garage, enabled: false }], [here, garage], [{ ...garage, enabled: false }, garage]].map((targets) => asks(use, { mode: 'advanced', targets }));
+  for (const use of [null, 'auto', 'busy', undefined]) assert.deepEqual(inAdvanced(use), [list, list, list, list, null, null], `use: ${use}`);
+  // With an entry it would get no films either.
+  assert.deepEqual(inAdvanced('never'), Array(6).fill(null));
   for (const [language, texts] of Object.entries(CATALOGUES)) for (const key of [choose, list]) assert.ok(key in texts, `${language}: ${key}`);
 });
 
