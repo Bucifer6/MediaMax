@@ -53,6 +53,8 @@ export type ServerToWorker =
   | { type: 'detect'; card?: NamedCard }
   /** Somebody has paused this worker in Admin, or lets it go on. It keeps that and answers with `guest`. (Older ones don't know it, and don't.) */
   | { type: 'pause'; on: boolean }
+  /** The ticket that the worker has asked for. */
+  | { type: 'ticket'; for: 'network'; ticket: string }
   | { type: 'ping' };
 
 /** Worker → server. The detect report is large, so it goes by HTTP POST (/workers/report), not over the socket. */
@@ -64,6 +66,8 @@ export type WorkerToServer =
    * `guest`: how its computer is doing. Missing: an older worker, of which that isn't known.
    * `oneAddress`: all it asks for its runs comes from the address that this line has at its computer. The exception: when a request can't go
    * out from that one, the system chooses the address for some seconds (relay.ts `withoutMs`). Older ones always leave it to the system.
+   * When this line comes from the home network, the server gives a run's film to that address only, and takes its uploads only from there
+   * (registry.ts jobAccess). To any other one it says "not now", so that a run gets over those seconds.
    */
   | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: true }
   | { type: 'job.started'; jobId: string }
@@ -91,6 +95,11 @@ export type WorkerToServer =
   | { type: 'detecting'; running: boolean }
   /** What has come of the test of one card. 'busy': it couldn't be tried just now. */
   | { type: 'card.tested'; card: NamedCard; result: 'works' | 'fails' | 'busy'; error: string | null }
+  /**
+   * It wants a ticket (tickets.ts) for one request that is no run's: a test of the network between the two. The answer is a `ticket` too, and
+   * the worker sends that in the header `x-worker-ticket`, never in an address. Older servers don't answer.
+   */
+  | { type: 'ticket'; for: 'network' }
   | { type: 'pong' };
 
 /** API paths under the server's base URL. */

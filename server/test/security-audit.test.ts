@@ -465,7 +465,7 @@ test('built-in HTTPS access log redacts every credential that can appear in a UR
   const c = caddyfile({ ...DEFAULT_NETWORK, mode: 'builtin', builtinHttps: { ...DEFAULT_NETWORK.builtinHttps, domain: 'media.example.com' } }, 8484, '/x.log');
   // Caddy matches a query name exactly as written, and header names in Go's spelling ("X-Mediabrowser-Token").
   const query = ['token', 'api_key', 'apiKey', 'ApiKey', 'pollToken', 'key', 'secret', 'tag', 'p', 't', 's'];
-  const headers = ['X-Api-Key', 'X-Kinora-Token', 'X-Mediamax-Token', 'X-Emby-Token', 'X-Emby-Authorization', 'X-Mediabrowser-Token', 'X-Worker-Key'];
+  const headers = ['X-Api-Key', 'X-Kinora-Token', 'X-Mediamax-Token', 'X-Emby-Token', 'X-Emby-Authorization', 'X-Mediabrowser-Token', 'X-Worker-Key', 'X-Worker-Ticket'];
   for (const k of query) assert.match(c, new RegExp(`replace ${k} REDACTED`));
   for (const h of headers) assert.match(c, new RegExp(`request>headers>${h} delete`));
   assert.match(c, /request>headers>X-Api-Key delete/);

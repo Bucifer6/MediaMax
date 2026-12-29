@@ -17,6 +17,7 @@ import type { HwDetectReport, HwDevice } from '@mediamax/shared';
 const { buildApp } = await import('../src/app.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { createWorker, deleteWorker, onWorkerChange, startRemoteJob, workerOnline } = await import('../src/services/workers/registry.ts');
+const { takeTicket } = await import('../src/services/workers/tickets.ts');
 const { ffmpegAvailable } = await import('../src/services/transcoder.ts');
 const { REMOVE, lacking, sleep, until } = await import('./film-fake.ts');
 const { WebSocket } = await import('ws');
@@ -230,6 +231,21 @@ test('after a goodbye nothing more is said on the line, and one that is left ope
   assert.deepEqual(line.heard.slice(length), []);
   assert.ok(cut, 'still open 3 s later');
   assert.ok(cut - at >= 190, `closed after ${cut - at} ms`);
+});
+
+test('a worker that asks for a ticket gets one on its line, another one each time; for what this server doesn\'t know it hears nothing', async () => {
+  const { worker, key } = createWorker('Asks for tickets');
+  const line = await welcomed({ key, runs: [], answers: true });
+  for (const purpose of ['network', 'something else', undefined, 'network']) line.ws.send(JSON.stringify({ type: 'ticket', for: purpose }));
+  const answers = () => line.heard.filter((m) => m.type === 'ticket') as { type: string; for?: string; ticket?: string }[];
+  await until('two tickets', () => answers().length === 2);
+  // What was asked before that is answered when this is.
+  line.ws.ping();
+  await once(line.ws, 'pong');
+  assert.deepEqual(answers().map((m) => m.for), ['network', 'network']);
+  const [first, second] = answers().map((m) => m.ticket);
+  assert.notEqual(first, second);
+  assert.deepEqual([first, second].map((ticket) => takeTicket(ticket, 'network', '127.0.0.1')), [worker.id, worker.id]);
 });
 
 /* ---------------------------- a silent server ---------------------------- */

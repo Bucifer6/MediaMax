@@ -52,6 +52,8 @@ export default async function workerRoutes(app: FastifyInstance) {
    * still comes on it.
    */
   app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true }, (socket, req) => {
+    // (Once the line is closed nobody knows it any more.)
+    const { ip } = req;
     let w = req.query.key ? workerForKey(req.query.key) : null;
     if (req.query.key && !w) {
       socket.close(4001, 'unknown worker key');
@@ -105,7 +107,7 @@ export default async function workerRoutes(app: FastifyInstance) {
           return;
         }
         const { key: _key, ...hello } = m;
-        const keepsRuns = attach(w.id, { ...hello, host: typeof m.host === 'string' ? m.host.slice(0, 120) : '', serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')));
+        const keepsRuns = attach(w.id, { ...hello, host: typeof m.host === 'string' ? m.host.slice(0, 120) : '', serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')), ip);
         attached = true;
         heard();
         watch(keepsRuns ? workerSocketTiming.keeps : workerSocketTiming);
@@ -133,17 +135,25 @@ export default async function workerRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  /** The job whose run is at work. Throws when there is none, and when the request doesn't come from where its worker is (jobAccess). */
+  const jobOf = (req: FastifyRequest<{ Params: { token: string } }>) => {
+    const job = jobAccess(req.params.token, req.ip);
+    if (!job) throw notFound('No such job');
+    return job;
+  };
   /**
    * A job's input file, with range requests (ffmpeg seeks in it). The converter there often doesn't say that an answer
    * failed or broke off, so its run is told here. (416: it looked past the end of the file.)
    */
   const watchSource = async (req: FastifyRequest<{ Params: { token: string } }>, reply: FastifyReply, payload: unknown) => {
-    const job = jobAccess(req.params.token);
-    if (!job) {
+    let job: ReturnType<typeof jobOf>;
+    try {
+      job = jobOf(req);
+    } catch (e) {
       if (!(payload instanceof fs.ReadStream)) return payload;
-      // Its run has ended while the file was being opened.
+      // Its run has ended while the file was being opened, or its worker is somewhere else by now.
       payload.destroy();
-      throw notFound('No such job');
+      throw e;
     }
     const lost = () => void (job.run.sourceLost = true);
     // (A file outside the folders this server serves from is there all the same.)
@@ -158,14 +168,13 @@ export default async function workerRoutes(app: FastifyInstance) {
     return payload;
   };
   app.get<{ Params: { token: string } }>('/workers/media/:token', { onSend: watchSource }, async (req, reply) => {
-    const job = jobAccess(req.params.token);
-    if (!job) throw notFound('No such job');
+    const job = jobOf(req);
     return sendFileRange(req, reply, job.input, MIME[path.extname(job.input).toLowerCase()] ?? 'application/octet-stream');
   });
 
   /** HLS output from the worker (playlist, segments, init): written atomically into the job folder, or thrown away. */
-  const upload = async (req: { params: { token: string; file: string }; body: unknown; raw: Readable }) => {
-    const job = uploadAccess(req.params.token);
+  const upload = async (req: { params: { token: string; file: string }; body: unknown; raw: Readable; ip: string }) => {
+    const job = uploadAccess(req.params.token, req.ip);
     if (!job) throw notFound('No such job');
     if (!OUTPUT_FILE.test(req.params.file)) throw badRequest('Not an HLS output file');
     const body = req.body && typeof (req.body as Readable).pipe === 'function' ? (req.body as Readable) : req.raw;
@@ -226,8 +235,7 @@ export default async function workerRoutes(app: FastifyInstance) {
   app.put<{ Params: { token: string; file: string } }>('/workers/out/:token/:file', { bodyLimit: 1024 * 1024 * 1024 }, async (req) => upload(req as any));
   app.post<{ Params: { token: string; file: string } }>('/workers/out/:token/:file', { bodyLimit: 1024 * 1024 * 1024 }, async (req) => upload(req as any));
   app.delete<{ Params: { token: string; file: string } }>('/workers/out/:token/:file', async (req) => {
-    const job = jobAccess(req.params.token);
-    if (!job) throw notFound('No such job');
+    const job = jobOf(req);
     if (!OUTPUT_FILE.test(req.params.file)) throw badRequest('Not an HLS output file');
     await fs.promises.rm(path.join(job.outDir, job.run.film?.nameFor(req.params.file) ?? req.params.file), { force: true });
     return { ok: true };

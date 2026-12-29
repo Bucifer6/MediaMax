@@ -14,6 +14,8 @@
  * What follows from that for its films, whether it is to help at all and how often it was lost: helpers.ts.
  *
  * A card of a worker that is set aside (cardsAside.ts) is tested there, when the server says so: requestCardTest.
+ *
+ * What a worker at home asks for its runs has to come from where its line comes from (fromItsLine), and so do its tickets (tickets.ts).
  */
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -24,11 +26,14 @@ import { cardTester, forgetCards, reportArrived, startedOn, type CardRecord, typ
 import { methodDeviceKey, untilTested } from '../gpuSelect.js';
 import { speedMemory } from '../keepUp.js';
 import { getKv, setKv } from '../settings.js';
+import { HttpError } from '../../util/errors.js';
 import { noRoom } from '../../util/freeSpace.js';
 import { newId } from '../../util/ids.js';
 import { logger } from '../../util/log.js';
+import { isLocalAddress } from '../../util/net.js';
 import { forgetHelper, helperNow, noteLoss } from './helpers.js';
 import { rewriteArgsForWorker, type GuestState, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
+import { endTickets, giveTicket } from './tickets.js';
 
 const log = logger('workers');
 const KV = 'transcodeWorkers';
@@ -62,6 +67,8 @@ interface Connection {
 }
 
 const connections = new Map<string, Connection>();
+/** By worker id: where its present line comes from, or its last one if that is gone. */
+const lineAddresses = new Map<string, string>();
 /** Running remote runs by run id. A job that restarts (seek, fallback) gets a new run id, so messages about an earlier
  * run (its exit after we killed it, late stderr) can never end or feed the current one. */
 const remoteJobs = new Map<string, RemoteProcess>();
@@ -108,6 +115,16 @@ export const workerOnline = (id: string): boolean => !!readyConnection(id);
 export const workerGuest = (id: string): GuestState | null => readyConnection(id)?.hello.guest ?? null;
 /** Whether all that a worker asks for its runs comes from the address of its line, also while that is gone. Older ones don't say so. */
 export const workerOneAddress = (id: string): boolean => (connections.get(id)?.hello ?? records().find((r) => r.id === id)?.hello)?.oneAddress === true;
+/** (An IPv4 address can come in the form of an IPv6 one.) */
+const plainAddress = (address: string) => address.replace(/^::ffff:/i, '');
+/**
+ * Whether a request from this address can be this worker's: it comes from where the worker's line does, or did last. That is only known of a
+ * worker at home that keeps to one address. Over the internet one computer can have several, so there every address will do.
+ */
+export function fromItsLine(id: string, address: string): boolean {
+  const line = lineAddresses.get(id);
+  return !line || !isLocalAddress(line) || !workerOneAddress(id) || plainAddress(address) === plainAddress(line);
+}
 
 /**
  * Whether a worker can pause its converters. On Windows a worker does that with keys, and before 1.0.57 not at all. (Whether
@@ -162,7 +179,9 @@ export function deleteWorker(id: string): boolean {
   forgetHelper(id);
   const c = connections.get(id);
   connections.delete(id);
+  lineAddresses.delete(id);
   endCardQuestions(id);
+  endTickets(id);
   // (A copy: the end of a run can start the film's next one at once.)
   for (const { workerId, run } of [...jobTokens.values()]) {
     if (workerId !== id) continue;
@@ -282,6 +301,7 @@ const REASONS: Goodbye['why'][] = ['sleep', 'shutdown', 'update', 'stop'];
 function lineGone(id: string, goodbye?: Goodbye): void {
   update(id, { gone: { why: REASONS.find((r) => r === goodbye?.why) ?? null, at: new Date().toISOString() } });
   endCardQuestions(id);
+  endTickets(id);
   tellRunsOf(id, (run) => (run.outlivesLine ? run.goesAway(goodbye ? 'goodbye' : 'line') : run.finish(1, null, DISCONNECTED, true)));
   tellWatchers();
 }
@@ -290,8 +310,9 @@ function lineGone(id: string, goodbye?: Goodbye): void {
  * A worker said hello on its socket: it can take jobs now. Replaces an older connection of the same worker, which may not have
  * closed here yet (its close is ignored then, see detach). Says welcome, and what becomes of the runs that the worker still has:
  * that must be the first word on the new line, so the runs hear of it only after that. Answers whether it keeps its runs.
+ * @param address where the line comes from.
  */
-export function attach(id: string, said: Hello, send: Connection['send'], close: Connection['close']): boolean {
+export function attach(id: string, said: Hello, send: Connection['send'], close: Connection['close'], address: string): boolean {
   const named = namedRuns(said.runs);
   const hello = helloOf(said);
   // (Asked before this hello takes the place of its last one. An older worker doesn't say.)
@@ -300,7 +321,9 @@ export function attach(id: string, said: Hello, send: Connection['send'], close:
   if (old && !old.leaving) noteLoss(id);
   old?.close();
   endCardQuestions(id);
+  endTickets(id);
   connections.set(id, { send, close, hello, detecting: !!hello.detecting, keepsRuns: !!named, leaving: false });
+  lineAddresses.set(id, address);
   update(id, { hello, lastSeenAt: new Date().toISOString(), gone: undefined });
   log.info(`Worker ${workerName(id)} connected from ${hello.host} (${hello.platform}/${hello.arch}, ffmpeg ${hello.ffmpegVersion ?? '?'})`);
   const answers = named?.map((jobId): RunAnswer => {
@@ -349,6 +372,7 @@ export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection
     const guest = guestOf(m.guest);
     if (guest) hearsOfGuest(id, c, guest);
   }
+  if (m.type === 'ticket' && m.for === 'network' && c && !c.leaving) c.send({ type: 'ticket', for: m.for, ticket: giveTicket(id, m.for) });
   if (m.type === 'goodbye' && c && !c.leaving) {
     c.leaving = true;
     log.info(`Worker ${workerName(id)} says goodbye`);
@@ -839,15 +863,24 @@ export class RemoteProcess extends EventEmitter {
   }
 }
 
-/** What a job token gives access to while its run is at work (routes/workers.ts). */
-export function jobAccess(token: string) {
+/**
+ * A run is only for the address of its worker (fromItsLine). Any other one hears "later" and not that there is no such run: it can be the
+ * worker itself, whose relay can't use that address for a moment (worker/relay.ts) or whose new line isn't here yet. This is thrown and not
+ * answered, so that nobody takes it for a film that can't be read.
+ */
+function onlyForItsWorker<T extends { workerId: string }>(job: T, address: string): T {
+  if (!fromItsLine(job.workerId, address)) throw new HttpError(503, 'Not now: this address isn\'t the one that the worker is connected from', 'not_now');
+  return job;
+}
+/** What a job token gives access to while its run is at work (routes/workers.ts). `address`: where the request comes from. */
+export function jobAccess(token: string, address: string) {
   const job = jobTokens.get(token);
-  return job && !job.run.exited ? job : null;
+  return job && !job.run.exited ? onlyForItsWorker(job, address) : null;
 }
 /** The same for uploads, which are also taken from a film's run that has ended a moment ago (RemoteProcess.unwanted). */
-export function uploadAccess(token: string) {
+export function uploadAccess(token: string, address: string) {
   const job = jobTokens.get(token);
-  return job && (!job.run.exited || job.run.film) ? job : null;
+  return job && (!job.run.exited || job.run.film) ? onlyForItsWorker(job, address) : null;
 }
 /** A job was stopped: nothing is left of its runs, the last one or those before it. */
 export function releaseRuns(jobId: string): void {
