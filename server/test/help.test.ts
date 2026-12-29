@@ -240,11 +240,25 @@ test('with "Fall back to the CPU" off the CPU still takes a film when no entry c
   assert.deepEqual(without, []);
 });
 
+test('but not with Automatic when one of those computers is only paused: the help says that a new film is refused then, in every language', async () => {
+  const without = (await inEveryLanguage('admin-transcoding')).filter(({ body, t }) => {
+    const about = body.split('\n\n').find((part) => part.startsWith(`**${t('admin.targets.softwareFallback')}**`)) ?? '';
+    return !about.split('. ').some((sentence) => sentence.includes(`*${t('admin.targets.balancing.automatic')}*`) && sentence.includes(t('admin.workers.state.paused').toLowerCase()));
+  });
+  assert.deepEqual(without.map(({ code }) => code), []);
+});
+
 test('the help says what to look for before the diagnostics file is shared: also titles of films and who watched them, in every language', async () => {
   const words: Record<string, RegExp> = {
     en: /film titles.*names of viewers/, es: /títulos de películas.*nombres de espectadores/, fr: /titres de films.*noms de spectateurs/, it: /titoli di film.*nomi di spettatori/, ro: /titluri de filme.*nume de spectatori/,
   };
   const without = (await inEveryLanguage('admin-updates')).filter(({ code, body }) => !words[code].test(body.trimEnd().split('\n').at(-1)!));
+  assert.deepEqual(without.map(({ code }) => code), []);
+});
+
+test('the page says it too when the file has been downloaded, in every language', async () => {
+  const words: Record<string, RegExp> = { en: /logs.*films.*viewers/, es: /registros.*películas.*espectadores/, fr: /journaux.*films.*spectateurs/, it: /log.*film.*spettatori/, ro: /[Jj]urnalele.*filme.*spectatori/ };
+  const without = (await inEveryLanguage('admin-updates')).filter(({ code, t }) => !words[code].test(t('admin.activity.diagnosticsDownloadedPasswordsKeys')));
   assert.deepEqual(without.map(({ code }) => code), []);
 });
 

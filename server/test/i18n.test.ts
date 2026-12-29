@@ -68,7 +68,7 @@ const IN_EVERY_CATALOGUE = [
   'admin.workers.films4k', 'admin.workers.network', 'admin.workers.lostOften', 'admin.workers.fullScreen',
   'admin.workers.title', 'admin.workers.intro', 'admin.workers.none', 'admin.workers.add', 'admin.workers.pair', 'admin.workers.removeMessage', 'admin.targets.modeBasicHint',
   'admin.workers.use', ...['none', 'auto', 'busy', 'never'].map((use) => `admin.workers.use.${use}`), 'admin.workers.chooseFirst', 'admin.workers.listFirst',
-  'admin.workers.pause', 'admin.workers.goOn', 'admin.workers.testAgain', 'admin.workers.notConnected', 'admin.workers.tooOldToPause', 'admin.workers.notPaired', 'admin.workers.noAnswer',
+  'admin.workers.pause', 'admin.workers.goOn', 'admin.workers.testAgain', 'admin.workers.notConnected', 'admin.workers.tooOldToPause', 'admin.workers.notPaired', 'admin.workers.noAnswer', 'admin.workers.defaultName',
   ...Object.keys(en).filter((k) => k.startsWith('player.reason.')),
 ];
 test('texts that must be in every catalogue', () => {
@@ -93,6 +93,13 @@ test('what a computer waits for in Basic mode names the choice by the name that 
   for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
     const hint = cat['admin.workers.chooseFirst'] as string;
     assert.ok(hint.includes(cat['admin.workers.use.auto'] as string), `${code}: ${hint}`);
+  }
+});
+
+test('a computer that gets no name is called what the field for it calls it, in every language', () => {
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    const [field, name] = ['admin.workers.pairName', 'admin.workers.defaultName'].map((key) => String(cat[key]));
+    assert.ok(field!.toLowerCase().includes(name!.toLowerCase()), `${code}: "${name}" for "${field}"`);
   }
 });
 
