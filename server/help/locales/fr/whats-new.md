@@ -1,7 +1,13 @@
 ---
 title: Nouveautés de {{product}} {{version}}
-version: 1.0.65
+version: 1.0.66
 ---
+
+**Des sous-titres juste après un saut · 1.0.66**
+
+- **Sautez loin en avant et les sous-titres s’affichent en quelques secondes.** Il s’agit des sous-titres contenus dans un gros film que Vibe n’a pas encore lu jusqu’au bout. Quand un tel film passait depuis un moment, Vibe ne cherchait de nouvelles lignes que toutes les 10 secondes : après un saut, elles pouvaient mettre 20 secondes ou plus à apparaître. Maintenant, il les cherche dès que vous arrêtez de sauter : sur les téléviseurs Samsung, LG et Hisense et dans un navigateur. Dans nos essais, le premier sous-titre est apparu 2 à 7 secondes après le saut, au lieu de 9 à 24.
+- **L’application pour téléphone 1.0.54** fait de même, sur les téléphones et sur Android TV, Fire TV et Apple TV. Les sous-titres que vous activez en cours de film s’y affichent aussi en quelques secondes.
+- **Ce que nous n’avons pas pu essayer.** Nous avons fait les essais dans Chrome, réglé comme un téléviseur Samsung, et non sur un vrai téléviseur ou téléphone.
 
 **Des sous-titres qui s’affichent tout de suite · 1.0.65**
 

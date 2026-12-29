@@ -1,7 +1,13 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.65
+version: 1.0.66
 ---
+
+**Subtitrări imediat după un salt · 1.0.66**
+
+- **Sari mult înainte, iar subtitrările apar în câteva secunde.** E vorba de subtitrările din interiorul unui film mare pe care Vibe nu l-a citit încă până la capăt. După ce un astfel de film rula de ceva vreme, Vibe căuta replici noi numai o dată la 10 secunde, așa că după un salt puteau trece 20 de secunde sau mai mult. Acum le caută imediat ce te oprești din sărit: pe televizoarele Samsung, LG și Hisense și în browser. În testele noastre, prima subtitrare a apărut la 2 până la 7 secunde după salt, în loc de 9 până la 24.
+- **Aplicația de telefon 1.0.54** face la fel, pe telefoane și pe Android TV, Fire TV și Apple TV. Acolo apar în câteva secunde și subtitrările pe care le pornești la mijlocul filmului.
+- **Ce nu am putut încerca.** Am testat în Chrome, configurat ca un televizor Samsung, nu pe un televizor sau un telefon adevărat.
 
 **Subtitrări care apar imediat · 1.0.65**
 

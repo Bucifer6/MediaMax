@@ -20,8 +20,8 @@ for (const dest of ['server/src/services/profanity.ts', 'web/src/player/profanit
   console.log(`Synced shared/src/profanity.ts -> ${dest}`);
 }
 // Which file of a title a player is on, which file its track numbers belong to, and what it shows with an answer. How
-// often it tells the server of a skip.
-for (const f of ['fileFollow.ts', 'filmStart.ts', 'skipReports.ts']) for (const dir of ['web/src/player', 'apps/mobile/src/player']) {
+// often it tells the server of a skip, and asks for a subtitle that is still being read.
+for (const f of ['fileFollow.ts', 'filmStart.ts', 'skipReports.ts', 'subtitlePoll.ts']) for (const dir of ['web/src/player', 'apps/mobile/src/player']) {
   copyFileSync(`shared/src/${f}`, `${dir}/${f}`);
   console.log(`Synced shared/src/${f} -> ${dir}/${f}`);
 }

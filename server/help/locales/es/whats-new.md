@@ -1,7 +1,13 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.65
+version: 1.0.66
 ---
+
+**Subtítulos enseguida después de un salto · 1.0.66**
+
+- **Salta muy adelante y los subtítulos aparecen en pocos segundos.** Se trata de los subtítulos incluidos en una película grande que Vibe aún no ha leído hasta el final. Cuando una película así llevaba un rato reproduciéndose, Vibe buscaba líneas nuevas solo cada 10 segundos, y tras un salto podían tardar 20 segundos o más. Ahora las busca en cuanto dejas de saltar: en televisores Samsung, LG y Hisense y en el navegador. En nuestras pruebas, el primer subtítulo apareció entre 2 y 7 segundos después del salto, en lugar de entre 9 y 24.
+- **La app para teléfono 1.0.54** hace lo mismo, en teléfonos y en Android TV, Fire TV y Apple TV. Allí también aparecen en pocos segundos los subtítulos que activas a mitad de la película.
+- **Lo que no hemos podido probar.** Lo hemos probado en Chrome, configurado como un televisor Samsung, y no en un televisor ni en un teléfono de verdad.
 
 **Subtítulos que aparecen enseguida · 1.0.65**
 

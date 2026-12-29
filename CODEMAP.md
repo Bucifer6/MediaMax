@@ -39,12 +39,12 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   plain-text word replacements; ASS scripts), `lrc.ts`, `stems/`, `musicResume.ts` (the queue kept for next time, with its radio),
   `radioQueue.ts` (`newForQueue`: which songs of a radio's top-up go into the queue; `shuffledQueue`, `apart`: Shuffle when a song is in it twice; `startCounter`: which of several starts is the newest),
   `fileFollow.ts` (which file of a title a player is on, and which file its track numbers belong to), `filmStart.ts` (the answer to a film's start, and what it shows),
-  `skipReports.ts` (when a skip is told to the server), `castPause.ts` (a paused Chromecast and a skip),
+  `skipReports.ts` (when a skip is told to the server), `subtitlePoll.ts` (when a subtitle that is still being read is asked for again), `castPause.ts` (a paused Chromecast and a skip),
   `askAgain.ts` (an admin page asks again and again for what changes by itself; a late answer replaces nothing newer, and one without a report leaves the last report on the page),
   `settingsPatch.ts` (what a settings page sends when it is saved: the parts changed on it, of `transcoding` only the changed settings; `saveChanges`: one save, web and app).
 - Watch out: edit only the `shared/src` copy; `scripts/sync-types.mjs` writes `server/src/services/playerPrefs.ts`,
   `web/src/player/playerPrefs.ts`, `apps/mobile/src/player/playerPrefs.ts` (same three folders for `profanity.ts`; web and app
-  only for `musicResume.ts`, `radioQueue.ts`, `fileFollow.ts`, `filmStart.ts`, `skipReports.ts` and `castPause.ts`, in the app `src/cast/pause.ts`; `askAgain.ts` and `settingsPatch.ts` in both under `src/admin`) and `apps/mobile/src/api/types.ts`. Synced files can't import each other (server needs `.js` specifiers, Metro and the
+  only for `musicResume.ts`, `radioQueue.ts`, `fileFollow.ts`, `filmStart.ts`, `skipReports.ts`, `subtitlePoll.ts` and `castPause.ts`, in the app `src/cast/pause.ts`; `askAgain.ts` and `settingsPatch.ts` in both under `src/admin`) and `apps/mobile/src/api/types.ts`. Synced files can't import each other (server needs `.js` specifiers, Metro and the
   mobile tests don't resolve them), so each player imports `profanity.ts` itself.
 
 ### Interface translations (`shared/src/i18n.ts`, `shared/src/locales/`)
@@ -527,7 +527,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - How soon they show: a track inside a film is read from the start of the file, which takes minutes for a big one. Players show
   the growing file (`?partial=1`, `partialContent`), so `extractArgs` needs `-flush_packets 1`: without it FFmpeg keeps 256 KB back,
   a whole film's text. `readFrom` also reads 20 minutes from where the viewer is (`prefetchSubtitle` as playback starts, `&at=` from
-  the web player), local files only; `partialContent` joins the two. Test: `server/test/subtitle-start.test.ts`.
+  the web player and the app), local files only; `partialContent` joins the two. Test: `server/test/subtitle-start.test.ts`. How
+  often a player asks is `shared/src/subtitlePoll.ts`: less and less often, and at once after a skip, when the presses have
+  stopped (`MAX_STRETCHES` is 2, so a request per press would use both up on places the viewer only passed). The web player hears
+  of a skip from the video's `seeking` (one that needs another stream loads the track anew), the app (`src/player/subtitleLoad.ts`) from `seekTo`. Tests:
+  `web/test/subtitlePoll.test.ts`, `apps/mobile/tests/subtitle-load.test.mjs`, `skip-reports.test.mjs`.
 - Watch out: DLNA / Play To WebVTT (`playback.ts subtitleVtt`) is `extractSubtitle(…, 'vtt')`: one cache, one run per
   track. An IPTV film's tracks are read with `remoteInputArgs` and a 20 s read timeout.
 - Watch out: AutoSync runs on the request thread (~0.3–0.6 s for a film); see docs/backlog.md. Tesseract is optional and
