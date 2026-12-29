@@ -34,7 +34,7 @@ import { newId } from '../../util/ids.js';
 import { logger } from '../../util/log.js';
 import { isLocalAddress, plainAddress } from '../../util/net.js';
 import { forgetHelper, helperNow, noteLoss } from './helpers.js';
-import { forgetLine, forgetSource, lineIsGone, lineIsNew, lineMbps, lineTested, waitsForLine, type HelperLine } from './line.js';
+import { forgetLine, forgetSource, lineIsGone, lineIsNeeded, lineIsNew, lineMbps, lineTested, waitsForLine, type HelperLine } from './line.js';
 import { rewriteArgsForWorker, type GuestState, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
 import { endTickets, giveTicket } from './tickets.js';
 
@@ -873,6 +873,7 @@ export class RemoteProcess extends EventEmitter {
     const sig = signal === 'SIGSTOP' || signal === 'SIGCONT' || signal === 'SIGKILL' ? signal : 'SIGTERM';
     if (sig === 'SIGSTOP' || sig === 'SIGCONT') this.toStandStill = sig === 'SIGSTOP';
     readyConnection(this.workerId)?.send({ type: 'job.signal', jobId: this.jobId, signal: sig, atWork: this.atWork });
+    if (sig === 'SIGCONT') lineIsNeeded(this.workerId);
     if (sig === 'SIGKILL' || sig === 'SIGTERM') this.finish(null, sig);
     return true;
   }
@@ -945,5 +946,6 @@ export function startRemoteJob(workerId: string, jobId: string, args: string[], 
   remoteJobs.set(runId, p);
   currentRun.set(jobId, p);
   c.send({ type: 'job.start', jobId: runId, args: rewriteArgsForWorker(args, { input: o.input, outDir: o.outDir, base: c.hello.serverUrl, token }) });
+  lineIsNeeded(workerId);
   return p;
 }

@@ -21,7 +21,7 @@ const { giveTicket } = await import('../src/services/workers/tickets.ts');
 const { hasEncoder } = await import('../src/services/transcoder.ts');
 const { cleanup, inLibrary, sourceFile } = await import('./film-jobs.ts');
 const { FAKE, REMOVE, sleep, until } = await import('./film-fake.ts');
-const { program, say, tested, upToDate, workerProgram } = await import('./worker-program.ts');
+const { WORKS, convert, program, say, tested, upToDate, workerProgram } = await import('./worker-program.ts');
 
 const LINE = '/api/v1/workers/line';
 const app = await buildApp();
@@ -53,14 +53,19 @@ const stored = (id: string) => getKv<{ id: string; line?: { down: number | null;
 
 /* ---------------------------------- lines of a known speed ---------------------------------- */
 
-/** A line to this server that lets so many Mbit/s through, each way, for all its connections together. That can be changed; `url`: the server by this line. */
+/**
+ * A line to this server that lets so many Mbit/s through, each way, for all its connections together. That can be changed; `url`: the server by this line;
+ * `testedAt`: when it last carried something of a network test, which can be long after both ends have done with that.
+ */
 async function lineOf(mbps: number) {
   const TICK = 10;
-  const line = { url: '', mbps };
+  const line = { url: '', mbps, testedAt: 0 };
   const bytesPerMs = () => (line.mbps * 1e6) / 8 / 1000;
   /** So much of each connection waits before it. */
-  const HELD = Math.max(64 * 1024, 5 * TICK * bytesPerMs());
+  const most = () => Math.max(64 * 1024, 5 * TICK * bytesPerMs());
   interface Pipe { from: Socket; to: Socket; pieces: Buffer[]; held: number; ended: boolean }
+  /** The connections of network tests, by their end at the worker. */
+  const tests = new Set<Socket>();
   const ways: [Set<Pipe>, Set<Pipe>] = [new Set(), new Set()];
   const pipe = (way: Set<Pipe>, from: Socket, to: Socket) => {
     const p: Pipe = { from, to, pieces: [], held: 0, ended: false };
@@ -68,7 +73,7 @@ async function lineOf(mbps: number) {
     from.on('data', (d) => {
       p.pieces.push(d);
       p.held += d.length;
-      if (p.held > HELD) from.pause();
+      if (p.held > most()) from.pause();
     }).on('end', () => (p.ended = true)).on('error', () => {}).on('close', () => {
       way.delete(p);
       to.destroy();
@@ -87,7 +92,8 @@ async function lineOf(mbps: number) {
         p.held -= piece.length;
         left -= piece.length;
         p.to.write(piece);
-        if (p.held <= HELD) p.from.resume();
+        if (tests.has(p.from) || tests.has(p.to)) line.testedAt = performance.now();
+        if (p.held <= most()) p.from.resume();
       }
     }
   };
@@ -104,6 +110,7 @@ async function lineOf(mbps: number) {
   }, TICK);
   const between = net.createServer((near) => {
     const far = net.connect(port, '127.0.0.1');
+    near.once('data', (head) => void (head.includes(` ${LINE} `) && tests.add(near)));
     pipe(ways[0], near, far);
     pipe(ways[1], far, near);
   });
@@ -182,15 +189,22 @@ type Computer = ReturnType<typeof computer>;
 
 /* ---------------------------------- the test itself ---------------------------------- */
 
-test('lines of 8 and of 100 Mbit/s: both ways are known to within 15 %, after 3 s for each, and one line is tested after the other', async () => {
+test('lines of 8 and of 100 Mbit/s: both ways are known to within 15 %, after 3 s for each, one line is tested after the other, and nothing of it goes out after that', async () => {
   times({ afterMs: 100, lookMs: 200 });
   requests.length = 0;
-  const [slow, fast] = await Promise.all([8, 100].map(async (mbps) => ({ mbps, id: await realComputer((await lineOf(mbps)).url) })));
-  await until('both figures', () => !!stored(slow.id) && !!stored(fast.id), 30_000);
-  for (const { id, mbps } of [slow, fast]) {
+  const computers = await Promise.all([8, 100].map(async (mbps) => {
+    const line = await lineOf(mbps);
+    const id = await realComputer(line.url);
+    await until('the figure', () => !!stored(id), 30_000);
+    return { mbps, line, id, over: performance.now() };
+  }));
+  await sleep(400);
+  for (const { id, mbps, line, over } of computers) {
     const { down, up } = stored(id)!;
     assert.ok(near(down, mbps) && near(up, mbps), `${mbps} Mbit/s: ${down} there, ${up} back`);
     assert.equal(helperLineMbps(id), Math.min(down!, up!));
+    // (What the systems on the way had taken for it already would keep the slow one busy for seconds.)
+    assert.ok(line.testedAt - over < 200, `${mbps} Mbit/s: still something after ${line.testedAt - over} ms`);
   }
   // (One request at a time, or the second would have been refused, and made again.)
   assert.deepEqual(requests.map(({ method }) => method), ['GET', 'PUT', 'GET', 'PUT']);
@@ -206,20 +220,26 @@ test('the line goes out from 127.0.0.2: the server sees both requests come from 
 });
 
 for (const [n, way] of ['GET', 'PUT'].entries()) {
-  test(`a film begins during the test (${way}): it is over within 0.5 s, without a figure, and comes again when the film is done`, async () => {
-    times({ afterMs: 100, lookMs: 200, ms: 1500 });
-    requests.length = 0;
-    const id = await realComputer((await lineOf(100)).url, { lineTest: { ms: 1500 } });
-    await until('the test to be at work', () => requests.length === n + 1, 20_000);
-    await sleep(300);
-    assert.equal(requests[n].ms, null);
-    const begun = performance.now();
-    const run = filmAt(id);
-    await until('its end', () => requests[n].ms !== null);
-    assert.ok(performance.now() - begun < 500, `after ${performance.now() - begun} ms`);
-    await sleep(1000);
-    assert.deepEqual([requests.length, stored(id), helperLineMbps(id)], [n + 1, undefined, null], 'the film is converted there');
-    run.kill('SIGKILL');
+  test(`a film begins during the test (${way}), at 8 and at 100 Mbit/s: within 0.5 s the line carries nothing of it any more. There is no figure, and it comes again when the film is done`, async () => {
+    times({ afterMs: 100, lookMs: 200, ms: 1000 });
+    const line = await lineOf(8);
+    const id = await realComputer(line.url, { lineTest: { ms: 1000 } });
+    let run: ReturnType<typeof filmAt> | undefined;
+    for (const mbps of [8, 100]) {
+      line.mbps = mbps;
+      requests.length = 0;
+      run?.kill('SIGKILL');
+      await until('the test to be at work', () => requests.length === n + 1, 20_000);
+      await sleep(400);
+      assert.equal(requests[n].ms, null);
+      const begun = performance.now();
+      run = filmAt(id);
+      await until('its end', () => requests[n].ms !== null);
+      await sleep(600);
+      assert.ok(line.testedAt - begun < 500, `${mbps} Mbit/s: after ${line.testedAt - begun} ms`);
+      assert.deepEqual([requests.length, stored(id), helperLineMbps(id)], [n + 1, undefined, null], 'the film is converted there');
+    }
+    run!.kill('SIGKILL');
     await until('the figure', () => !!stored(id), 20_000);
     assert.ok(near(helperLineMbps(id), 100), `${helperLineMbps(id)}`);
   });
@@ -291,6 +311,33 @@ test('a reader that takes nothing doesn\'t keep the others from their test for e
   assert.equal(await next(), 200);
 });
 
+test('a run begins or goes on during the test: the server breaks it off without waiting for the computer, whose word about it no longer counts, and asks again later', async () => {
+  times({ afterMs: 50, lookMs: 200 });
+  const pc = computer();
+  let run: ReturnType<typeof filmAt>;
+  for (const [n, begins] of [() => (run = filmAt(pc.id)), () => run.kill('SIGCONT')].entries()) {
+    await until('the question', () => pc.asked() === n + 1);
+    requests.length = 0;
+    let open = true;
+    const upload = http.request(server + LINE, { method: 'PUT', agent: false, headers: { 'x-worker-ticket': giveTicket(pc.id, 'network'), 'content-type': 'application/octet-stream' } });
+    upload.on('error', () => {}).on('close', () => (open = false)).flushHeaders();
+    cleanup.push(() => void upload.destroy());
+    await until('the test to be at work', () => requests.length === 1);
+    // (That another one comes or goes is nothing to it.)
+    computer().leaves();
+    await sleep(50);
+    assert.equal(open, true);
+    begins();
+    await until('its end', () => !open, 500);
+    pc.answers(94, null);
+    assert.equal(helperLineMbps(pc.id), null);
+    run!.kill('SIGSTOP');
+  }
+  await until('the question', () => pc.asked() === 3);
+  pc.answers(94);
+  assert.equal(helperLineMbps(pc.id), 94);
+});
+
 /* ---------------------------------- the worker's side ---------------------------------- */
 
 /**
@@ -350,6 +397,16 @@ test('the server takes no test from there just now: that is no figure, also when
     if (up === 'none') assert.deepEqual(answer, { type: 'line.tested', down: null, up: null }, `${GET} ${PUT}`);
     else assert.ok(near(answer.down, 80, 0.4) && answer.up === up, JSON.stringify([GET, PUT, answer]));
   }
+});
+
+test('a run that begins ends the test at the worker within 0.5 s too, when the server doesn\'t break it off', async () => {
+  const { w, link, asked, tests } = await atServer({}, { fake: WORKS, lineTest: { ms: 3000 } });
+  const answer = tests();
+  await w.until('the test', () => asked.length === 1);
+  const begun = performance.now();
+  convert(w, link, 0);
+  assert.deepEqual(await answer, { type: 'line.tested', down: null, up: null });
+  assert.ok(performance.now() - begun < 500, `after ${performance.now() - begun} ms`);
 });
 
 test('a test of the line and one of how fast the computer is wait for each other', { skip: !hasEncoder('libx264') && 'no libx264' }, async () => {

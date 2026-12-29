@@ -83,10 +83,11 @@ function look(id: string): void {
   requestLineTest(id);
 }
 
-/** Nobody looks any more whether this line can be tested, nor waits for an answer from there. */
+/** Nobody looks any more whether this line can be tested, nor waits for an answer from there, and nothing of a test is on its way any more. */
 function endTest(id: string): void {
   clearTimeout(looks.get(id));
   looks.delete(id);
+  if (serving?.id === id) breakOff(serving.answer);
   if (asked?.id !== id) return;
   clearTimeout(asked.until);
   asked = null;
@@ -112,6 +113,16 @@ export function lineIsGone(id: string): void {
   reached.delete(id);
   clearInterval(counting.get(id));
   counting.delete(id);
+}
+
+/**
+ * A run begins on this helper, or goes on: a test of its line gives way at once. There is no figure then, and it is asked again later. (The worker ends its
+ * half as well when it hears of the run. But what its system has taken for the test already would still go out, in front of what the run sends.)
+ */
+export function lineIsNeeded(id: string): void {
+  if (asked?.id !== id) return;
+  endTest(id);
+  lookIn(id, lineTiming.lookMs);
 }
 
 /** The computer was removed. */
@@ -171,22 +182,26 @@ export function arrives(body: Readable): Promise<number | null> {
   });
 }
 
-/** The answer to the last request of a test. */
-let serving: ServerResponse | null = null;
+/** The last request of a test: whose it is, and the answer to it. */
+let serving: { id: string; answer: ServerResponse } | null = null;
 /**
  * A request of a test is served from now on, until its answer is out. Throws when it has no good ticket, and while another one is served. It ends in any case
  * after a while, also when whoever has asked takes nothing or goes on sending.
  */
 export function serveTest(ticket: unknown, address: string, answer: ServerResponse): void {
-  if (takeTicket(ticket, 'network', address) === null) throw unauthorized();
-  if (serving && !serving.closed) throw new HttpError(503, 'Not now: another line is being tested', 'not_now');
-  serving = answer;
-  const { req } = answer;
-  const { socket } = req;
-  setTimeout(() => {
-    // (When both are over the connection can have another request by now: a proxy's goes on.)
-    if (!req.complete || !answer.writableFinished) socket.destroy();
-  }, 3 * lineTiming.ms).unref();
+  const id = takeTicket(ticket, 'network', address);
+  if (id === null) throw unauthorized();
+  if (serving && !serving.answer.closed) throw new HttpError(503, 'Not now: another line is being tested', 'not_now');
+  serving = { id, answer };
+  setTimeout(breakOff, 3 * lineTiming.ms, answer).unref();
+}
+/**
+ * Ends the connection of this request, if it isn't over. By a reset, so that the systems at both ends throw away what they have taken for it: closed in the
+ * usual way it would carry all that first, for seconds on a slow line.
+ */
+function breakOff({ req, writableFinished }: ServerResponse): void {
+  // (When both are over the connection can have another request by now: a proxy's goes on.)
+  if (!req.complete || !writableFinished) req.socket.resetAndDestroy();
 }
 
 /* ------------------------------ what films show ------------------------------ */
