@@ -217,6 +217,37 @@ test('the help calls the other computers that convert films, and what can be cho
   assert.deepEqual(said, said.map(({ code }) => ({ code, missing: [] })));
 });
 
+test('the help says of a computer that is lost often what it says of "Only when the server is busy", in every language: the rule treats both alike', async () => {
+  const words: Record<string, string> = {
+    en: 'only when nobody else does it comfortably', es: 'solo cuando nadie más la convierte con holgura', fr: 'que si personne d’autre ne le convertit à l’aise',
+    it: 'solo quando nessun altro lo converte con un buon margine', ro: 'doar când nimeni altcineva nu îl convertește lejer',
+  };
+  for (const { code, body, t } of await inEveryLanguage('admin-transcoding')) {
+    const [row, line, ...more] = body.split('\n').filter((l) => l.includes(words[code]));
+    assert.ok(row?.startsWith(`| **${t('admin.workers.use.busy')}** | `), `${code}: the row says "${row}"`);
+    assert.ok(line?.startsWith('- ') && !more.length, `${code}: the line about a computer that is lost often says something else`);
+  }
+});
+
+test('with "Fall back to the CPU" off the CPU still takes a film when no entry can be used at all: the help says so, as the hint does, in every language', async () => {
+  const words: Record<string, RegExp> = {
+    en: /none (of the entries )?can be used at all/, es: /no se puede usar ninguna/, fr: /aucune (entrée )?n’est utilisable/, it: /nessuna (voce )?è utilizzabile/, ro: /nu se poate folosi nici(una|o intrare)/,
+  };
+  const without = (await inEveryLanguage('admin-transcoding')).flatMap(({ code, body, t }) => {
+    const about = body.split('\n\n').find((part) => part.startsWith(`**${t('admin.targets.softwareFallback')}**`)) ?? '';
+    return Object.entries({ help: about, hint: t('admin.targets.softwareFallbackHint') }).filter(([, text]) => !words[code].test(text)).map(([where]) => `${code}: ${where}`);
+  });
+  assert.deepEqual(without, []);
+});
+
+test('the help says what to look for before the diagnostics file is shared: also titles of films and who watched them, in every language', async () => {
+  const words: Record<string, RegExp> = {
+    en: /film titles.*names of viewers/, es: /títulos de películas.*nombres de espectadores/, fr: /titres de films.*noms de spectateurs/, it: /titoli di film.*nomi di spettatori/, ro: /titluri de filme.*nume de spectatori/,
+  };
+  const without = (await inEveryLanguage('admin-updates')).filter(({ code, body }) => !words[code].test(body.trimEnd().split('\n').at(-1)!));
+  assert.deepEqual(without.map(({ code }) => code), []);
+});
+
 test('the help names every way of load balancing as the page does, in every language', async () => {
   const { BALANCINGS } = await import('../src/services/settings.ts');
   const missing = (await inEveryLanguage('admin-transcoding')).flatMap(({ code, body, t }) => {

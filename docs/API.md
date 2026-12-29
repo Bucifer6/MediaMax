@@ -344,8 +344,8 @@ An unknown id gets 404 `worker_unknown` (with `detect` 400 `worker_offline`). `P
 
 `TranscodeWorkerInfo` has what the worker last said of itself (`host`, `platform`, `version`, `report`, …), and after 1.0.66 also:
 
-- `use`: what was chosen, null: nothing yet. `last`: `lostOften` or `fullScreen`, why it gets films only when nobody else can
-  take them; null: nothing of the kind.
+- `use`: what was chosen, null: nothing yet. `last`: `lostOften` or `fullScreen`, why it gets films only when nobody else does
+  them comfortably (where the list decides: only after all other entries that have room); null: nothing of the kind.
 - `state`: the first that holds of `new`, `asleep`, `away` (these two with `since`), `paused`, `battery`, `inUse`, `testing`,
   `converting`, `ready`; `films`: how many it has to convert.
 - `paused` (missing: it can't be paused), and `gone { why, at }` while it isn't there.

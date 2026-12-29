@@ -80,5 +80,6 @@ versions, OS/CPU/memory/disks, ffmpeg versions, the last hardware detection repo
 other computers converts films with the last choices of who gets one (no titles), network mode, library counts, scheduled tasks,
 settings and the last 5 MB of logs. Settings go through the existing write-only masking and then a key-name redactor (passwords,
 keys, tokens, webhook URLs, hashes); URLs keep only scheme and host; log lines lose tokens, API keys, credentials,
-`Authorization` headers and Xtream paths. Tables with credentials (users, API keys, live sources, guide sources, linked
-accounts) are only counted.
+`Authorization` headers and Xtream paths, but keep titles of films and names of viewers (who watched what), which the help and
+the ZIP's README say. Tables with credentials (users, API keys, live sources, guide sources, linked accounts) are only
+counted.

@@ -110,8 +110,15 @@ test('it says where the last films went and why, but names neither a film nor wh
   assert.deepEqual(last, { id: getSession((started.json() as PlaybackInfo).sessionId)!.job!.id, to: 'Garage PC · NVIDIA GeForce RTX 3060', toSpare: 10, why: 'comfortable' });
   assert.ok(Date.parse(at) >= Date.parse(now), `chosen at ${at}`);
   assert.deepEqual([computers[0].films, computers[0].devices[1].films[0].values], [1, [9]], 'the film plays there, and has shown something');
-  // (Both are known to this server, and its log names them, as ever: the file has that as well.)
-  for (const word of [title, viewer]) assert.ok([...files].some(([name, content]) => name.startsWith('logs/') && content.includes(word)), `${word} is nowhere`);
+  // (This server knows both, by these very words.)
+  const film = await app.inject({ url: '/api/v1/items/diagnostics-1', headers: { authorization: `Bearer ${token}` } });
+  assert.deepEqual([film.json().title, getSession((started.json() as PlaybackInfo).sessionId)!.ctx.user.displayName], [title, viewer]);
   for (const word of [title, viewer, root]) assert.ok(!said.includes(word), `${word} is in conversions.json`);
   assert.match(files.get('README.txt')!, /^conversions\.json /m);
+});
+
+test('whoever is about to share the file reads in it that its logs can name films and who watched them', async () => {
+  const readme = (await download()).get('README.txt')!;
+  assert.match(readme, /^logs\/ .*titles of films and names of viewers/m);
+  assert.match(readme.split('\n').at(-1)!, /titles of films.* names of viewers/);
 });

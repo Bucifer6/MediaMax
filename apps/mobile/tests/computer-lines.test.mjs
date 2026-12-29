@@ -51,7 +51,7 @@ test('then what it converts with, its network and what holds it back, in the lan
     'NVIDIA GeForce RTX 4070 · about 6 Full HD films at a time · good for 4K films',
     'Intel UHD Graphics 630 can\'t convert films. Timed out after 30s',
     'Network to this server: 94 Mbit/s',
-    'Helps only when nobody else can: it was lost three times within an hour.',
+    'Helps only when the others are busy: it was lost three times within an hour.',
   ]);
   syncLocale('fr');
   assert.deepEqual([0, 3].map((i) => said(garage)[i]), ['Convertit 1 film', 'Intel UHD Graphics 630 ne peut pas convertir de films. Délai dépassé après 30 s']);

@@ -78,4 +78,4 @@ When asking for help, **Admin → Activity & logs → Download diagnostics** cre
 - settings, with **every password, API key, token and webhook URL removed**;
 - recent server logs, with tokens and credentials removed.
 
-Look through it before sharing; it may still contain library names, names of computers, folder paths and IP addresses.
+Look through it before sharing; it may still contain film titles and the names of viewers (the logs say who watched what), library names, names of computers, folder paths and IP addresses.

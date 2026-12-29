@@ -78,4 +78,4 @@ Cuando pidas ayuda, **Administración → Actividad y registros → Descargar di
 - ajustes, con **todas las contraseñas, claves de API, tokens y URL de webhooks eliminados**;
 - registros recientes del servidor, sin tokens ni credenciales.
 
-Revísalo antes de compartirlo; aún puede contener nombres de bibliotecas y de equipos, rutas de carpetas y direcciones IP.
+Revísalo antes de compartirlo; aún puede contener títulos de películas y nombres de espectadores (los registros dicen quién ha visto qué), nombres de bibliotecas y de equipos, rutas de carpetas y direcciones IP.

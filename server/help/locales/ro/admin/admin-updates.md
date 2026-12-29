@@ -78,4 +78,4 @@ Când ceri ajutor, **Administrare → Activitate și jurnale → Descarcă diagn
 - setările, cu **fiecare parolă, cheie API, token și URL de webhook eliminate**;
 - jurnalele recente ale serverului, cu tokenurile și datele de autentificare eliminate.
 
-Uită-te prin el înainte să-l partajezi; poate conține totuși nume de biblioteci și de calculatoare, căi de foldere și adrese IP.
+Uită-te prin el înainte să-l partajezi; poate conține totuși titluri de filme și nume de spectatori (jurnalele spun cine ce a văzut), nume de biblioteci și de calculatoare, căi de foldere și adrese IP.

@@ -52,8 +52,8 @@ const LINES: [ComputerFacts, string][] = [
   [{ ...READY, cards: [{ ...CARD, fullHd: null, fourKHdr: null }] }, 'NVIDIA GeForce RTX 4070'],
   [{ ...READY, cards: [{ name: 'Intel UHD Graphics 630', works: false, fullHd: null, fourKHdr: null }] }, 'Intel UHD Graphics 630 can\'t convert films.'],
   [{ ...READY, networkMbps: 640 }, 'Network to this server: 640 Mbit/s'],
-  [{ ...READY, last: 'lostOften' }, 'Helps only when nobody else can: it was lost three times within an hour.'],
-  [{ ...READY, last: 'fullScreen' }, 'Helps only when nobody else can: a full-screen program is running there.'],
+  [{ ...READY, last: 'lostOften' }, 'Helps only when the others are busy: it was lost three times within an hour.'],
+  [{ ...READY, last: 'fullScreen' }, 'Helps only when the others are busy: a full-screen program is running there.'],
 ];
 
 test('what a computer is doing comes first, one line for each state', () => {
@@ -74,7 +74,7 @@ test('all of it, in its order: the state, the processor, each card, the network,
     'NVIDIA GeForce RTX 4070 · about 6 Full HD films at a time · good for 4K films',
     'Intel UHD Graphics 630 can\'t convert films.',
     'Network to this server: 94 Mbit/s',
-    'Helps only when nobody else can: it was lost three times within an hour.',
+    'Helps only when the others are busy: it was lost three times within an hour.',
   ]);
 });
 
@@ -98,7 +98,7 @@ test('a computer that is away is still described, and what isn\'t known is left 
   assert.deepEqual(reads({ ...READY, cards: [], networkMbps: null, last: null }), ['Ready']);
 });
 
-test('a computer that gets no films at all isn\'t said to help only when nobody else can', () => {
+test('a computer that gets no films at all isn\'t said to help only when the others are busy', () => {
   for (const last of ['lostOften', 'fullScreen'] as const) {
     const keys = (use: string | null | undefined, waits?: string | null) => linesOf({ ...READY, use, last }, waits).slice(1).map(({ key }) => key);
     for (const use of ['auto', 'busy', null, undefined]) {

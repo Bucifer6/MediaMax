@@ -94,7 +94,7 @@ export function waitsFor({ id, use }: { id: string; use?: string | null }, { mod
  */
 export function computerLines(c: ComputerFacts, { time, waits }: { time: (iso: string) => string; waits?: string | null }): Line[] {
   const { processor, cards = [], networkMbps, use } = c;
-  // (That it helps only when nobody else can would be wrong for one that gets no films at all.)
+  // (That it helps only when the others are busy would be wrong for one that gets no films at all.)
   const last = waits || use === 'never' ? null : c.last;
   return [
     stateLine(c, time),

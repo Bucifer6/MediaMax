@@ -78,4 +78,4 @@ Quando chiedi aiuto, **Amministrazione → Attività e log → Scarica diagnosti
 - impostazioni, con **ogni password, chiave API, token e URL di webhook rimossi**;
 - log recenti del server, con token e credenziali rimossi.
 
-Controllalo prima di condividerlo; potrebbe contenere ancora nomi di librerie e di computer, percorsi di cartelle e indirizzi IP.
+Controllalo prima di condividerlo; potrebbe contenere ancora titoli di film e nomi di spettatori (i log dicono chi ha guardato cosa), nomi di librerie e di computer, percorsi di cartelle e indirizzi IP.

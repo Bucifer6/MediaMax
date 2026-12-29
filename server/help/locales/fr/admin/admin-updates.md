@@ -78,4 +78,4 @@ Lorsque vous demandez de l’aide, **Administration → Activité et journaux �
 - les paramètres, avec **tous les mots de passe, clés API, jetons et URL de webhook supprimés** ;
 - les journaux récents du serveur, avec les jetons et identifiants supprimés.
 
-Parcourez-le avant de le partager ; il peut encore contenir des noms de bibliothèques et d’ordinateurs, des chemins de dossiers et des adresses IP.
+Parcourez-le avant de le partager ; il peut encore contenir des titres de films et des noms de spectateurs (les journaux indiquent qui a regardé quoi), des noms de bibliothèques et d’ordinateurs, des chemins de dossiers et des adresses IP.
