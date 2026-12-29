@@ -1674,6 +1674,15 @@ export class TranscodeJob {
     if (this.opts.mode === 'live' && this.opts.liveResume) this.watchLive();
   }
 
+  /** What the dashboard says of who has the work: its computer and its entry of the list, and why it has gone on there, if something has failed. */
+  private whoConverts(hwAccel: string): Pick<TranscodeInfo, 'hwFallback' | 'computer' | 'target'> {
+    const { workerId, label } = this.entry;
+    return {
+      hwFallback: this.fallbackReason, ...(workerId ? { computer: workerName(workerId) } : {}),
+      ...(getSettings().transcoding.mode === 'advanced' && (hwAccel !== 'none' || workerId) ? { target: label } : {}),
+    };
+  }
+
   /** Start the converter at a part (the run before it has been stopped). */
   private run(fromSegment: number) {
     const film = this.film;
@@ -1704,10 +1713,9 @@ export class TranscodeJob {
       } : {}),
     });
     this.usedHwDecode = args.includes('-hwaccel');
-    const computer = e.workerId ? workerName(e.workerId) : undefined;
-    const changed = !!this.info && (this.info.videoCodec !== info.videoCodec || this.info.toneMap !== info.toneMap || this.info.toneMapAlgorithm !== info.toneMapAlgorithm || this.info.height !== info.height || this.info.computer !== computer);
-    this.info = { ...info, hwFallback: this.fallbackReason, ...(computer ? { computer } : {}), ...(getSettings().transcoding.mode === 'advanced' && (info.hwAccel !== 'none' || e.workerId) ? { target: e.label } : {}), ...(film?.notes.size ? { notes: [...film.notes.values()] } : {}) };
-    if (changed) this.onInfoChange?.();
+    const last = this.info;
+    this.info = { ...info, ...this.whoConverts(info.hwAccel), ...(film?.notes.size ? { notes: [...film.notes.values()] } : {}) };
+    if (last && (['videoCodec', 'toneMap', 'toneMapAlgorithm', 'height', 'computer'] as const).some((what) => last[what] !== this.info![what])) this.onInfoChange?.();
     if (info.hwAccel !== 'none' || this.opts.hasVideo && !this.opts.videoCopy) {
       this.takePlace(this.onCpuHere ? { ...softwareTarget(), entryId: e.hw === 'none' ? e.entryId : SOFTWARE_ENTRY } : e);
     }
@@ -1781,7 +1789,7 @@ export class TranscodeJob {
 
   /**
    * From now on the device of this entry has the job to do (jobLoad): with each run, for its work can have changed since the last one,
-   * and as soon as a film has moved. (`info` is still about the last machine then, so `device` and `onCpuHere` say nothing.)
+   * and as soon as a film has moved. (What `info` says of its picture is still what the last machine made, until the next run.)
    */
   private takePlace(at: ResolvedTarget) {
     const { film: f, codec } = this;
@@ -2335,6 +2343,11 @@ export class TranscodeJob {
       this.film.lostThere = 0;
       this.isBackAt(this.entry);
     }
+    if (!this.info) return;
+    // (Its next run can be hours away, when its viewer has paused. The dashboard doesn't name a computer until then that has it no more.)
+    const { computer: _computer, target: _target, ...info } = this.info;
+    this.info = { ...info, hwAccel: hw, ...this.whoConverts(hw) };
+    this.onInfoChange?.();
   }
 
   /** What an entry of the list would go on in. (Not every one may and can make H.264: nextEntry.) */

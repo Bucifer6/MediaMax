@@ -24,7 +24,7 @@ const { toGuid } = await import('../src/services/jellyfin/ids.ts');
 const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');
 const { playChannel, stopAllLive } = await import('../src/services/livetv/livetv.ts');
 const { lastChoices } = await import('../src/services/placing.ts');
-const { encoderLoad, getSession, stopAllSessions, stopSession, transcodeCodecFor, warmSlots, warmTuning } = await import('../src/services/playback.ts');
+const { encoderLoad, getSession, listSessions, stopAllSessions, stopSession, transcodeCodecFor, warmSlots, warmTuning } = await import('../src/services/playback.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const { chooseMachine, filmWork, getDetectReport } = await import('../src/services/transcoder.ts');
 const { setUse } = await import('../src/services/workers/helpers.ts');
@@ -2011,6 +2011,41 @@ test('two viewers have paused, and so much is finished that nothing is made at t
   assert.equal(await d.gets(session, 'seg27.ts'), 200);
   assert.deepEqual([fake.begun, runsOf(session).at(-1)], [1, 'run from part 46 (next)']);
 });
+
+/** What the dashboard says of who converts this film, from its details. */
+const saysWho = ({ id }: Playing) => listSessions().find((s) => s.id === id)!.details!.video!.notes.filter((note) => /^(Hardware|Software|Converted by|Transcoding entry|Moved from)|disconnected/.test(note));
+for (const [what, happens, why] of [
+  ['is paused', (pc: Helper) => pc.is({ paused: true }), () => MOVED],
+  ['says goodbye and is switched off', (pc: Helper) => {
+    onWorkerMessage(pc.id, { type: 'goodbye', why: 'shutdown' });
+    pc.leaves();
+  }, (from: string, to: string) => `${from}: the worker disconnected; continued on ${to}`],
+] as const) {
+  for (const [way, atPc, here, atOther] of [
+    ['Basic', [], [], []],
+    ['Automatic', [`Transcoding entry: PC · ${CARD_NAME}`], [], [`Transcoding entry: Other · ${CPU_NAME}`]],
+  ] as const) {
+    for (const goesTo of ['here', 'Other'] as const) {
+      test(`${way}: a viewer has paused, and so much is finished that nothing is made for hours; the computer of the film ${what}: the dashboard names whoever has it now (${goesTo}) at once, and not only when its next run begins`, async (t) => {
+        const other = goesTo === 'Other' ? helper(t, 'Other', [processor({ fullHd: 8 })], { use: 'auto' }) : null;
+        const { pc, fake } = aFastComputer(t, way, { its: [card({ fullHd: 20 })], others: other ? [other] : [] });
+        const d = device();
+        const session = await d.plays(title());
+        await makes(pc, session, 0, 45);
+        await watches(d, session, 0, 0);
+        assert.deepEqual(saysWho(session), ['Hardware: NVENC', 'Converted by PC', ...atPc]);
+        happens(pc);
+        pass(1000);
+        const says = goesTo === 'here' ? ['Software (CPU)', ...here, why(`PC · ${CARD_NAME}`, "this server's CPU")] : ['Software (CPU)', 'Converted by Other', ...atOther, why(`PC · ${CARD_NAME}`, `Other · ${CPU_NAME}`)];
+        assert.deepEqual([where(session), fake.begun + (other?.runs.length ?? 0)], [`${goesTo} none`, 0]);
+        assert.deepEqual(saysWho(session), says);
+        for (let n = 1; n < 28; n++) assert.equal(await d.gets(session, `seg${n}.ts`), 200);
+        assert.equal(fake.begun + (other?.runs.length ?? 0), 1);
+        assert.deepEqual(saysWho(session), says, 'its next run says the same');
+      });
+    }
+  }
+}
 
 test('no run is at work, for the viewer has gone back to where much is finished: the film leaves a computer that is paused at once', async (t) => {
   const { pc, fake } = aFastComputer(t, 'Basic');
