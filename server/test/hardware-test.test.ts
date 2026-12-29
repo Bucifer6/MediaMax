@@ -20,7 +20,7 @@ const { cmd, compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwar
 const { forgetCards, isAside, setAside } = await import('../src/services/cardsAside.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
-const { cpuTimes } = await import('../src/services/speedTest.ts');
+const { cpuTimes, speedPictures, speedTiming } = await import('../src/services/speedTest.ts');
 const { getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
 const { getDetectReport, hasEncoder, hasFilter, pickToneMap, setDetectReport, workerEncoderWorks } = await import('../src/services/transcoder.ts');
 const { withCudaIndex } = await import('../src/services/workers/protocol.ts');
@@ -1080,6 +1080,28 @@ test('the computer hasn\'t so much memory free as a film in 4K takes: its pictur
   free = 2e9;
   await until('its figure', () => speeds()[1]?.hdr4k === 2);
   assert.deepEqual(tried, ['processor', 'on 0', '4K on 0']);
+});
+
+test('the data folder has # or ? in its path, which ends an address: the speed test there has its figure all the same', async (t) => {
+  const { cacheDir } = config;
+  const [make, timing] = [speedPictures.fullHd.make, { ...speedTiming }];
+  t.after(() => {
+    config.cacheDir = cacheDir;
+    speedPictures.fullHd.make = make;
+    Object.assign(speedTiming, timing);
+  });
+  speedPictures.fullHd.make = make.map((a) => a.replace('size=1920x1080', 'size=128x72'));
+  Object.assign(speedTiming, { film: 1, leastMs: 0 });
+  measuring(t);
+  // The real ones, with the processor.
+  Object.assign(hardwareTest, { picture: usual.picture, speed: usual.speed });
+  // (Windows has no ? in a name.)
+  for (const name of ['a #1 dir', ...(process.platform === 'win32' ? [] : ['q?dir'])]) {
+    config.cacheDir = path.join(dir, name);
+    setDetectReport(reportOf(foundProcessor()));
+    measureAgain();
+    await until(`its figure in ${name}`, () => (method('none')!.speed?.fullHd?.times ?? 0) > 0, 15_000);
+  }
 });
 
 test('one that has made nothing, and one that was given up, say that', async (t) => {

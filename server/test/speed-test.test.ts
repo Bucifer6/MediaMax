@@ -399,6 +399,16 @@ test('the picture is made once, and again when half of it is there', async () =>
   assert.equal(Number(probe('speed-fullhd-1.mp4').nb_read_packets), 48);
 });
 
+test('a test in a folder of its own runs the same converter, also when that is given by a path from where Vibe was started', async () => {
+  // (Node in its place says that it doesn't know the first option.)
+  config.ffmpeg = path.relative(process.cwd(), process.execPath);
+  // (So deep that the same path leads to nothing from there.)
+  const deep = path.join(folder, ...'abcdefgh');
+  fs.mkdirSync(deep, { recursive: true });
+  const r = await runSpeed([], { folder: deep });
+  assert.deepEqual([r.ended, r.stderr.includes('bad option: -hide_banner')], ['failed', true], r.stderr);
+});
+
 test('a finished picture that something still holds gets its name a little later; when it can\'t have it, nothing of it is left and the error is handed on', async (t) => {
   small('fullHd');
   /** What the next tries to rename it end with. */

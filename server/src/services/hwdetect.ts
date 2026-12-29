@@ -1065,7 +1065,7 @@ function withItsFigures(m: HwMethodResult, before: HwMethodResult[] = []): HwMet
   return { ...result, ...(speed ? { speed } : {}), ...(last.cores ? { cores: last.cores } : {}) };
 }
 
-/** The command of a speed test: that of a film, with the setting `veryfast` on every computer. */
+/** The command of a speed test: that of a film, with the setting `veryfast` on every computer. `picture`: the name of its list, in whose folder it runs. */
 function speedArgs({ method: m, film, report, threads }: SpeedTest, picture: string): string[] {
   const { height, kbps } = SPEED_FILMS[film];
   const { features } = report.ffmpeg as { features?: FfmpegFeatures };
@@ -1169,7 +1169,7 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
     const onCard = m.hwAccel !== 'none';
     if (onCard && ((await stuckOn(device)) || !goesOn())) return;
     if (onCard) givenUp.delete(device);
-    const r = await hardwareTest.speed(speedArgs(t, picture), o);
+    const r = await hardwareTest.speed(speedArgs(t, path.basename(picture)), { ...o, folder: path.dirname(picture) });
     const timedOut = `Timed out after ${Math.round((speedTiming.mostMs + speedTiming.endMs) / 1000)}s`;
     if (onCard && r.stillThere) givenUp.set(device, { result: { ok: false, error: timedOut, fps: null, timedOut: true, stillThere: r.stillThere }, cand: m, at: performance.now() });
     if (r.figure) log.debug(says(t, `is ${r.figure.times.toFixed(2)} times its playing speed (other programs used ${Math.round(r.figure.others * 100)} % of the processor)`));

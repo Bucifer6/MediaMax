@@ -37,14 +37,16 @@ function end(p: ChildProcess) {
  *
  * `atWork`: called with it as soon as it is started, for one that is watched or told something meanwhile. Its input is open then.
  * `giveUp` ends it as the end of its time does, and is only for as long as there is no answer.
+ *
+ * `cwd`: the folder in which it runs, else that of this program. (A `bin` that is a path from here has to be made whole then.)
  */
-export function askTool(bin: string, args: string[], timeoutMs: number, tail?: number, atWork?: (p: ChildProcess, giveUp: () => void) => void): Promise<ToolResult> {
+export function askTool(bin: string, args: string[], timeoutMs: number, tail?: number, atWork?: (p: ChildProcess, giveUp: () => void) => void, cwd?: string): Promise<ToolResult> {
   return new Promise((resolve) => {
     const said = { stdout: '', stderr: '' };
     let p: ChildProcess;
     try {
       // (Nothing to read: PowerShell and wmic wait for the end of an input that stays open.)
-      p = spawn(bin, args, { stdio: [atWork ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+      p = spawn(bin, args, { stdio: [atWork ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', cwd });
     } catch (e) {
       resolve({ status: null, ...said, timedOut: false, failed: (e as Error).message });
       return;

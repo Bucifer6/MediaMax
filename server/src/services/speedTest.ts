@@ -56,6 +56,8 @@ interface Options {
   below?: boolean;
   /** Calls it off. */
   stop?: AbortSignal;
+  /** The folder in which the converter runs: that of its picture (speedPicture). */
+  folder?: string;
 }
 
 /** Aborted by the next conversion that begins. */
@@ -94,13 +96,15 @@ const TAIL = 8000;
 async function convert(args: string[], limitMs: number, o: Options, atWork?: Parameters<typeof askTool>[4]): Promise<ToolResult & { stopped: () => boolean; stuck: boolean }> {
   const stop = AbortSignal.any([untilConversion.signal, ...(o.stop ? [o.stop] : [])]);
   let end = () => {};
-  const r = await askTool(config.ffmpeg, ['-hide_banner', ...args], limitMs, TAIL, (p, giveUp) => {
+  // (A path from here would mean something else in another folder. A name alone is looked up as ever.)
+  const ffmpeg = o.folder && /[\\/]/.test(config.ffmpeg) ? path.resolve(config.ffmpeg) : config.ffmpeg;
+  const r = await askTool(ffmpeg, ['-hide_banner', ...args], limitMs, TAIL, (p, giveUp) => {
     end = giveUp;
     if (o.below) belowNormal(p);
     atWork?.(p, giveUp);
     if (stop.aborted) giveUp();
     else stop.addEventListener('abort', giveUp);
-  });
+  }, o.folder);
   stop.removeEventListener('abort', end);
   for (const t = performance.now(); r.stillThere?.() && performance.now() - t < GOING_MS;) await sleep(20);
   return { ...r, stopped: () => stop.aborted, stuck: !!r.stillThere?.() };
@@ -142,7 +146,8 @@ export const speedPictures = {
  *
  * Only one may ask for a picture at a time: until it is there, a second one would write into the same half-made file.
  *
- * (A list, for with `-stream_loop` ffmpeg ends its decoder every two seconds and begins with a new one.)
+ * (A list, for with `-stream_loop` ffmpeg ends its decoder every two seconds and begins with a new one. It is to be read by its plain name, in its folder:
+ * ffmpeg finds the picture beside it by the rules for addresses, where a # or ? in the name of a folder would end the path.)
  */
 export async function speedPicture(kind: 'fullHd' | 'hdr4k', o: Options = {}): Promise<string | null> {
   const { name, make } = speedPictures[kind];
