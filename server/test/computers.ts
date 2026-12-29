@@ -4,7 +4,7 @@ import type { TestContext } from 'node:test';
 import path from 'node:path';
 import type { HwDetectReport, HwMethodResult, ServerSettings, UseIt } from '@mediamax/shared';
 import { devicesOf, jobLoad, resolveTarget, type ResolvedTarget } from '../src/services/gpuSelect.ts';
-import { getSettings, updateSettings } from '../src/services/settings.ts';
+import { getKv, getSettings, setKv, updateSettings } from '../src/services/settings.ts';
 import { filmMbps, filmWork, setDetectReport, type TranscodeOptions } from '../src/services/transcoder.ts';
 import { setUse } from '../src/services/workers/helpers.ts';
 import type { GuestState, ServerToWorker } from '../src/services/workers/protocol.ts';
@@ -63,14 +63,16 @@ const WELL: GuestState = { paused: false, battery: false, inUse: false, onlyWhen
 /**
  * A computer whose worker is there. `use`: what somebody has chosen for it, if anybody has. `guest`: what it says about itself; null: nothing, as
  * an older worker. `ffmpeg`: its version, as `ffmpeg -version` says it. `keepsRuns`: they go on there while its line is gone, and it names them when
- * it is back; else they end with the line, as an older worker's do.
+ * it is back; else they end with the line, as an older worker's do. `mbps`: how fast its line is, by a test; else nobody knows. `here`: the address of
+ * this server that it has reached.
  */
-export function helper(t: TestContext, name: string, methods: HwMethodResult[], { use, guest = {}, ffmpeg = 'ffmpeg version 8.1.3', keepsRuns = false }: {
-  use?: UseIt; guest?: Partial<GuestState> | null; ffmpeg?: string | null; keepsRuns?: boolean;
+export function helper(t: TestContext, name: string, methods: HwMethodResult[], { use, guest = {}, ffmpeg = 'ffmpeg version 8.1.3', keepsRuns = false, mbps, here }: {
+  use?: UseIt; guest?: Partial<GuestState> | null; ffmpeg?: string | null; keepsRuns?: boolean; mbps?: number; here?: string;
 } = {}) {
   const { worker: { id } } = reg.createWorker(name);
   t.after(() => void reg.deleteWorker(id));
   reg.saveReport(id, reg.normaliseReport(report(methods))!);
+  if (mbps) setKv('transcodeWorkers', getKv<{ id: string }[]>('transcodeWorkers', []).map((r) => (r.id === id ? { ...r, line: { down: mbps, up: mbps, at: new Date().toISOString() } } : r)));
   let line: Parameters<typeof reg.attach>[2];
   const runs: Extract<ServerToWorker, { type: 'job.start' }>[] = [];
   const comes = () => {
@@ -78,7 +80,7 @@ export function helper(t: TestContext, name: string, methods: HwMethodResult[], 
     reg.attach(id, {
       type: 'hello', version: 't', host: 'pc', platform: 'linux', arch: 'x64', ffmpegVersion: ffmpeg, serverUrl: 'http://127.0.0.1:1', ...(guest ? { guest: { ...WELL, ...guest } } : {}),
       ...(keepsRuns ? { runs: runs.map(({ jobId }) => jobId) } : {}),
-    }, line, () => {});
+    }, line, () => {}, '192.168.1.5', here);
   };
   comes();
   if (use) setUse(id, use);

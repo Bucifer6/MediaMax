@@ -49,6 +49,9 @@ export function conversionBegins(): void {
   untilConversion = new AbortController();
 }
 
+/** Aborted when that happens the next time. (For another test that has to give way to films: worker/main.ts testLine.) */
+export const nextConversion = (): AbortSignal => untilConversion.signal;
+
 /**
  * Why a test has failed, from what its converter has said (`stderr` of runSpeed): its first errors. Those after them only come of the
  * first, and FFmpeg 8 has eight of these when an encoder can't be opened. Where it tells of none, what others have said: the system when

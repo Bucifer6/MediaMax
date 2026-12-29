@@ -18,6 +18,7 @@ type RelayTiming = (typeof import('../src/worker/relay.ts'))['relayTiming'];
 type GuestTiming = (typeof import('../src/worker/guest.ts'))['guestTiming'];
 type SpeedTiming = (typeof import('../src/services/speedTest.ts'))['speedTiming'];
 type SpeedWatch = (typeof import('../src/services/hwdetect.ts'))['speedWatch'];
+type LineTiming = (typeof import('../src/services/workers/line.ts'))['lineTiming'];
 type GuestState = import('../src/services/workers/protocol.ts').GuestState;
 
 /** How long the server may be silent in the tests, and how long the worker waits before it connects again. */
@@ -92,6 +93,7 @@ const WORKER = `
   }
   if (memory) (await import('node:os')).default.freemem = () => memory;
   if (o.guest) Object.assign((await import('./src/worker/guest.ts')).guestTiming, o.guest);
+  if (o.lineTest) Object.assign((await import('./src/services/workers/line.ts')).lineTiming, o.lineTest);
   if (o.relay) Object.assign((await import('./src/worker/relay.ts')).relayTiming, o.relay);
   if (o.answer) Object.assign((await import('./src/services/pauseControl.ts')).answerTiming, o.answer);
   if (o.report) (await import('./src/services/transcoder.ts')).setDetectReport(o.report);
@@ -153,9 +155,10 @@ export function workerProgram(data: string, base: string, key: string, wants: ob
  * usual one (it says which it has got); `data`: the folder of a program before it, as after a restart; `freeMemory`: so many bytes are
  * free at its computer, and `guest`: how often it looks at that and says so (guestTiming); `from`: the address that its connection has there;
  * `speeds`: it measures how fast its devices are, looks at that this often (speedWatch), takes so long for each (speedTiming) and makes
- * its Full HD picture like this (speedPictures).
+ * its Full HD picture like this (speedPictures); `lineTest`: the times of a test of its line (lineTiming), `onLine`: how the server answers the
+ * requests of one, and `onWord`: what the server does when the worker says something.
  */
-export async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; nameMs?: number; busy?: number[]; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string; tries?: Record<string, object>; priority?: number; data?: string; freeMemory?: number; guest?: Partial<GuestTiming>; from?: string; speeds?: { watch: Partial<SpeedWatch>; timing: Partial<SpeedTiming>; picture: string[] } }) {
+export async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; nameMs?: number; busy?: number[]; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string; tries?: Record<string, object>; priority?: number; data?: string; freeMemory?: number; guest?: Partial<GuestTiming>; from?: string; speeds?: { watch: Partial<SpeedWatch>; timing: Partial<SpeedTiming>; picture: string[] }; lineTest?: Partial<LineTiming>; onLine?: http.RequestListener; onWord?: (link: Link, m: Link['heard'][number]) => void }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
@@ -171,6 +174,7 @@ export async function program(o: { handshake?: (n: number) => boolean | Promise<
       let body = '';
       return void req.on('data', (d) => (body += d)).on('end', () => reports.push(Object.assign(() => void res.end('{}'), JSON.parse(body))));
     }
+    if (o.onLine && req.url!.endsWith('/workers/line')) return void o.onLine(req, res);
     from.push(req.socket.remoteAddress);
     const upload = req.url!.split('/workers/out/')[1];
     if (upload) {
@@ -197,6 +201,7 @@ export async function program(o: { handshake?: (n: number) => boolean | Promise<
       ws.on('error', () => {}).on('message', (m: Buffer) => {
         link.heard.push(JSON.parse(String(m)));
         if (link.heard.at(-1)!.type === 'hello') o.onHello?.(link, n);
+        o.onWord?.(link, link.heard.at(-1)!);
       });
     });
   });

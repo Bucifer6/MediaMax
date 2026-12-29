@@ -55,6 +55,11 @@ export type ServerToWorker =
   | { type: 'pause'; on: boolean }
   /** The ticket that the worker has asked for. */
   | { type: 'ticket'; for: 'network'; ticket: string }
+  /**
+   * Test how fast this line is (line.ts), unless something is converted there just now, and answer with `line.tested`. (Older ones don't know it, and
+   * don't.)
+   */
+  | { type: 'line.test' }
   | { type: 'ping' };
 
 /** Worker → server. The detect report is large, so it goes by HTTP POST (/workers/report), not over the socket. */
@@ -100,6 +105,11 @@ export type WorkerToServer =
    * the worker sends that in the header `x-worker-ticket`, never in an address. Older servers don't answer.
    */
   | { type: 'ticket'; for: 'network' }
+  /**
+   * What has come of the test of its line, in Mbit/s: `down` from the server, as this worker has counted it, `up` to it, as the server has. null: that
+   * way couldn't be measured. Both null: the test was broken off by a run, or couldn't be just now.
+   */
+  | { type: 'line.tested'; down: number | null; up: number | null }
   | { type: 'pong' };
 
 /** API paths under the server's base URL. */
@@ -108,6 +118,8 @@ export const WORKER_API = {
   report: '/api/v1/workers/report',
   media: (token: string) => `/api/v1/workers/media/${token}`,
   out: (token: string) => `/api/v1/workers/out/${token}`,
+  /** Both ways of a test of the line: GET and PUT, each with a ticket. */
+  line: '/api/v1/workers/line',
 };
 
 /** File names a worker may upload into a job folder (and the HLS muxer may delete in live mode). */

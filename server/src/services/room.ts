@@ -308,6 +308,10 @@ export function joinRoom(member: RoomMember): () => void {
   };
 }
 
+/** Whether the player of any film runs short, or did a moment ago (Past.shortLately). */
+export const anyoneRunsShort = (now = filmTiming.now()): boolean =>
+  [...members].some(([member, { shortAt }]) => now - shortAt < SETTLE_MS || !!attempt(member, () => member.view(now))?.short);
+
 /**
  * True while this film is asking and either its viewer's 20 s for this minute are used up, or no other film on this device
  * gives way right now: there is none, none has enough lead or film in hand, or none can be paused. A film that is held

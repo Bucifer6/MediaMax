@@ -1121,7 +1121,7 @@ type Told = Pick<Extract<WorkerToServer, { type: 'card.tested' }>, 'result' | 'e
 function computer(t: TestContext, hello: { startId?: string; cardTests?: boolean } = { startId: 'one', cardTests: true }) {
   const { id } = reg.createWorker('Attic').worker;
   t.after(() => reg.deleteWorker(id));
-  /** All that the server has asked it, on whichever line. */
+  /** All that the server has asked it about its cards, on whichever line. */
   const asked: ServerToWorker[] = [];
   const w = {
     id, asked, card: { ...CARD, key: `worker:${id}:pci:a`, computer: 'Attic' } as FailedCard,
@@ -1131,7 +1131,8 @@ function computer(t: TestContext, hello: { startId?: string; cardTests?: boolean
     /** It connects, for the first time or again. Gives its line, and what ends that. */
     comes: (more = hello, registry = reg) => {
       const line = (m: ServerToWorker) => {
-        if (m.type === 'welcome') return;
+        // (That its line is to be tested has nothing to do with its cards.)
+        if (m.type === 'welcome' || m.type === 'line.test') return;
         asked.push(m);
         if (w.answers) queueMicrotask(() => registry.onWorkerMessage(id, { type: 'card.tested', card: NAMED, ...w.answers! }, line));
       };

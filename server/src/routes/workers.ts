@@ -13,6 +13,7 @@ import { mayHelp } from '../services/placing.js';
 import { getSettings } from '../services/settings.js';
 import { anotherCardFor, workerEncoderWorks } from '../services/transcoder.js';
 import { isUse, setUse } from '../services/workers/helpers.js';
+import { arrives, filmGoesOut, lineTiming, pieceComesIn, serveTest, testBytes } from '../services/workers/line.js';
 import {
   attach, createWorker, deleteWorker, detach, jobAccess, lineComesFrom, listWorkers, normaliseReport, onWorkerMessage, pauseWorker, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerOnline, workerPaired, workerReport, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
@@ -53,7 +54,7 @@ export default async function workerRoutes(app: FastifyInstance) {
    */
   app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true }, (socket, req) => {
     // (Asked at once: a line that is closed before anybody has asked has no address any more. Later the socket still knows it.)
-    const { ip } = req;
+    const { ip, socket: { localAddress } } = req;
     let w = req.query.key ? workerForKey(req.query.key) : null;
     if (req.query.key && !w) {
       socket.close(4001, 'unknown worker key');
@@ -109,7 +110,7 @@ export default async function workerRoutes(app: FastifyInstance) {
           return;
         }
         const { key: _key, ...hello } = m;
-        const keepsRuns = attach(w.id, { ...hello, host: typeof m.host === 'string' ? m.host.slice(0, 120) : '', serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')), ip);
+        const keepsRuns = attach(w.id, { ...hello, host: typeof m.host === 'string' ? m.host.slice(0, 120) : '', serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')), ip, localAddress);
         attached = true;
         heard();
         watch(keepsRuns ? workerSocketTiming.keeps : workerSocketTiming);
@@ -135,6 +136,20 @@ export default async function workerRoutes(app: FastifyInstance) {
     if (!report) throw badRequest('report expected');
     saveReport(w.id, report);
     return { ok: true };
+  });
+
+  /**
+   * The test of a worker's line (services/workers/line.ts), each way with a ticket: random bytes, for as long as the worker takes them, and how fast its own
+   * have come. That is answered while it is still sending. It ends the request when it has heard it: a line that is closed here first could take the
+   * answer along.
+   */
+  app.get('/workers/line', async (req, reply) => {
+    serveTest(req.headers['x-worker-ticket'], req.ip, reply.raw);
+    return reply.header('Content-Type', 'application/octet-stream').header('Content-Length', lineTiming.maxBytes).header('Cache-Control', 'no-store').send(testBytes());
+  });
+  app.put('/workers/line', async (req, reply) => {
+    serveTest(req.headers['x-worker-ticket'], req.ip, reply.raw);
+    return { mbps: await arrives(req.raw) };
   });
 
   /** The job whose run is at work. Throws when there is none, and when the request doesn't come from where its worker is (jobAccess). */
@@ -166,6 +181,7 @@ export default async function workerRoutes(app: FastifyInstance) {
       if (job.run.outlivesLine) job.run.sourceLost = false;
       payload.once('error', lost);
       job.run.sends(payload);
+      filmGoesOut(job.run, job.input, payload, Number(/^bytes (\d+)-/.exec(String(reply.getHeader('content-range')))?.[1] ?? 0));
     }
     return payload;
   };
@@ -199,6 +215,7 @@ export default async function workerRoutes(app: FastifyInstance) {
       await new Promise<void>((resolve, reject) => {
         body.on('data', (d: Buffer) => {
           run.heard(upload);
+          pieceComesIn(run, d.length);
           size += d.length;
           if (size > uploadLimit(file)) {
             reject(Object.assign(new Error('Upload too large'), { statusCode: 413 }));

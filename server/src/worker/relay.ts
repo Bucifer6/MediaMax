@@ -104,7 +104,8 @@ class Shared {
   /** @param runs those that are open. */
   constructor(private readonly server: string, private readonly runs: ReadonlySet<RelayRun>) {}
 
-  ask(method: string, path: string, headers: http.OutgoingHttpHeaders, on: LineListener): Line {
+  /** A request to the server that isn't sent yet, on a line of its own. */
+  request(method: string, path: string, headers: http.OutgoingHttpHeaders): http.ClientRequest {
     const url = new URL(this.server + path);
     const secure = url.protocol === 'https:';
     const from = performance.now() - this.missedAt < relayTiming.withoutMs ? null : this.from;
@@ -115,7 +116,12 @@ class Shared {
     request.on('error', (e: NodeJS.ErrnoException) => {
       if (e.syscall === 'bind') this.missedAt = performance.now();
     });
-    return new Line(request, secure ? 'secureConnect' : 'connect', on);
+    return request;
+  }
+
+  ask(method: string, path: string, headers: http.OutgoingHttpHeaders, on: LineListener): Line {
+    const request = this.request(method, path, headers);
+    return new Line(request, request.protocol === 'https:' ? 'secureConnect' : 'connect', on);
   }
 
   hold(bytes: number): void {
@@ -587,6 +593,11 @@ export class Relay {
     const run = new RelayRun(this.shared, media, out, on, (closed) => this.runs.delete(closed));
     this.runs.add(run);
     return run;
+  }
+
+  /** A request to the server that is no run's, on the same way as theirs. Whoever asks looks after it. */
+  request(method: string, path: string, headers: http.OutgoingHttpHeaders): http.ClientRequest {
+    return this.shared.request(method, path, headers);
   }
 
   /**

@@ -7,6 +7,7 @@
  * variables VIBE_WORKER_SERVER and VIBE_WORKER_KEY); `--ffmpeg <path>` and `--data <folder>` are optional.
  */
 import fs from 'node:fs';
+import type { ClientRequest, IncomingMessage, OutgoingHttpHeaders } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
@@ -20,7 +21,7 @@ import { keyedFetch } from '../util/net.js';
 import { workerOption } from './mode.js';
 import { Relay, type RelayRun } from './relay.js';
 import { converterStart, pauseWay, pausing, usableWay, type PauseControl } from '../services/pauseControl.js';
-import { conversionBegins } from '../services/speedTest.js';
+import { conversionBegins, nextConversion } from '../services/speedTest.js';
 import { LAST_WORDS, WORKER_API, throughRelay, trimBase, validateWorkerArgs, withCudaIndex, withInputProtocols, type NamedCard, type RunAnswer, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 
 const log = logger('worker');
@@ -32,9 +33,9 @@ const log = logger('worker');
  * idleOpenMs: the same while none does. Looking up the server's name is a part of it, and that alone can take 5 s and more. replacedMs:
  * how long this program keeps away when another one has taken its place. goOnMs: how long the converters go on without the server.
  * endedMs: how long the word that a run has ended can have been lost with its connection. reportMs: how long the server may take to
- * answer a hardware report. (Tests shorten them.)
+ * answer a hardware report. ticketMs: how long it may take to give a ticket. (Tests shorten them.)
  */
-export const workerTiming = { silenceMs: 60_000, quietMs: 10_000, openMs: 3000, idleOpenMs: 15_000, replacedMs: 60_000, goOnMs: 120_000, endedMs: 30_000, reportMs: 30_000 };
+export const workerTiming = { silenceMs: 60_000, quietMs: 10_000, openMs: 3000, idleOpenMs: 15_000, replacedMs: 60_000, goOnMs: 120_000, endedMs: 30_000, reportMs: 30_000, ticketMs: 5000 };
 /** When a converter couldn't be started it is tried once more, after this time: something can hold its file for a moment. */
 const START_AGAIN_MS = 500;
 /** How often it is looked whether the converters have been without the server for too long. */
@@ -66,6 +67,47 @@ export function pauseBefore(n: number, lostMs: number): number {
   return lostMs < 180_000 ? 10_000 : lostMs < 240_000 ? 20_000 : 30_000;
 }
 
+/**
+ * The worker's half of a test of the line (services/workers/line.ts): it counts what the server sends, then sends something itself, which the server counts.
+ * Both go where the films go (Relay.request). `askTicket`: for each of the two requests; null: there is none. `stop`: it has to give way. Both null: there
+ * is no figure, and the server asks again.
+ */
+async function testLine(relay: Relay, askTicket: () => Promise<string | null>, stop: AbortSignal): Promise<{ down: number | null; up: number | null }> {
+  const { arrives, lineTiming, testBytes } = await import('../services/workers/line.js');
+  /** Makes one of the requests. `hear` gets the answer, and says what it comes to; null: there was none, in time. It is over then. */
+  const request = async <T>(method: 'GET' | 'PUT', more: OutgoingHttpHeaders, send: (r: ClientRequest) => void, hear: (answer: IncomingMessage) => Promise<T>): Promise<T | null> => {
+    const ticket = await askTicket();
+    if (ticket === null || stop.aborted) return null;
+    const r = relay.request(method, WORKER_API.line, { ...more, 'x-worker-ticket': ticket });
+    const end = () => void r.destroy();
+    stop.addEventListener('abort', end);
+    const late = setTimeout(end, 2 * lineTiming.ms);
+    try {
+      const answer = await new Promise<IncomingMessage | null>((resolve) => {
+        r.on('response', resolve).on('close', () => resolve(null));
+        send(r);
+      });
+      return answer && (await hear(answer));
+    } catch {
+      return null; // it broke off
+    } finally {
+      clearTimeout(late);
+      stop.removeEventListener('abort', end);
+      end();
+    }
+  };
+  const down = await request('GET', {}, (r) => r.end(), async (answer) => (answer.statusCode === 200 ? arrives(answer) : null));
+  if (down === null) return { down: null, up: null };
+  // (The server answers while this is still being sent. With `close` it would end the line at once then, and the answer could be lost.)
+  const up = await request('PUT', { 'content-type': 'application/octet-stream', connection: 'keep-alive' }, (r) => void testBytes().pipe(r), async (answer) => {
+    // It knows this line's address no more, or not yet, or tests another one: the first half doesn't count either.
+    if (answer.statusCode === 401 || answer.statusCode === 503) return 'not now';
+    const { mbps } = JSON.parse((await answer.setEncoding('utf8').toArray()).join('')) as { mbps?: unknown };
+    return typeof mbps === 'number' ? mbps : null;
+  });
+  return stop.aborted || up === 'not now' ? { down: null, up: null } : { down, up };
+}
+
 export function usage(): string {
   return 'Usage: vibe worker --server <http://server:port> --key <worker key> [--ffmpeg <path>] [--data <folder>]\n'
     + 'Pair a worker in Admin → Server settings → Transcoding → Remote workers to get its key.';
@@ -83,7 +125,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   if (process.platform === 'win32') raiseToNormal();
   const base = trimBase(server);
   const { converterSpawn, ffmpegVersionString, getDetectReport } = await import('../services/transcoder.js');
-  const { detectHardware, measureSpeeds, onHardwareTest, testCard, watchHardware } = await import('../services/hwdetect.js');
+  const { detectHardware, measureSpeeds, onHardwareTest, speedTestRunning, testCard, watchHardware } = await import('../services/hwdetect.js');
   const { Guest } = await import('./guest.js');
   /** Tells the server that this is another start of the program, and not only another connection. */
   const startId = newId();
@@ -202,6 +244,39 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     const r = await testCard(card).catch((e: unknown) => ({ works: false, error: (e as Error).message }));
     if (typeof r === 'string') send({ type: 'card.tested', card, result: 'busy', error: null });
     else send({ type: 'card.tested', card, result: r.works ? 'works' : 'fails', error: r.error });
+  };
+
+  /** Those who wait for a ticket, in their order. */
+  const forTicket = new Set<(ticket: string | null) => void>();
+  /** A ticket for one request that is no run's. null: none has come. (Older servers don't answer.) */
+  const askTicket = () => new Promise<string | null>((resolve) => {
+    const has = (ticket: string | null) => {
+      clearTimeout(late);
+      forTicket.delete(has);
+      resolve(ticket);
+    };
+    const late = setTimeout(has, workerTiming.ticketMs, null);
+    forTicket.add(has);
+    send({ type: 'ticket', for: 'network' });
+  });
+
+  /** Nothing is converted here just now. (A run that stands still isn't at work.) */
+  const idle = () => ![...jobs.values()].some((job) => !job.last && !job.pause.paused);
+  /** The test of the line that is running. Aborted: that line is gone. */
+  let lineTest: AbortController | null = null;
+  /** The server wants to know how fast the line is. While something else is at work here it hears that there is no figure, and asks again later. */
+  const tryLine = async () => {
+    if (lineTest) return;
+    const { signal } = (lineTest = new AbortController());
+    let figures: Awaited<ReturnType<typeof testLine>> = { down: null, up: null };
+    try {
+      if (idle() && !speedTestRunning()) figures = await testLine(relay, askTicket, AbortSignal.any([signal, nextConversion()]));
+    } catch (e) {
+      log.warn(`The line to the server couldn't be tested: ${(e as Error).message}`);
+    }
+    if (signal.aborted) return;
+    lineTest = null;
+    send({ type: 'line.tested', ...figures });
   };
 
   /** `again`: the converter couldn't be started a moment ago. */
@@ -353,14 +428,19 @@ export async function runWorker(platform: string = process.platform): Promise<vo
         // (A test that is running sends its report when it is over.)
         else if (!detecting) void detect(false);
         if (!endWatch) {
-          const idle = () => ![...jobs.values()].some((job) => !job.last && !job.pause.paused);
-          const ends = [watchHardware({ firstMs: 0, restMs: LOOK_MS }), measureSpeeds({ idle, wanted: () => true, below: true })];
+          const ends = [watchHardware({ firstMs: 0, restMs: LOOK_MS }), measureSpeeds({ idle: () => idle() && !lineTest, wanted: () => true, below: true })];
           endWatch = () => ends.forEach((end) => end());
         }
         break;
       }
       case 'ping': send({ type: 'pong' }); break;
       case 'pause': guest.paused = m.on === true; break;
+      case 'ticket': {
+        const [first] = forTicket;
+        if (typeof m.ticket === 'string') first?.(m.ticket);
+        break;
+      }
+      case 'line.test': void tryLine(); break;
       case 'detect':
         if (!m.card) void detect(true);
         // (Without a name for it there is nothing to look up.)
@@ -414,6 +494,8 @@ export async function runWorker(platform: string = process.platform): Promise<vo
       clearInterval(silence);
       if (ws !== sock) return;
       ws = null;
+      lineTest?.abort();
+      lineTest = null;
       // (The next connection begins with the newest report.)
       posting?.abort();
       posting = waiting = partReports = null;

@@ -11,7 +11,9 @@ const { betterElsewhere, fasterInList, figuresMatter, inRuleOrder, lastChoices, 
 const { db } = await import('../src/db.ts');
 const { jobLoad } = await import('../src/services/gpuSelect.ts');
 const { getSettings } = await import('../src/services/settings.ts');
+const { forgetThroughput, recordSent } = await import('../src/services/throughput.ts');
 const { getDetectReport } = await import('../src/services/transcoder.ts');
+const { networkCards } = await import('../src/services/workers/line.ts');
 const { FULL_HD, TO_UHD, UHD_HDR, card, entriesOf, helper, processor, takesPlace, thisServer } = await import('./computers.ts');
 
 /* ---------------------------------- houses ---------------------------------- */
@@ -54,6 +56,29 @@ test('film by film: a server with a card and 4 cores, a helper with 4 cores', (t
   thisServer(t, [card({ fullHd: 10 }), FOUR_CORES]);
   const a = helper(t, 'A', [FOUR_CORES]);
   assert.equal(filmByFilm(t, 7, [...ofServer(), ...a.entries()], { [a.id]: 'helper' }), 'server card 10.00, 5.00, 3.33, 2.50; helper processor 2.50, 1.25*; refused');
+});
+
+test('film by film: a helper on a line of 100 Mbit/s gets three films on its card, the next go elsewhere', (t) => {
+  thisServer(t, [FOUR_CORES]);
+  const [a, b] = [helper(t, 'A', [card({ fullHd: 10 })], { mbps: 100 }), helper(t, 'B', [FOUR_CORES])];
+  assert.equal(filmByFilm(t, 5, [...ofServer(), ...a.entries(), ...b.entries()], { [a.id]: 'A', [b.id]: 'B' }), 'A card 5.56, 2.78, 1.85; B processor 2.50; server processor 2.50');
+});
+
+test('film by film: the helpers share this server\'s own line, and what goes to viewers is on it as well', async (t) => {
+  const { speed } = networkCards;
+  t.after(() => void (networkCards.speed = speed));
+  networkCards.speed = async () => 100;
+  thisServer(t, [FOUR_CORES]);
+  const [a, b] = ['A', 'B'].map((name) => helper(t, name, [card({ fullHd: 10 })], { here: '192.168.1.2' }));
+  await new Promise((resolve) => setImmediate(resolve));
+  const goes = (count: number) => filmByFilm(t, count, [...ofServer(), ...a.entries(), ...b.entries()], { [a.id]: 'A', [b.id]: 'B' });
+  assert.equal(goes(2), 'A card 5.56, 2.78');
+  // 20 Mbit/s.
+  t.after(() => forgetThroughput('viewer'));
+  recordSent('viewer', 25_000_000);
+  const line = (leaving?: Leaving) => ask([...a.entries()], FULL_HD, leaving).serverLine;
+  assert.deepEqual([line(), line({ sessions: new Set(['viewer']) })], [{ mbps: 100, usedMbps: 56 }, { mbps: 100, usedMbps: 36 }]);
+  assert.equal(goes(1), 'server processor 2.50');
 });
 
 /* ------------------------------- one question ------------------------------- */

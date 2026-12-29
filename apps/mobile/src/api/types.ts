@@ -2123,6 +2123,8 @@ export interface TranscodeWorkerInfo {
    * full-screen program is running there. null: it doesn't come last, or only because that is chosen. (Older servers don't say.)
    */
   last?: 'lostOften' | 'fullScreen' | null;
+  /** How fast its line to this server is, in Mbit/s, the slower of its two ways; null: not known yet. (Older servers don't say.) */
+  networkMbps?: number | null;
 }
 
 /** Answer to creating a worker: the pairing key is shown once. */

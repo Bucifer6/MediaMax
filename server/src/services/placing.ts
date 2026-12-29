@@ -1,7 +1,7 @@
 /**
  * Who converts a film, where that goes by what every device has to spare: puts together what the rule (share.ts) wants to know about the
- * devices that could take the film. How fast they are comes from deviceSpeed.ts, what they have to do from gpuSelect.ts, and how their
- * computers are from workers/helpers.ts. All of that is known here: no computer is asked anything.
+ * devices that could take the film. How fast they are comes from deviceSpeed.ts, what they have to do from gpuSelect.ts, how their computers
+ * are from workers/helpers.ts, and how fast the lines to them from workers/line.ts. All of that is known here: no computer is asked anything.
  *
  * Which devices can take a film at all is for gpuSelect.ts to say (buildChain). It gets from here what stands for choice (candidates), who takes
  * no film just now (notNow) and the order (inRuleOrder), or whether a film that is playing goes elsewhere (inPlaceOf, fasterByRule); and where the list
@@ -15,8 +15,10 @@ import { logger } from '../util/log.js';
 import { filmSpeed, speedReport, type FilmWork } from './deviceSpeed.js';
 import { configuredTargets, devicesOf, mbpsOf, newOn, worksOn, type Chain, type Leaving, type ResolvedTarget } from './gpuSelect.js';
 import { atLeast, atSkip, fasterPlace, inOrder, shareLimits, toSpare, type DeviceNow, type Here, type Line, type Place, type Question } from './share.js';
+import { sentMbps } from './throughput.js';
 import { filmMbps, filmWork, workKind, type TranscodeOptions } from './transcoder.js';
 import { chosenToHelp, helperNow, helpers, useOf } from './workers/helpers.js';
+import { helperLineMbps, serverLineMbps } from './workers/line.js';
 
 const log = logger('placing');
 type Transcoding = ServerSettings['transcoding'];
@@ -92,7 +94,7 @@ export function question(offered: ResolvedTarget[], { opts, leaving, playing, ro
   const ids = [...new Set(offered.map((e) => e.workerId))];
   // (Each computer is looked up once: a worker's report comes from the database.)
   const computers = new Map(ids.map((id) => [id, { report: speedReport(id), helper: id === null ? null : helperNow(id) }]));
-  const line = (id: string | null): Line => ({ mbps: null, usedMbps: mbpsOf(id, leaving) }); // (nobody measures the lines yet)
+  const line = (id: string): Line => ({ mbps: helperLineMbps(id), usedMbps: mbpsOf(id, leaving) });
   return {
     film: { above1080: workKind(opts, 'none', 'h264').above1080, mbps: filmMbps(opts), playing },
     devices: offered.map((e): DeviceNow => {
@@ -104,7 +106,7 @@ export function question(offered: ResolvedTarget[], { opts, leaving, playing, ro
         films: worksOn(e.physicalKey, leaving).map((work) => ({ speed: speed(work), above1080: work.above1080 })), onlyWhenBusy: !!helper?.onlyWhenBusy,
       };
     }),
-    lines: new Map(ids.flatMap((id) => (id === null ? [] : [[id, line(id)] as const]))), serverLine: line(null), serverRoom: room,
+    lines: new Map(ids.flatMap((id) => (id === null ? [] : [[id, line(id)] as const]))), serverLine: { mbps: serverLineMbps(), usedMbps: mbpsOf(null, leaving) + sentMbps(leaving?.sessions) }, serverRoom: room,
   };
 }
 

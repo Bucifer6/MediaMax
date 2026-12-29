@@ -16,6 +16,8 @@
  * A card of a worker that is set aside (cardsAside.ts) is tested there, when the server says so: requestCardTest.
  *
  * What a worker at home asks for its runs has to come from where its line comes from (fromItsLine), and so do its tickets (tickets.ts).
+ *
+ * How fast its line is: line.ts, which hears from here of every line that comes and goes, and of what the runs on it wait for.
  */
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -32,6 +34,7 @@ import { newId } from '../../util/ids.js';
 import { logger } from '../../util/log.js';
 import { isLocalAddress, plainAddress } from '../../util/net.js';
 import { forgetHelper, helperNow, noteLoss } from './helpers.js';
+import { forgetLine, forgetSource, lineIsGone, lineIsNew, lineMbps, lineTested, waitsForLine, type HelperLine } from './line.js';
 import { rewriteArgsForWorker, type GuestState, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
 import { endTickets, giveTicket } from './tickets.js';
 
@@ -51,6 +54,8 @@ interface WorkerRecord {
   report: HwDetectReport | null;
   /** Since its last goodbye or the loss of its line, until it is back. `why`: as it said itself. */
   gone?: TranscodeWorkerInfo['gone'];
+  /** How fast its line is (line.ts). */
+  line?: HelperLine;
 }
 
 interface Connection {
@@ -93,7 +98,7 @@ function info(r: WorkerRecord): TranscodeWorkerInfo {
     serverUrl: h?.serverUrl ?? null, report: r.report, detecting: !!c?.detecting,
     activeJobs: [...remoteJobs.values()].filter((j) => j.workerId === r.id && !j.exited).length,
     ...(h?.guest ? { paused: h.guest.paused } : {}), ...(r.gone ? { gone: r.gone } : {}),
-    use, last: onlyWhenBusy === 'chosen' ? null : onlyWhenBusy,
+    use, last: onlyWhenBusy === 'chosen' ? null : onlyWhenBusy, networkMbps: lineMbps(r.line),
   };
 }
 
@@ -134,6 +139,14 @@ export function workerPauses(id: string): boolean {
   const [major, minor, patch] = (/^(\d+)\.(\d+)\.(\d+)/.exec(String(hello.version)) ?? []).slice(1).map(Number);
   return !(major < 1 || (major === 1 && minor === 0 && patch < 57));
 }
+
+/** What is stored about how fast its line is (line.ts). */
+export const storedLine = (id: string): HelperLine | undefined => records().find((r) => r.id === id)?.line;
+export const storeLine = (id: string, line: HelperLine): void => update(id, { line });
+/** Ask a worker to test its line; it answers with `line.tested`. */
+export const requestLineTest = (id: string): void => readyConnection(id)?.send({ type: 'line.test' });
+/** The runs that a worker has now. */
+export const runsAt = (id: string): RemoteProcess[] => [...remoteJobs.values()].filter((run) => run.workerId === id && !run.exited);
 
 /** Pair a new worker: returns its key (shown once). */
 export function createWorker(name: string): { worker: TranscodeWorkerInfo; key: string } {
@@ -193,6 +206,8 @@ export function deleteWorker(id: string): boolean {
     }
   }
   speedMemory.clear(`worker:${id}:`);
+  // (Only now nothing comes in any more that would be counted.)
+  forgetLine(id);
   c?.close(true);
   if (c) log.info(`Worker ${worker.name} disconnected: it was removed`);
   tellWatchers();
@@ -300,6 +315,7 @@ function lineGone(id: string, goodbye?: Goodbye): void {
   update(id, { gone: { why: REASONS.find((r) => r === goodbye?.why) ?? null, at: new Date().toISOString() } });
   endCardQuestions(id);
   endTickets(id);
+  lineIsGone(id);
   tellRunsOf(id, (run) => (run.outlivesLine ? run.goesAway(goodbye ? 'goodbye' : 'line') : run.finish(1, null, DISCONNECTED, true)));
   tellWatchers();
 }
@@ -309,8 +325,9 @@ function lineGone(id: string, goodbye?: Goodbye): void {
  * closed here yet (its close is ignored then, see detach). Says welcome, and what becomes of the runs that the worker still has:
  * that must be the first word on the new line, so the runs hear of it only after that. Answers whether it keeps its runs.
  * @param address where the line comes from.
+ * @param here the address of this server that it has reached, if that is known.
  */
-export function attach(id: string, said: Hello, send: Connection['send'], close: Connection['close'], address: string): boolean {
+export function attach(id: string, said: Hello, send: Connection['send'], close: Connection['close'], address: string, here?: string): boolean {
   const named = namedRuns(said.runs);
   const hello = helloOf(said);
   // (Asked before this hello takes the place of its last one. An older worker doesn't say.)
@@ -322,6 +339,7 @@ export function attach(id: string, said: Hello, send: Connection['send'], close:
   endTickets(id);
   connections.set(id, { send, close, hello, detecting: !!hello.detecting, keepsRuns: !!named, leaving: false });
   lineAddresses.set(id, plainAddress(address));
+  lineIsNew(id, here);
   update(id, { hello, lastSeenAt: new Date().toISOString(), gone: undefined });
   log.info(`Worker ${workerName(id)} connected from ${hello.host} (${hello.platform}/${hello.arch}, ffmpeg ${hello.ffmpegVersion ?? '?'})`);
   const answers = named?.map((jobId): RunAnswer => {
@@ -379,6 +397,7 @@ export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection
     if (guest) hearsOfGuest(id, c, guest);
   }
   if (m.type === 'ticket' && m.for === 'network' && c && !c.leaving) c.send({ type: 'ticket', for: m.for, ticket: giveTicket(id, m.for) });
+  if (m.type === 'line.tested' && c) lineTested(id, m);
   if (m.type === 'goodbye' && c && !c.leaving) {
     c.leaving = true;
     log.info(`Worker ${workerName(id)} says goodbye`);
@@ -390,7 +409,10 @@ export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection
     // (What is only said again after a break was heard before, or tells of that time: a converter that hangs mustn't live on by it.)
     if ((m.type === 'job.stderr' || m.type === 'job.alive') && !m.again) j.heard();
     if (m.type === 'job.stderr') j.stderr.emit('data', Buffer.from(String(m.data).slice(0, 8000)));
-    if (m.type === 'job.alive' && c && !c.leaving) j.waitsFor = m.waitsFor === 'network' || m.waitsFor === 'converter' ? m.waitsFor : null;
+    if (m.type === 'job.alive' && c && !c.leaving) {
+      j.waitsFor = m.waitsFor === 'network' || m.waitsFor === 'converter' ? m.waitsFor : null;
+      if (j.waitsFor === 'network') waitsForLine(id);
+    }
     if (m.type === 'job.exit') j.ended(m.code, m.signal);
     if (m.type === 'job.error') {
       j.notRun = true;
@@ -901,6 +923,7 @@ export function uploadAccess(token: string, address: string) {
 /** A job was stopped: nothing is left of its runs, the last one or those before it. */
 export function releaseRuns(jobId: string): void {
   for (const job of jobTokens.values()) if (job.jobId === jobId) job.run.release('its job was stopped');
+  forgetSource(jobId);
 }
 
 /**
