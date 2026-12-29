@@ -1,9 +1,10 @@
 // Admin → Transcoding → Other computers in the phone app (src/admin/playback.ts, shown by TranscodeParts.tsx): what it says of each computer that converts
 // films, what can be chosen there and what is sent for it, and how its requests end. The lines are those of the web (src/admin/computerLines.ts, a copy),
-// whose test has every case of them: web/test/computerLines.test.ts.
+// whose test has every case of them: web/test/computerLines.test.ts. What keeps a card to one request at a time is a copy too (src/admin/oneAtATime.ts),
+// tested in web/test/computerCards.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aboutComputer, computerErrorText, inTime, oneAtATime } from '../src/admin/playback.ts';
+import { aboutComputer, computerErrorText, inTime } from '../src/admin/playback.ts';
 import { ApiError, MediaMaxClient, isNetworkError } from '../src/api/client.ts';
 import { syncLocale } from '../src/i18n/index.ts';
 import { formatDate, formatTime } from '../src/utils/format.ts';
@@ -108,28 +109,6 @@ test('why another computer can\'t be changed, paused or tested is said in every 
   }
   syncLocale('en');
   for (const other of [new ApiError(404, 'not_found', 'No such worker'), new ApiError(500, 'constructor', 'x'), new Error('x'), 'x']) assert.equal(computerErrorText(other), null, 'another error keeps its own words');
-});
-
-test('one request at a time for a computer: what is pressed meanwhile isn\'t sent, also not later; and it goes on when one has failed', async () => {
-  const [sent, shown, ends] = [[], [], []];
-  const one = oneAtATime((now) => void shown.push(now));
-  const press = (what) => one(what, () => {
-    sent.push(what);
-    return new Promise((ok, fails) => void ends.push((e) => (e ? fails(e) : ok())));
-  });
-  const first = press('pause');
-  await Promise.all([press('go on'), press('remove')]);
-  assert.deepEqual([sent, shown], [['pause'], ['pause']]);
-  ends[0]();
-  await first;
-  const second = press('go on');
-  ends[1](new Error('no network'));
-  await assert.rejects(second, /no network/);
-  assert.deepEqual([sent, shown], [['pause', 'go on'], ['pause', null, 'go on', null]]);
-  const third = press('remove');
-  ends[2]();
-  await third;
-  assert.deepEqual(sent, ['pause', 'go on', 'remove']);
 });
 
 test('a request about a computer ends after 20 s, also when its answer breaks off half-way: its card isn\'t locked for good', async (t) => {

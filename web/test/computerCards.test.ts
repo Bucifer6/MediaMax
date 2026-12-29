@@ -1,5 +1,6 @@
-// What Server settings → Transcoding → Other computers goes by (src/admin/computerCards.ts, used by OtherComputers.tsx): one request at a time for each
-// computer, when the rest of the page hears of a change, and that a request which nobody answers comes to an end (src/api/client.ts).
+// What Server settings → Transcoding → Other computers goes by (used by OtherComputers.tsx): one request at a time for each computer
+// (src/admin/oneAtATime.ts, the same in the phone app), when the rest of the page hears of a change (src/admin/computerCards.ts), and that a
+// request which nobody answers comes to an end (src/api/client.ts).
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
@@ -11,7 +12,8 @@ const store = new Map<string, string>();
   removeItem: (k: string) => void store.delete(k),
 };
 
-const { changedElsewhere, oneAtATime } = await import('../src/admin/computerCards.ts');
+const { changedElsewhere } = await import('../src/admin/computerCards.ts');
+const { oneAtATime } = await import('../src/admin/oneAtATime.ts');
 const { api } = await import('../src/api/endpoints.ts');
 const { ApiRequestError } = await import('../src/api/client.ts');
 

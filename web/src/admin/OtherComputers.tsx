@@ -10,8 +10,9 @@ import { t as tr, type MessageKey } from '../i18n';
 import { asideSince, hwText } from '../utils/hwText';
 import { askAgain, type AskAgain } from './askAgain';
 import { CardsAside } from './CardsAside';
-import { changedElsewhere, oneAtATime } from './computerCards';
+import { changedElsewhere } from './computerCards';
 import { computerLines, lineText, waitsFor, type Line } from './computerLines';
+import { oneAtATime } from './oneAtATime';
 
 const LOOPBACK = /^(localhost|127(\.\d+){3}|\[?::1\]?)$/i;
 

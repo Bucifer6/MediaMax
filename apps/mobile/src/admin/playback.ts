@@ -1,7 +1,7 @@
 /**
  * Pure helpers for the playback admin screens (Transcoding, Subtitles, AI, AI DJ, Karaoke). No React Native imports, so
  * the plain-Node tests can load them. Mirrors web/src/admin/{HardwareDetect,TranscodeTargets,OtherComputers}.tsx,
- * web/src/admin/{aiChain,computerCards}.ts and web/src/utils/hwText.ts.
+ * web/src/admin/aiChain.ts and web/src/utils/hwText.ts.
  */
 import type {
   AiLlmKind,
@@ -238,25 +238,6 @@ const COMPUTER_ERRORS = new Map<string, MessageKey>([
 export function computerErrorText(e: unknown): string | null {
   const key = e instanceof ApiError ? COMPUTER_ERRORS.get(e.code) : undefined;
   return key ? tr(key) : null;
-}
-
-/**
- * One request at a time: what is asked for while one is on its way isn't sent, also not later. `show`: what is on its way now, null when nothing is.
- * (So every request has to end: inTime.)
- */
-export function oneAtATime<T>(show: (onItsWay: T | null) => void): (what: T, request: () => Promise<void>) => Promise<void> {
-  let waiting = false;
-  return async (what, request) => {
-    if (waiting) return;
-    waiting = true;
-    show(what);
-    try {
-      await request();
-    } finally {
-      waiting = false;
-      show(null);
-    }
-  };
 }
 
 /** Gives up on a request that hasn't ended after 20 s. (The client's own limit only holds until the answer begins: one that breaks off half-way may never end.) */
