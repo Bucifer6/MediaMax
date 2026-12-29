@@ -44,6 +44,11 @@ const LOOK_AT_RUNS_MS = 1000;
 const LONGEST_MESSAGE = 1024 * 1024;
 /** How often it looks at its graphics cards (hwdetect.ts watchHardware), as the server's scheduled task does at its own. */
 const LOOK_MS = 6 * 3_600_000;
+/**
+ * When the way back to the server has gone unanswered in so many tests of the line, one after the other, that way counts as closed: a proxy can end long
+ * uploads without a word, and the line would be filled again every minute.
+ */
+const UNSURE_TESTS = 3;
 /** What a stopped worker leaves its connection to close in, and its last parts to arrive. */
 const STOP_MS = 2000;
 
@@ -67,45 +72,64 @@ export function pauseBefore(n: number, lostMs: number): number {
   return lostMs < 180_000 ? 10_000 : lostMs < 240_000 ? 20_000 : 30_000;
 }
 
+/** What has come of one way of the line: Mbit/s, else null, and why. `status`: that of its answer; null: nobody has answered. `late`: not in time. */
+interface OneWay { mbps: number | null; why?: string; status: number | null; late?: boolean }
+/**
+ * What the server hears of a test of the line. `why`: why a way has no figure, for the log here. `unsure`: nobody has answered the way back at all, and that
+ * can be so only just now.
+ */
+interface TestedLine { down: number | null; up: number | null; why?: string; unsure?: boolean }
+
 /**
  * The worker's half of a test of the line (services/workers/line.ts): it counts what the server sends, then sends something itself, which the server counts.
  * Both go where the films go (Relay.request). `askTicket`: for each of the two requests; null: there is none. `stop`: it has to give way. Both null: there
  * is no figure, and the server asks again.
  */
-async function testLine(relay: Relay, askTicket: () => Promise<string | null>, stop: AbortSignal): Promise<{ down: number | null; up: number | null }> {
+async function testLine(relay: Relay, askTicket: () => Promise<string | null>, stop: AbortSignal): Promise<TestedLine> {
   const { arrives, lineTiming, testBytes } = await import('../services/workers/line.js');
-  /** Makes one of the requests. `hear` gets the answer, and says what it comes to; null: there was none, in time. It is over then. */
-  const request = async <T>(method: 'GET' | 'PUT', more: OutgoingHttpHeaders, send: (r: ClientRequest) => void, hear: (answer: IncomingMessage) => Promise<T>): Promise<T | null> => {
+  /** Makes one of the requests. `count` gets a good answer, and says what that comes to. It is over then. */
+  const request = async (method: 'GET' | 'PUT', more: OutgoingHttpHeaders, send: (r: ClientRequest) => void, count: (answer: IncomingMessage) => Promise<number | null>): Promise<OneWay> => {
     const ticket = await askTicket();
-    if (ticket === null || stop.aborted) return null;
+    if (ticket === null || stop.aborted) return { mbps: null, why: 'no ticket came', status: null };
     const r = relay.request(method, WORKER_API.line, { ...more, 'x-worker-ticket': ticket });
     const end = () => void r.destroy();
     stop.addEventListener('abort', end);
-    const late = setTimeout(end, 2 * lineTiming.ms);
+    let [late, status]: [boolean, number | null] = [false, null];
+    const limit = setTimeout(() => {
+      late = true;
+      end();
+    }, 2 * lineTiming.ms);
     try {
-      const answer = await new Promise<IncomingMessage | null>((resolve) => {
-        r.on('response', resolve).on('close', () => resolve(null));
+      const answer = await new Promise<IncomingMessage>((resolve, reject) => {
+        r.on('response', resolve).on('error', reject).on('close', () => reject(new Error('closed')));
         send(r);
       });
-      return answer && (await hear(answer));
-    } catch {
-      return null; // it broke off
+      status = answer.statusCode!;
+      const mbps = status === 200 ? await count(answer) : null;
+      return { mbps, why: status === 200 ? 'nothing was counted' : `HTTP ${status}`, status };
+    } catch (e) {
+      // (Only the error's code: its words can have an address in them, or what a proxy says.)
+      return { mbps: null, why: late ? 'no answer in time' : (e as NodeJS.ErrnoException).code ?? (status === null ? 'it broke off' : 'an answer that means nothing'), status, late };
     } finally {
-      clearTimeout(late);
+      clearTimeout(limit);
       stop.removeEventListener('abort', end);
       end();
     }
   };
-  const down = await request('GET', {}, (r) => r.end(), async (answer) => (answer.statusCode === 200 ? arrives(answer) : null));
-  if (down === null) return { down: null, up: null };
+  const down = await request('GET', {}, (r) => r.end(), arrives);
+  if (stop.aborted) return { down: null, up: null };
+  if (down.mbps === null) return { down: null, up: null, why: `what the server sends: ${down.why}` };
   // (The server answers while this is still being sent. With `close` it would end the line at once then, and the answer could be lost.)
   const up = await request('PUT', { 'content-type': 'application/octet-stream', connection: 'keep-alive' }, (r) => void testBytes().pipe(r), async (answer) => {
-    // It knows this line's address no more, or not yet, or tests another one: the first half doesn't count either.
-    if (answer.statusCode === 401 || answer.statusCode === 503) return 'not now';
     const { mbps } = JSON.parse((await answer.setEncoding('utf8').toArray()).join('')) as { mbps?: unknown };
     return typeof mbps === 'number' ? mbps : null;
   });
-  return stop.aborted || up === 'not now' ? { down: null, up: null } : { down, up };
+  if (stop.aborted) return { down: null, up: null };
+  if (up.mbps !== null) return { down: down.mbps, up: up.mbps };
+  const why = `what is sent to the server: ${up.why}`;
+  // It knows this line's address no more, or not yet, or tests another one: the first half doesn't count either.
+  if (up.status === 401 || up.status === 503) return { down: null, up: null, why };
+  return { down: down.mbps, up: null, why, unsure: up.status === null && !up.late };
 }
 
 export function usage(): string {
@@ -264,15 +288,31 @@ export async function runWorker(platform: string = process.platform): Promise<vo
   const idle = () => ![...jobs.values()].some((job) => !job.last && !job.pause.paused);
   /** The test of the line that is running. Aborted: that line is gone. */
   let lineTest: AbortController | null = null;
+  /** How many of the last ones were unsure. */
+  let unsure = 0;
+  /** Why they had no figure, as the log has said since the last one that had both. The server can ask every minute. */
+  const noFigure = new Set<string>();
+  const sayWhy = (why: string, say: () => void) => {
+    if (!noFigure.has(why)) say();
+    noFigure.add(why);
+  };
   /** The server wants to know how fast the line is. While something else is at work here it hears that there is no figure, and asks again later. */
   const tryLine = async () => {
     if (lineTest) return;
     const { signal } = (lineTest = new AbortController());
-    let figures: Awaited<ReturnType<typeof testLine>> = { down: null, up: null };
+    let figures: Pick<TestedLine, 'down' | 'up'> = { down: null, up: null };
     try {
-      if (idle() && !speedTestRunning()) figures = await testLine(relay, askTicket, AbortSignal.any([signal, nextConversion()]));
+      if (idle() && !speedTestRunning()) {
+        const { why, unsure: isUnsure, ...ways } = await testLine(relay, askTicket, AbortSignal.any([signal, nextConversion()]));
+        unsure = isUnsure ? unsure + 1 : 0;
+        if (!isUnsure || unsure === UNSURE_TESTS) figures = ways;
+        if (unsure === UNSURE_TESTS) unsure = 0;
+        if (why) sayWhy(why, () => log.debug(`No figure for ${why}`));
+        else if (ways.up !== null) noFigure.clear();
+      }
     } catch (e) {
-      log.warn(`The line to the server couldn't be tested: ${(e as Error).message}`);
+      const { message } = e as Error;
+      sayWhy(message, () => log.warn(`The line to the server couldn't be tested: ${message}`));
     }
     if (signal.aborted) return;
     lineTest = null;

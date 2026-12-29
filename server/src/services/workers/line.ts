@@ -38,6 +38,8 @@ const log = logger('workers');
 export const lineTiming = { ms: 3000, maxBytes: 268_435_456, afterMs: 20_000, lookMs: 60_000, answerMs: 30_000, onceMs: 86_400_000, sampleMs: 5000, samples: 10, cardMs: 3_600_000 };
 /** So many samples make a figure. */
 const LEAST_SAMPLES = 3;
+/** One that films show is another one when it differs from the present one by more than this part of it: from sample to sample it swings by some per cent. */
+const ANOTHER_FROM = 0.05;
 /** The disk is tried so many bytes behind the place where the helper reads the film: what comes right after that can be in memory already. */
 const READ_AHEAD = 32 * 1024 ** 2;
 
@@ -58,6 +60,16 @@ export const helperLineMbps = (workerId: string): number | null => lineMbps(line
 function keep(id: string, line: HelperLine): void {
   lines.set(id, line);
   storeLine(id, line);
+}
+
+/**
+ * Why a line (by its worker's id) or a network card (by its address) has no figure, as the log has said last. Both are asked again and again, and mostly it
+ * stays the same.
+ */
+const reasons = new Map<string, string>();
+function sayOnce(about: string, why: string): void {
+  if (reasons.get(about) !== why) log.debug(why);
+  reasons.set(about, why);
 }
 
 /** A figure that can be true. */
@@ -129,7 +141,7 @@ export function lineIsNeeded(id: string): void {
 /** The computer was removed. */
 export function forgetLine(id: string): void {
   lineIsGone(id);
-  for (const kept of [lines, traffic, samples]) kept.delete(id);
+  for (const kept of [lines, traffic, samples, reasons]) kept.delete(id);
 }
 
 /** What has come of the test. Two times null: it was broken off, or couldn't be just now. Then it is as if there had been none. */
@@ -137,7 +149,11 @@ export function lineTested(id: string, said: Extract<WorkerToServer, { type: 'li
   if (asked?.id !== id) return;
   endTest(id);
   const [down, up] = [figure(said.down), figure(said.up)];
-  if (down === null && up === null) return lookIn(id, lineTiming.lookMs);
+  if (down === null && up === null) {
+    sayOnce(id, `The line to worker ${workerName(id)}: its test had no figure, so it is asked again later (that computer's debug log says why)`);
+    return lookIn(id, lineTiming.lookMs);
+  }
+  reasons.delete(id);
   samples.delete(id);
   keep(id, { down, up, at: new Date().toISOString() });
   log.debug(`The line to worker ${workerName(id)}: ${down?.toFixed(1) ?? '?'} Mbit/s there, ${up?.toFixed(1) ?? '?'} back`);
@@ -269,11 +285,10 @@ function hasCarried(id: string, mbps: number, films: Source[]): void {
   // (A film that waits for this server's disk shows nothing about the line, unless another one waits as well.)
   const good = last.filter((sample) => sample.films.some(({ disk }) => disk !== 'slow'));
   if (good.length < LEAST_SAMPLES) return;
-  // (With two digits it isn't another one, to be stored, each time.)
-  const seen = figure(Number(median(good.map((sample) => sample.mbps)).toPrecision(2)));
+  const seen = figure(Number(median(good.map((sample) => sample.mbps)).toPrecision(3)));
   const line = lines.get(id) ?? { down: null, up: null, at: null };
   const present = lineMbps(line);
-  if (seen === null || seen === present) return;
+  if (seen === null || (present !== null && Math.abs(seen - present) <= ANOTHER_FROM * present)) return;
   if (present === null || seen < present) {
     // For the helper a slow disk here looks just like a slow line. The next sample goes by the answer.
     const unsure = new Set(good.flatMap((sample) => sample.films).filter(({ disk }) => disk === 'unasked' || disk === 'asked'));
@@ -328,8 +343,11 @@ export async function cardSpeed(address: string, o: Partial<typeof system> = {})
   if (platform === 'win32' && net.isIP(address)) {
     const question = `(Get-NetAdapter -Physical -InterfaceIndex (Get-NetIPAddress -IPAddress '${address}').InterfaceIndex).Speed`;
     // (It can take PowerShell some seconds to have what it needs for that. Nobody waits for it.)
-    const { status, stdout } = await ask('powershell', ['-NoProfile', '-Command', question], 30_000);
-    return status === 0 ? figure(Number(stdout) / 1e6) : null;
+    const { status, stdout, stderr, timedOut, failed } = await ask('powershell', ['-NoProfile', '-Command', question], 30_000);
+    if (status === 0) return figure(Number(stdout) / 1e6);
+    const why = failed ?? (timedOut ? 'no answer in time' : stderr.replace(/\s+/g, ' ').trim().slice(0, 300) || `PowerShell ended with ${status}`);
+    sayOnce(address, `The network card with this server's address ${address} has no speed to go by: ${why}`);
+    return null;
   }
   const name = platform === 'linux' && Object.entries(list()).find(([, its]) => its?.some((a) => a.address === address))?.[0];
   if (!name) return null;
