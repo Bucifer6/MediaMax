@@ -105,11 +105,6 @@ export interface PlaySession {
   hand?: FilmInHand;
   /** The same film: what the player has asked for (partAsked). */
   asked?: Asked;
-  /**
-   * When its conversion was last done, there was no room on this server even without it. So nobody else got any by that, and the place that it had here
-   * is still this session's (leavingWith).
-   */
-  keepsPlace?: boolean;
 }
 
 /** A part of a film's conversion, and in which of its qualities; null: it has only one. */
@@ -226,22 +221,14 @@ countEncoders('sessions', (except, without) => {
   }).length;
 });
 /**
- * A session hears from its conversion: when the dashboard has something new to show, and each time that it is done (it can go on later), for it is only
- * known then whether others get room by that.
- */
-function follow(s: PlaySession, job: TranscodeJob) {
-  job.onInfoChange = broadcastSessions;
-  job.onDone = () => void (s.keepsPlace = !roomHere());
-}
-/**
  * What a start leaves behind that ends these sessions. A film is made minutes before it has been watched, and doesn't count from then on: `kept` says that
- * one of them still has the place that it had here. (Copied video needed none, nor did a film on another computer. And one that counts again has its
- * place by that.)
+ * one of them still has the place that it had here, for whoever watches a series is to get the next episode, also when somebody else has begun a film
+ * meanwhile. (Copied video needed none, nor did a film on another computer. And one that counts, also when it does so again, has its place by that.)
  */
 function leavingWith(ids: Set<string>): Leaving & { sessions: Set<string> } {
   const leaving = { ending: endingWith(ids), sessions: ids };
-  const keeps = [...ids].map((id) => sessions.get(id)).some((s) => s?.keepsPlace && converts(s) && !s.job.entry.workerId);
-  return { ...leaving, kept: keeps && conversionsHere(leaving) === conversionsHere() };
+  const madeHere = [...ids].map((id) => sessions.get(id)).some((s) => s && converts(s) && !s.job.entry.workerId);
+  return { ...leaving, kept: madeHere && conversionsHere(leaving) === conversionsHere() };
 }
 /**
  * What a start on this device leaves behind: the sessions that it replaces (`opts`: replacedSessionIds). And one that has ended before, while the device
@@ -261,7 +248,7 @@ export const encoderLoad = (except?: Set<string>) => conversionsHere(except && l
 const lastFilms = new Map<string, { id: string; endedAt: number }>();
 /**
  * The place on this server that a device keeps, by the session that had it. Vibe's own players end their session before they ask for the next title or
- * channel. When the server stands so far above its limit that nobody else gets room by that, the place is still the device's: for one start, the next one.
+ * channel. When there is no room on the server even then, the place is still the device's: for one start, the next one. (Else whoever is first gets it.)
  */
 const keptPlaces = new Map<string, { session: string; endedAt: number }>();
 /** How long both go on after the end: many players end their session right before they start the film again. */
@@ -1360,7 +1347,7 @@ function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, chosen: Cho
       onActiveChange: (j) => {
         if (!holder.s) return;
         holder.s.job = j as TranscodeJob;
-        follow(holder.s, holder.s.job);
+        holder.s.job.onInfoChange = broadcastSessions;
         broadcastSessions();
       },
     });
@@ -1750,7 +1737,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
       renditions = sp.ladder;
       startRendition = sp.startRendition;
     }
-    follow(session, job);
+    job.onInfoChange = broadcastSessions;
     if (decision.method === 'remux') {
       try {
         await job.waitForPlaylist();

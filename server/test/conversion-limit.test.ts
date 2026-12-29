@@ -586,19 +586,27 @@ for (const [how, endsFirst] of [['the player has ended its session', true], ['th
     assert.equal(encoderLoad(), 3);
   });
 
-  test(`there was room once everything of a film was made, and somebody else has it, and ${how}: the next one is refused`, async (t) => {
-    server(t, 2);
-    fakeConverter(() => ({ FAKE_PART_MS: 300 }));
-    const [d, somebodyElse] = [device(), device()];
-    await device().asks(title());
-    const session = await d.plays(title('movie', { seconds: 8 }));
-    assert.equal(await somebodyElse.asks(title()), null);
-    await allMade(session);
-    assert.ok(await somebodyElse.asks(title()));
-    if (endsFirst) await ends(d, { sessionId: session.id });
-    assert.equal(await d.asks(title()), null);
-    assert.equal(encoderLoad(), 2);
-  });
+  for (const others of [0, 1]) {
+    test(`there was room once everything of a film was made, and somebody else has it, with ${others} other film${others ? '' : 's'} here, and ${how}: the next one goes ahead, and nobody else's`, async (t) => {
+      server(t, 1 + others);
+      fakeConverter(() => ({ FAKE_PART_MS: 300 }));
+      const [d, somebodyElse] = [device(), device()];
+      if (others) await device().asks(title());
+      const session = await d.plays(title('movie', { seconds: 8 }));
+      assert.equal(await somebodyElse.asks(title()), null);
+      await allMade(session);
+      assert.ok(await somebodyElse.asks(title()));
+      if (endsFirst) await ends(d, { sessionId: session.id });
+      assert.equal(await device().asks(title()), null, 'a third one has no place');
+      const next = await d.plays(title());
+      assert.equal(encoderLoad(), 2 + others);
+      // The one after that takes the place of this one: there are no more by it.
+      if (endsFirst) await ends(d, { sessionId: next.id });
+      assert.ok(await d.asks(title()));
+      assert.equal(encoderLoad(), 2 + others);
+      assert.equal(await device().asks(title()), null);
+    });
+  }
 
   test(`above the limit, everything of a film was made on another computer, and ${how}: it had no place here`, async (t) => {
     const pc = server(t, 1, { pc: true })!;
@@ -638,7 +646,7 @@ for (const [seconds, keeps] of [[59, true], [61, false]] as const) {
   });
 }
 
-test('a film in Auto: its device keeps the place only when there was no room once its last quality was made, not when it left an earlier one', async (t) => {
+test('a film in Auto: its device keeps the place once its last quality is made, and somebody else has got what was free then', async (t) => {
   server(t, 1);
   fakeConverter(() => ({ FAKE_PART_MS: 300 }));
   const d = device();
@@ -650,7 +658,9 @@ test('a film in Auto: its device keeps the place only when there was no room onc
   jobLoad.delete(other);
   await allMade(session);
   assert.ok(await device().asks(title()));
-  assert.equal(await d.asks(title()), null);
+  assert.equal(await device().asks(title()), null);
+  assert.ok(await d.asks(title()));
+  assert.equal(encoderLoad(), 2);
 });
 
 test('above the limit, everything of a film is made, and it is still being played: a muted preview beside it doesn\'t get its place', async (t) => {

@@ -475,11 +475,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - A film that is already playing is never refused (`wasPlaying`: converted for this device now, or within the last 60 s): the server goes above its
   limit then, unless another computer has room. Nobody who has a place here is to lose it by that: a start that frees one isn't refused either (`conversionLimit.ts freesPlace`: the
   next episode, another channel). Each place is given away once: a start that waits for its picture before its session replaces the old one (Live TV)
-  says so with `takesOver`. Vibe's own players end their session before they ask for the next title or channel: when a session whose conversion counted here ends and
-  there is no room even without it, nobody else got any by that, and its device keeps the place for 60 s (`playback.ts keptPlaces`, `leftBehind`, `Leaving.kept`).
-  A film is all made, and counts no more, minutes before its viewer is at its end. So each time that a conversion is done (`TranscodeJob.onDone`) the session notes whether
-  there was room then: if there was none, the place stays the session's until it ends (and the device's for 60 s more) or a start replaces it (`PlaySession.keepsPlace`, `leavingWith`).
-  The next start on the device that goes ahead takes the place away, whatever it is. `wasPlaying` knows a re-encoded channel like a film (for another quality of it, not on somebody else's quality: `joinOtherQuality`), and Play To remembers for each
+  says so with `takesOver`. Vibe's own players end their session before they ask for the next title or channel: when a session whose conversion had its place here ends and
+  there is no room even without it, its device keeps the place for 60 s (`playback.ts keptPlaces`, `leftBehind`, `Leaving.kept`).
+  A film is all made, and counts no more, minutes before its viewer is at its end, and others can get room by that. Its session has the place for one more start all the same, until
+  it ends (and its device for 60 s more) or a start replaces it (`leavingWith`): the server stands above its limit then, by one for each such viewer at most. Not for a film
+  that another computer made last. The next start on the device that goes ahead takes the place away, whatever it is. `wasPlaying` knows a re-encoded channel like a film (for another quality of it, not on somebody else's quality: `joinOtherQuality`), and Play To remembers for each
   title of its session that the device has had a conversion of it (`QueueEntry.converted`: only the first one can be refused). Test for all:
   `conversion-limit.test.ts`, `share-jobs.test.ts`, `instant-play.test.ts`, `livetv-followups.test.ts`, `renderers.test.ts`.
 - Watch out: `DeviceProfile.maxWidth` / `maxHeight` are DECODE limits: `decide()` refuses direct play AND remux past

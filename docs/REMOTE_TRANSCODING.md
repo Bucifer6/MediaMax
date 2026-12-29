@@ -138,8 +138,10 @@ the same moment never get the same last place.
 *Max concurrent transcodes* counts what this server converts itself: films (each once, whatever the number of its qualities),
 live channels, Play To and converted downloads (`conversionLimit.ts`). What a helper converts doesn't count, but for muted
 previews. A film that is already playing is never refused, and neither is a start that ends something here: the server goes
-above its limit then. When only computers are left that are full, or too slow for one more film, another film begins in the place that
-its start frees here, also with *Fall back to the CPU* off, and the films over there keep what they have.
+above its limit then. A film counts until all of it is made, which is minutes before its viewer is at the end. Others can start one from then
+on, and the viewer's next episode goes ahead here all the same, up to 60 s after the end of the one before. When only computers are left that
+are full, or too slow for one more film, another film begins in the place that its start frees here, also with *Fall back to the CPU* off, and
+the films over there keep what they have.
 
 ### While a film plays
 

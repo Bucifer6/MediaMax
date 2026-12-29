@@ -1497,8 +1497,6 @@ export class TranscodeJob {
   private live = { list: [] as LiveEntry[], tail: null as LiveEntry | null, td: 0, discSeq: 0, version: 3, text: '', sweptBelow: 0 };
   /** Called when `info` changes after start (e.g. a hardware → software fallback). */
   onInfoChange: (() => void) | null = null;
-  /** Nothing is left to make for now: it counts as at work no more (busy) and has left its place. (Not when it is stopped.) */
-  onDone: (() => void) | null = null;
   /** A film job (isFilm), whose runs step() decides on. null: any other job. */
   private readonly film: FilmState | null;
   /** The film jobs between their first start and their stop, and the timer that has each of them look at its run. */
@@ -1842,7 +1840,6 @@ export class TranscodeJob {
     } else if (stalled && !this.killed) {
       this.failed = 'The channel stopped sending video';
     }
-    if (!this.killed) this.onDone?.();
   }
 
   /** Live: no new segment for this long while ffmpeg runs = a stalled connection (ffmpeg would wait on it for ever). */
@@ -2906,7 +2903,6 @@ export class TranscodeJob {
     f.done = true;
     jobLoad.delete(this.id);
     log.debug(`Conversion ${this.id}: no longer counts as at work (${why})`);
-    this.onDone?.();
   }
 
   private runView(f: FilmState): RunView {
