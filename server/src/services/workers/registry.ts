@@ -344,6 +344,14 @@ export function attach(id: string, said: Hello, send: Connection['send'], close:
   return !!named;
 }
 
+/**
+ * Where a line comes from as this server sees it now: that changes with the list of trusted proxies, for its worker's requests at once.
+ * (An old line of the worker can still be open. Where it is now, the present one says.)
+ */
+export function lineComesFrom(id: string, send: Connection['send'], address: string): void {
+  if (connections.get(id)?.send === send) lineAddresses.set(id, address);
+}
+
 /** The socket closed. */
 export function detach(id: string, send: Connection['send']): void {
   const c = connections.get(id);

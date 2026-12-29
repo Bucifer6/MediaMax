@@ -14,7 +14,7 @@ import { getSettings } from '../services/settings.js';
 import { anotherCardFor, workerEncoderWorks } from '../services/transcoder.js';
 import { isUse, setUse } from '../services/workers/helpers.js';
 import {
-  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, pauseWorker, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerOnline, workerPaired, workerReport, type RemoteProcess, type Upload,
+  attach, createWorker, deleteWorker, detach, jobAccess, lineComesFrom, listWorkers, normaliseReport, onWorkerMessage, pauseWorker, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerOnline, workerPaired, workerReport, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
 import { OUTPUT_FILE, uploadLimit, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 import { noRoom } from '../util/freeSpace.js';
@@ -52,7 +52,7 @@ export default async function workerRoutes(app: FastifyInstance) {
    * still comes on it.
    */
   app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true }, (socket, req) => {
-    // (Once the line is closed nobody knows it any more.)
+    // (Asked at once: a line that is closed before anybody has asked has no address any more. Later the socket still knows it.)
     const { ip } = req;
     let w = req.query.key ? workerForKey(req.query.key) : null;
     if (req.query.key && !w) {
@@ -84,6 +84,8 @@ export default async function workerRoutes(app: FastifyInstance) {
         countedTo = now;
         // No hello in all that time, or not a word: not a worker, or a dead or half-open connection.
         if (silentMs > timing.quietMs) return socket.terminate();
+        // Asked anew each time: somebody can have changed which proxies are believed (Admin → Network).
+        if (attached && w) lineComesFrom(w.id, send, req.ip);
         if (++n % LOOKS_PER_PING === 0) send({ type: 'ping' });
       }, lookMs);
     };

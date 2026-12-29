@@ -11,12 +11,14 @@ import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
 
 const { buildApp } = await import('../src/app.ts');
+const { workerSocketTiming } = await import('../src/routes/workers.ts');
+const { getNetwork, saveNetwork } = await import('../src/services/network.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { throughRelay } = await import('../src/services/workers/protocol.ts');
 const { giveTicket, takeTicket } = await import('../src/services/workers/tickets.ts');
 const { Relay, relayTiming } = await import('../src/worker/relay.ts');
 const { cleanup, inLibrary, sourceFile } = await import('./film-jobs.ts');
-const { REMOVE, until } = await import('./film-fake.ts');
+const { REMOVE, sleep, until } = await import('./film-fake.ts');
 
 const [HOME, OTHER] = ['192.168.1.5', '192.168.1.6'];
 const NOT_NOW = '503 not_now';
@@ -188,6 +190,57 @@ test('a worker that doesn\'t say that it keeps to one address: as ever, also at 
   const { read, put, remove } = await w.film();
   assert.deepEqual([await read(OTHER), await put(0, OTHER), await remove(0, OTHER)], [200, 200, 200]);
   assert.equal(takeTicket(giveTicket(w.id, 'network'), 'network', OTHER), w.id);
+});
+
+test('the list of trusted proxies changes while a worker is connected through one of them: its runs go on, on the same line', async () => {
+  const [usual, { mode, trustedProxies }] = [{ ...workerSocketTiming }, getNetwork()];
+  cleanup.push(() => {
+    Object.assign(workerSocketTiming, usual);
+    saveNetwork({ mode, trustedProxies });
+  });
+  workerSocketTiming.keeps = { pingMs: 250, quietMs: 10_000 };
+  const w = await computer(HOME);
+  const { run, read, put, made } = await w.film();
+  const ticket = giveTicket(w.id, 'network');
+  /** What the worker's own requests hear in the end. (Just after the change it can be "not now", which its relay waits out.) */
+  const soon = async (n: number) => {
+    const end = Date.now() + 5000;
+    for (;;) {
+      const said = [await read(HOME), await put(n, HOME)];
+      if (said.every((s) => s === 200) || Date.now() > end) return said;
+      await sleep(20);
+    }
+  };
+  assert.deepEqual([await read(HOME), await put(0, HOME), await read(OTHER)], [200, 200, NOT_NOW]);
+
+  // The proxy, which is this computer, is believed no longer: all that comes through it comes from 127.0.0.1 now, whoever sent it.
+  saveNetwork({ mode: 'proxy', trustedProxies: ['10.0.0.1'] });
+  assert.deepEqual(await soon(1), [200, 200], 'not believed any more');
+  assert.equal(await read(OTHER), 200);
+  assert.equal(takeTicket(ticket, 'network', '127.0.0.1'), w.id);
+
+  saveNetwork({ trustedProxies: ['loopback'] });
+  assert.deepEqual(await soon(2), [200, 200], 'believed again');
+  assert.deepEqual([await read(OTHER), await put(3, OTHER)], [NOT_NOW, NOT_NOW]);
+  assert.deepEqual([w.line.ws.readyState, w.line.heard.filter((m) => m.type === 'welcome').length], [WebSocket.OPEN, 1]);
+  assert.deepEqual([run.exited, run.sourceLost, made()], [false, false, ['seg0.ts', 'seg1.ts', 'seg2.ts']]);
+});
+
+test('only the present line says where a worker is: not one that it has replaced, nor one that is gone', () => {
+  const { worker: { id } } = reg.createWorker('Garage PC with two lines');
+  cleanup.push(() => reg.deleteWorker(id));
+  const hello = { type: 'hello', version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: server, oneAddress: true } as const;
+  const [before, present] = [() => {}, () => {}];
+  const from = () => [HOME, OTHER].filter((address) => reg.fromItsLine(id, address));
+  // (The first one is still open here: its worker's network is gone.)
+  for (const line of [before, present]) reg.attach(id, { ...hello, runs: [] }, line, () => {}, HOME);
+  reg.lineComesFrom(id, before, OTHER);
+  assert.deepEqual(from(), [HOME]);
+  reg.lineComesFrom(id, present, OTHER);
+  assert.deepEqual(from(), [OTHER]);
+  reg.detach(id, present);
+  reg.lineComesFrom(id, present, HOME);
+  assert.deepEqual(from(), [OTHER]);
 });
 
 test('a film that is being opened when its worker comes back from another address isn\'t sent to the one before', async () => {
