@@ -8,7 +8,7 @@
  *
  * This server's own line is as fast as the network card says that has the address at which a helper has reached it.
  *
- * registry.ts, which knows the workers and their lines, needs this file as well. So nothing of it is called while the modules load.
+ * registry.ts, which knows the workers and their lines, needs this file as well, and helpers.ts needs that. So nothing of them is called while the modules load.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -24,8 +24,9 @@ import { plainAddress } from '../../util/net.js';
 import { askTool } from '../../util/tool.js';
 import { testReading, type Reading } from '../readTest.js';
 import { anyoneRunsShort } from '../room.js';
+import { speaksAgainst, useOf } from './helpers.js';
 import type { WorkerToServer } from './protocol.js';
-import { requestLineTest, runsAt, storeLine, storedLine, workerName, type RemoteProcess } from './registry.js';
+import { requestLineTest, runsAt, storeLine, storedLine, workerGuest, workerName, type RemoteProcess } from './registry.js';
 import { takeTicket } from './tickets.js';
 
 const log = logger('workers');
@@ -92,9 +93,15 @@ function lookIn(id: string, ms: number): void {
   looks.set(id, setTimeout(look, ms, id).unref());
 }
 
+/**
+ * Whether a computer is left alone: it is to get no films anyway, or somebody there wants it for themselves, perhaps for a game over the internet. (Nobody has
+ * chosen yet whether it is to help: its line is tested, for the page says how fast that is.)
+ */
+const leftAlone = (id: string): boolean => useOf(id) === 'never' || speaksAgainst(id) !== null || !!workerGuest(id)?.fullScreen;
+
 function look(id: string): void {
   // (A run that stands still leaves the line alone. What else speaks against it only the worker knows.)
-  if (asked || runsAt(id).some((run) => !run.toStandStill) || anyoneRunsShort()) return lookIn(id, lineTiming.lookMs);
+  if (asked || leftAlone(id) || runsAt(id).some((run) => !run.toStandStill) || anyoneRunsShort()) return lookIn(id, lineTiming.lookMs);
   looks.delete(id);
   // (An older worker doesn't know the question. It isn't asked again on this line, unless its figure keeps films away: then once a day.)
   asked = { id, until: setTimeout(() => (asked = null), lineTiming.answerMs).unref() };

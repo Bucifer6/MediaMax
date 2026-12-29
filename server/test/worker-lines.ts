@@ -8,7 +8,7 @@ import path from 'node:path';
 import { buildApp } from '../src/app.ts';
 import { getKv, setKv } from '../src/services/settings.ts';
 import { lineTiming, networkCards } from '../src/services/workers/line.ts';
-import type { ServerToWorker, WorkerToServer } from '../src/services/workers/protocol.ts';
+import type { GuestState, ServerToWorker, WorkerToServer } from '../src/services/workers/protocol.ts';
 import * as reg from '../src/services/workers/registry.ts';
 import { REMOVE } from './film-fake.ts';
 import { cleanup, inLibrary, sourceFile } from './film-jobs.ts';
@@ -151,6 +151,8 @@ export function computer({ reaches = server, here, ...hello }: { reaches?: strin
       comes();
     },
     leaves: () => reg.detach(id, send),
+    /** What it says about itself now. */
+    isNow: (guest: Partial<GuestState>) => says({ type: 'guest', guest: { paused: false, battery: false, inUse: false, onlyWhenUnused: false, fullScreen: false, free: null, freeMemory: null, ...guest } }),
     welcomes: () => heard.filter((m) => m.type === 'welcome').length,
     /** How often it was asked to test its line, */
     asked: () => heard.filter((m) => m.type === 'line.test').length,

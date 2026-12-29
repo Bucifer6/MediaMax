@@ -196,7 +196,8 @@ line, and names no film and no viewer there.
   the most that counts for a slower one, unless newer films in that one have shown better. With another FFmpeg, driver or card they count no
   more, nor those of this server's processor with another number of *Threads*.
 - **The line** (`workers/line.ts`): 20 s after a worker has connected, at most once a day and only while nothing is converted
-  there and it isn't paused, random bytes go for 3 s each way over `GET` and `PUT /api/v1/workers/line`, counted where they arrive. A film that
+  there, random bytes go for 3 s each way (48 MB at most on the way back) over `GET` and `PUT /api/v1/workers/line`, counted where
+  they arrive. Not while the computer is set to *Never*, is paused, runs on battery or has a program on its whole screen. A film that
   begins ends the test at once. After that films correct the figure while one of them waits for the network. This server's own
   line is as fast as its network card says. A line that hasn't been measured is left out.
 - **Nobody is left out for good.** When a figure alone has kept a kind of film from a device for a week, what films have shown of it

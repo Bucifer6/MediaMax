@@ -17,7 +17,8 @@ const { db } = await import('../src/db.ts');
 const { againTiming, filmShows } = await import('../src/services/deviceSpeed.ts');
 const { inRuleOrder } = await import('../src/services/placing.ts');
 const { joinRoom } = await import('../src/services/room.ts');
-const { helperLineMbps, lineTiming, networkCards, serverLineMbps } = await import('../src/services/workers/line.ts');
+const { setUse } = await import('../src/services/workers/helpers.ts');
+const { helperLineMbps, lineKeepsOut, lineTiming, networkCards, serverLineMbps } = await import('../src/services/workers/line.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { giveTicket, takeTicket } = await import('../src/services/workers/tickets.ts');
 const { filmWork, getDetectReport, hasEncoder } = await import('../src/services/transcoder.ts');
@@ -453,6 +454,31 @@ test('a new line is tested a while after the hello, not while a film is converte
   assert.equal(another.asked(), 0, 'not at once');
   await until('the question', () => another.asked() === 1);
 });
+
+for (const [what, happens, isOver] of [
+  ['is never to help', (pc: Computer) => setUse(pc.id, 'never'), (pc: Computer) => setUse(pc.id, 'auto')],
+  ['is paused', (pc: Computer) => pc.isNow({ paused: true }), (pc: Computer) => pc.isNow({})],
+  ['runs on battery', (pc: Computer) => pc.isNow({ battery: true }), (pc: Computer) => pc.isNow({})],
+  ['has a program on its whole screen', (pc: Computer) => pc.isNow({ fullScreen: true }), (pc: Computer) => pc.isNow({})],
+] as const) {
+  test(`the line of a computer that ${what} isn't tested, be it new or too slow by its figure, but once that is over`, async () => {
+    times({ afterMs: 100, lookMs: 100 });
+    // (One for which nobody has chosen yet when it is to help: its line is tested.)
+    const pc = computer();
+    happens(pc);
+    await sleep(500);
+    assert.equal(pc.asked(), 0);
+    isOver(pc);
+    await until('the question', () => pc.asked() === 1);
+    pc.answers(20);
+    happens(pc);
+    lineKeepsOut(pc.id, 0);
+    await sleep(500);
+    assert.equal(pc.asked(), 1);
+    isOver(pc);
+    await until('the question', () => pc.asked() === 2);
+  });
+}
 
 test('not again within a day, whatever happens to the line, and with the first new line after that', async () => {
   times({ afterMs: 50, lookMs: 50 });
