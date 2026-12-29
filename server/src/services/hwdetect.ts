@@ -1022,6 +1022,19 @@ export function measureAgain(devices?: string[]): void {
 }
 
 /**
+ * These devices have a new result, and the others weren't tested. A figure that they still have holds (withItsFigures has taken those of another driver or
+ * card away): a device whose hardware test never gets complete is tested again every hour, and would be measured each time. What has none is measured now. One
+ * that couldn't be measured is tried once more, but not before all of its device is tested, or that would come every hour as well.
+ */
+function measureMissing(report: HwDetectReport, devices: Set<string>): void {
+  const incomplete = new Set(report.methods.filter((m) => m.incomplete).map((m) => methodDeviceKey(m, report.platform)));
+  for (const { id, device, method, film } of speedTestsOf(report)) {
+    const figure = method.speed?.[film];
+    if (devices.has(device) && !figure && (figure === undefined || !incomplete.has(device))) nextAt.delete(id);
+  }
+}
+
+/**
  * A new result with the figures that its device had: they count until it is measured anew. Not those of another card or processor in its
  * place, or of another driver. (Another card with the same name and driver isn't seen here, but by hasReplaced.)
  */
@@ -1289,7 +1302,8 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   const when = only ? { ranAt: last!.ranAt, durationMs: last!.durationMs } : { ranAt: new Date().toISOString(), durationMs };
   const report = reportOf({ ...when, ...listed({ devices, runsIn }), ...(methods.some((m) => m.incomplete) ? { incomplete: true } : {}) });
   store(report, only ? [...only, ...gone] : undefined);
-  measureAgain(only ? [...only] : undefined);
+  if (only) measureMissing(report, only);
+  else measureAgain();
   autoApplyRecommendation(report);
   log.info(`Hardware detection: ${methods.filter((m) => m.works).map((m) => m.id).join(', ') || 'nothing works'} — recommend ${report.recommendation.hwAccel} (${durationMs} ms)`);
   if (report.incomplete || list.unanswered.length) tellWatches(true);

@@ -1641,7 +1641,7 @@ if (process.platform !== 'darwin') {
   /** What was measured, whatever the film. */
   const measuredOn = (tried: string[]) => [...new Set(tried.map((x) => x.replace('4K ', '')))];
 
-  test('while a card is tested again its figures stay, and then it is measured anew; with another driver they are gone at once', NVENC, async (t) => {
+  test('while a card is tested again its figures stay, and they hold after that; after a test of everything all are measured anew, and with another driver they are gone at once', NVENC, async (t) => {
     computer(t, { cards: answer({ devices: cards(), cores: 4 }) });
     await detectHardware();
     const before = measuring(t, { run: (what) => ({ figure: figure(what === 'processor' ? 2.4 : 14) }) });
@@ -1656,14 +1656,13 @@ if (process.platform !== 'darwin') {
     await test;
     assert.deepEqual(fullHd(), [14, 14, 2.4]);
     const first = measuring(t, { run: () => ({ figure: figure(15) }) });
-    await until('its figure', () => fullHd()[1] === 15 && !speedTestRunning());
     await sleep(LOOKS_MS);
-    assert.deepEqual([measuredOn(first.tried), fullHd()], [['on 1'], [14, 15, 2.4]]);
+    assert.deepEqual([first.tried, fullHd()], [[], [14, 14, 2.4]]);
     first.end();
 
     // A test of everything.
     await detectHardware();
-    assert.deepEqual([fullHd(), method('none')!.cores], [[14, 15, 2.4], 4]);
+    assert.deepEqual([fullHd(), method('none')!.cores], [[14, 14, 2.4], 4]);
     const all = measuring(t, { run: () => ({ figure: figure(16) }) });
     await until('all of them', () => fullHd().join() === '16,16,16');
     await sleep(LOOKS_MS);
@@ -1682,6 +1681,36 @@ if (process.platform !== 'darwin') {
     computer(t, { cards: cards('2'), run: (_, card) => (card === 0 ? fails : fine) });
     await testDevices([keys[1]]);
     assert.deepEqual(fullHd(), [undefined, undefined, 16]);
+  });
+
+  test('a card that never gets through its hardware test is tested again at each look, but its speed isn\'t: neither a good figure nor one that can\'t be had. That comes when it gets through, or with another driver', NVENC, async (t) => {
+    let hangs = true;
+    const has = (list: HwDevice[]) => computer(t, { cards: list, run: (what, card) => (hangs && card === 1 && what === 'decode' ? late() : fine) });
+    has(cards());
+    await detectHardware();
+    assert.deepEqual([method('nvenc', 1)!.works, method('nvenc', 1)!.incomplete], [true, true]);
+    for (const good of [true, false]) {
+      const { tried, end } = measuring(t, { run: (what) => (what === 'on 1' ? { figure: good ? figure(9) : null, ended: good ? 'ok' : 'failed', stderr: '[error] No such thing' } : { figure: figure(14) }) });
+      measureAgain();
+      const its = () => method('nvenc', 1)!.speed?.fullHd;
+      await until('all tests', () => its() !== undefined && !speedTestRunning());
+      await sleep(LOOKS_MS);
+      tried.length = 0;
+      for (let n = 0; n < 2; n++) assert.equal(await detectIfChanged(), true, 'it is incomplete');
+      await sleep(LOOKS_MS);
+      assert.deepEqual([tried, its()], [[], good ? figure(9) : null]);
+      end();
+      // (What the first of the two has shown is no figure for the second.)
+      if (good) setDetectReport({ ...stored()!, methods: stored()!.methods.map((m) => (m.gpuIndex === 1 ? { ...m, speed: undefined } : m)) });
+    }
+    const { tried } = measuring(t, { run: () => ({ figure: figure(15) }) });
+    hangs = false;
+    assert.equal(await detectIfChanged(), true);
+    await until('its figure', () => fullHd()[1] === 15 && !speedTestRunning());
+    has(cards('2'));
+    assert.equal(await detectIfChanged(), true);
+    await until('the new driver\'s', () => tried.filter((x) => x === 'on 1').length === 2 && fullHd()[1] === 15);
+    assert.deepEqual([measuredOn(tried), fullHd()], [['on 1'], [14, 15, 14]]);
   });
 
   test('another processor than in the last report is tested and measured anew, whichever device is tested; a report that names none says nothing', NVENC, async (t) => {
