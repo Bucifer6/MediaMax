@@ -1428,18 +1428,24 @@ function reclaimable(busyAfterStart: number, exceptDevice: string): (jobId: stri
   return (jobId) => ends.some((e) => isOf(e.job.spawned, jobId));
 }
 
+/** Which conversion (by job id) this device has prepared itself. Only a muted preview finds one still there: any other start has taken it over, or ended it. */
+function preparedBy(device: string): (jobId: string) => boolean {
+  const own = warmSlots.entries().find((e) => e.device === device);
+  return (jobId) => !!own && isOf(own.job.spawned, jobId);
+}
+
 /**
  * A film really starts at this entry. Where that, or its card, is full only with prepared ones, as many of them end as it takes. (Without those that end
- * for this server's limit in any case, `endsHere`: each of them is here, so it holds no place at another computer.)
+ * for this server's limit in any case, `endsHere`: each of them is here, so it holds no place at another computer. Nor what its own `device` has prepared.)
  */
-function makeRoomAt(first: ResolvedTarget, leaving: Leaving, endsHere: (jobId: string) => boolean) {
+function makeRoomAt(first: ResolvedTarget, leaving: Leaving, endsHere: (jobId: string) => boolean, device: string) {
   const isFull = () => !hasRoom(first, placesAtStart(leaving, (jobId) => !endsHere(jobId)));
-  if (!hasRoom(first, placesAtStart(leaving, () => false))) return;
+  if (!hasRoom(first, placesAtStart(leaving, preparedBy(device)))) return;
   /** What its card's limit is counted over. */
   const cards = ({ limitKey, physicalKey }: ResolvedTarget) => limitKey ?? physicalKey;
-  const holdPlaces = warmSlots.entries().filter(({ job }) => {
-    const { entry, opts: { film } } = job.spawned.job;
-    return film && (entry.entryId === first.entryId || (first.physicalLimit !== null && cards(entry) === cards(first)));
+  const holdPlaces = warmSlots.entries().filter((e) => {
+    const { entry } = e.job.spawned.job;
+    return e.kind === 'transcode' && e.device !== device && (entry.entryId === first.entryId || (first.physicalLimit !== null && cards(entry) === cards(first)));
   });
   warmSlots.giveUp(holdPlaces, isFull);
 }
@@ -1610,7 +1616,7 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
     startMs = Math.min(startMs, startPart(plan, plan.realEnd * 1000, seg) * seg * 1000);
   }
   // A warm job prepared for exactly this request and start position is adopted; any mismatched warm job is discarded.
-  // (Muted trailer previews run beside playback and leave the device's warm job alone.)
+  // (Muted trailer previews run beside playback and leave the device's warm job alone, with its place: `stays` below.)
   let warm = preview ? null : decision.method === 'direct' ? (warmSlots.drop(ctx.deviceRowId), null) : warmSlots.take(ctx.deviceRowId, warmKey(plan));
   if (warm) {
     const expectedSeg = startPart(plan, startMs, getSettings().transcoding.segmentSeconds);
@@ -1659,9 +1665,9 @@ async function startInTurn(ctx: AuthContext, itemId: string, req: PlaybackReques
       const busyAfterStart = encoderLoad(leaving.sessions) + 1;
       if (!isAudioOnly) {
         const endsHere = reclaimable(busyAfterStart, ctx.deviceRowId);
-        if (!asked) chosen = chooseMachine(id, options, { leaving, playing, endsHere });
+        if (!asked) chosen = chooseMachine(id, options, { leaving, playing, endsHere, stays: preparedBy(ctx.deviceRowId) });
         if (!chosen) throw busy();
-        makeRoomAt(chosen.chain[0], leaving, endsHere);
+        makeRoomAt(chosen.chain[0], leaving, endsHere, ctx.deviceRowId);
       }
       if (countsHere || !chosen?.chain[0].workerId) reclaimWarmTranscodes(busyAfterStart, ctx.deviceRowId);
     }

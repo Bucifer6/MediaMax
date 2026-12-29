@@ -433,6 +433,13 @@ function film(type: 'movie' | 'track' = 'movie', media: Record<string, unknown> 
   return id;
 }
 
+/** Its trailer, which is shown without sound beside what plays. */
+function trailer(): string {
+  const id = film();
+  db.run("UPDATE items SET type = 'video', parent_id = ?, extra = '{\"extraType\":\"trailer\"}' WHERE id = ?", film(), id);
+  return id;
+}
+
 let players = 0;
 function player() {
   const { token } = issueToken(user.id, { deviceId: `warm-player-${++players}`, deviceName: 'Player', platform: 'web' });
@@ -686,8 +693,8 @@ test('a song that is converted takes the last place on this server from a prepar
 });
 
 /** This server alone, with a list: its processor takes so many films there, and behind that it stands once more, as the last resort. */
-const alone = (t: TestContext, { maxConcurrent = 10, maxJobs = 1 } = {}) => thisServer(t, [processor()], {
-  maxConcurrent, segmentSeconds: 4, mode: 'advanced', balancing: 'priority', softwareFallback: true, targets: [{ id: 'one-film', enabled: true, hwAccel: 'none', deviceKey: 'cpu', maxJobs }],
+const alone = (t: TestContext, { maxJobs = 1, ...more }: Partial<Transcoding> & { maxJobs?: number } = {}) => thisServer(t, [processor()], {
+  maxConcurrent: 10, segmentSeconds: 4, mode: 'advanced', balancing: 'priority', softwareFallback: true, targets: [{ id: 'one-film', enabled: true, hwAccel: 'none', deviceKey: 'cpu', maxJobs }], ...more,
 });
 /** Its entry, and whether it has ended. */
 const ofList = ({ job }: { job: TranscodeJob | null }) => [job!.entry.entryId, job!.killed];
@@ -760,19 +767,74 @@ test('a list: a film goes to the other computer, which comes first: what is prep
 
 test('a list without other computers, at this server\'s limit: a muted trailer preview leaves the place to the film that its own device has prepared, and takes it from another one\'s, as ever', async (t) => {
   fakeConverter();
-  const trailer = film();
-  db.run("UPDATE items SET type = 'video', parent_id = ?, extra = '{\"extraType\":\"trailer\"}' WHERE id = ?", film(), trailer);
   alone(t, { maxConcurrent: 1 });
   const d = player();
   const prepared = await d.prepares(film());
-  const first = (await d.plays(trailer, { preview: true }))!;
+  const first = (await d.plays(trailer(), { preview: true }))!;
   assert.deepEqual([first, prepared].map(ofList), [['software', false], ['one-film', false]]);
   stopSession(first.id);
   alone(t, { maxConcurrent: 2, maxJobs: 2 });
   const younger = await player().prepares(film());
-  const second = (await d.plays(trailer, { preview: true }))!;
+  const second = (await d.plays(trailer(), { preview: true }))!;
   assert.deepEqual([second, prepared, younger].map(ofList), [['one-film', false], ['one-film', false], ['one-film', true]]);
 });
+
+test('a list: its only entry, which is full, takes what comes on a server alone, as ever: a muted trailer preview goes there too, and what its own device has prepared goes on. So does what somebody else has: to end that would make no room', async (t) => {
+  fakeConverter();
+  alone(t, { softwareFallback: false });
+  const d = player();
+  const [own, theirs] = [await d.prepares(film()), await player().prepares(film())];
+  const preview = (await d.plays(trailer(), { preview: true }))!;
+  assert.deepEqual([preview, own, theirs].map(ofList), Array(3).fill(['one-film', false]));
+});
+
+for (const [way, adaptive] of [['Basic', false], ['Automatic', true]] as const) {
+  test(`${way}: the last place of a card is held by a film that a viewer has prepared${adaptive ? ', in Auto' : ''}: a muted trailer preview on the same page is made elsewhere, and Play takes the film over; from a film of somebody else it gets the place`, async (t) => {
+    fakeConverter();
+    const pc = house(t, way, 2.5, card({ fullHd: 100 }));
+    othersAt(t, pc.device, 10);
+    const end = othersAt(t, pc.device, 1);
+    const [d, id] = [player(), film()];
+    const { job } = await d.prepares(id, { adaptive });
+    assert.equal(where({ job }), 'PC nvenc');
+    const preview = (await d.plays(trailer(), { preview: true }))!;
+    assert.deepEqual([where(preview), job!.killed], ['here none', false]);
+    stopSession(preview.id);
+    const session = (await d.plays(id, { adaptive }))!;
+    assert.equal(session.job, job);
+    stopSession(session.id);
+    end();
+    const [own, theirs] = [await d.prepares(film(), { adaptive }), await player().prepares(film())];
+    assert.deepEqual([own, theirs].map(where), ['PC nvenc', 'PC nvenc']);
+    assert.deepEqual([where(await d.plays(trailer(), { preview: true })), own.job!.killed, theirs.job!.killed], ['PC nvenc', false, true]);
+  });
+}
+
+for (const way of ['Automatic', 'a list'] as const) {
+  test(`${way}: a film that a viewer has prepared holds the only place, and nobody else takes films: a muted trailer preview is refused, and the film goes on`, async (t) => {
+    fakeConverter();
+    onlyThatOne(t, way);
+    const [d, id] = [player(), film()];
+    const { job } = await d.prepares(id);
+    assert.equal(where({ job }), 'PC none');
+    assert.deepEqual([await d.plays(trailer(), { preview: true }), job!.killed], [null, false]);
+    assert.equal((await d.plays(id))!.job, job);
+  });
+}
+
+for (const [way, at] of [['Automatic', 'here none'], ['a list', 'PC none']] as const) {
+  test(`${way}: the only place of an entry (${at}) is held by a prepared film, and nobody knows how long that is: the real start gets the place, and that film ends`, async (t) => {
+    fakeConverter();
+    // (With Automatic a film of unknown length is always this server's.)
+    if (way === 'Automatic') alone(t, { balancing: 'automatic' });
+    else onlyThatOne(t, way);
+    const prepared = await player().prepares(film('movie', { duration_ms: 0 }));
+    const { entryId } = prepared.job!.entry;
+    const session = (await player().plays(film()))!;
+    assert.deepEqual([where(prepared), where(session), session.job!.entry.entryId === entryId, prepared.job!.killed], [at, at, true, true]);
+    assert.equal(jobLoad.counts()[entryId], 1);
+  });
+}
 
 test('a viewer looks at one title after the other: what was prepared for the last one isn\'t in the way of the next', async (t) => {
   fakeConverter();

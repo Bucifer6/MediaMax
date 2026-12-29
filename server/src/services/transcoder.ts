@@ -892,13 +892,16 @@ export const goesByRule = (o: TranscodeOptions): boolean => isFilm(o) && remoteE
  * `prepared`: it only gets ready for Play, and what is `leaving` goes on until then. So that has its places at the entries still, and frees none here.
  * What is prepared gives its place to a film that really starts, so the first one can be full with such films: whoever asks ends them (playback.ts
  * makeRoomAt). A list goes by its entries that have room beside them, and looks past what is prepared only when it would refuse the film. But those that
- * end for this server's limit, if the film is converted here, are in nobody's way: `endsHere` says which ones (by job id).
+ * end for this server's limit, if the film is converted here, are in nobody's way: `endsHere` says which ones (by job id). What `stays` holds its
+ * place in any case: that is what the device of a muted preview has prepared itself, for Play is to find it.
  * `at`: the computer that has the film prepared already, and so the memory for it.
  * Whoever asks takes the place before anybody else can ask: no `await` until the session is there.
  */
 export function chooseMachine(
   id: string, o: TranscodeOptions,
-  { leaving = {}, playing, at, prepared, endsHere }: Pick<Asked, 'leaving' | 'playing' | 'at'> & { prepared?: boolean; endsHere?: (jobId: string) => boolean } = {},
+  { leaving = {}, playing, at, prepared, endsHere, stays = () => false }: Pick<Asked, 'leaving' | 'playing' | 'at'> & {
+    prepared?: boolean; endsHere?: (jobId: string) => boolean; stays?: (jobId: string) => boolean;
+  } = {},
 ): Chosen | null {
   const goesAhead = playing ? WAS_PLAYING : !prepared && freesPlace(leaving) ? 'it has a place here' : null;
   const settledBy = (first: ResolvedTarget) => formOf(first, planWantsFmp4(o));
@@ -912,7 +915,7 @@ export function chooseMachine(
     return { refused, chosen: { chain, form: form ?? settledBy(chain[0]), places, place, why: whyThere(place, odd, refused ? goesAhead : null) } };
   };
   const byRule = goesByRule(o);
-  const pastPrepared = () => placesAtStart(leaving, () => false);
+  const pastPrepared = () => placesAtStart(leaving, stays);
   let answer = ask(prepared ? jobLoad.view({ film: leaving.film }) : byRule ? pastPrepared() : placesAtStart(leaving, (jobId) => !endsHere?.(jobId)));
   if (answer.refused && !prepared && !byRule) {
     const again = ask(pastPrepared());
