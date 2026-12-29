@@ -57,9 +57,11 @@ const film = (name: string) => path.resolve('/films', `${name}.mkv`);
 
 const CARD: FailedCard = {
   key: 'local:pci:a', hwAccel: 'nvenc', deviceKey: 'pci:a', name: 'NVIDIA GeForce RTX 3060', driverVersion: '560.35', why: 'Generic error in an external library',
-  film: film('one'), reportRanAt: RAN, computer: null,
+  pciId: null, film: film('one'), reportRanAt: RAN, computer: null,
 };
 const IN_ANOTHER: FailedCard = { ...CARD, film: film('another') };
+/** Two models. */
+const [A380, B580] = ['8086:56a5', '8086:e20b'];
 
 /* ------------------------------- when it is tested ------------------------------- */
 
@@ -106,6 +108,9 @@ test('the same film failing again, or a day later: a first time again', () => {
   assert.deepEqual(again(passed, IN_ANOTHER, DAY), first, 'a day later');
   assert.deepEqual(again(passed, { ...IN_ANOTHER, driverVersion: '570.1' }, HOUR), first, 'with a new driver');
   assert.deepEqual(again(passed, { ...IN_ANOTHER, driverVersion: null }, HOUR), [1, false, HOUR], 'that its driver isn\'t known says nothing');
+  const [model, unknown] = [{ ...passed, pciId: A380 }, passed];
+  assert.deepEqual([again(model, { ...IN_ANOTHER, pciId: B580 }, HOUR), again(model, { ...IN_ANOTHER, pciId: A380 }, HOUR)], [first, [1, false, HOUR]], 'another model, and the same');
+  assert.deepEqual([again(model, IN_ANOTHER, HOUR), again(unknown, { ...IN_ANOTHER, pciId: B580 }, HOUR)], [[1, false, HOUR], [1, false, HOUR]], 'nor that its model isn\'t known');
   // Of two addresses nobody knows here whether they are the same (setAside does). A file is another film than an address.
   const address = cardTested(cardFailed(undefined, { ...CARD, film: null }, T0), YES, T0);
   assert.deepEqual(again(address, { ...CARD, film: null }, HOUR), first);
@@ -663,6 +668,62 @@ test('with another driver than the one it failed with, a report in which it work
   // What was before the new driver doesn't count any more.
   failedIn(t, { ...IN_ANOTHER, driverVersion: '570.1' });
   assert.equal(kept()!.holds, 0);
+});
+
+/** A report's list of devices: the card in the place "a" is this model (null: nobody knows). */
+const inItsPlace = (pciId: string | null): Pick<HwDetectReport, 'devices'> =>
+  ({ devices: [{ kind: 'dri', path: '/dev/dri/renderD128', name: 'Intel Graphics', driver: 'xe', vendor: 'intel', index: 0, pci: 'a', pciId }] });
+
+test('another model in the place of a card is another card, also with the same driver: what was known of the last one is over, here and at a worker', (t) => {
+  const { id } = reg.createWorker('Den').worker;
+  t.after(() => reg.deleteWorker(id));
+  const here = { ...CARD, pciId: A380 };
+  const there = { ...here, key: `worker:${id}:pci:a`, computer: 'Den' };
+  /** Unless `later` is set the time is that of the test before they failed: a new card alone is tested, and the time of the whole test stays. */
+  const both = (pciId: string | null, { h264 = fits, later = {} }: { h264?: object; later?: object } = {}) => {
+    const r = report([method({ driverVersion: '560.35' }, h264)], { ...inItsPlace(pciId), ...later });
+    reportArrived(null, r);
+    reg.saveReport(id, reg.normaliseReport(JSON.parse(JSON.stringify(r)))!);
+  };
+  const aside = () => [here, there].map(({ key }) => isAside(key));
+  const records = () => [here, there].map(({ key }) => kept(key));
+  failedIn(t, here, there);
+  for (const [pciId, what] of [[A380, 'the same'], [null, 'nobody knows which one']] as const) {
+    both(pciId);
+    assert.deepEqual(aside(), [true, true], what);
+  }
+  both(B580);
+  assert.deepEqual([aside(), records()], [[false, false], [undefined, undefined]]);
+  // That this one fails its test as well is in its report, and says nothing about films.
+  failedIn(t, here, there);
+  both(B580, { h264: failed });
+  assert.deepEqual(aside(), [false, false]);
+  // The last one was back in use, and remembered for a day.
+  failedIn(t, here, there);
+  both(A380, { later: { ranAt: '2026-12-26T12:00:00.000Z' } });
+  assert.deepEqual(records().map((c) => c && [c.since, c.pciId]), [[null, A380], [null, A380]]);
+  both(B580);
+  assert.deepEqual(records(), [undefined, undefined]);
+  // What an older version has stored doesn't say which one it was.
+  for (const { pciId: _pciId, ...older } of [here, there]) failedIn(t, older as FailedCard);
+  both(B580);
+  assert.deepEqual(aside(), [true, true]);
+  // One that was only suspected, before another device had made the place.
+  for (const [pciId, proved] of [[A380, true], [B580, false]] as const) {
+    forgetCards('');
+    for (const card of [here, there]) suspect(card, film('suspected'), 40);
+    both(pciId);
+    placeMade(film('suspected'), 'worker:w2:cpu', 40, 44);
+    assert.deepEqual(aside(), [proved, proved], pciId);
+  }
+});
+
+test('which model it was is kept over a restart', async (t) => {
+  failedIn(t, { ...CARD, pciId: A380 });
+  const restarted: typeof import('../src/services/cardsAside.ts') = await import('../src/services/cardsAside.ts?model');
+  assert.equal(restarted.cardsAside(null)[0].pciId, A380);
+  restarted.reportArrived(null, report([method()], inItsPlace(B580)));
+  assert.equal(restarted.isAside(CARD.key), false);
 });
 
 test('what can\'t be read of the stored list counts as empty', async (t) => {
@@ -1571,6 +1632,16 @@ test('a card that fails is set aside once another device has made the part it fa
   assert.deepEqual([why, at, hwAccel, deviceKey], [OPENS, OPTIONS.input, 'nvenc', 'card']);
 });
 
+test('a card of this server fails: which model it is goes with it, as the list of devices says', async (t) => {
+  set(t, {}, report([method()], inItsPlace(A380)));
+  fakeConverter((run) => (run === 1 ? FAILS : {}));
+  const job = on(filmJob(), { ...ON_CARD, physicalKey: CARD.key, method: method() }, softwareTarget());
+  job.start(0);
+  await ask(job, 0);
+  await until('it is set aside', () => isAside(CARD.key));
+  assert.equal(kept()!.pciId, A380);
+});
+
 for (const [ends, code] of [['with an error', 1], ['well, as where the film breaks off', 0]] as const) {
   test(`not when the processor makes only the beginning of that part, and its run ends ${ends}`, async () => {
     hurry();
@@ -2217,7 +2288,7 @@ for (const [here, limit] of [[[], {}], [[entry('b', { softwareDecode: false })],
     const fake = fakeConverter(cardsDo(FAILS));
     const w = computer(t);
     w.comes();
-    reg.saveReport(w.id, report([method()]));
+    reg.saveReport(w.id, report([method({ pciId: A380 })]));
     set(t, advanced([entry('a', { workerId: w.id, softwareDecode: false, ...limit }), ...here]), HERE);
     const job = filmJob();
     const starts = () => w.asked.filter((m) => m.type === 'job.start');
@@ -2237,6 +2308,7 @@ for (const [here, limit] of [[[], {}], [[entry('b', { softwareDecode: false })],
     fs.writeFileSync(job.segmentPath(0), 'made there');
     await first;
     assert.deepEqual([isAside(w.card.key), isAside('local:pci:b')], [true, here.length > 0]);
+    assert.equal(kept(w.card.key)!.pciId, A380, 'which model it is, as its report says');
     assert.ok(listActivity(2, 0).items.some((x) => x.message === 'Attic: NVIDIA GeForce RTX 3060 failed in a film and is set aside until it passes its test'));
     fails();
     await ask(job, 1);

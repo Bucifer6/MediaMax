@@ -1428,7 +1428,7 @@ function reclaimable(busyAfterStart: number, exceptDevice: string): (jobId: stri
   return (jobId) => ends.some((e) => isOf(e.job.spawned, jobId));
 }
 
-/** Which conversion (by job id) this device has prepared itself. Only a muted preview finds one still there: any other start has taken it over, or ended it. */
+/** Which conversion (by job id) this device has prepared itself. When it plays something only a muted preview finds one still there: any other start has taken it over, or ended it. */
 function preparedBy(device: string): (jobId: string) => boolean {
   const own = warmSlots.entries().find((e) => e.device === device);
   return (jobId) => !!own && isOf(own.job.spawned, jobId);
@@ -1510,11 +1510,13 @@ export async function preparePlayback(ctx: AuthContext, itemId: string, req: Pla
   const picture = kind === 'transcode' && !toItsEnd.isAudioOnly;
   const options = optionsFor(toItsEnd, who);
   // What this device plays goes on until Play. Where everybody is asked by what they have to spare, Play asks again, so here it counts. A list isn't asked
-  // again: it gives the film the place that Play leaves. (What was prepared for this device before ends with this one.)
+  // again: it gives the film the place that Play leaves. What was prepared for this device before ends with this one. (By its job: one of unknown length has
+  // no film to know it by.)
   const byRule = picture && goesByRule(options);
-  const before = warmSlots.entries().find((e) => e.device === device);
-  const leaving = { ...(byRule ? {} : replacedBy(toItsEnd, device)), film: before?.job.spawned.job.opts.film };
-  const chosen = picture ? chooseMachine(id, options, { leaving, prepared: true }) : null;
+  const before = preparedBy(device);
+  const replaced: Leaving = byRule ? {} : replacedBy(toItsEnd, device);
+  const leaving: Leaving = { ...replaced, ending: (jobId) => before(jobId) || !!replaced.ending?.(jobId) };
+  const chosen = picture ? chooseMachine(id, options, { leaving, prepared: before }) : null;
   const room = canWarm(kind, {
     runningTranscodes: encoderLoad(), warmTranscodes: warmSlots.transcodeCount(device),
     maxConcurrent: getSettings().transcoding.maxConcurrent, slotFree, elsewhere: !!chosen?.chain[0].workerId,

@@ -836,13 +836,47 @@ for (const [way, at] of [['Automatic', 'here none'], ['a list', 'PC none']] as c
   });
 }
 
-test('a viewer looks at one title after the other: what was prepared for the last one isn\'t in the way of the next', async (t) => {
+for (const [what, media, asked, more] of [
+  ['', {}, {}, {}], [', of unknown length', { duration_ms: 0 }, {}, {}], [', in Auto', {}, { adaptive: true }, {}],
+  // (A film of unknown length goes by the list there, and the next one by the rule.)
+  [', the first of unknown length, with Automatic', { duration_ms: 0 }, {}, { balancing: 'automatic', softwareFallback: false }],
+] as const) {
+  test(`a viewer looks at one title after the other${what}: what was prepared for the last one isn't in the way of the next, as ever`, async (t) => {
+    fakeConverter();
+    alone(t, more);
+    const d = player();
+    const first = await d.prepares(film('movie', media), asked);
+    assert.deepEqual(ofList(first), ['one-film', false]);
+    const second = await d.prepares(film('movie', what.includes('first') ? {} : media), asked);
+    assert.deepEqual([where(second), second.reason], ['here none', null]);
+    assert.deepEqual([first, second].map(ofList), [['one-film', true], ['one-film', false]]);
+    // What somebody else has prepared holds its place all the same.
+    const another = await player().prepares(film());
+    assert.notEqual(another.job?.entry.entryId, 'one-film');
+  });
+}
+
+test('a list without other computers: what a viewer plays holds its place at the entry until Play, so the next title is prepared at the next one, as ever', async (t) => {
   fakeConverter();
   alone(t);
   const d = player();
-  const [first, second] = [(await d.prepares(film())).job!, (await d.prepares(film())).job!];
-  assert.deepEqual([first.entry.entryId, second.entry.entryId, first.killed], ['one-film', 'one-film', true]);
+  assert.deepEqual(ofList((await d.plays(film()))!), ['one-film', false]);
+  for (let i = 0; i < 2; i++) assert.deepEqual(ofList(await d.prepares(film())), ['software', false]);
 });
+
+// (By the rule a film of unknown length is always this server's.)
+for (const [way, what, media] of [...WAYS.map((way) => [way, '', {}] as const), ['a list', ', of unknown length', { duration_ms: 0 }]] as const) {
+  test(`${way}: the memory of what was prepared for a viewer's last title${what} is there for the next one`, async (t) => {
+    fakeConverter();
+    const pc = house(t, way, 2.5, processor({ fullHd: 5 }));
+    pc.is({ freeMemory: 0.9e9 });
+    const d = player();
+    const first = await d.prepares(film('movie', media));
+    assert.equal(where(first), 'PC none');
+    assert.deepEqual([where(await d.prepares(film())), first.job!.killed], ['PC none', true]);
+    assert.equal(where(await player().prepares(film())), 'here none', 'that of somebody else is taken');
+  });
+}
 
 test('a server alone with 2 threads prepares as ever; with Automatic it does so only where that is comfortable', async (t) => {
   fakeConverter();

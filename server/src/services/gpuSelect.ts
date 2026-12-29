@@ -169,6 +169,13 @@ export const untested = (m: Pick<HwMethodResult, 'incomplete' | 'encode'>): bool
 export const anotherModel = (a: { pciId?: string | null }, b: { pciId?: string | null }): boolean => !!a.pciId && !!b.pciId && a.pciId !== b.pciId;
 
 /**
+ * The model of the card that a result is about, as its report says it: a worker's beside the result, this server's in the list of its devices. null: not
+ * known. (On Windows the card's key names it.)
+ */
+export const modelOf = (m: Pick<HwMethodResult, 'pciId' | 'deviceKey'> | null | undefined, report: Pick<HwDetectReport, 'devices'> | null): string | null =>
+  m?.pciId ?? (report?.devices ?? []).find((d) => d.pciId && m?.deviceKey === `pci:${d.pci}`)?.pciId ?? null;
+
+/**
  * A method in a new report. One that hasn't been tried yet keeps what is known of its device from `before`, but where it is and
  * its numbers are those of now. How fast another model was that had its place says nothing.
  */

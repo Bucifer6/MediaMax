@@ -21,7 +21,7 @@ import { audioArgs, audioNeedsFmp4, planDetail, type AudioPlan } from './audio.j
 import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, keepAvoiding, onlyTooSlowIn, placeMade, reportArrived, suspect } from './cardsAside.js';
 import { freesPlace, roomHere } from './conversionLimit.js';
 import { figureLimits, filmShows, filmSpeed, type FilmWork } from './deviceSpeed.js';
-import { SOFTWARE_ENTRY, atWorkOn, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, isFull, jobLoad, makersOf, methodFor, placesAtStart, processorInPlaceOf, resolveTarget, softwareTarget, takersByRule, whyNothingNew, type Chain, type ChainDeps, type Leaving, type LoadView, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
+import { SOFTWARE_ENTRY, atWorkOn, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, isFull, jobLoad, makersOf, methodFor, modelOf, placesAtStart, processorInPlaceOf, resolveTarget, softwareTarget, takersByRule, whyNothingNew, type Chain, type ChainDeps, type Leaving, type LoadView, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
 import { betterElsewhere, candidates, comesLast, fasterByRule, fasterInList, figureAt, filmUsesRule, inPlaceOf, inRuleOrder, mayHelp, notNow, noteChoice, toSpareAt, whyThere, type FilmFacts } from './placing.js';
 import { atLeast, kindOf, shareLimits, type Kind, type Place } from './share.js';
 import { LAST_WORDS } from './workers/protocol.js';
@@ -889,7 +889,8 @@ export const goesByRule = (o: TranscodeOptions): boolean => isFilm(o) && remoteE
  * size that it begins with, its first job. null: it is refused, for nobody who has room takes it.
  * `leaving`: what the start replaces. `playing`: this player had it a moment ago. Then it isn't refused, and neither is a start that frees a place
  * here: what this server has goes above its limit for them, when nobody else has room.
- * `prepared`: it only gets ready for Play, and what is `leaving` goes on until then. So that has its places at the entries still, and frees none here.
+ * `prepared`: it only gets ready for Play, and what is `leaving` goes on until then. So that has its places at the entries still, and frees none here. But what
+ * the device had prepared before ends now: `prepared` says which conversion that is (by job id).
  * What is prepared gives its place to a film that really starts, so the first one can be full with such films: whoever asks ends them (playback.ts
  * makeRoomAt). A list goes by its entries that have room beside them, and looks past what is prepared only when it would refuse the film. But those that
  * end for this server's limit, if the film is converted here, are in nobody's way: `endsHere` says which ones (by job id). What `stays` holds its
@@ -900,7 +901,7 @@ export const goesByRule = (o: TranscodeOptions): boolean => isFilm(o) && remoteE
 export function chooseMachine(
   id: string, o: TranscodeOptions,
   { leaving = {}, playing, at, prepared, endsHere, stays = () => false }: Pick<Asked, 'leaving' | 'playing' | 'at'> & {
-    prepared?: boolean; endsHere?: (jobId: string) => boolean; stays?: (jobId: string) => boolean;
+    prepared?: (jobId: string) => boolean; endsHere?: (jobId: string) => boolean; stays?: (jobId: string) => boolean;
   } = {},
 ): Chosen | null {
   const goesAhead = playing ? WAS_PLAYING : !prepared && freesPlace(leaving) ? 'it has a place here' : null;
@@ -916,7 +917,7 @@ export function chooseMachine(
   };
   const byRule = goesByRule(o);
   const pastPrepared = () => placesAtStart(leaving, stays);
-  let answer = ask(prepared ? jobLoad.view({ film: leaving.film }) : byRule ? pastPrepared() : placesAtStart(leaving, (jobId) => !endsHere?.(jobId)));
+  let answer = ask(prepared ? jobLoad.view({ ending: prepared }) : byRule ? pastPrepared() : placesAtStart(leaving, (jobId) => !endsHere?.(jobId)));
   if (answer.refused && !prepared && !byRule) {
     const again = ask(pastPrepared());
     if (!again.refused) answer = again;
@@ -2168,11 +2169,12 @@ export class TranscodeJob {
   private suspectCard(f: FilmState, why: string) {
     const { entry: { label, physicalKey: key, workerId, hw, method, placeOnly }, opts: { input } } = this;
     const part = f.made + 1;
+    const report = workerId ? workerReport(workerId) : getDetectReport(false);
     const suspected = suspect({
-      key, hwAccel: hw, name: method?.deviceName ?? HW_LABELS[hw], driverVersion: method?.driverVersion ?? null, why, film: input,
+      key, hwAccel: hw, name: method?.deviceName ?? HW_LABELS[hw], driverVersion: method?.driverVersion ?? null, pciId: modelOf(method, report), why, film: input,
       // (An entry can name a card that no report says anything about.)
       deviceKey: method ? method.deviceKey ?? null : placeOnly ? null : key.slice(cardsOf(workerId).length),
-      reportRanAt: (workerId ? workerReport(workerId) : getDetectReport(false))?.ranAt ?? null, computer: workerId && workerName(workerId),
+      reportRanAt: report?.ranAt ?? null, computer: workerId && workerName(workerId),
     }, input, this.secondOf(f, part), this.id);
     const what = suspected ? `is suspected, until another device has made part ${part}` : 'isn\'t suspected, for the processor of its computer has failed in this film as well';
     log.debug(`Conversion ${this.id}: ${label} (${key}) ${what}: ${why}`);

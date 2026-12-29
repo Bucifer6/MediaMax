@@ -10,7 +10,7 @@ import type { HwAccel, HwDetectReport, HwMethodResult, HwSpeed, SpeedFigure } fr
 import { logger } from '../util/log.js';
 import { isObject, median, objectOr, withinLast } from '../util/misc.js';
 import { cardsOf, workerOf } from './cardsAside.js';
-import { methodDeviceKey, type ResolvedTarget } from './gpuSelect.js';
+import { methodDeviceKey, modelOf, type ResolvedTarget } from './gpuSelect.js';
 import { SETTING_COSTS, isAsFast, type WorkKind } from './keepUp.js';
 import { getKv, setKv } from './settings.js';
 import { getDetectReport } from './transcoder.js';
@@ -195,7 +195,7 @@ function placeOf(device: Device, work: FilmWork, report: HwDetectReport | null) 
 
 const testedWith = (report: HwDetectReport | null, its: HwMethodResult | undefined): TestedWith => ({
   ffmpeg: report?.ffmpeg.version ?? null, driver: its?.driverVersion ?? null, processor: report?.methods.find((m) => m.hwAccel === 'none')?.deviceName ?? null,
-  device: its?.deviceName ?? null, pciId: its?.pciId ?? (report?.devices ?? []).find((d) => d.pciId && its?.deviceKey === `pci:${d.pci}`)?.pciId ?? null,
+  device: its?.deviceName ?? null, pciId: modelOf(its, report),
 });
 /** What isn't known speaks against nothing. */
 const fits = (before: TestedWith, now: TestedWith): boolean =>

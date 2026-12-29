@@ -17,6 +17,7 @@ const { REMOVE, lacking, sleep, until } = await import('./film-fake.ts');
 const { config } = await import('../src/config.ts');
 const { untested } = await import('../src/services/gpuSelect.ts');
 const { cmd, compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, measureAgain, measureSpeeds, onHardwareTest, parseCores, parseCpuinfo, parseRunsIn, parseWindowsAdapters, runFfmpeg, speedTestRunning, speedWatch, testCard, testDevices, watchHardware, watchTiming, windowsQuestion } = await import('../src/services/hwdetect.ts');
+const { forgetCards, isAside, setAside } = await import('../src/services/cardsAside.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
@@ -1077,15 +1078,27 @@ if (process.platform === 'linux') {
     const before = known();
     assert.deepEqual(before, Array(2).fill([[14, 9, 14, 9], [true, true]]));
 
+    // Both cards have failed in a film, here and at the server.
+    for (const computer of computers) for (const [i, key] of keys.entries()) {
+      setAside({
+        key: `${computer}:${key}`, hwAccel: 'vaapi', deviceKey: key, name: 'Intel Graphics', driverVersion: null, pciId: ['8086:4680', A380][i], why: 'It hangs', film: path.resolve('/films/one.mkv'),
+        reportRanAt: stored()!.ranAt, computer: null,
+      });
+    }
+    t.after(() => forgetCards(''));
+    const aside = () => computers.map((computer) => keys.map((key) => isAside(`${computer}:${key}`)));
+
     // Nobody knows its model this time: that says nothing.
     has(null);
-    assert.deepEqual([await detectIfChanged(), [...tested], known()], [false, [], before]);
+    assert.deepEqual([await detectIfChanged(), [...tested], known(), aside()], [false, [], before, Array(2).fill([true, true])]);
 
     has(B580);
     reports.length = 0;
     assert.equal(await detectIfChanged(), true);
     assert.deepEqual([[...tested], stored()!.devices], [['vaapi on renderD129', 'qsv on renderD129'], cards(B580)]);
     assert.deepEqual(known(), Array(2).fill([[14, undefined, 14, undefined], [true, false]]));
+    assert.deepEqual(aside(), Array(2).fill([true, false]), 'it was the last one that failed');
+    forgetCards('');
     // (One that is broken off there must not leave the last one's figure for this one.)
     assert.ok(reports.length > 1 && reports.every((r) => !r.methods.some((m) => m.deviceKey === keys[1] && m.speed)));
     tested.clear();

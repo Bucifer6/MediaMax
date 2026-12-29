@@ -11,7 +11,7 @@
  * When it is tested: at once, after a few minutes, then every hour (retestTiming), and whenever Vibe starts. One that fails in
  * another film within a day of passing has shown that its test says little: it is held, for an hour at first and then for twice as
  * long each time, and isn't tested before that is over. A whole hardware test in which it works brings it back as well, and a new
- * driver starts everything afresh.
+ * driver starts everything afresh. So does another card in its place, also with the same driver.
  *
  * The first half is pure. The second keeps the list, in memory and in the settings, and has the cards tested while they are watched
  * (watchCardsAside). Who tests them is said in cardTester: hwdetect.ts for this server's, workers/registry.ts for those of a worker,
@@ -22,7 +22,7 @@ import type { CardAsideInfo, HwAccel, HwDetectReport, TranscodeTarget } from '@m
 import { logger } from '../util/log.js';
 import { redactUrl } from '../util/redact.js';
 import { logActivity } from './activity.js';
-import { configuredTargets, methodDeviceKey, processorGetsFilms, processorStandsIn, resolveTarget, type ResolvedTarget } from './gpuSelect.js';
+import { anotherModel, configuredTargets, methodDeviceKey, modelOf, processorGetsFilms, processorStandsIn, resolveTarget, type ResolvedTarget } from './gpuSelect.js';
 import { HW_LABELS } from './hwaccel.js';
 import { speedMemory } from './keepUp.js';
 import { getKv, getSettings, setKv } from './settings.js';
@@ -40,6 +40,8 @@ export interface CardRecord {
   deviceKey: string | null;
   name: string;
   driverVersion: string | null;
+  /** Which model it is (gpuSelect.ts modelOf). null: not known. (What older versions have stored doesn't say.) */
+  pciId: string | null;
   /** The converter's words. */
   why: string;
   /** A file of this server; null: an address, which may hold a password. */
@@ -58,7 +60,7 @@ export interface CardRecord {
 }
 
 /** `film` can be an address here: that is only compared, never kept (setAside). `computer`: the name of the worker it is in (null: this server). */
-export type FailedCard = Pick<CardRecord, 'key' | 'hwAccel' | 'deviceKey' | 'name' | 'driverVersion' | 'why' | 'film' | 'reportRanAt'> & { computer: string | null };
+export type FailedCard = Pick<CardRecord, 'key' | 'hwAccel' | 'deviceKey' | 'name' | 'driverVersion' | 'pciId' | 'why' | 'film' | 'reportRanAt'> & { computer: string | null };
 
 /**
  * 'busy': it couldn't be tried just now, as when there is no free place on it. 'unreachable': its computer is offline. 'byReport': its
@@ -78,12 +80,12 @@ const anotherDriver = (a: string | null | undefined, b: string | null | undefine
 
 /** It has failed in a film. `was`: what is still known of it. null and null are the same film: that it is another one has to be known. */
 export function cardFailed(was: CardRecord | undefined, card: FailedCard, now: number): CardRecord {
-  const { key, hwAccel, deviceKey, name, driverVersion, why, film, reportRanAt } = card;
+  const { key, hwAccel, deviceKey, name, driverVersion, pciId, why, film, reportRanAt } = card;
   // (Some films are too much for a card for good: the same one says nothing new about it.)
-  const again = was?.passedAt != null && now - was.passedAt < retestTiming.dayMs && film !== was.film && !anotherDriver(driverVersion, was.driverVersion);
+  const again = was?.passedAt != null && now - was.passedAt < retestTiming.dayMs && film !== was.film && !anotherDriver(driverVersion, was.driverVersion) && !anotherModel(card, was);
   const holds = again ? was.holds + 1 : 0;
   const heldUntil = again ? now + Math.min(retestTiming.holdMs * 2 ** (holds - 1), retestTiming.maxHoldMs) : null;
-  return { key, hwAccel, deviceKey, name, driverVersion, why, film, reportRanAt, since: now, tests: 0, nextAt: heldUntil ?? now, passedAt: null, holds, heldUntil };
+  return { key, hwAccel, deviceKey, name, driverVersion, pciId, why, film, reportRanAt, since: now, tests: 0, nextAt: heldUntil ?? now, passedAt: null, holds, heldUntil };
 }
 
 /** It has been tested, or couldn't be. */
@@ -116,7 +118,7 @@ function readRecord(stored: unknown): CardRecord | null {
   const [key, since, passedAt] = [text(r.key), number(r.since), number(r.passedAt)];
   if (!key || typeof r.hwAccel !== 'string' || !Object.hasOwn(HW_LABELS, r.hwAccel) || (since === null && passedAt === null)) return null;
   return {
-    key, hwAccel: r.hwAccel as HwAccel, deviceKey: text(r.deviceKey), name: text(r.name) ?? key, driverVersion: text(r.driverVersion), why: text(r.why) ?? '', film: text(r.film), reportRanAt: text(r.reportRanAt),
+    key, hwAccel: r.hwAccel as HwAccel, deviceKey: text(r.deviceKey), name: text(r.name) ?? key, driverVersion: text(r.driverVersion), pciId: text(r.pciId), why: text(r.why) ?? '', film: text(r.film), reportRanAt: text(r.reportRanAt),
     since, tests: number(r.tests) ?? 0, nextAt: since === null ? null : number(r.nextAt) ?? since, passedAt, holds: number(r.holds) ?? 0, heldUntil: number(r.heldUntil),
   };
 }
@@ -258,19 +260,20 @@ function learned(c: CardRecord, result: CardTest, test: string) {
  */
 export function reportArrived(workerId: string | null, report: HwDetectReport): void {
   const prefix = cardsOf(workerId);
-  /** What it says about a card, and the method with which that failed, if that works. */
-  const said = (c: Pick<FailedCard, 'key' | 'deviceKey' | 'hwAccel'>) => {
+  /** What it says about a card, the method with which that failed, if that works, and whether another model has its place now. */
+  const said = (c: Pick<FailedCard, 'key' | 'deviceKey' | 'hwAccel' | 'pciId'>) => {
     const device = c.deviceKey ?? c.key.slice(prefix.length);
     const its = report.methods.filter((m) => (m.deviceKey || m.available) && methodDeviceKey(m, report.platform) === device);
     // (Of a card that waits for its turn, or hangs, a report still tells what an earlier test has found.)
-    return { its, works: its.find((m) => m.hwAccel === c.hwAccel && m.works && !m.incomplete) };
+    return { its, works: its.find((m) => m.hwAccel === c.hwAccel && m.works && !m.incomplete), replaced: its.some((m) => anotherModel(c, { pciId: modelOf(m, report) })) };
   };
+  noSuspects(suspicions.filter(({ card }) => card.key.startsWith(prefix) && said(card).replaced), 'its computer has another card now');
   // (Those that are only suspected are in no list yet, or there as having passed before.)
   const passed = suspicions.filter(({ card }) => card.key.startsWith(prefix) && report.ranAt !== card.reportRanAt && !!said(card).works);
   noSuspects(passed, 'it has passed a new hardware test');
   for (const c of [...cards().values()].filter(({ key }) => key.startsWith(prefix))) {
-    const { its, works } = said(c);
-    if (!its.length && !report.incomplete) forget(c, 'is no longer set aside: its computer has another card now, or none');
+    const { its, works, replaced } = said(c);
+    if (replaced || (!its.length && !report.incomplete)) forget(c, 'is no longer set aside: its computer has another card now, or none');
     else if (works && anotherDriver(works.driverVersion, c.driverVersion)) forget(c, 'is used again: it works with another driver');
     else if (works && report.ranAt !== c.reportRanAt) learned(c, { works: true, error: null }, 'a new hardware test');
   }
