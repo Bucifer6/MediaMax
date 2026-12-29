@@ -3488,9 +3488,15 @@ export class TranscodeJob {
     if (helperNow(workerId).takesNew) return void (f.stayedAt = now);
     if (!this.exited && !this.pause?.paused && !partIsHere) return;
     if (!this.exited && this.newestMayBeShort(f)) return void (f.leavesAfter = f.made);
-    const inHandMs = this.inHandMs(f) ?? this.lead(f) * f.limits.seconds * 1000;
-    // (Infinity: nothing is left to be made.)
-    if (inHandMs < LEAVES_WITH_MS || inHandMs === Infinity) return;
+    const inHandMs = this.inHandMs(f);
+    // Nothing is left to be made.
+    if (inHandMs === Infinity) return;
+    // With one header, which its player hasn't got yet, all that has been made here would be thrown away (dropUnsent). Then only what the player has counts:
+    // that is of a quality before this one.
+    const { film: who } = this.opts;
+    const playerHasMs = who?.handCounts ? who.hand.value(now) : null;
+    const staysInHandMs = this.oneHeader ? playerHasMs ?? 0 : inHandMs ?? this.lead(f) * f.limits.seconds * 1000;
+    if (staysInHandMs < LEAVES_WITH_MS) return;
     const asked = this.asPlaying(this.entry);
     const film = filmFacts(this.optionsNow(), asked);
     const next = betterElsewhere(this.takersNow(asked, cardsOf(workerId)), film, this.byRule);

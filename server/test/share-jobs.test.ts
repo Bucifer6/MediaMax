@@ -94,8 +94,8 @@ afterEach(() => {
 const deviceProfile = { videoCodecs: ['h264'], containers: ['mp4'], audioCodecs: ['aac'] };
 const TAKES_HEVC = { deviceProfile: { ...deviceProfile, videoCodecs: ['h264', 'hevc'] } };
 let devices = 0;
-function device() {
-  const { token } = issueToken(user.id, { deviceId: `share-${++devices}`, deviceName: 'Player', platform: 'web' });
+function device(platform: 'web' | 'ios' = 'web') {
+  const { token } = issueToken(user.id, { deviceId: `share-${++devices}`, deviceName: 'Player', platform });
   const ctx = authenticate(token)!;
   const send = (method: 'GET' | 'POST', url: string, payload?: object) => app.inject({ method, url: `/api/v1/${url}`, headers: { authorization: `Bearer ${token}` }, ...(payload ? { payload } : {}) });
   /** Asks for a title. Its session, or null: the server is busy. */
@@ -129,11 +129,11 @@ const where = ({ job }: { job: TranscodeJob | null }) => {
 type Session = Awaited<ReturnType<ReturnType<typeof device>['asks']>>;
 /** The same, or null: it was refused. */
 const goesTo = (session: Session) => session && where(session);
-/** The player of a film in Auto goes on to a quality that it hasn't had yet. */
-function changesQuality({ abr }: NonNullable<Session>) {
+/** The player of a film in Auto goes on to a quality that it hasn't had yet, from this part on. */
+function changesQuality({ abr }: NonNullable<Session>, part = 0) {
   const held = abr!.heldRenditions();
   const next = abr!.ladder.find((r) => !held.includes(r.id))!.id;
-  void abr!.segment(next, 0).catch(() => {});
+  void abr!.segment(next, part).catch(() => {});
   assert.equal(abr!.activeId, next);
 }
 
@@ -1702,6 +1702,45 @@ test('a film leaves a computer that is paused only with 15 s in hand, or as much
     stopAllSessions();
   }
 });
+
+test('one stream header for each quality in Auto, and the player has asked for nothing yet: what is made at a computer wouldn\'t go with the film, so that stays there when the computer is paused, and finishes there', async (t) => {
+  const { pc, fake } = aFastComputer(t, 'Basic');
+  const d = device();
+  const session = await d.plays(title(), { ...ONE_HEADER, adaptive: true });
+  await arrives(runAt(pc, session), 'init.mp4', 'the header'.padEnd(200, '.'));
+  await makes(pc, session, 0, 5);
+  pc.is({ paused: true });
+  await makes(pc, session, 6);
+  assert.deepEqual([where(session), runsOf(session), fake.begun], ['PC none', ['run from part 0 (first)'], 0], '28 s are finished, and its player has none of that');
+  assert.match(fs.readFileSync(session.job!.segmentPath(0), 'utf8'), /^part 0 from PC/);
+  await watches(d, session, 2, 0);
+  for (let n = 7; n < 12; n++) {
+    pass(15_000);
+    await makes(pc, session, n);
+  }
+  assert.deepEqual([where(session), runsOf(session).length, session.job!.exited, notesOf(session)], ['PC none', 1, false, []]);
+});
+
+for (const [what, platform, atSeconds, goesOn] of [
+  ['its player has 24 s of the one before: it leaves', 'web', 0, 'here none'],
+  ['its player has 12 s of the one before: it stays', 'web', 12, 'PC none'],
+  ['nobody knows what its player has of the one before: it stays', 'ios', 0, 'PC none'],
+] as const) {
+  test(`one stream header for each quality in Auto, the next one has begun at a computer that is paused by now, its header isn't here yet, and ${what}`, async (t) => {
+    const { pc } = aFastComputer(t, 'Basic');
+    const d = device(platform);
+    const session = await d.plays(title(), { ...ONE_HEADER, adaptive: true });
+    await arrives(runAt(pc, session), 'init.mp4', 'the header'.padEnd(200, '.'));
+    await makes(pc, session, 0, 5);
+    await watches(d, session, 5, atSeconds);
+    changesQuality(session, 6);
+    await makes(pc, session, 6, 9);
+    assert.equal(where(session), 'PC none');
+    pc.is({ paused: true });
+    await makes(pc, session, 10);
+    assert.equal(where(session), goesOn);
+  });
+}
 
 test('two viewers have paused, and so much is finished that nothing is made at the moment: a film leaves a computer that is paused at once, and goes on elsewhere when it is needed; its place there counts for the other one', async (t) => {
   const { pc, fake } = aFastComputer(t, 'Basic', { fullHd: 1.8 });
