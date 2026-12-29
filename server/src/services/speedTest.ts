@@ -165,7 +165,7 @@ export async function speedPicture(kind: 'fullHd' | 'hdr4k', o: Options = {}): P
 /**
  * One test. `args`: the whole command, from what it reads (a list of speedPicture) to where it writes (nowhere: `-f null -`), without an
  * end of its own. The figure goes by the converter's last word before it was asked to end, with its start, so one that then has to be ended
- * hard has it too (`others` is 0 then). `ended`: `ok` with a figure; `failed` without; `stopped` when it had to give way; `stillThere` when
+ * hard has it too (`others` is 0 then). `ended`: `ok` with a figure; `failed` without; `stopped` when it had to give way, or the computer was asleep meanwhile; `stillThere` when
  * its program can't be ended. `stderr`: the end of what it said, or why it couldn't be started. `maxMb`: the most memory it used, if it says so.
  * `stillThere`: only when it was ended hard, and as askTool gives it: whether its program is there at the moment somebody asks.
  */
@@ -175,6 +175,11 @@ export async function runSpeed(args: string[], o: Options = {}): Promise<{ figur
   const used = watchOthers();
   /** At its last word before it was asked to end: seconds of film, and the time since the start. `asked`: why it was. */
   const made = { film: 0, ms: 0, asked: null as 'enough' | 'time' | null };
+  /**
+   * It should have been over by now. So the computer was asleep: on Windows the clock goes on meanwhile. The time says nothing about its speed then, nor does the
+   * little that it had made before.
+   */
+  const isLate = () => passed() > speedTiming.mostMs + speedTiming.endMs;
   let most: ReturnType<typeof setTimeout> | undefined;
   let hard: ReturnType<typeof setTimeout> | undefined;
   // (`info` and `-benchmark`: its own times are among the last things it says. `+level`: each line says whether it is an error.)
@@ -186,7 +191,7 @@ export async function runSpeed(args: string[], o: Options = {}): Promise<{ figur
       p.stdin?.write('q');
       hard = setTimeout(giveUp, speedTiming.endMs);
     };
-    most = setTimeout(() => quit('time'), speedTiming.mostMs);
+    most = setTimeout(() => (isLate() ? giveUp() : quit('time')), speedTiming.mostMs);
     let rest = '';
     p.stdout?.on('data', (d: string) => {
       const lines = (rest + d).split('\n');
@@ -194,6 +199,8 @@ export async function runSpeed(args: string[], o: Options = {}): Promise<{ figur
       for (const line of lines) {
         const us = /^out_time_us=(\d+)/.exec(line)?.[1];
         if (us === undefined || made.asked) continue;
+        // (When it wakes up a word of the converter can come before the end of its time does.)
+        if (isLate()) return giveUp();
         made.film = Number(us) / 1e6;
         made.ms = passed();
         if (made.film >= speedTiming.film && made.ms >= speedTiming.leastMs) quit('enough');
@@ -205,7 +212,7 @@ export async function runSpeed(args: string[], o: Options = {}): Promise<{ figur
   const its = /bench: utime=([\d.]+)s stime=([\d.]+)s/.exec(r.stderr);
   const others = its ? used((Number(its[1]) + Number(its[2])) * 1000).others : 0;
   const maxKb = /bench: maxrss=(\d+)/.exec(r.stderr)?.[1];
-  const stopped = r.stopped();
+  const stopped = r.stopped() || (!made.asked && isLate());
   const figure = !stopped && made.film > 0 && (made.asked || r.status === 0)
     ? { times: made.film / (made.ms / 1000), at: new Date().toISOString(), others, ...(made.asked === 'time' ? { cutShort: true as const } : {}) } : null;
   return {

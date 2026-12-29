@@ -105,6 +105,30 @@ test('a slow one stops at its time, `cutShort`; a fast one goes on until the lea
   assert.ok(fast.ms >= 2000, `${fast.ms} ms`);
 });
 
+test('the computer falls asleep during a test, on a system whose clock goes on meanwhile: there is no figure and the test counts as stopped, whether the converter speaks first when it wakes up or the test\'s time is over first', async (t) => {
+  timing({ film: 10, leastMs: 500, mostMs: 4000, endMs: 1000 });
+  const now = performance.now.bind(performance);
+  let slept = 0;
+  t.mock.method(performance, 'now', () => now() + slept);
+  // It says something at once, again when it is awake, and then goes on until it is asked to end.
+  const converter = (wakesMs: number) => `console.log('out_time_us=2000000');
+    setTimeout(() => setInterval(() => console.log('out_time_us=12000000'), 50), ${wakesMs});
+    process.stdin.on('data', () => process.exit());`;
+  for (const [what, wakesMs, limit] of [['its word', 1000, 3900], ['the end of its time', 12_000, 7000]] as const) {
+    slept = 0;
+    inPlace = converter(wakesMs);
+    const running = speed([]);
+    await sleep(500);
+    slept = 600_000;
+    const r = await running;
+    assert.deepEqual([r.figure, r.ended, gone(started.at(-1)!)], [null, 'stopped', true], what);
+    assert.ok(r.ms - slept < limit, `${what}: after ${r.ms - slept} ms`);
+  }
+  slept = 0;
+  inPlace = converter(600);
+  assert.equal((await speed([])).ended, 'ok', 'and the next one has its figure');
+});
+
 test('one whose film is over before that has its figure as well', async () => {
   timing({});
   const r = await speed(command('-t', '3'));
