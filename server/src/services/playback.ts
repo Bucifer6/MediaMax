@@ -1343,7 +1343,7 @@ function levelFor(plan: PlaybackPlan, opts: TranscodeOptions, id: string, leavin
 /** `chosen`: who makes it (chooseMachine), and the form that comes of it; null: there is no picture to convert. */
 function spawnJob(plan: PlaybackPlan, startMs: number, who: FilmFor, chosen: Chosen | null, id: string): SpawnedJob {
   const planned = optionsFor(plan, who);
-  if (chosen) noteChoice(id, chosen.chain[0], chosen.why, chosen.place);
+  if (chosen) noteChoice(id, chosen.chain[0], planned, chosen.why, chosen.place);
   const { opts, ladder, startRendition, note } = levelFor(plan, chosen ? { ...planned, form: chosen.form, chain: chosen.chain } : planned, id, replacedBy(plan, who.viewer));
   const holder: { s: PlaySession | null } = { s: null };
   if (plan.ladder.length > 1) {

@@ -13,13 +13,13 @@ import type { Computer } from './worker-lines.ts';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
-const { againTiming } = await import('../src/services/deviceSpeed.ts');
+const { againTiming, filmShows } = await import('../src/services/deviceSpeed.ts');
 const { inRuleOrder } = await import('../src/services/placing.ts');
 const { joinRoom } = await import('../src/services/room.ts');
 const { helperLineMbps, lineTiming, networkCards, serverLineMbps } = await import('../src/services/workers/line.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { giveTicket } = await import('../src/services/workers/tickets.ts');
-const { getDetectReport, hasEncoder } = await import('../src/services/transcoder.ts');
+const { filmWork, getDetectReport, hasEncoder } = await import('../src/services/transcoder.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { FULL_HD, card, entriesOf, processor, report, takesPlace, thisServer } = await import('./computers.ts');
 const { cleanup } = await import('./film-jobs.ts');
@@ -462,13 +462,15 @@ function clock(t: TestContext) {
 }
 /** Long enough for some looks. */
 const someLooks = () => sleep(300);
-/** A computer with this card, and a film that starts now: this server or that one converts it. `here`: as for computer. */
-function withCard(fullHd: number, here?: string) {
+/** A computer with this device, and a film that starts now: this server or that one converts it. `here`: as for computer. */
+function withDevice(its: Parameters<typeof report>[0][number], here?: string) {
   const pc = computer({ here });
-  reg.saveReport(pc.id, report([card({ fullHd })]));
+  reg.saveReport(pc.id, report([its]));
   const entries = () => entriesOf(reg.workerReport(pc.id)!, pc.id);
   return { ...pc, entries, filmStarts: () => void inRuleOrder([...entriesOf(getDetectReport(false)!), ...entries()], { opts: FULL_HD, room: 'yes' }) };
 }
+
+const withCard = (fullHd: number, here?: string) => withDevice(card({ fullHd }), here);
 
 test('films have lowered the line to 40 Mbit/s, with one film there each evening: it is tested again after 24 h, without a new line, and not while a film is converted there', async (t) => {
   assert.equal(againTiming.lineMs, 86_400_000);
@@ -534,17 +536,45 @@ test('by its test a line is too slow: tested again once a day, and not in the mo
   assert.equal(await isAsked(), false, 'with 94 Mbit/s nothing keeps films from it');
 });
 
-test('a line isn\'t tested again where that would change nothing: the device is too slow as well, or does it comfortably as it is, or this server\'s own line is as slow', async (t) => {
+test('the device is too slow by its figure, and so is the line: neither alone would change anything, so the line is tested, once a day. When that is good the device stands alone', async (t) => {
   times({ afterMs: 60_000, lookMs: 50 });
   const later = clock(t);
   thisServer(t, [processor({ fullHd: 4 })]);
-  const [slow, good] = [withCard(0.9), withCard(10)];
+  const pc = withCard(0.9);
+  // (A film needs 18 there and back.)
+  pc.wasTested(16);
+  /** How often each of the two was asked for, so many hours later. */
+  const after = async (hours: number) => {
+    later(hours);
+    pc.filmStarts();
+    await someLooks();
+    return [pc.asked(), pc.toMeasure()];
+  };
+  // (The device was tested more than a week ago by then.)
+  assert.deepEqual([await after(23.9), await after(240)], [[0, 0], [1, 0]]);
+  pc.answers(16);
+  assert.deepEqual([await after(23.9), await after(0.1)], [[1, 0], [2, 0]]);
+  pc.answers(94);
+  assert.deepEqual([await after(0), await after(48)], [[2, 1], [2, 1]]);
+});
+
+test('a line isn\'t tested again where that would change nothing: the device wouldn\'t do it well enough by any figure, or does it comfortably as it is, or this server\'s own line is as slow', async (t) => {
+  times({ afterMs: 60_000, lookMs: 50 });
+  const later = clock(t);
+  thisServer(t, [processor({ fullHd: 4 })]);
+  // (Without a figure a processor with one thread counts 0.5. Films have shown that the last one is faster than that, so there it is the line.)
+  const one = processor({ threads: 1, fullHd: 0.4 });
+  const [slow, good, shown] = [withDevice(one), withCard(10), withDevice(one)];
+  const [its] = shown.entries();
+  filmShows(its, filmWork(FULL_HD, its), 2, '/films/a film.mkv');
   slow.wasTested(16);
   good.wasTested(30);
+  shown.wasTested(16);
   later(240);
-  for (const pc of [slow, good]) pc.filmStarts();
+  for (const pc of [slow, good, shown]) pc.filmStarts();
   await someLooks();
-  assert.deepEqual([slow.asked(), good.asked()], [0, 0]);
+  assert.deepEqual([slow, good, shown].map((pc) => pc.asked()), [0, 0, 1]);
+  shown.answers(16);
   const { speed } = networkCards;
   cleanup.push(() => void (networkCards.speed = speed));
   networkCards.speed = async () => 20;

@@ -657,6 +657,11 @@ const filmStarts = (helpers: Helper[], opts = made.FULL_HD) =>
   inRuleOrder([...made.entriesOf(getDetectReport(false)!), ...helpers.flatMap((pc) => pc.entries())], { opts, room: 'yes' }).map(({ entry }) => entry);
 /** Eight threads, so without a figure it counts 4. */
 const EIGHT = (fullHd: number) => made.processor({ threads: 8, fullHd });
+/** From now on that computer has only this device, which was tested so many days after the others. */
+const testedOn = (pc: Helper, days: number, its: HwMethodResult) =>
+  reg.saveReport(pc.id, made.report([{ ...its, speed: { fullHd: { ...its.speed!.fullHd!, at: new Date(MEASURED + days * DAY).toISOString() } } }]));
+/** Made into a small picture, which is another kind of film. */
+const SMALL = { ...made.FULL_HD, maxHeight: 720, bitrate: 3000 };
 
 test('a helper gets no films by its figure alone: after 6 days nothing, after 7 it is asked once to measure that device again', (t) => {
   assert.equal(againTiming.speedMs, 7 * DAY);
@@ -687,7 +692,7 @@ for (const [what, guest] of [['a helper', {}], ['an older one, which doesn\'t kn
     made.thisServer(t, [made.processor({ fullHd: 4 })]);
     const pc = made.helper(t, 'PC', [EIGHT(3)], { guest });
     const [[here], [its]] = [made.entriesOf(getDetectReport(false)!), pc.entries()];
-    const [work, small] = [{}, { maxHeight: 720, bitrate: 3000 }].map((o) => filmWork({ ...made.FULL_HD, ...o }, its));
+    const [work, small] = [made.FULL_HD, SMALL].map((o) => filmWork(o, its));
     day(3);
     for (const [device, kind, speed] of [[its, work, 0.8], [its, small, 0.9], [here, work, 1.2]] as const) filmShows(device, kind, speed, another());
     const figures = () => [filmSpeed(its, work), filmSpeed(its, small), filmSpeed(here, work)];
@@ -714,17 +719,119 @@ test('a figure from a time to come, for that computer\'s clock is wrong: it is a
   }
 });
 
-test('a film that it gets ends the week, whatever kind of film that is; one that another device of that computer gets doesn\'t', (t) => {
+test('a film that it gets begins the week anew for its kind; one of another kind doesn\'t, nor does one that another device of that computer gets', (t) => {
   const day = clock(t);
   made.thisServer(t, [made.processor({ fullHd: 4 })]);
   const pc = made.helper(t, 'PC', [made.card({ fullHd: 10 }), EIGHT(0.6)]);
   const [graphics, cpu] = pc.entries();
-  for (const [d, gets, asked] of [[6, cpu, 0], [12.9, graphics, 0], [13, graphics, 1]] as const) {
+  for (const [d, gets, opts, asked] of [[6, cpu, made.FULL_HD, 0], [12.8, graphics, made.FULL_HD, 0], [12.9, cpu, SMALL, 0], [13, cpu, made.FULL_HD, 1]] as const) {
     day(d);
     filmStarts([pc]);
     assert.equal(pc.toMeasure.length, asked, `day ${d}`);
-    noteChoice(`film-${d}`, gets, 'by the settings');
+    noteChoice(`film-${d}`, gets, opts, 'by the settings');
   }
+});
+
+test('a card gets a Full HD film every day, and one film in 4K HDR has shown too little: after a week that goes, its test is asked for once, and what the others have shown stays', (t) => {
+  const day = clock(t);
+  made.thisServer(t, [made.processor({ fullHd: 4 })]);
+  const pc = made.helper(t, 'PC', [made.card({ fullHd: 10, hdr4k: 4 })]);
+  const [its] = pc.entries();
+  const [work, hdr] = [made.FULL_HD, made.UHD_HDR].map((o) => filmWork(o, its));
+  filmShows(its, hdr, 0.9, another());
+  for (let d = 0; d < 10; d++) {
+    day(d);
+    const [first] = filmStarts([pc]);
+    assert.equal(first.workerId, pc.id);
+    noteChoice(`film-${d}`, first, made.FULL_HD, 'comfortable');
+    filmShows(its, work, 8, another());
+    filmStarts([pc], made.UHD_HDR);
+    assert.deepEqual([pc.toMeasure, filmSpeed(its, hdr), filmSpeed(its, work)], d < 7 ? [[], 0.9, 8] : [[['pci:1']], 4, 8], `day ${d}`);
+  }
+});
+
+test('a device has a test, or was asked for one, since its films have shown something: what they have shown goes after a week, and the newer test stands. Without that nothing happens', (t) => {
+  const day = clock(t);
+  made.thisServer(t, [made.processor({ fullHd: 4 })]);
+  const pc = made.helper(t, 'PC', [EIGHT(3)]);
+  const [its] = pc.entries();
+  const kinds = [made.FULL_HD, SMALL, { ...made.FULL_HD, sourceKbps: 40_000 }];
+  const works = kinds.map((o) => filmWork(o, its));
+  works.forEach((work, i) => {
+    day(i);
+    filmShows(its, work, 0.8, another());
+  });
+  testedOn(pc, 2.5, EIGHT(3));
+  /** All three kinds are started on this day: which of them count by the test, and how often that was asked for. */
+  const on = (d: number) => {
+    day(d);
+    for (const opts of kinds) filmStarts([pc], opts);
+    return [works.map((work) => filmSpeed(its, work) > 0.8), pc.toMeasure.length];
+  };
+  assert.deepEqual([6.9, 7, 8, 8.9, 9].map(on), [[[false, false, false], 0], [[true, false, false], 0], [[true, true, false], 0], [[true, true, false], 0], [[true, true, true], 0]]);
+  // Another one is asked for with the first of two kinds that are old enough, and not once more with the second one.
+  works.forEach((work, i) => {
+    day(10 + i);
+    filmShows(its, work, 0.8, another());
+  });
+  assert.deepEqual([16.9, 17, 18, 19].map(on), [[[false, false, false], 0], [[true, false, false], 1], [[true, true, false], 1], [[true, true, true], 1]]);
+  // By its test alone it is too slow for one kind: nothing happens before that is a week old, and that somebody has looked meanwhile puts nothing off.
+  testedOn(pc, 20, EIGHT(1.2));
+  assert.deepEqual([26.9, 27].map((d) => {
+    day(d);
+    filmStarts([pc]);
+    return pc.toMeasure.length;
+  }), [1, 2]);
+});
+
+test('what films have shown goes, and the test that stands is too low for that kind as well: a week later that is asked for, not as soon as the test is a week old', (t) => {
+  const day = clock(t);
+  made.thisServer(t, [made.processor({ fullHd: 4 })]);
+  const pc = made.helper(t, 'PC', [EIGHT(1.2)]);
+  const [its] = pc.entries();
+  const work = filmWork(made.FULL_HD, its);
+  day(1);
+  filmShows(its, work, 0.8, another());
+  testedOn(pc, 5, EIGHT(1.2));
+  assert.deepEqual([7.9, 8, 12, 14.9, 15].map((d) => {
+    day(d);
+    filmStarts([pc]);
+    return [filmSpeed(its, work), pc.toMeasure.length];
+  }), [[0.8, 0], [1.2, 0], [1.2, 0], [1.2, 0], [1.2, 1]]);
+});
+
+test('a processor of 24 threads that does Full HD at 14 times, and one film in 4K HDR at 60 pictures a second has shown 0.9: it counts by its test again, for which the assumed speed isn\'t enough', (t) => {
+  const day = clock(t);
+  made.thisServer(t, [made.card({ fullHd: 10, hdr4k: 3 })]);
+  const sport = { ...made.UHD_HDR, frameRate: 60 };
+  // By its test it does that 2.38 times, and without any figure 0.68 times. The other one has 0.68 by its test as well.
+  const [fast, slow] = [14, 4].map((fullHd) => made.helper(t, 'PC', [made.processor({ threads: 24, fullHd })]));
+  const [work] = fast.entries().map((e) => filmWork(sport, e));
+  const speeds = () => [fast, slow].map((pc) => filmSpeed(pc.entries()[0], work));
+  filmShows(fast.entries()[0], work, 0.9, another());
+  filmShows(slow.entries()[0], work, 0.5, another());
+  for (const [d, asked, counts] of [[6.9, [], 0.9], [7, [['cpu']], 14 * 0.34 * 0.5]] as const) {
+    day(d);
+    filmStarts([fast, slow], sport);
+    assert.deepEqual([fast.toMeasure, slow.toMeasure], [asked, []], `day ${d}`);
+    isAbout(speeds()[0], counts, `day ${d}`);
+    assert.equal(speeds()[1], 0.5, 'it wouldn\'t be enough by either');
+  }
+});
+
+test('a computer is removed: nothing is left of when it got its last film or was asked, and of the others it is', (t) => {
+  const day = clock(t);
+  made.thisServer(t, [made.processor({ fullHd: 4 })]);
+  const [goes, stays, plays] = ['Goes', 'Stays', 'Plays'].map((name) => made.helper(t, name, [EIGHT(0.6)]));
+  day(7);
+  for (const pc of [plays, plays, goes]) noteChoice('film', pc.entries()[0], pc === goes ? SMALL : made.FULL_HD, 'by the settings');
+  const asked = () => {
+    filmStarts([goes, stays, plays]);
+    return [goes, stays, plays].map((pc) => pc.toMeasure.length);
+  };
+  assert.deepEqual([asked(), asked()], [[1, 1, 0], [1, 1, 0]]);
+  for (const pc of [goes, plays]) forgetFigures(`worker:${pc.id}:`);
+  assert.deepEqual(asked(), [2, 1, 1]);
 });
 
 test('a helper that is full every evening is never asked: what its films leave is no fault of its figure', (t) => {

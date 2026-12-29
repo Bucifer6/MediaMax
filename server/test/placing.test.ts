@@ -182,6 +182,24 @@ test('a helper is looked up once for one question, however many devices and film
   assert.equal(reads.calls.filter((call) => call.arguments[1] === 'transcodeWorkers').length, 2, 'where the reports are stored');
 });
 
+test('nor is it looked up once more to see whether one of its figures keeps films away, or when it gets one', (t) => {
+  const measured = Date.parse(card({ fullHd: 1 }).speed!.fullHd!.at);
+  t.mock.timers.enable({ apis: ['Date'], now: measured });
+  thisServer(t, [card({ fullHd: 10 })]);
+  const both = ['A', 'B'].map((name) => helper(t, name, [card({ fullHd: 0.6 }), processor({ threads: 8, fullHd: 0.6 })], { mbps: 94 }));
+  const slowLine = helper(t, 'C', [card({ fullHd: 10 }), processor({ fullHd: 10 })], { mbps: 10 });
+  const offered = [...both, slowLine].flatMap((h) => h.entries());
+  const reads = t.mock.method(db, 'get').mock;
+  for (const [days, asked] of [[1, 0], [30, 2]] as const) {
+    t.mock.timers.setTime(measured + days * 86_400_000);
+    reads.resetCalls();
+    inRuleOrder(offered, { opts: FULL_HD, room: 'yes' });
+    noteChoice('film', offered[0], FULL_HD, 'comfortable');
+    assert.equal(reads.calls.filter((call) => call.arguments[1] === 'transcodeWorkers').length, 3, `day ${days}`);
+    assert.deepEqual([...both, slowLine].map((h) => h.toMeasure.length), [asked, asked, 0]);
+  }
+});
+
 test('a computer that comes last does so with all of its devices', (t) => {
   thisServer(t, [FOUR_CORES]);
   const [chosen, plays, other] = [helper(t, 'Chosen', [card(), processor()], { use: 'busy' }), helper(t, 'Plays', [processor()], { guest: { fullScreen: true } }), helper(t, 'Other', [processor()], { use: 'auto' })];
@@ -285,9 +303,9 @@ test('a computer that takes no films just now', (t) => {
 test('the last fifty choices are kept, the latest last', (t) => {
   thisServer(t, [processor()]);
   const [its] = ofServer();
-  for (let n = 0; n < 60; n++) noteChoice(`film-${n}`, its, 'comfortable', { id: its.entryId, toSpare: n, step: 3 });
+  for (let n = 0; n < 60; n++) noteChoice(`film-${n}`, its, FULL_HD, 'comfortable', { id: its.entryId, toSpare: n, step: 3 });
   assert.deepEqual([lastChoices().length, lastChoices()[0].id], [50, 'film-10']);
-  noteChoice('film-60', its, 'by the settings');
+  noteChoice('film-60', its, FULL_HD, 'by the settings');
   const { at, ...last } = lastChoices().at(-1)!;
   assert.deepEqual(last, { id: 'film-60', to: 'CPU (a processor, 4 threads)', toSpare: null, why: 'by the settings' });
   assert.ok(Date.now() - Date.parse(at) < 60_000);

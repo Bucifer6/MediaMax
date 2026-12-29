@@ -1495,8 +1495,8 @@ export class TranscodeJob {
     this.codec = encodes && first.hw !== 'none' ? first.codec : 'h264';
     if (first.cpuDecode) this.decodeOverride = false;
     this.fittingFirst();
-    if (own && this.entry === first) noteChoice(id, first, why, own.places.get(first) ?? null);
-    else if (own) noteChoice(id, this.entry, whyThere(null, 'header'));
+    if (own && this.entry === first) noteChoice(id, first, opts, why, own.places.get(first) ?? null);
+    else if (own) noteChoice(id, this.entry, opts, whyThere(null, 'header'));
   }
 
   /** Segment length: a film's own; otherwise the setting, at most 2 s for live (liveSegmentSeconds). */
@@ -2206,7 +2206,7 @@ export class TranscodeJob {
     }
     const place = this.places.get(next) ?? null;
     const odd = this.oddFirst?.entry === next ? this.oddFirst.odd : null;
-    noteChoice(this.id, next, `${whyThere(place, odd)}, in the place of ${from.label}`, place);
+    noteChoice(this.id, next, this.optionsNow(), `${whyThere(place, odd)}, in the place of ${from.label}`, place);
     this.hadToLeave(from);
     this.dropUnsent();
     this.switchTo(pos);
@@ -2218,7 +2218,7 @@ export class TranscodeJob {
    * never says. The dashboard gets that only when the film goes to another computer: it names the one that has it no more. Starts nothing.
    */
   private goTo(e: ResolvedTarget, why: string, note?: string, place: Pick<Place, 'toSpare'> | null = this.places.get(e) ?? null): void {
-    noteChoice(this.id, e, why, place);
+    noteChoice(this.id, e, this.optionsNow(), why, place);
     this.fallbackReason = null;
     if (note && this.film) {
       const { workerId } = this.entry;

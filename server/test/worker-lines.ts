@@ -151,8 +151,10 @@ export function computer({ reaches = server, here, ...hello }: { reaches?: strin
       comes();
     },
     leaves: () => reg.detach(id, send),
-    /** How often it was asked to test its line. */
+    /** How often it was asked to test its line, */
     asked: () => heard.filter((m) => m.type === 'line.test').length,
+    /** and to measure a device. */
+    toMeasure: () => heard.filter((m) => m.type === 'speeds.test').length,
     answers: (down: number | null, up = down) => says({ type: 'line.tested', down, up }),
     /** The address of a film (null: of its parts) at this server, as its run was told. */
     address: ({ jobId }: { jobId: string }, part: number | null = null) => {

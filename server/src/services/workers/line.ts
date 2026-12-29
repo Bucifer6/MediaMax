@@ -94,7 +94,7 @@ function look(id: string): void {
   // (A run that stands still leaves the line alone. What else speaks against it only the worker knows.)
   if (asked || runsAt(id).some((run) => !run.toStandStill) || anyoneRunsShort()) return lookIn(id, lineTiming.lookMs);
   looks.delete(id);
-  // (An older worker doesn't know the question. It isn't asked again on this line.)
+  // (An older worker doesn't know the question. It isn't asked again on this line, unless its figure keeps films away: then once a day.)
   asked = { id, until: setTimeout(() => (asked = null), lineTiming.answerMs).unref() };
   askedAt.set(id, Date.now());
   requestLineTest(id);

@@ -19,13 +19,14 @@ const { buildApp } = await import('../src/app.ts');
 const { authenticate, createUser, issueToken } = await import('../src/services/auth.ts');
 const { avoid, avoidedIn, forgetCards, setAside } = await import('../src/services/cardsAside.ts');
 const { jobLoad, softwareTarget } = await import('../src/services/gpuSelect.ts');
+const { filmShows, filmSpeed } = await import('../src/services/deviceSpeed.ts');
 const { toGuid } = await import('../src/services/jellyfin/ids.ts');
 const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');
 const { playChannel, stopAllLive } = await import('../src/services/livetv/livetv.ts');
 const { lastChoices } = await import('../src/services/placing.ts');
 const { encoderLoad, getSession, stopAllSessions, stopSession, transcodeCodecFor, warmSlots, warmTuning } = await import('../src/services/playback.ts');
 const { getSettings, updateSettings } = await import('../src/services/settings.ts');
-const { chooseMachine } = await import('../src/services/transcoder.ts');
+const { chooseMachine, filmWork } = await import('../src/services/transcoder.ts');
 const { setUse } = await import('../src/services/workers/helpers.ts');
 const { onWorkerMessage, workerName } = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
@@ -770,6 +771,37 @@ for (const way of BY_RULE) {
       assert.equal(where(session), 'here none');
     });
   }
+}
+
+for (const moves of [false, true]) {
+  test(`a film ${moves ? 'has to move, and goes on' : 'begins'} at a computer whose films have shown too little: it is the last one of its kind there, so what they have shown goes only a week after it`, async (t) => {
+    fakeConverter();
+    const measured = Date.parse(processor({ fullHd: 1 }).speed!.fullHd!.at);
+    t.mock.timers.enable({ apis: ['Date'], now: measured });
+    const [a, b] = processors(t, { A: 9, B: 2 });
+    house(t, 'Basic', [processor({ fullHd: 0.5 })], [a, b]);
+    a.leaves();
+    const [its] = b.entries();
+    /** A film on this day, which is over soon. Answers its job. */
+    const plays = async (day: number) => {
+      t.mock.timers.setTime(measured + day * 86_400_000);
+      if (moves && day === 6) a.comes();
+      const session = await device().plays(title());
+      if (moves && day === 6) assert.equal(where(session), 'A none');
+      a.leaves();
+      assert.equal(where(session), 'B none', `day ${day}`);
+      stopAllSessions();
+      return session.job!;
+    };
+    const work = filmWork((await plays(0)).opts, its);
+    filmShows(its, work, 1.2, '/films/slow.mkv');
+    const seen: unknown[] = [];
+    for (const day of [6, 12.9, 20]) {
+      await plays(day);
+      seen.push([b.toMeasure.length, filmSpeed(its, work)]);
+    }
+    assert.deepEqual(seen, [[0, 1.2], [0, 1.2], [1, 2]]);
+  });
 }
 
 for (const [way, another] of [['Automatic', false], ['Basic', true], ['Basic', false]] as const) {

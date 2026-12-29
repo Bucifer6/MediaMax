@@ -13,7 +13,7 @@
  */
 import type { HwDetectReport, ServerSettings, TranscodeTarget } from '@mediamax/shared';
 import { logger } from '../util/log.js';
-import { assumedSpeed, filmSpeed, getsFilm, keptOut, speedReport, type FilmWork } from './deviceSpeed.js';
+import { filmSpeed, getsFilm, keptOut, speedAtBest, speedReport, type FilmWork } from './deviceSpeed.js';
 import { configuredTargets, devicesOf, mbpsOf, newOn, worksOn, type Chain, type Leaving, type ResolvedTarget } from './gpuSelect.js';
 import { atLeast, atSkip, fasterPlace, inOrder, shareLimits, toSpare, whoConverts, type DeviceNow, type Here, type Line, type Place, type Question } from './share.js';
 import { sentMbps } from './throughput.js';
@@ -90,11 +90,13 @@ export function comesLast(e: ResolvedTarget): boolean {
 
 /* ------------------------------- the question ------------------------------- */
 
+/** The hardware report of each computer that one of these devices is in (null: this server). They are looked up once: a worker's comes from the database. */
+const reportsOf = (offered: ResolvedTarget[]) => new Map([...new Set(offered.map((e) => e.workerId))].map((id) => [id, speedReport(id)]));
+
 /** What the rule is asked about a film and the devices that can take it now. A device's id is that of its entry. */
-export function question(offered: ResolvedTarget[], { opts, leaving, playing, room }: FilmFacts): Question {
-  const ids = [...new Set(offered.map((e) => e.workerId))];
-  // (Each computer is looked up once: a worker's report comes from the database.)
-  const computers = new Map(ids.map((id) => [id, { report: speedReport(id), helper: id === null ? null : helperNow(id) }]));
+export function question(offered: ResolvedTarget[], { opts, leaving, playing, room }: FilmFacts, reports = reportsOf(offered)): Question {
+  const ids = [...reports.keys()];
+  const computers = new Map(ids.map((id) => [id, { report: reports.get(id) ?? null, helper: id === null ? null : helperNow(id) }]));
   const line = (id: string): Line => ({ mbps: helperLineMbps(id), usedMbps: mbpsOf(id, leaving) });
   return {
     film: { above1080: workKind(opts, 'none', 'h264').above1080, mbps: filmMbps(opts), playing },
@@ -123,9 +125,10 @@ export const toSpareAt = (e: ResolvedTarget, film: FilmFacts): number => (worksO
 /** Everybody who would take the film, best first, with what each has to spare then. None: it is refused. */
 export function inRuleOrder(offered: ResolvedTarget[], film: FilmFacts): { entry: ResolvedTarget; place: Place }[] {
   const byId = new Map(offered.map((entry) => [entry.entryId, entry]));
-  const asked = question(offered, film);
+  const reports = reportsOf(offered);
+  const asked = question(offered, film, reports);
   const order = inOrder(asked).map((place) => ({ entry: byId.get(place.id)!, place }));
-  lookForKeptOut(offered, film, asked);
+  lookForKeptOut(offered, film, asked, reports);
   return order;
 }
 
@@ -133,20 +136,23 @@ export function inRuleOrder(offered: ResolvedTarget[], film: FilmFacts): { entry
 const stepAlone = (d: DeviceNow, asked: Question): Place['step'] => whoConverts({ ...asked, devices: [d] })?.step ?? 5;
 
 /**
- * Which devices of helpers don't do the film comfortably, or well enough, by one figure alone, and would without it: `asked` is what the rule goes by. That is
+ * Which devices of helpers don't do the film comfortably, or well enough, by their figures, and would by better ones: `asked` is what the rule goes by. That is
  * for keptOut to know, or a figure that is too low would leave them out for good. How fast a device is it can only be where no film counts: else the films
- * there can be why it has no more to spare.
+ * there can be why it has no more to spare. Where only both would do, a faster device and a faster line, it is the line's turn: its test is short, and after
+ * that the device's figure stands alone. `reports`: reportsOf them.
  */
-function lookForKeptOut(offered: ResolvedTarget[], { opts }: FilmFacts, asked: Question): void {
+function lookForKeptOut(offered: ResolvedTarget[], { opts }: FilmFacts, asked: Question, reports: ReturnType<typeof reportsOf>): void {
   for (const [i, e] of offered.entries()) {
     if (!e.workerId) continue;
     const d = asked.devices[i];
     const now = stepAlone(d, asked);
     if (now === 3) continue;
     const work = filmWork(opts, e);
-    if (!d.films.length && stepAlone({ ...d, speed: assumedSpeed(e, work) }, asked) < now) keptOut(e, work, 'speed');
+    const report = reports.get(e.workerId);
+    const atBest = d.films.length ? d : { ...d, speed: Math.max(d.speed, speedAtBest(e, work, report)) };
+    if (stepAlone(atBest, asked) < now) keptOut(e, work, 'speed', report);
     // (No line is in that question then, but there is no other device in it either.)
-    else if (stepAlone(d, { ...asked, lines: new Map() }) < now) keptOut(e, work, 'line');
+    else if (stepAlone(atBest, { ...asked, lines: new Map() }) < now) keptOut(e, work, 'line', report);
   }
 }
 
@@ -210,10 +216,10 @@ export function whyThere(place: Place | null, odd: Chain['odd'], goesAhead: stri
   return [special ? ODD[special] : usual, goesAhead].filter(Boolean).join(', ');
 }
 
-/** Somebody has chosen who gets a conversion (by its job's id): one line in the log for each choice. */
-export function noteChoice(id: string, e: ResolvedTarget, why: string, place: Pick<Place, 'toSpare'> | null = null): void {
+/** Somebody has chosen who gets a conversion (by its job's id), with what it was asked for: one line in the log for each choice. */
+export function noteChoice(id: string, e: ResolvedTarget, opts: TranscodeOptions, why: string, place: Pick<Place, 'toSpare'> | null = null): void {
   log.debug(`Conversion ${id}: goes to ${e.label}${place ? `, ${place.toSpare.toFixed(2)} to spare` : ''} (${why})`);
-  getsFilm(e);
+  getsFilm(e, filmWork(opts, e));
   choices.push({ at: new Date().toISOString(), id, to: e.label, toSpare: place?.toSpare ?? null, why });
   if (choices.length > KEPT) choices.shift();
 }
