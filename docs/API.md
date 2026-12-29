@@ -313,6 +313,7 @@ browse, search, resume and play exactly like local media through `/items` and `/
 |---|---|---|---|
 | GET | `/admin/transcoding/detect` | | `{ report: HwDetectReport \| null, cardsAside? }` — the last run in this server session |
 | POST | `/admin/transcoding/detect` | | `{ report: HwDetectReport, cardsAside? }` — runs now (concurrent calls share one run; takes seconds to a minute) |
+| GET | `/admin/transcoding/load` | | `{ counts, balancings? }` — conversions running on each entry of the Advanced list now, by its id (`software`: the CPU), and the values that `transcoding.balancing` can have on this server. Older servers have no `balancings`: they know `priority`, `least-busy` and `proportional`, and store any other value as `priority` |
 
 `cardsAside: CardAsideInfo[]` (from 1.0.64) are this server's graphics cards that have failed in a film and get no new conversions until they
 pass a test of their own: `{ deviceKey, name, since, processor }`. `deviceKey` is that of the card's results in the report, `processor` says

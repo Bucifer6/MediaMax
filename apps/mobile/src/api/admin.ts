@@ -92,7 +92,8 @@ export function adminApi(api: MediaMaxClient) {
     /* ----- Playback: transcoding hardware, remote workers, subtitles, AI, karaoke stems, play-to devices ----- */
     hwDetectReport: () => api.get<{ report: import('./types').HwDetectReport | null; cardsAside?: import('./types').CardAsideInfo[] }>('/admin/transcoding/detect'),
     runHwDetect: () => api.post<{ report: import('./types').HwDetectReport; cardsAside?: import('./types').CardAsideInfo[] }>('/admin/transcoding/detect', undefined, { timeoutMs: 180000 }),
-    transcodeLoad: () => api.get<{ counts: Record<string, number> }>('/admin/transcoding/load'),
+    /** `balancings`: the ways of balancing that this server knows. Older servers don't say it. */
+    transcodeLoad: () => api.get<{ counts: Record<string, number>; balancings?: string[] }>('/admin/transcoding/load'),
     /* ----- Damaged tracks ----- */
     damaged: () => api.get<import('./types').DamagedReport[]>('/damaged'),
     damagedScan: () => api.post<{ added: number }>('/damaged/scan'),

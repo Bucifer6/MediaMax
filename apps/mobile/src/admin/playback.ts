@@ -189,6 +189,11 @@ export function newTarget(patch: DevicePatch | { hwAccel: 'none' }): TranscodeTa
 
 /** The ways of balancing that Advanced mode offers, in this order. The same list as in web/src/admin/balancing.ts. */
 export const BALANCING: TranscodeBalancing[] = ['automatic', 'priority', 'least-busy', 'proportional'];
+/** Those of a server that doesn't say which ones it knows: it would take any other for the order of the list, without a word. */
+const KNOWN_TO_ALL: readonly string[] = ['priority', 'least-busy', 'proportional'];
+/** Which of them this server gets: those that it `knows` (undefined: it hasn't said), and the one that is set `now`. */
+export const balancingsFor = (knows: readonly string[] | undefined, now: TranscodeBalancing): TranscodeBalancing[] =>
+  BALANCING.filter((b) => b === now || (knows ?? KNOWN_TO_ALL).includes(b));
 
 /** Number of conditions set on an entry (empty lists and "any" don't count). */
 export function conditionCount(c: TranscodeTargetConditions | null | undefined): number {

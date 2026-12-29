@@ -5,6 +5,7 @@ import { syncLocale } from '../src/i18n/index.ts';
 import {
   asideSince,
   BALANCING,
+  balancingsFor,
   cardAsideText,
   codecOrderValue,
   conditionCount,
@@ -181,6 +182,15 @@ test('load balancing: Automatic is offered first, then the ways of before, each 
     const missing = BALANCING.flatMap((b) => [`admin.targets.balancing.${b}`, `admin.targets.balancing.${b}.hint`]).filter((key) => !(key in texts));
     assert.deepEqual(missing, [], `${code}: texts missing`);
   }
+});
+
+test('load balancing: only the ways that the server knows are offered, in the app\'s order, and always the one that is set', () => {
+  const before = ['priority', 'least-busy', 'proportional'];
+  assert.deepEqual(balancingsFor(['proportional', 'priority', 'automatic', 'least-busy'], 'priority'), BALANCING);
+  assert.deepEqual(balancingsFor(undefined, 'least-busy'), before, 'an older server, or one that hasn\'t answered yet');
+  assert.deepEqual(balancingsFor(undefined, 'automatic'), BALANCING, 'it is set');
+  assert.deepEqual(balancingsFor([...BALANCING, 'by-the-moon'], 'priority'), BALANCING, 'a newer server: one that this app has no name for');
+  assert.deepEqual(balancingsFor(['priority'], 'proportional'), ['priority', 'proportional']);
 });
 
 test('codec order keeps H.264 last; condition count ignores empty values', () => {

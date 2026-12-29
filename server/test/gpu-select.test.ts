@@ -521,6 +521,26 @@ test('settings keep only valid transcoding entries', () => {
   }
 });
 
+test('the server says which ways of balancing it knows, for an app that is newer or older: each of them is stored as it is, any other one as the order of the list', async (t) => {
+  const { buildApp } = await import('../src/app.ts');
+  const { createUser, issueToken } = await import('../src/services/auth.ts');
+  const app = await buildApp();
+  const prev = getSettings().transcoding;
+  t.after(async () => {
+    updateSettings({ transcoding: prev });
+    await app.close();
+  });
+  const { id } = await createUser({ username: 'admin-of-the-list', password: 'pw-123456', isAdmin: true });
+  const { token } = issueToken(id, { deviceId: id, deviceName: 'Phone', platform: 'ios' });
+  const answer = (await app.inject({ url: '/api/v1/admin/transcoding/load', headers: { authorization: `Bearer ${token}` } })).json();
+  assert.deepEqual(answer, { counts: {}, balancings: ['automatic', 'priority', 'least-busy', 'proportional'] });
+  const stored = [...answer.balancings, 'random'].map((balancing) => {
+    updateSettings({ transcoding: { ...prev, balancing } });
+    return getSettings().transcoding.balancing;
+  });
+  assert.deepEqual(stored, [...answer.balancings, 'priority']);
+});
+
 test('CPU fallback off: when no entry\'s conditions match, the entries are used rather than this server\'s CPU', () => {
   const t = base({ mode: 'advanced', softwareFallback: false, targets: [{ id: 'live', enabled: true, hwAccel: 'nvenc', gpuIndex: 0, conditions: { operations: ['live'] } }] });
   const deps = { report: null, codecWorks: () => true, load: load({}), platform: 'linux' };
