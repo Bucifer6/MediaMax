@@ -527,7 +527,7 @@ test('what a computer converts with: the names of its processor and its cards, a
     { ...computers.card({ key: 'pci:3' }), works: false, incomplete: true, encode: { h264: { ...waits, encoder: null }, hevc: { ...waits, encoder: null }, av1: { ...waits, encoder: null } } },
     { ...computers.card({ hw: 'qsv', key: 'pci:4' }), works: false, available: false, deviceName: null, deviceKey: null, error: 'No Intel GPU found.' },
   ]);
-  const [nvidia, uhd] = [{ name: 'NVIDIA GeForce RTX 4070', works: true, fullHd: 10, fourKHdr: 3.5 }, { name: 'Intel UHD Graphics 630', works: false, fullHd: null, fourKHdr: null }];
+  const [nvidia, uhd] = [{ name: 'NVIDIA GeForce RTX 4070', works: true, fullHd: 10, fourKHdr: 3.5 }, { name: 'Intel UHD Graphics 630', works: false, fullHd: null, fourKHdr: null, error: 'No capable devices found' }];
   assert.deepEqual(await shown(w.id), { processor: { name: 'Intel Core i5-8500', cores: 6, fullHd: 3 }, cards: [nvidia, uhd] });
 
   // The figures are those of the choice, with this server's own setting and once films have shown something else too.
@@ -553,7 +553,7 @@ test('what a computer converts with: the names of its processor and its cards, a
   // A card that is set aside gets no films.
   t.after(() => forgetCards(`worker:${w.id}:`));
   setAside({ key: `worker:${w.id}:pci:1`, hwAccel: 'nvenc', deviceKey: 'pci:1', name: 'NVIDIA GeForce RTX 4070', driverVersion: null, why: 'It hangs', film: path.resolve('/films/one.mkv'), reportRanAt: null, computer: 'Garage' });
-  assert.deepEqual((await shown(w.id)).cards, [{ ...nvidia, works: false, fullHd: null, fourKHdr: null }, uhd]);
+  assert.deepEqual((await shown(w.id)).cards, [{ ...nvidia, works: false, fullHd: null, fourKHdr: null }, uhd], 'its test has found no error, and cardsAside says why');
 
   // What has only been assumed is no figure. For 4K HDR a card's Full HD figure says something as well.
   const sends = (...methods: ReturnType<typeof computers.card>[]) => reg.saveReport(w.id, reg.normaliseReport({ ...computers.report(methods), ranAt: '2026-12-29T04:00:00.000Z' })!);
@@ -566,6 +566,18 @@ test('what a computer converts with: the names of its processor and its cards, a
   // Its processor can't convert: how fast it once was says nothing.
   sends({ ...i5, works: false, encode: { ...i5.encode, h264: { ...i5.encode.h264, works: false } } });
   assert.deepEqual(await shown(w.id), { processor: { name: 'Intel Core i5-8500', cores: 6, fullHd: null }, cards: [] });
+
+  // Why a card can't convert: what its test has found says more than that the converter there lacks another method's encoder, whichever comes first.
+  const lacks = (hw: 'vaapi' | 'qsv') => intel(hw, { available: false, error: `This ffmpeg build has no h264_${hw} encoder.` });
+  for (const [methods, error] of [
+    [[intel('vaapi'), lacks('qsv')], 'No capable devices found'],
+    [[lacks('vaapi'), intel('qsv', { error: 'Timed out after 30s' })], 'Timed out after 30s'],
+    [[lacks('vaapi')], 'This ffmpeg build has no h264_vaapi encoder.'],
+    [[intel('vaapi', { error: null })], null],
+  ] as const) {
+    sends(i5, ...methods);
+    assert.deepEqual((await shown(w.id)).cards, [{ ...uhd, error }]);
+  }
 
   const { worker } = reg.createWorker('Never there');
   t.after(() => void reg.deleteWorker(worker.id));

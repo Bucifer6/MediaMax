@@ -2145,8 +2145,11 @@ export interface TranscodeWorkerInfo {
    * films are given to it. null: not known, or it doesn't work. Missing: there is no hardware report yet.
    */
   processor?: { name: string; cores: number | null; fullHd: number | null };
-  /** Its graphics cards. One that is set aside doesn't work (`cardsAside`), and one that hasn't been tried yet isn't here. `fourKHdr`: as `fullHd`, for a film in 4K HDR. */
-  cards?: { name: string; works: boolean; fullHd: number | null; fourKHdr: number | null }[];
+  /**
+   * Its graphics cards. One that is set aside doesn't work, and one that hasn't been tried yet isn't here. `fourKHdr`: as `fullHd`, for a film in 4K HDR.
+   * `error`: why one that has failed its test doesn't work, as HwMethodResult.error (null: not known). One that is only set aside has none: `cardsAside` says it.
+   */
+  cards?: { name: string; works: boolean; fullHd: number | null; fourKHdr: number | null; error?: string | null }[];
 }
 
 /** Answer to creating a worker: the pairing key is shown once. */

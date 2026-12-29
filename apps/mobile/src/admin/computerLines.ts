@@ -20,7 +20,8 @@ export interface ComputerFacts {
   films?: number;
   /** The figures: how many times as fast as it plays such a film is converted there; null: not known. */
   processor?: { name: string; cores: number | null; fullHd: number | null };
-  cards?: { name: string; works: boolean; fullHd: number | null; fourKHdr: number | null }[];
+  /** `error`: what the test of a card that doesn't work has found, in English as the hardware report has it. (A page has a line of its own for cards that are set aside.) */
+  cards?: { name: string; works: boolean; fullHd: number | null; fourKHdr: number | null; error?: string | null }[];
   networkMbps?: number | null;
   last?: 'lostOften' | 'fullScreen' | null;
 }
@@ -31,11 +32,13 @@ export interface Line {
   tone?: 'ok' | 'warn';
   /** What stands behind it on the same line. (A text goes by one number, and here a processor's cores and its films each have their own.) */
   more?: Pick<Line, 'key' | 'vars'>[];
+  /** Why that is so, in English as the hardware report has it. */
+  error?: string;
 }
 
-/** The line as people read it. `say`: the page's translator. */
-export const lineText = (line: Line, say: (key: string, vars?: Line['vars']) => string): string =>
-  [line, ...(line.more ?? [])].map(({ key, vars }) => say(key, vars)).join(' · ');
+/** The line as people read it. `say`: the page's translator. `because`: how it words what a hardware test has found (hwText). */
+export const lineText = (line: Line, say: (key: string, vars?: Line['vars']) => string, because: (error: string) => string): string =>
+  [line, ...(line.more ?? [])].map(({ key, vars }) => say(key, vars)).join(' · ') + (line.error ? ` ${because(line.error)}` : '');
 
 /** With so much a device converts a film comfortably: as share.ts of the server has it (shareLimits). */
 const COMFORTABLE = 1.5;
@@ -66,9 +69,8 @@ function processorLine({ name, cores, fullHd }: NonNullable<ComputerFacts['proce
   return cores === null ? { key: 'admin.workers.processor', vars: { name }, more } : { key: 'admin.workers.processorCores', vars: { name, count: cores }, more };
 }
 
-/** (Why a card doesn't work the page says itself, by the hardware report and the cards that are set aside.) */
-function cardLine({ name, works, fullHd, fourKHdr }: NonNullable<ComputerFacts['cards']>[number]): Line {
-  if (!works) return { key: 'admin.workers.cardFails', vars: { name }, tone: 'warn' };
+function cardLine({ name, works, fullHd, fourKHdr, error }: NonNullable<ComputerFacts['cards']>[number]): Line {
+  if (!works) return { key: 'admin.workers.cardFails', vars: { name }, tone: 'warn', ...(error ? { error } : {}) };
   const goodFor4k = fourKHdr !== null && fourKHdr >= COMFORTABLE;
   return { key: 'admin.workers.card', vars: { name }, more: [...manages(fullHd), ...(goodFor4k ? [{ key: 'admin.workers.films4k' }] : [])] };
 }

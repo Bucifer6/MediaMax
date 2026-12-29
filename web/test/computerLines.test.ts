@@ -12,8 +12,9 @@ import { ro } from '../src/i18n/locales/ro.ts';
 
 const CATALOGUES: Record<string, Catalog> = { en, es, fr, it, ro };
 type Language = 'en' | 'es' | 'fr' | 'it' | 'ro';
-/** What people read of a computer, line by line. */
-const reads = (c: ComputerFacts, language: Language = 'en') => computerLines(c).map((line) => lineText(line, createTranslator(language, CATALOGUES[language], en)));
+/** What people read of a computer, line by line. `because`: how the page words what a card's test has found; here as it is. */
+const reads = (c: ComputerFacts, language: Language = 'en', because = (error: string) => error) =>
+  computerLines(c).map((line) => lineText(line, createTranslator(language, CATALOGUES[language], en), because));
 
 const READY: ComputerFacts = { online: true, state: 'ready' };
 const PROCESSOR = { name: 'Intel Core i5-8500', cores: 6, fullHd: 3 };
@@ -70,6 +71,19 @@ test('all of it, in its order: the state, the processor, each card, the network,
     'Network to this server: 94 Mbit/s',
     'Helps only when nobody else can: it was lost three times within an hour.',
   ]);
+});
+
+test('a card that can\'t convert films: why stands behind it, in the words of the page', () => {
+  const failed = { name: 'Intel UHD Graphics 630', works: false, fullHd: null, fourKHdr: null };
+  const inFrench = (error: string) => (error === 'Timed out after 30s' ? 'Délai dépassé après 30 s' : error);
+  const said = (error?: string | null) => reads({ ...READY, cards: [{ ...failed, error }, CARD] }, 'fr', inFrench)[1];
+  assert.equal(said('Timed out after 30s'), 'Intel UHD Graphics 630 ne peut pas convertir de films. Délai dépassé après 30 s');
+  assert.equal(said('No capable devices found'), 'Intel UHD Graphics 630 ne peut pas convertir de films. No capable devices found');
+  // Nobody knows it, or the card is only set aside: then the page has a line of its own about that.
+  for (const error of [undefined, null, '']) assert.equal(said(error), 'Intel UHD Graphics 630 ne peut pas convertir de films.');
+  assert.deepEqual(computerLines({ ...READY, cards: [{ ...failed, error: 'Timed out after 30s' }] })[1], {
+    key: 'admin.workers.cardFails', vars: { name: 'Intel UHD Graphics 630' }, tone: 'warn', error: 'Timed out after 30s',
+  }, 'a page that shows it in another way finds it here');
 });
 
 test('a computer that is away is still described, and what isn\'t known is left out', () => {

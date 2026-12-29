@@ -283,11 +283,14 @@ export default async function workerRoutes(app: FastifyInstance) {
       const works = !deviceAside(e);
       return { name: plainName(e.label), works, fullHd: works ? speed(e, FULL_HD) : null, fourKHdr: works ? speed(e, FOUR_K_HDR) : null };
     });
-    /** By key: the names of the others that have been tried. (A method for which there is no card has no name.) */
-    const failed = new Map<string, string>();
+    /** By key: the others that have been tried, and why they don't work. (A method for which there is no card has no name.) */
+    const failed = new Map<string, { name: string; tested: boolean; error: string | null }>();
     for (const m of report.methods) {
       const key = cardsOf(workerId) + methodDeviceKey(m, report.platform);
-      if (m.deviceName && !untested(m) && !devices.some((e) => e.physicalKey === key)) failed.set(key, plainName(m.deviceName));
+      if (!m.deviceName || untested(m) || devices.some((e) => e.physicalKey === key)) continue;
+      // The first of its methods that was tested says why, if one was: that the FFmpeg there lacks another one's encoder says nothing about the card.
+      const known = failed.get(key);
+      if (!known || (m.available && !known.tested)) failed.set(key, { name: plainName(m.deviceName), tested: m.available, error: m.error });
     }
     const its = report.methods.find((m) => m.hwAccel === 'none');
     const processor = devices.find((e) => e.hw === 'none');
@@ -296,7 +299,7 @@ export default async function workerRoutes(app: FastifyInstance) {
       ...(its && processor ? { processor: {
         name: plainName((its.deviceName ?? its.label).replace(/^CPU \((.*), \d+ threads\)$/, '$1')), cores: its.cores ?? null, fullHd: its.works ? speed(processor, FULL_HD) : null,
       } } : {}),
-      cards: [...cards, ...[...failed.values()].map((name) => ({ name, works: false, fullHd: null, fourKHdr: null }))],
+      cards: [...cards, ...[...failed.values()].map(({ name, error }) => ({ name, works: false, fullHd: null, fourKHdr: null, error }))],
     };
   };
 
