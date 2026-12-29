@@ -4,6 +4,7 @@
  * Every route here needs an administrator (the server answers 403 otherwise).
  */
 import { useMemo } from 'react';
+import { t as tr } from '@/i18n';
 import { useApi } from '@/state/session';
 import { ApiError, API_PREFIX, type MediaMaxClient } from './client';
 import { liveTvAdminApi } from './adminLiveTv';
@@ -38,6 +39,21 @@ import type {
 
 type Ok = { ok: true };
 const enc = encodeURIComponent;
+/** So long may the server take to answer about the other computers. It has all of that in its memory. */
+const COMPUTERS_MS = 20_000;
+
+/** A request that is given up when its whole answer isn't there after `ms`: the client's own limit only holds until the answer begins. */
+async function requestWithin<T>(api: MediaMaxClient, ms: number, method: string, path: string, body?: unknown): Promise<T> {
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(), ms);
+  try {
+    return await api.request<T>(method, path, { body, signal: limit.signal });
+  } catch (e) {
+    throw limit.signal.aborted ? new ApiError(0, 'network', tr('app.api.networkError')) : e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** A local file picked on the phone (expo-image-picker / expo-document-picker). */
 export interface PickedFile {
@@ -99,11 +115,12 @@ export function adminApi(api: MediaMaxClient) {
     damagedScan: () => api.post<{ added: number }>('/damaged/scan'),
     damagedDismiss: (itemIds: string[]) => api.post<Ok>('/damaged/dismiss', { itemIds }),
     damagedDelete: (itemIds: string[]) => api.post<import('./types').DamagedDeleteResult>('/damaged/delete', { itemIds }, { timeoutMs: 120000 }),
-    workers: () => api.get<import('./types').TranscodeWorkerInfo[]>('/admin/workers'),
-    pairWorker: (name: string) => api.post<import('./types').CreatedTranscodeWorker>('/admin/workers', { name }),
-    updateWorker: (id: string, body: { name?: string; use?: import('./types').UseIt; paused?: boolean }) => api.patch<import('./types').TranscodeWorkerInfo>(`/admin/workers/${enc(id)}`, body),
-    detectWorker: (id: string) => api.post<Ok>(`/admin/workers/${enc(id)}/detect`),
-    removeWorker: (id: string) => api.del<Ok>(`/admin/workers/${enc(id)}`),
+    workers: () => requestWithin<import('./types').TranscodeWorkerInfo[]>(api, COMPUTERS_MS, 'GET', '/admin/workers'),
+    pairWorker: (name: string) => requestWithin<import('./types').CreatedTranscodeWorker>(api, COMPUTERS_MS, 'POST', '/admin/workers', { name }),
+    updateWorker: (id: string, body: { name?: string; use?: import('./types').UseIt; paused?: boolean }) =>
+      requestWithin<import('./types').TranscodeWorkerInfo>(api, COMPUTERS_MS, 'PATCH', `/admin/workers/${enc(id)}`, body),
+    detectWorker: (id: string) => requestWithin<Ok>(api, COMPUTERS_MS, 'POST', `/admin/workers/${enc(id)}/detect`, {}),
+    removeWorker: (id: string) => requestWithin<Ok>(api, COMPUTERS_MS, 'DELETE', `/admin/workers/${enc(id)}`),
     subtitleProviders: () => api.get<import('./types').SubtitleProviderInfo[]>('/admin/subtitles/providers'),
     subtitleTools: (refresh = false) => api.get<import('./types').SubtitleToolsReport>('/admin/subtitles/tools', refresh ? { refresh: '1' } : undefined),
     ocrStatus: (refresh = false) => api.get<import('./types').SubtitleOcrStatus>('/admin/subtitles/ocr', refresh ? { refresh: '1' } : undefined),

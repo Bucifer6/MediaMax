@@ -1,13 +1,21 @@
 // Admin → Transcoding → Other computers in the phone app (src/admin/playback.ts, shown by TranscodeParts.tsx): what it says of each computer that converts
-// films, what can be chosen there and what is sent for it, and how its requests end. The lines are those of the web (src/admin/computerLines.ts, a copy),
-// whose test has every case of them: web/test/computerLines.test.ts. What keeps a card to one request at a time is a copy too (src/admin/oneAtATime.ts),
-// tested in web/test/computerCards.test.ts.
+// films, what can be chosen there and what is sent for it, and how its requests end (src/api/admin.ts). The lines are those of the web
+// (src/admin/computerLines.ts, a copy), whose test has every case of them: web/test/computerLines.test.ts. What keeps a card to one request at a time is a
+// copy too (src/admin/oneAtATime.ts), tested in web/test/computerCards.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aboutComputer, computerErrorText, inTime } from '../src/admin/playback.ts';
+import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
+import { aboutComputer, computerErrorText } from '../src/admin/playback.ts';
 import { ApiError, MediaMaxClient, isNetworkError } from '../src/api/client.ts';
-import { syncLocale } from '../src/i18n/index.ts';
+import { syncLocale, t as tr } from '../src/i18n/index.ts';
 import { formatDate, formatTime } from '../src/utils/format.ts';
+
+// api/admin.ts reaches the session, which needs React Native. Nothing here asks it for one.
+const mod = (src) => `data:text/javascript,${encodeURIComponent(src)}`;
+register(mod(`export const resolve = (s, c, next) => (s === '@/state/session' ? { url: ${JSON.stringify(mod('export const useApi = () => null;'))}, shortCircuit: true } : next(s, c));`));
+const { adminApi } = await import('../src/api/admin.ts');
+const admin = adminApi(new MediaMaxClient({ baseUrl: 'http://server.test', token: 't', device: { deviceId: 'd', deviceName: 'Test', platform: 'android', appVersion: '1' } }));
 
 syncLocale('en');
 
@@ -111,22 +119,75 @@ test('why another computer can\'t be changed, paused or tested is said in every 
   for (const other of [new ApiError(404, 'not_found', 'No such worker'), new ApiError(500, 'constructor', 'x'), new Error('x'), 'x']) assert.equal(computerErrorText(other), null, 'another error keeps its own words');
 });
 
-test('a request about a computer ends after 20 s, also when its answer breaks off half-way: its card isn\'t locked for good', async (t) => {
-  const client = new MediaMaxClient({ baseUrl: 'http://server.test', token: 't', device: { deviceId: 'd', deviceName: 'Test', platform: 'android', appVersion: '1' } });
-  const answer = (parts) => new Response(new ReadableStream({ start(c) { for (const part of parts) c.enqueue(new TextEncoder().encode(part)); if (parts.length > 1) c.close(); } }));
-  const heard = () => new Promise((resolve) => setImmediate(resolve));
+/** A server that takes every request and never says a word, or only the beginning of its answer. `open`: the requests that nobody has given up yet. */
+function silent(t, answersWith) {
+  const open = [];
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const fetch = t.mock.method(globalThis, 'fetch', async () => answer(['{"id":']));
-  let error;
-  const paused = inTime(client.patch('/admin/workers/garage', { paused: true })).catch((e) => void (error = e));
-  await heard();
-  t.mock.timers.tick(19_999);
-  await heard();
-  assert.equal(error, undefined);
-  t.mock.timers.tick(1);
-  await paused;
-  assert.ok(isNetworkError(error), String(error));
+  t.mock.method(globalThis, 'fetch', (url, { method, signal }) => {
+    const request = `${method} ${new URL(url).pathname}`;
+    open.push(request);
+    const never = (end) => signal.addEventListener('abort', () => {
+      open.splice(open.indexOf(request), 1);
+      end(signal.reason);
+    });
+    if (!answersWith) return new Promise((_ok, fails) => never(fails));
+    return Promise.resolve(new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(answersWith)); never((e) => c.error(e)); } })));
+  });
+  return { open, heard: () => new Promise((resolve) => setImmediate(resolve)) };
+}
 
-  fetch.mock.mockImplementation(async () => answer(['{"id":', '"garage"}']));
-  assert.deepEqual(await inTime(client.patch('/admin/workers/garage', { paused: true })), { id: 'garage' });
+for (const [what, answersWith] of [['nobody answers', undefined], ['the answer breaks off half-way', '[{"id":']]) {
+  test(`a request about another computer is given up after 20 s when ${what}: its card isn't locked for good, and nothing of it goes on`, async (t) => {
+    const { open, heard } = silent(t, answersWith);
+    const ended = [];
+    const requests = {
+      list: admin.workers(), pair: admin.pairWorker('Garage'), change: admin.updateWorker('w', { paused: true }), test: admin.detectWorker('w'), remove: admin.removeWorker('w'),
+    };
+    for (const [name, request] of Object.entries(requests)) request.then(() => ended.push(`${name}: answered`), (e) => ended.push(`${name}: ${isNetworkError(e) ? e.message : e}`));
+    await heard();
+    t.mock.timers.tick(19_999);
+    await heard();
+    assert.deepEqual([ended, open], [[], ['GET /api/v1/admin/workers', 'POST /api/v1/admin/workers', 'PATCH /api/v1/admin/workers/w', 'POST /api/v1/admin/workers/w/detect', 'DELETE /api/v1/admin/workers/w']]);
+    t.mock.timers.tick(1);
+    await heard();
+    assert.deepEqual([ended.sort(), open], [Object.keys(requests).sort().map((name) => `${name}: ${tr('app.api.networkError')}`), []]);
+  });
+}
+
+test('what the server answers about a computer, and what it refuses, comes as it is', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ id: 'garage' }));
+  assert.deepEqual(await admin.updateWorker('garage', { use: 'auto' }), { id: 'garage' });
+  assert.equal(fetch.mock.calls[0].arguments[1].body, '{"use":"auto"}');
+  fetch.mock.mockImplementation(async () => Response.json({ error: 'worker_unknown', message: 'No such worker' }, { status: 404 }));
+  await assert.rejects(admin.removeWorker('garage'), (e) => e instanceof ApiError && e.status === 404 && e.code === 'worker_unknown');
+});
+
+/* The page itself needs React Native, so its rules are read from the code. */
+const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+const parts = read('../src/admin/TranscodeParts.tsx');
+const between = (text, from, to) => {
+  const at = text.indexOf(from);
+  assert.ok(at >= 0, from);
+  return text.slice(at, text.indexOf(to, at));
+};
+
+test('wiring: while a new name is being saved its field takes no more text, and nothing closes the sheet', () => {
+  const sheet = between(parts, '<Sheet visible={renaming}', '</Sheet>');
+  assert.match(sheet, /onClose=\{closeRename\}/);
+  assert.match(sheet, /<Input [^\n]*editable=\{asked\?\.what !== 'rename'\}/);
+  assert.match(sheet, /label=\{tr\('player\.cancel'\)\}[^\n]*onPress=\{closeRename\} disabled=\{!!asked\}/);
+  assert.match(parts, /const closeRename = \(\) => \{\s*if \(!asked\) setRenaming\(false\);\s*\};/);
+});
+
+test('wiring: a screen reader hears whose button it is, and whose "Use it"', () => {
+  assert.match(between(parts, 'const button = (what: Asked', ';\n'), /accessibilityHint: c\.name/);
+  assert.match(between(parts, '<SelectField<UseIt', '/>'), /belongsTo=\{c\.name\}/);
+  assert.match(between(read('../src/admin/ui.tsx'), 'export function SelectField', '<View'), /accessibilityHint=\{\[belongsTo, hint\]\.filter\(Boolean\)\.join\('\. '\) \|\| undefined\}/);
+});
+
+test('wiring: with another server the page has no list, and what an older request still says of a computer doesn\'t make one', () => {
+  const page = read('../app/admin/transcoding.tsx');
+  assert.match(page, /const latest = useRef<TranscodeWorkerInfo\[\] \| null>\(null\);/);
+  assert.match(page, /latest\.current = now;/);
+  assert.match(page, /onComputers=\{\(change\) => latest\.current && others\.current\?\.newest\(change\(latest\.current\)\)\}/);
 });

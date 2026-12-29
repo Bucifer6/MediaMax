@@ -2,7 +2,7 @@
  * One request at a time about something that an admin page shows, like another computer that helps convert films: what is asked for while
  * one is on its way isn't sent, also not later. `show`: what is on its way now, null when nothing is.
  *
- * One that never ended would lock its card for good, so whoever sends it has to give up on it: `api.admin` does on the web, `inTime` in the
+ * One that never ended would lock its card for good, so whoever sends it has to give up on it: `requestWithin` does, on the web and in the
  * phone app.
  * (Test: web/test/computerCards.test.ts.)
  *

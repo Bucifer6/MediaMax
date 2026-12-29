@@ -34,7 +34,7 @@ import { ErrorState } from '@/components/States';
 import { T } from '@/components/Text';
 import { moveItem } from './form';
 import { oneAtATime } from './oneAtATime';
-import { aboutComputer, asideSince, balancingsFor, cardAsideText, computerErrorText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwReason, hwRecommended, hwText, hwToneMapping, hwWaits, inTime, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
+import { aboutComputer, asideSince, balancingsFor, cardAsideText, computerErrorText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwReason, hwRecommended, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
 import { Actions, Badge, Badges, Card, confirmAction, errorText, Heading, MultiSelectField, Note, notify, NumberField, SelectField, showError, SwitchField, TextField, type Choice } from './ui';
 import { useTheme } from '@/theme';
 import { t as tr, type MessageKey } from '@/i18n';
@@ -517,7 +517,7 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: { c: TranscodeW
   const ask = <A,>(what: Asked, request: () => Promise<A>, done: (answer: A) => void) =>
     void one(what, async () => {
       try {
-        done(await inTime(request()));
+        done(await request());
       } catch (e) {
         showError(computerErrorText(e) ?? e);
         if (e instanceof ApiError && e.code === 'worker_unknown') onGone(c.id);
@@ -531,6 +531,9 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: { c: TranscodeW
   const openRename = () => {
     setNewName(c.name);
     setRenaming(true);
+  };
+  const closeRename = () => {
+    if (!asked) setRenaming(false);
   };
   const rename = () => {
     const name = newName.trim();
@@ -548,7 +551,10 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: { c: TranscodeW
   const remove = async () => {
     if (await confirmAction(tr('admin.workers.removeTitle', { name: c.name }), tr('admin.workers.removeMessage'), tr('admin.targets.remove'))) ask({ what: 'remove' }, () => admin.removeWorker(c.id), () => onGone(c.id));
   };
-  const button = (what: Asked['what'], possible = true) => ({ size: 'sm' as const, variant: 'secondary' as const, loading: asked?.what === what, disabled: !possible || (!!asked && asked.what !== what) });
+  /** (A screen reader says whose it is: these buttons are the same on every card.) */
+  const button = (what: Asked['what'], possible = true) => ({
+    size: 'sm' as const, variant: 'secondary' as const, accessibilityHint: c.name, loading: asked?.what === what, disabled: !possible || (!!asked && asked.what !== what),
+  });
   return (
     <Card>
       <T weight="700" numberOfLines={2}>
@@ -570,7 +576,7 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: { c: TranscodeW
       ) : null}
       {uses.length ? (
         <View style={{ marginHorizontal: -t.space.md }}>
-          <SelectField<UseIt | ''> label={tr('admin.workers.use')} hint={waits ?? undefined} disabled={!!asked} value={use} options={[...(use ? [] : [{ value: '' as const, label: tr('admin.workers.use.none') }]), ...uses]} onChange={choose} />
+          <SelectField<UseIt | ''> label={tr('admin.workers.use')} belongsTo={c.name} hint={waits ?? undefined} disabled={!!asked} value={use} options={[...(use ? [] : [{ value: '' as const, label: tr('admin.workers.use.none') }]), ...uses]} onChange={choose} />
         </View>
       ) : waits ? (
         <T variant="small" tone="muted">
@@ -583,10 +589,10 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: { c: TranscodeW
         <Button icon="flash-outline" label={tr('admin.workers.testAgain')} {...button('test', c.online && !c.detecting)} onPress={testAgain} />
         <Button icon="trash-outline" label={tr('admin.targets.remove')} {...button('remove')} onPress={() => void remove()} />
       </Actions>
-      <Sheet visible={renaming} title={tr('web.playlist.rename')} onClose={() => setRenaming(false)}>
-        <Input label={tr('admin.workers.pairName')} value={newName} onChangeText={setNewName} maxLength={60} autoCapitalize="words" autoFocus returnKeyType="done" onSubmitEditing={rename} />
+      <Sheet visible={renaming} title={tr('web.playlist.rename')} onClose={closeRename}>
+        <Input label={tr('admin.workers.pairName')} value={newName} onChangeText={setNewName} editable={asked?.what !== 'rename'} maxLength={60} autoCapitalize="words" autoFocus returnKeyType="done" onSubmitEditing={rename} />
         <View style={{ flexDirection: 'row', gap: t.space.sm, justifyContent: 'flex-end' }}>
-          <Button label={tr('player.cancel')} variant="secondary" onPress={() => setRenaming(false)} />
+          <Button label={tr('player.cancel')} variant="secondary" onPress={closeRename} disabled={!!asked} />
           <Button label={tr('settings.audio.save')} onPress={rename} loading={asked?.what === 'rename'} disabled={!newName.trim()} />
         </View>
       </Sheet>
@@ -635,7 +641,7 @@ export function OtherComputersPanel({ transcoding, computers, failing, onCompute
   const pair = async () => {
     setBusy(true);
     try {
-      setCreated(await inTime(admin.pairWorker(name.trim() || tr('admin.workers.defaultName'))));
+      setCreated(await admin.pairWorker(name.trim() || tr('admin.workers.defaultName')));
       setName('');
       reload();
     } catch (e) {

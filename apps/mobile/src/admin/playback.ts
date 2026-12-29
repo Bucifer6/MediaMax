@@ -240,15 +240,6 @@ export function computerErrorText(e: unknown): string | null {
   return key ? tr(key) : null;
 }
 
-/** Gives up on a request that hasn't ended after 20 s. (The client's own limit only holds until the answer begins: one that breaks off half-way may never end.) */
-export function inTime<T>(request: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, fails) => {
-    timer = setTimeout(() => fails(new ApiError(0, 'network', tr('app.api.networkError'))), 20_000);
-  });
-  return Promise.race([request, late]).finally(() => clearTimeout(timer));
-}
-
 /** The command that starts Vibe's worker on another computer. */
 export function workerCommand(serverUrl: string, key: string, windows = false): string {
   return `${windows ? 'vibe.exe' : 'vibe'} worker --server ${serverUrl.replace(/\/+$/, '')} --key ${key}`;

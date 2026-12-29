@@ -35,6 +35,30 @@ test('a POST is not retried (it may have reached the server)', async () => {
   assert.equal(calls.length, 1);
 });
 
+test('aborting ends an answer that has begun as well, and that isn\'t tried again', async () => {
+  let calls = 0;
+  let reading = false;
+  globalThis.fetch = async (_url, { signal }) => {
+    calls++;
+    reading = true;
+    return new Response(new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('{"ok":'));
+        signal.addEventListener('abort', () => {
+          reading = false;
+          c.error(signal.reason);
+        });
+      },
+    }));
+  };
+  const ctrl = new AbortController();
+  const pending = client.get('/system/info', undefined, ctrl.signal);
+  setTimeout(() => ctrl.abort(), 20);
+  const late = new Promise((resolve) => setTimeout(resolve, 1000, 'still being read'));
+  assert.equal(await Promise.race([pending.then(() => 'answered', () => 'ended'), late]), 'ended');
+  assert.deepEqual([calls, reading], [1, false]);
+});
+
 test('aborting stops the retries', async () => {
   const calls = stubFetch(10);
   const ctrl = new AbortController();

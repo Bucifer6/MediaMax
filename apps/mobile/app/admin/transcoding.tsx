@@ -5,7 +5,7 @@ import { useAdminApi } from '@/api/admin';
 import { useQuery } from '@/api/useQuery';
 import { SettingSection } from '@/components/SettingRow';
 import { askAgain, withReport, type AskAgain } from '@/admin/askAgain';
-import { codecOrderValue, inTime } from '@/admin/playback';
+import { codecOrderValue } from '@/admin/playback';
 import { HardwareDetectPanel, OtherComputersPanel, TargetsEditor, ToneMapFields, type Detected } from '@/admin/TranscodeParts';
 import { AdminPage, NumberField, SaveBar, SelectField, SwitchField, TextField, type Choice } from '@/admin/ui';
 import { useSettingsForm } from '@/admin/useSettingsForm';
@@ -49,8 +49,8 @@ export default function AdminTranscoding() {
   /** The server hasn't answered the last questions for them: so many, and why. */
   const [failing, setFailing] = useState<{ times: number; error: unknown } | null>(null);
   const others = useRef<AskAgain<TranscodeWorkerInfo[]> | null>(null);
-  /** The last list, for a request that ends after the page has been drawn with another one. */
-  const latest = useRef<TranscodeWorkerInfo[]>([]);
+  /** The last list, for a request that ends after the page has been drawn with another one. null: there is none, as after a change of server; then such a request changes nothing. */
+  const latest = useRef<TranscodeWorkerInfo[] | null>(null);
   const users = useQuery('admin:users', () => admin.users());
   const libs = useQuery('admin:libraries', () => admin.libraries());
   useEffect(() => {
@@ -59,11 +59,11 @@ export default function AdminTranscoding() {
     const asks = askAgain<Detected>(admin.hwDetectReport, (answer) => setDetected((shown = withReport(shown, answer))), ASK_MS);
     detection.current = asks;
     const showOthers = (now: TranscodeWorkerInfo[] | null) => {
-      latest.current = now ?? [];
+      latest.current = now;
       setComputers(now);
       setFailing(null);
     };
-    const asksForOthers = askAgain<TranscodeWorkerInfo[]>(() => inTime(admin.workers()), showOthers, ASK_MS, (times, error) => setFailing({ times, error }));
+    const asksForOthers = askAgain<TranscodeWorkerInfo[]>(admin.workers, showOthers, ASK_MS, (times, error) => setFailing({ times, error }));
     others.current = asksForOthers;
     return () => {
       asks.stop();
@@ -168,7 +168,7 @@ export default function AdminTranscoding() {
             <NumberField label={tr('admin.serverSettings.stopIdleQualityLevels')} rules={{ min: 5, max: 300, integer: true }} value={st.renditionIdleSeconds} onChange={(v) => setSt({ renditionIdleSeconds: v ?? 20 })} />
           </SettingSection>
 
-          <OtherComputersPanel transcoding={tc} computers={computers} failing={failing} onComputers={(change) => others.current?.newest(change(latest.current))} reload={() => others.current?.again()} />
+          <OtherComputersPanel transcoding={tc} computers={computers} failing={failing} onComputers={(change) => latest.current && others.current?.newest(change(latest.current))} reload={() => others.current?.again()} />
         </View>
       ) : null}
     </AdminPage>
