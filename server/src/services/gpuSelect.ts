@@ -371,6 +371,8 @@ interface RunningJob {
   prepared?: () => boolean;
   wanted?: () => boolean;
   atWork?: () => boolean;
+  /** It is held to its source's speed, as a channel is: it can take a small part of its device, and never says that it waits. */
+  live?: boolean;
 }
 const running = new Map<string, RunningJob>();
 
@@ -398,7 +400,7 @@ export const jobLoad = {
 };
 
 /** Conversions of a picture that no TranscodeJob makes: they hold no place on an entry, but the device has them to do. */
-const others = new Set<{ physicalKey: string; atWork: () => boolean; work: FilmWork }>();
+const others = new Set<{ physicalKey: string; atWork: () => boolean; work: FilmWork; live?: undefined }>();
 /** One of those begins (a converted download, Play To), always on this computer: a speed test that runs here ends. Call what this answers when it is over. */
 export function otherConversion(physicalKey: string, atWork: () => boolean, work: FilmWork): () => void {
   conversionBegins();
@@ -410,8 +412,14 @@ export function otherConversion(physicalKey: string, atWork: () => boolean, work
 /** Whether a picture is being converted on this server just now, whatever for. */
 export const atWorkHere = (): boolean => [...[...running.values()].filter((job) => !job.workerId), ...others].some((it) => it.atWork?.() ?? true);
 
-/** How many conversions share a device just now, whatever they are for: those that are at work, each quality of a film by itself. */
-export const atWorkOn = (physicalKey: string): number => [...running.values(), ...others].filter((it) => it.physicalKey === physicalKey && (it.atWork?.() ?? true)).length;
+/**
+ * How many conversions share a device just now, whatever they are for: those that are at work, each quality of a film by itself. `live`: one of them is held
+ * to its source's speed, so they don't get equal shares.
+ */
+export function atWorkOn(physicalKey: string): { count: number; live: boolean } {
+  const all = [...running.values(), ...others].filter((it) => it.physicalKey === physicalKey && (it.atWork?.() ?? true));
+  return { count: all.length, live: all.some(({ live }) => live) };
+}
 
 /**
  * How many conversions a device has to do, whatever they are for, the asking film included: what it manages is

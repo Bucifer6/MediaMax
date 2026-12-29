@@ -25,8 +25,8 @@ const { buildApp } = await import('../src/app.ts');
 const { config } = await import('../src/config.ts');
 const { db } = await import('../src/db.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
-const { figureLimits, filmSpeed } = await import('../src/services/deviceSpeed.ts');
-const { conversionsOn, jobLoad, otherConversion, softwareTarget, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
+const { figureLimits, filmSpeed, forgetFigures } = await import('../src/services/deviceSpeed.ts');
+const { atWorkOn, conversionsOn, jobLoad, otherConversion, softwareTarget, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { getSession, registerSession, stopAllSessions, warmSlots, warmTuning } = await import('../src/services/playback.ts');
 const live = await import('../src/services/livetv/livetv.ts');
@@ -40,7 +40,7 @@ const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { card: theirCard, helper, processor, thisServer } = await import('./computers.ts');
 const { REMOVE, sleep, until } = await import('./film-fake.ts');
-const { FMP4, cleanup, listOf, onCard, said, workerJob } = await import('./film-jobs.ts');
+const { FMP4, cleanup, filmJob, listOf, onCard, said, workerJob } = await import('./film-jobs.ts');
 const { BIG, Hand, QUICKEST, allLook, asksFor, filmOf, from, getsOn, helping, midFilm, near, pass, plays, playsOn, settled, sharedDisk, short, sizes, spare, standIns, time, watched } = await import('./film-stand-in.ts');
 
 const HD = { width: 1920, height: 1080 };
@@ -485,9 +485,7 @@ async function watchOn(viewers: Viewer[], speed: (v: Viewer, working: number) =>
   const working = viewers.filter(({ run }) => run.sent.at(-1) !== 'SIGSTOP');
   for (const v of working) {
     v.begun += speed(v, working.length) / 2;
-    if (v.begun < 4) continue;
-    v.begun -= 4;
-    v.run.part(v.job, v.next++);
+    for (; v.begun >= 4; v.begun -= 4) v.run.part(v.job, v.next++);
   }
   pass(500);
   for (const v of viewers) {
@@ -1483,6 +1481,7 @@ test('a channel that is converted counts once, however many watch it, and no mor
   cleanup.push(() => job.stop());
   const { shared } = getSession(sessionId)!;
   assert.deepEqual([shared?.jobId, shared?.viewers(), running()], [job.id, 1, 1]);
+  assert.deepEqual(atWorkOn(CPU), { count: 1, live: true });
   await b.watch('memory-channel');
   assert.deepEqual([shared?.viewers(), running()], [2, 1]);
 
@@ -1587,18 +1586,37 @@ const HERE = softwareTarget();
 const measured = (job: Job) => (job as unknown as { film: { shows: DelayMeter } }).film.shows.measured;
 /** So many parts of 4 s that are measured show something: when it is less than the figure, and when it is more. */
 const [LESS, MORE] = [figureLimits.filmS / 4, figureLimits.upFilmS / 4];
+let titles = 0;
+/** A film that hasn't been there before. (All others here are the same one.) */
+const another = () => ({ input: path.resolve(`/films/another-${++titles}.mkv`) });
 
-test('a film is faster than its device\'s figure: that counts once five minutes of it are measured', async (t) => {
+test('a film is faster than its device\'s figure: that counts once seven minutes of it are measured', async (t) => {
   const runs = standIns();
   thisServer(t, [processor({ fullHd: 2 })]);
   const film = atWork(runs, {});
   await sideBySide([film], MORE, 3);
-  assert.deepEqual([measured(film.job).film, figureAt(HERE, film.job)], [296, 2], 'its first part isn\'t measured');
+  assert.deepEqual([measured(film.job).film, figureAt(HERE, film.job)], [416, 2], 'its first part isn\'t measured');
   await sideBySide([film], 1, 3);
   near(figureAt(HERE, film.job), 3, 'its figure');
-  // Every five minutes there is another value.
+  // Every seven minutes it shows something once more.
   await sideBySide([film], MORE, 4);
   near(figureAt(HERE, film.job), 3.5, 'the median of the two');
+});
+
+test('one odd film of an hour among normal ones: the figure is that of the normal ones', async (t) => {
+  const runs = standIns();
+  thisServer(t, [processor({ fullHd: 2.4 })]);
+  sharedDisk();
+  const plays = async (parts: number, speed: number) => {
+    const film = atWork(runs, another());
+    await sideBySide([film], parts, speed);
+    film.job.stop();
+    await sleep(5);
+    return Number(figureAt(HERE, film.job).toFixed(2));
+  };
+  const minutes = (n: number) => (n * 60) / 4;
+  assert.deepEqual([await plays(minutes(5), 2.2), await plays(minutes(20), 2.3)], [2.2, 2.25]);
+  assert.deepEqual([await plays(minutes(60), 0.9), await plays(minutes(8), 2.3)], [2.2, 2.25]);
 });
 
 test('a film is slower than its device\'s figure: that counts from one minute on, when it is over', async (t) => {
@@ -1615,12 +1633,12 @@ test('a film is slower than its device\'s figure: that counts from one minute on
   assert.equal(files.asked, 0, 'it isn\'t so much slower that the disk could be why');
 });
 
-for (const [what, o] of [['two films of one kind', () => ({})], ['two qualities of one film', () => ({ film: filmOf(new Hand(20)), adaptive: true })]] as [string, () => Partial<TranscodeOptions>][]) {
+for (const [what, o] of [['two films of one kind', another], ['two qualities of one film', () => ({ film: filmOf(new Hand(20)), adaptive: true })]] as [string, () => Partial<TranscodeOptions>][]) {
   test(`${what} side by side: each gets half of the device, and both show what it can do`, async (t) => {
     const runs = standIns();
     thisServer(t, [processor({ fullHd: 2 })]);
     const same = o();
-    const both = [1, 2].map(() => atWork(runs, same));
+    const both = [same, what === 'two films of one kind' ? o() : same].map((it) => atWork(runs, it));
     await sideBySide(both, MORE + 1, 1.2);
     near(figureAt(HERE, both[0].job), 2.4, 'its figure');
   });
@@ -1649,6 +1667,51 @@ test('another conversion begins and ends beside a film: what was measured with o
   assert.equal(figureAt(HERE, film.job).toFixed(2), '3.80', 'less than a minute says nothing');
 });
 
+/** A channel is converted here, until this is called. */
+function channel(): () => void {
+  const job = filmJob({ mode: 'live', durationSec: null, input: 'http://tuner.example/1.ts' });
+  job.start(0);
+  return () => job.stop();
+}
+for (const [what, fullHd, expected] of [['slower than', 5, 5], ['faster than', 3, 4]] as const) {
+  test(`a channel is converted beside a film, which is ${what} the figure: nobody knows how much of the device that takes, so the film ${expected === 5 ? 'changes nothing' : 'raises the figure, by its own speed alone'}`, async (t) => {
+    const runs = standIns();
+    thisServer(t, [processor({ fullHd })]);
+    const files = sharedDisk();
+    const film = atWork(runs, {});
+    channel();
+    assert.deepEqual(atWorkOn(CPU), { count: 2, live: true });
+    await sideBySide([film], MORE + 1, 4);
+    assert.equal(figureAt(HERE, film.job), expected);
+    await sideBySide([film], LESS + 1, 2);
+    film.job.stop();
+    assert.deepEqual([figureAt(HERE, film.job), files.asked], [expected, 0], 'nor does it lower it later on');
+  });
+}
+
+test('a channel begins or ends beside a film: what was measured before that is a value of its own, also when there are as many at work as before', async (t) => {
+  const runs = standIns();
+  thisServer(t, [processor({ fullHd: 5 })]);
+  sharedDisk();
+  const film = atWork(runs, {});
+  const now = () => [measured(film.job).film, Number(figureAt(HERE, film.job).toFixed(2))];
+  await sideBySide([film], LESS + 1, 4);
+  assert.deepEqual(now(), [60, 5]);
+  const ends = channel();
+  await sideBySide([film], 1, 3.5);
+  assert.deepEqual(now(), [0, 4]);
+  await sideBySide([film], LESS, 3.5);
+  assert.deepEqual(now(), [60, 4]);
+  // A converted download begins just as the channel ends.
+  ends();
+  cleanup.push(otherConversion(CPU, () => true, filmWork(film.job.opts, HERE)));
+  await sideBySide([film], 1, 2);
+  assert.deepEqual(now(), [0, 4]);
+  await sideBySide([film], LESS, 1.9);
+  film.job.stop();
+  assert.deepEqual(now(), [0, 3.9], '4 and twice 1.9');
+});
+
 for (const [what, fullHd] of [['too high', 3.4], ['too low', 1.5]] as const) {
   test(`Full HD beside 4K HDR for an evening, and both figures were ${what}: they are right afterwards`, async (t) => {
     const runs = standIns();
@@ -1668,18 +1731,67 @@ for (const [what, fullHd] of [['too high', 3.4], ['too low', 1.5]] as const) {
   });
 }
 
-test('five films looked into for two minutes each, with an opening four times as fast: the figure stays', async (t) => {
+// (The quicker ones are paused when they are far enough ahead of a player that asks a minute ahead.)
+for (const [times, least] of [[2, 250], [3, 330], [5, 270]] as const) {
+  test(`five films looked into for two minutes each, with an opening four times as fast, on a device of ${times}x: the figure stays`, async (t) => {
+    const runs = standIns();
+    conversionTest.pause = 'signals';
+    thisServer(t, [processor({ fullHd: times })]);
+    for (let i = 0; i < 5; i++) {
+      const film = viewer(runs, another());
+      for (let sec = 0; sec < 120; sec += 0.5) await watchOn([film], () => (film.next < 10 ? 4 * times : times));
+      const { film: made, speed } = measured(film.job);
+      assert.ok(made > least && speed > 1.05 * times, `${speed} over ${made} s`);
+      film.job.stop();
+      assert.equal(figureAt(HERE, film.job), times);
+    }
+  });
+}
+
+/** The database takes no figures, as when the disk is full. Everything else as ever. */
+function noRoomForFigures() {
+  db.exec("CREATE TRIGGER no_figures BEFORE INSERT ON settings WHEN NEW.key = 'deviceSpeeds' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  cleanup.push(() => db.exec('DROP TRIGGER no_figures'));
+}
+/** Nothing is left of this film: its converter is ended, its place is free, and its folder goes. */
+async function isStopped(job: Job) {
+  assert.equal(jobLoad.view().entry(job.entry.entryId), 0, 'its place');
+  assert.equal((job as unknown as { killed: boolean }).killed, true);
+  await until('its folder to be removed', () => !fs.existsSync(job.dir), 5000);
+}
+
+test('what a film shows can\'t be written: it plays on, that counts all the same, and when it is stopped nothing is left of it', async (t) => {
   const runs = standIns();
-  conversionTest.pause = 'signals';
   thisServer(t, [processor({ fullHd: 2 })]);
-  for (let i = 0; i < 5; i++) {
-    const film = viewer(runs, {});
-    for (let sec = 0; sec < 120; sec += 0.5) await watchOn([film], () => (film.next < 10 ? 8 : 2));
-    const { film: made, speed } = measured(film.job);
-    assert.ok(made > 200 && speed > 2.2, `${speed} over ${made} s`);
-    film.job.stop();
-    assert.equal(figureAt(HERE, film.job), 2);
-  }
+  noRoomForFigures();
+  const film = atWork(runs, {});
+  await sideBySide([film], MORE + 1, 3);
+  assert.deepEqual([film.job.failed, film.run.sent, runs.length], [null, [], 1]);
+  near(figureAt(HERE, film.job), 3, 'its figure');
+  // (The minute is over in which nothing is written: the next one is tried at once.)
+  forgetFigures('');
+  await sideBySide([film], LESS, 1.6);
+  film.job.stop();
+  assert.deepEqual(film.run.sent, ['SIGKILL']);
+  near(figureAt(HERE, film.job), 1.6, 'its figure');
+  await isStopped(film.job);
+});
+
+test('a film at another computer is stopped, and what is known of that one can\'t even be read: it is stopped all the same', async (t) => {
+  standIns();
+  const pc = await helping('PC', [processor({ fullHd: 3 })]);
+  thisServer(t, [processor({ fullHd: 1 })]);
+  const job = watched(new Hand(20), BIG);
+  job.start(0);
+  await madeThere(pc, job, 0, LESS + 1, 2.5, 'converter');
+  const get = t.mock.method(db, 'get', () => {
+    throw new Error('database disk image is malformed');
+  });
+  job.stop();
+  assert.ok(get.mock.callCount() > 0);
+  get.mock.restore();
+  await isStopped(job);
+  assert.equal(figureAt(job.entry, job), 3);
 });
 
 test('pauses, the start of each run, and time in which the server slept say nothing about the speed', async (t) => {

@@ -120,7 +120,7 @@ const resultOf = (hw: HwAccel, key: string, report: HwDetectReport | null) => re
 export function filmSpeed(device: Device, work: FilmWork, report = speedReport(device.workerId)): number {
   const { id, its } = placeOf(device, work, report);
   const shown = rows().get(id);
-  if (shown && fits(shown.by, testedWith(report, its))) return median(shown.values);
+  if (shown && fits(shown.by, testedWith(report, its))) return median(shown.values.map(({ times }) => times));
   // (Where none is known to work it counts as done by the processor.)
   const toneMap = its?.toneMapping.path ?? 'software';
   return workedOut(its?.speed, { processor: device.hw === 'none', threads: threadsOf(its?.deviceName), toneMapsOnCard: toneMap !== 'software' }, work);
@@ -130,18 +130,28 @@ export function filmSpeed(device: Device, work: FilmWork, report = speedReport(d
 
 /**
  * What a film shows (transcoder.ts takeShown) counts from `filmS` seconds of it on when that is less than the device's figure, and from `upFilmS` on
- * when it is more: an opening and credits are made several times as fast as the rest. After `upFilmS` the next value begins. Below `diskBelow` times the
- * figure it may be the disk that is slow. The `last` values for a device and a kind of film count. They are written every `writeMs` at most, for so many
- * `rows` of devices and kinds. (Tests change them.)
+ * when it is more: an opening and credits are made several times as fast as the rest, and for somebody who only looks into a film for two minutes up to
+ * 360 s are made. After `upFilmS` it is measured anew. Below `diskBelow` times the figure it may be the disk that is slow. The `last` films for a device
+ * and a kind of film count. They are written every `writeMs` at most, for so many `rows` of devices and kinds. (Tests change them.)
  */
-export const figureLimits = { filmS: 60, upFilmS: 300, last: 5, writeMs: 60_000, rows: 500, diskBelow: 0.7 };
+export const figureLimits = { filmS: 60, upFilmS: 420, last: 5, writeMs: 60_000, rows: 500, diskBelow: 0.7 };
 
-/** What a device was tested with; null: not known. Another FFmpeg, driver or processor makes it another device: what films have shown before says nothing then. */
-type TestedWith = Record<'ffmpeg' | 'driver' | 'processor', string | null>;
+/**
+ * What a device was tested with, and its own name in the report; null: not known. With another FFmpeg, driver or processor, or another card in the same
+ * slot, it is another device: what films have shown before says nothing then.
+ */
+const TESTED_WITH = ['ffmpeg', 'driver', 'processor', 'device'] as const;
+type TestedWith = Record<(typeof TESTED_WITH)[number], string | null>;
 /** The kinds of film that have values of their own. */
 type Kind = Omit<FilmWork, 'sourceKbps'> & { highBitrate: boolean };
-/** `device`: its key, with that of its computer (cardsOf). `at`: when the latest value came. */
-interface Shown { device: string; hw: HwAccel; work: Kind; values: number[]; at: string; by: TestedWith }
+/** `device`: its key, with that of its computer (cardsOf). `values`: one for each film. `at`: when the latest one came. */
+interface Stored { device: string; hw: HwAccel; work: Kind; values: number[]; at: string; by: TestedWith }
+/**
+ * What one film counts for: the median of all that it has `shown` there. `file`: which film that is. Both are only known in memory, never stored and never
+ * in the log: a film that goes on after a restart has a second value.
+ */
+interface Value { times: number; shown?: number[]; file?: string }
+interface Shown extends Omit<Stored, 'values'> { values: Value[] }
 
 const KV = 'deviceSpeeds';
 /** By device and kind of film, the one with the latest value last. null: not read yet. */
@@ -158,31 +168,54 @@ function placeOf(device: Device, { sourceKbps, ...film }: FilmWork, report: HwDe
 
 const testedWith = (report: HwDetectReport | null, its: HwMethodResult | undefined): TestedWith => ({
   ffmpeg: report?.ffmpeg.version ?? null, driver: its?.driverVersion ?? null, processor: report?.methods.find((m) => m.hwAccel === 'none')?.deviceName ?? null,
+  device: its?.deviceName ?? null,
 });
 /** What isn't known speaks against nothing. */
 const fits = (before: TestedWith, now: TestedWith): boolean =>
-  (['ffmpeg', 'driver', 'processor'] as const).every((what) => before[what] == null || now[what] == null || before[what] === now[what]);
+  TESTED_WITH.every((what) => before[what] == null || now[what] == null || before[what] === now[what]);
 
 function rows(): Map<string, Shown> {
   if (kept) return kept;
-  kept = new Map();
+  const all = new Map<string, Shown>();
   const { films } = objectOr(getKv<unknown>(KV, null)) as { films?: unknown };
   for (const row of Array.isArray(films) ? films : []) {
-    const { device, hw, work, values, by } = objectOr(row) as Partial<Shown>;
+    const { device, hw, work, values, by } = objectOr(row) as Partial<Stored>;
     const good = Array.isArray(values) ? values.filter(canBe) : [];
-    if (typeof device === 'string' && typeof hw === 'string' && isObject(work) && isObject(by) && good.length) kept.set(idOf(device, hw, work), { ...row, values: good });
+    if (typeof device === 'string' && typeof hw === 'string' && isObject(work) && isObject(by) && good.length) all.set(idOf(device, hw, work), { ...row, values: good.map((times) => ({ times })) });
   }
-  return kept;
+  return (kept = all);
 }
 
 /** Until then nothing is written. */
 let resting: NodeJS.Timeout | undefined;
 let unwritten = false;
+/** The last time it couldn't be written, as the log says. */
+let failing = false;
 
-/** What is kept, without what doesn't fit any more, and the oldest when there is too much. What a later version keeps there as well stays. */
+/** Writes what is kept. When that fails (the disk is full) the film that has shown something goes on all the same. It is tried again after `writeMs`. */
 function write(): void {
   clearTimeout(resting);
-  unwritten = false;
+  resting = setTimeout(() => {
+    resting = undefined;
+    writeFigures();
+  }, figureLimits.writeMs).unref();
+  unwritten = true;
+  try {
+    store();
+    unwritten = failing = false;
+  } catch (e) {
+    if (!failing) log.warn(`Could not save how fast films show the devices to be. They count all the same, and it is tried again: ${(e as Error).message}`);
+    failing = true;
+  }
+}
+
+/** The server ends: what isn't written yet can't wait. */
+export function writeFigures(): void {
+  if (unwritten) write();
+}
+
+/** What is kept, without what doesn't fit any more, and the oldest when there is too much. What a later version keeps there as well stays. */
+function store(): void {
   const all = rows();
   const reports = new Map([...new Set([...all.values()].map(({ device }) => workerOf(device)))].map((workerId) => [workerId, speedReport(workerId)]));
   for (const [id, { device, hw, by }] of all) {
@@ -191,33 +224,37 @@ function write(): void {
     if (!fits(by, testedWith(report, resultOf(hw, device.slice(cardsOf(workerId).length), report)))) all.delete(id);
   }
   for (const id of [...all.keys()].slice(0, -figureLimits.rows)) all.delete(id);
-  setKv(KV, { ...objectOr(getKv<unknown>(KV, null)), format: 1, films: [...all.values()] });
-  resting = setTimeout(() => {
-    resting = undefined;
-    if (unwritten) write();
-  }, figureLimits.writeMs).unref();
+  const films = [...all.values()].map((row): Stored => ({ ...row, values: row.values.map(({ times }) => times) }));
+  setKv(KV, { ...objectOr(getKv<unknown>(KV, null)), format: 1, films });
 }
 
+/** With so many digits a speed is kept. */
+const rounded = (times: number) => Number(times.toPrecision(3));
+
 /**
- * A film has shown how fast this device does such a one when it is alone there. `upwardsOnly`: something else may have held it up, so it is at least as fast
- * as that.
+ * A film has shown how fast this device does such a one when it is alone there. `film`: its file. `upwardsOnly`: something else may have held it up, so the
+ * device is at least as fast as that.
  */
-export function filmShows(device: Device, work: FilmWork, speed: number, upwardsOnly = false): void {
+export function filmShows(device: Device, work: FilmWork, speed: number, film: string, upwardsOnly = false): void {
   // (A film can say it when its computer has just been removed.)
   if (!canBe(speed) || (device.workerId && !workerPaired(device.workerId))) return;
   const report = speedReport(device.workerId);
   const before = filmSpeed(device, work, report);
-  if (upwardsOnly && speed <= before) return;
   const { row, id, its } = placeOf(device, work, report);
   const now = testedWith(report, its);
   const all = rows();
   const old = all.get(id);
   const goesOn = old && fits(old.by, now) ? old : null;
+  const values = goesOn?.values ?? [];
+  const own = values.find(({ file }) => file === film);
+  // (A value of its own that is higher would come down with it.)
+  if (upwardsOnly && speed <= Math.max(before, own?.times ?? 0)) return;
+  const shown = [...(own?.shown ?? []), rounded(speed)];
   all.delete(id);
   all.set(id, {
-    ...goesOn, ...row, values: [...(goesOn?.values ?? []), Number(speed.toPrecision(3))].slice(-figureLimits.last), at: new Date().toISOString(),
+    ...goesOn, ...row, values: [...values.filter((value) => value !== own), { times: rounded(median(shown)), shown, file: film }].slice(-figureLimits.last), at: new Date().toISOString(),
     // (What was known once stays known while it can't be found out.)
-    by: { ffmpeg: now.ffmpeg ?? goesOn?.by.ffmpeg ?? null, driver: now.driver ?? goesOn?.by.driver ?? null, processor: now.processor ?? goesOn?.by.processor ?? null },
+    by: Object.fromEntries(TESTED_WITH.map((what) => [what, now[what] ?? goesOn?.by[what] ?? null])) as TestedWith,
   });
   const { codec, above1080, hdr, burnIn, preset, fast, size, highBitrate } = row.work;
   const kind = [codec, above1080 && 'above 1080p', hdr && 'HDR', burnIn && 'burned-in subtitles', highBitrate && 'high bitrate', fast && 'above 30 pictures/s', `to ${size}`, preset];

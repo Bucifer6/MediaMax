@@ -1250,12 +1250,12 @@ interface FilmState {
   lent: boolean;
   gaveBack: boolean;
   /**
-   * How fast it is made, for the figure of its device (measureDevice, takeShown), and what that is about: which device, what work, and how many
-   * conversions were at work there. null: not known yet. `mixed`: the part now being made isn't measured, for their number changed in the middle of it.
-   * `sure`: that it wasn't a connection that was slow.
+   * How fast it is made, for the figure of its device (measureDevice, takeShown), and what that is about: which device, what work, and who was at work
+   * there (atWorkOn). null: not known yet. `mixed`: the part now being made isn't measured, for that changed in the middle of it. `sure`: that it wasn't
+   * a connection that was slow.
    */
   readonly shows: DelayMeter;
-  showsOf: { readonly at: ResolvedTarget; readonly work: FilmWork; readonly atWork: number; mixed: boolean; sure: boolean } | null;
+  showsOf: { readonly at: ResolvedTarget; readonly work: FilmWork; readonly atWork: Readonly<ReturnType<typeof atWorkOn>>; mixed: boolean; sure: boolean } | null;
   /**
    * It goes on with the faster setting, and with no taller picture than this: to the film's end, whatever run comes next (keepUp). `tooSlowAt`: the
    * computer that couldn't keep up without that setting; undefined: this server.
@@ -1725,6 +1725,7 @@ export class TranscodeJob {
     jobLoad.set(this.id, {
       entryId: at.entryId, physicalKey: at.physicalKey, limitKey: at.limitKey, workerId: at.workerId, work: filmWork(o, { ...at, codec }), mbps: filmMbps(o),
       film: this.opts.film, prepared: () => this.holdUntil !== null, wanted: () => f?.wanted ?? true, atWork: () => !this.exited && !this.pause?.paused,
+      live: this.opts.mode === 'live',
     });
   }
 
@@ -3955,13 +3956,13 @@ export class TranscodeJob {
   }
 
   /**
-   * The film shows how fast its device is, for the next choices (deviceSpeed.ts). Whatever is at work there gets an equal share of it, so what is measured counts
-   * by itself for as long as their number is the same. (While this one stands still it doesn't matter how many go on.)
+   * The film shows how fast its device is, for the next choices (deviceSpeed.ts). Whatever is at work there gets an equal share of it, but for a channel, so what
+   * is measured counts by itself for as long as the same are at work. (While this one stands still it doesn't matter how many go on.)
    */
   private measureDevice(f: FilmState) {
     if (!this.form || this.exited || f.gone || this.pause?.paused) return;
     const atWork = atWorkOn(this.device);
-    if (f.showsOf?.atWork === atWork) {
+    if (f.showsOf?.atWork.count === atWork.count && f.showsOf.atWork.live === atWork.live) {
       if (f.shows.measured.film >= figureLimits.upFilmS) this.takeShown(f);
       return;
     }
@@ -3971,10 +3972,18 @@ export class TranscodeJob {
   }
 
   /**
-   * What was measured until now counts for the device that it was measured on, whether or not the film is still there (deviceSpeed.ts figureLimits). From now
-   * on it is measured anew. Where it can have been a connection that was slow it may only raise the figure.
+   * What was measured until now counts for the device that it was measured on, whether or not the film is still there. From now on it is measured anew.
+   * Whatever goes wrong with that, the film goes on, or is stopped: it is only a figure.
    */
   private takeShown(f: FilmState) {
+    void this.countShown(f).catch((e: Error) => log.warn(`Conversion ${this.id}: what it has shown of its device's speed doesn't count: ${e.message}`));
+  }
+
+  /**
+   * From when on it counts: deviceSpeed.ts figureLimits. It may only raise the figure where it can have been a connection that was slow, and beside a channel: how
+   * much of the device that takes nobody knows, but the film alone would have been at least as fast. (It counts at once, unless the disk has to be asked.)
+   */
+  private async countShown(f: FilmState) {
     const { film, speed } = f.shows.measured;
     if (!f.showsOf) return;
     const { at, work, atWork, sure } = f.showsOf;
@@ -3982,19 +3991,20 @@ export class TranscodeJob {
     f.showsOf.sure = false;
     if (film < figureLimits.filmS) return;
     const free = at.workerId && at.hw === 'none' ? helperNow(at.workerId).free : 1;
-    const shown = (speed * atWork) / free;
+    const shown = (atWork.live ? speed : speed * atWork.count) / free;
     const figure = filmSpeed(at, work);
     if (shown > figure && film < figureLimits.upFilmS) return;
-    const counts = () => filmShows(at, work, shown, !sure);
-    if (!sure || shown >= figureLimits.diskBelow * figure) return counts();
+    const { input, startSec, durationSec } = this.opts;
+    const upwardsOnly = !sure || atWork.live;
+    const counts = () => filmShows(at, work, shown, input, upwardsOnly);
+    if (upwardsOnly || shown >= figureLimits.diskBelow * figure) return counts();
     // It may be the disk. What the film has found out about that itself does when it was made no faster than it plays.
     const reading = speed > 1 ? 'untested' : this.readingNow(f);
     if (reading === 'fine') return counts();
     if (reading !== 'untested') return;
     // Whether it gives the film clearly faster than that was made: as if that was how fast it plays. (When the file is gone that was no fast disk either.)
-    const { input, startSec, durationSec } = this.opts;
     const next = startSec + (f.made + 1) * f.limits.seconds + READ_AHEAD_S;
-    void readingOrGone(input, next / speed, durationSec! / speed).then((is) => void (is === 'fine' && counts()));
+    if (await readingOrGone(input, next / speed, durationSec! / speed) === 'fine') counts();
   }
 
   /** The film's own speed setting. */
@@ -4472,10 +4482,7 @@ export class TranscodeJob {
 
   stop() {
     // (In Auto a quality can be stopped for the next one to begin at all: RenditionManager ensure.)
-    if (this.film) {
-      this.quietCountsOn(this.film);
-      this.takeShown(this.film);
-    }
+    if (this.film) this.quietCountsOn(this.film);
     this.killed = true;
     this.clearLiveTimers();
     jobLoad.delete(this.id);
@@ -4499,6 +4506,8 @@ export class TranscodeJob {
       fs.promises.rm(this.dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 1000 }).catch((e) => log.debug(`Could not remove ${this.dir}: ${(e as Error).message}`))
         .finally(() => removing.delete(this.dir));
     }, 2000);
+    // (Last of all: nothing of the film is left by now.)
+    if (this.film) this.takeShown(this.film);
   }
 }
 

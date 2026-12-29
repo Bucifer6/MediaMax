@@ -28,6 +28,7 @@ import { stopNetwork } from './services/network.js';
 import { atWorkHere } from './services/gpuSelect.js';
 import { initHardwareDetection, measureSpeeds } from './services/hwdetect.js';
 import { watchCardsAside } from './services/cardsAside.js';
+import { writeFigures } from './services/deviceSpeed.js';
 import { figuresMatter } from './services/placing.js';
 import { initUpdates } from './services/updates.js';
 import { rebuildMode, warmFeatureMap } from './services/music/featureMap.js';
@@ -67,6 +68,7 @@ async function main() {
     stopBandwidthSampler();
     // Child processes (transcodes, recordings) are not killed with the server on every platform.
     stopAllSessions();
+    writeFigures(); // each film that was playing has just shown how fast its device is
     stopAllLive(); // channels kept warm after their last viewer left hold a tuner each
     stopActiveRecordings();
     stopDlna();

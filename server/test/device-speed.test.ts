@@ -1,18 +1,27 @@
 // How fast a device converts a kind of film (services/deviceSpeed.ts): what is worked out from the figures of a hardware test, what
 // counts where there is none, where a device's figures are looked up, and what films have shown instead. Only figures: nothing is converted.
 // (What a film shows while it is converted: keep-up-memory.test.ts.)
-import { after, afterEach, test } from 'node:test';
+import { after, afterEach, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import type { HwDetectReport, HwMethodResult, HwSpeed } from '@mediamax/shared';
 
-const { filmShows, filmSpeed, forgetFigures, workedOut } = await import('../src/services/deviceSpeed.ts');
+// The level is read once, when the server's modules load.
+process.env.MEDIAMAX_LOG_LEVEL = 'debug';
+const { db } = await import('../src/db.ts');
+const { filmShows, filmSpeed, forgetFigures, workedOut, writeFigures } = await import('../src/services/deviceSpeed.ts');
 type FilmWork = Parameters<typeof workedOut>[2];
 const { resolveTarget } = await import('../src/services/gpuSelect.ts');
 const { planCandidates } = await import('../src/services/hwdetect.ts');
 const { getKv, getSettings, kvVersion, setKv, updateSettings } = await import('../src/services/settings.ts');
 const { setDetectReport, workKind } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
+const { recentLogLines } = await import('../src/util/log.ts');
+const { REMOVE, until } = await import('./film-fake.ts');
 
 const cleanup: (() => void)[] = [() => setDetectReport(null)];
 after(() => cleanup.forEach((undo) => undo()));
@@ -248,7 +257,7 @@ test('a helper\'s device goes by its own report, and one that nothing is known o
 
 const KV = 'deviceSpeeds';
 interface Stored { format: number; films: { device: string; hw: string; work: Record<string, unknown>; values: number[]; at: string; by: Record<string, string | null> }[] }
-const stored = () => getKv<Stored>(KV, { format: 0, films: [] });
+const stored = () => getKv<Stored | null>(KV, null) ?? { format: 0, films: [] };
 const RYZEN = 'CPU (Ryzen 5, 12 threads)';
 /** This server's processor, which does a Full HD film at 2.4 times by its test. `ffmpeg`: the version that it was tested with. */
 function serverWith(o: Partial<HwMethodResult> = {}, ffmpeg: string | null = '8.1.3') {
@@ -257,7 +266,11 @@ function serverWith(o: Partial<HwMethodResult> = {}, ffmpeg: string | null = '8.
   setDetectReport(r);
   return deviceOf('none', r);
 }
-const shows = (device: Parameters<typeof filmShows>[0], ...speeds: number[]) => speeds.forEach((speed) => filmShows(device, film(), speed));
+let films = 0;
+/** The file of a film that hasn't been there before. */
+const another = () => `/films/${++films}.mkv`;
+/** So many films, one after the other. */
+const shows = (device: Parameters<typeof filmShows>[0], ...speeds: number[]) => speeds.forEach((speed) => filmShows(device, film(), speed, another()));
 /** The server is started anew: nothing is left in its memory. */
 let starts = 0;
 const restarted = async (): Promise<typeof import('../src/services/deviceSpeed.ts')> => import(`../src/services/deviceSpeed.ts?start=${++starts}`);
@@ -266,13 +279,52 @@ afterEach(() => {
   setKv(KV, null);
 });
 
-test('what films have shown counts instead of the figure of the hardware test, from the first one on: the median of the last five', () => {
+test('what films have shown counts instead of the figure of the hardware test, from the first one on: the median of the last five films', () => {
   const device = serverWith();
   for (const [speed, expected] of [[2, 2], [3, 2.5], [2.2, 2.2], [9, 2.6], [2.1, 2.2], [2.3, 2.3], [2.3, 2.3], [1.1, 2.3], [1.2, 2.1], [1.3, 1.3]]) {
     shows(device, speed);
     isAbout(filmSpeed(device, film()), expected, `after ${speed}`);
   }
   assert.deepEqual(stored().films.length, 1);
+});
+
+test('a film has one value there, however often it shows something: the median of all of that, in the place of its own earlier one', () => {
+  const device = serverWith();
+  const [odd, usual] = ['/films/odd.mkv', '/films/usual.mkv'];
+  const values = () => stored().films.at(-1)!.values;
+  for (const [file, speed, expected] of [[odd, 1, [1]], [usual, 2.4, [1, 2.4]], [odd, 0.8, [2.4, 0.9]], [odd, 0.9, [2.4, 0.9]], [odd, 3, [2.4, 0.95]], [usual, 2.6, [0.95, 2.5]]] as const) {
+    filmShows(device, film(), speed, file);
+    writeFigures();
+    assert.deepEqual(values(), expected, `${file} ${speed}`);
+  }
+  shows(device, 2.4, 2.5, 2.6);
+  for (let i = 0; i < 20; i++) filmShows(device, film(), 0.9, odd);
+  isAbout(filmSpeed(device, film()), 2.5, 'an odd film of some hours among four usual ones');
+  // Whoever has shown something latest stays the longest: the fifth other film takes the place of the usual one, not of the odd one.
+  shows(device, 2.7);
+  writeFigures();
+  assert.deepEqual(values(), [2.4, 2.5, 2.6, 0.9, 2.7]);
+});
+
+test('each film has a value for each device and each kind of film', () => {
+  const device = serverWith();
+  const file = another();
+  for (const [size, speed] of [[1080, 2], [720, 4], [1080, 3]]) filmShows(device, film({ size }), speed, file);
+  assert.deepEqual([1080, 720].map((size) => filmSpeed(device, film({ size }))), [2.5, 4]);
+});
+
+test('which films they were is only known in memory: nothing of it is stored or goes to the log, and after a restart one that goes on has a second value', async () => {
+  const device = serverWith();
+  const secret = 'http://user:secret@films.example/private.mkv?token=secret';
+  const one = await restarted();
+  for (const speed of [2, 3]) one.filmShows(device, film(), speed, secret);
+  one.writeFigures();
+  assert.deepEqual([stored().films[0].values, /secret|private/.test(JSON.stringify(stored()))], [[2.5], false]);
+  const next = await restarted();
+  next.filmShows(device, film(), 4, secret);
+  assert.deepEqual([stored().films[0].values, next.filmSpeed(device, film())], [[2.5, 4], 3.25]);
+  assert.deepEqual(recentLogLines(5000).filter((l) => /secret|private/.test(l)), []);
+  assert.ok(recentLogLines(5000).some((l) => /A film shows 4\.00x at local:cpu/.test(l)));
 });
 
 test('each device and each kind of film has figures of its own', () => {
@@ -289,7 +341,7 @@ test('each device and each kind of film has figures of its own', () => {
   const speeds = () => all.map(({ device, kind }) => filmSpeed(device, film(kind)));
   const before = speeds();
   all.forEach(({ device, kind }, i) => {
-    filmShows(device, film(kind), 100 + i);
+    filmShows(device, film(kind), 100 + i, another());
     assert.deepEqual(speeds(), before.map((speed, j) => (j <= i ? 100 + j : speed)), `${device.physicalKey} ${device.hw} ${JSON.stringify(kind)}`);
   });
   // Of the source's bitrate it only counts whether that is more than the limit.
@@ -301,7 +353,18 @@ test('each device and each kind of film has figures of its own', () => {
 test('a film whose speed is only known to be that at least raises a figure, and never lowers it', () => {
   const device = serverWith();
   for (const [speed, expected] of [[2, 2.4], [2.4, 2.4], [3, 3], [2.9, 3], [4, 3.5]]) {
-    filmShows(device, film(), speed, true);
+    filmShows(device, film(), speed, another(), true);
+    isAbout(filmSpeed(device, film()), expected, `after ${speed}`);
+  }
+});
+
+test('nor when it has a value of its own that is higher than the figure', () => {
+  const device = serverWith();
+  const file = another();
+  filmShows(device, film(), 3, another());
+  filmShows(device, film(), 5, file);
+  for (const [speed, expected] of [[4.5, 4], [6, 4.25]]) {
+    filmShows(device, film(), speed, file, true);
     isAbout(filmSpeed(device, film()), expected, `after ${speed}`);
   }
 });
@@ -317,15 +380,15 @@ test('what films have shown is kept over a restart, and written once a minute at
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const one = await restarted();
   const begun = Date.now();
-  one.filmShows(device, film(), 2);
+  one.filmShows(device, film(), 2, another());
   const [{ at, ...row }] = stored().films;
   assert.deepEqual([stored().format, row], [1, {
-    device: 'local:cpu', hw: 'none', values: [2], by: { ffmpeg: '8.1.3', driver: null, processor: RYZEN },
+    device: 'local:cpu', hw: 'none', values: [2], by: { ffmpeg: '8.1.3', driver: null, processor: RYZEN, device: RYZEN },
     work: { codec: 'h264', above1080: false, hdr: false, burnIn: false, preset: 'veryfast', fast: false, size: 1080, highBitrate: false },
   }]);
   assert.ok(Date.parse(at) >= begun && Date.parse(at) <= Date.now(), at);
-  one.filmShows(device, film(), 3);
-  one.filmShows(device, film({ size: 720 }), 5);
+  one.filmShows(device, film(), 3, another());
+  one.filmShows(device, film({ size: 720 }), 5, another());
   assert.equal(one.filmSpeed(device, film()), 2.5, 'it counts at once');
   t.mock.timers.tick(59_000);
   assert.deepEqual(stored().films.map(({ values }) => values), [[2]]);
@@ -337,8 +400,80 @@ test('what films have shown is kept over a restart, and written once a minute at
   const version = kvVersion(KV);
   t.mock.timers.tick(300_000);
   assert.equal(kvVersion(KV), version);
-  one.filmShows(device, film(), 4);
+  one.filmShows(device, film(), 4, another());
   assert.deepEqual([kvVersion(KV), stored().films.at(-1)!.values], [version + 1, [2, 3, 4]]);
+  // The server ends before that minute is over.
+  one.filmShows(device, film(), 5, another());
+  one.writeFigures();
+  assert.deepEqual([kvVersion(KV), stored().films.at(-1)!.values], [version + 2, [2, 3, 4, 5]]);
+  one.writeFigures();
+  t.mock.timers.tick(300_000);
+  assert.equal(kvVersion(KV), version + 2, 'and nothing twice');
+});
+
+/** The database takes nothing for these figures, as when the disk is full; everything else as ever. Until this is called. */
+function diskIsFull(t: TestContext): () => void {
+  db.exec(`CREATE TRIGGER disk_full BEFORE INSERT ON settings WHEN NEW.key = '${KV}' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END`);
+  const undo = () => db.exec('DROP TRIGGER IF EXISTS disk_full');
+  t.after(undo);
+  return undo;
+}
+
+test('a figure that can\'t be written counts in memory all the same, is tried again a minute later, and the log says so once', async (t) => {
+  const device = serverWith();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const one = await restarted();
+  const said = () => recentLogLines(5000).filter((l) => /WARN.*Could not save how fast films show the devices to be.*database or disk is full/.test(l)).length;
+  const isFree = diskIsFull(t);
+  one.filmShows(device, film(), 3, another());
+  one.filmShows(device, film(FOUR_K), 1, another());
+  assert.deepEqual([one.filmSpeed(device, film()), one.filmSpeed(device, film(FOUR_K)), stored().films, said()], [3, 1, [], 1]);
+  one.writeFigures();
+  t.mock.timers.tick(60_000);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual([stored().films, said()], [[], 1]);
+  isFree();
+  t.mock.timers.tick(59_000);
+  assert.deepEqual(stored().films, []);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(stored().films.map(({ values }) => values), [[3], [1]]);
+  // Another time is said again.
+  const isFreeAgain = diskIsFull(t);
+  one.forgetFigures('local:');
+  assert.deepEqual([one.filmSpeed(device, film()), said()], [2.4, 2]);
+  isFreeAgain();
+});
+
+test('the server ends: what films have shown in its last minute is written', { timeout: 60_000 }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-figures-end-'));
+  // Its own program. (Windows has no signals to send, so it tells itself.)
+  const says = path.join(dir, 'says.txt');
+  const start = `
+    const { appendFileSync } = await import('node:fs');
+    const { filmShows } = await import('./src/services/deviceSpeed.ts');
+    const { softwareTarget } = await import('./src/services/gpuSelect.ts');
+    const { getKv } = await import('./src/services/settings.ts');
+    await import('./src/index.ts');
+    const says = () => appendFileSync(${JSON.stringify(says)}, getKv('${KV}', { films: [] }).films.map(({ work }) => work.size).join() + ';');
+    for (const size of [1080, 720]) filmShows(softwareTarget(), { ...${JSON.stringify(FULL_HD)}, size }, 3, '/films/' + size);
+    says();
+    process.on('exit', says);
+    const listens = setInterval(() => process.listenerCount('SIGTERM') && (clearInterval(listens), process.emit('SIGTERM')), 50);`;
+  const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', start], {
+    cwd: path.resolve(import.meta.dirname, '..'), stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, MEDIAMAX_DATA: dir, MEDIAMAX_PORT: '0', MEDIAMAX_HOST: '127.0.0.1', MEDIAMAX_NO_SCHEDULER: '1', MEDIAMAX_NO_HWDETECT: '1' },
+  });
+  const gone = once(server, 'close');
+  t.after(async () => {
+    server.kill('SIGKILL');
+    await gone;
+    fs.rmSync(dir, REMOVE);
+  });
+  let out = '';
+  for (const s of [server.stdout, server.stderr]) s.on('data', (d) => (out += d));
+  await until('its end', () => server.exitCode !== null, 40_000).catch(() => {});
+  await gone;
+  assert.equal(fs.existsSync(says) && fs.readFileSync(says, 'utf8'), '1080;1080,720;', out);
 });
 
 for (const [what, now] of [
@@ -349,8 +484,8 @@ for (const [what, now] of [
     const before = () => serverWith({ driverVersion: '560' });
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { filmShows, filmSpeed } = await restarted();
-    filmShows(before(), film(), 3);
-    filmShows(before(), film(FOUR_K), 1);
+    filmShows(before(), film(), 3, another());
+    filmShows(before(), film(FOUR_K), 1, another());
     const speeds = (device: ReturnType<typeof deviceOf>) => [film(), film(FOUR_K)].map((work) => filmSpeed(device, work));
     const usual = [2.4, 2.4 * 0.42];
     assert.deepEqual(speeds(before()), [3, 1]);
@@ -361,13 +496,29 @@ for (const [what, now] of [
     setDetectReport(null);
     assert.equal(filmSpeed(deviceOf('none', null), film()), 3, 'no report');
     // The next film begins a row of its own.
-    filmShows(now(), film(), 5);
+    filmShows(now(), film(), 5, another());
     assert.deepEqual(speeds(now()), [5, usual[1]]);
     t.mock.timers.tick(60_000);
     assert.deepEqual(stored().films.map(({ values }) => values), [[5]]);
     assert.deepEqual(speeds(before()), usual, 'nothing is left of the old one');
   });
 }
+
+test('another card in the same slot, with the same driver: what films have shown of the one before counts no more', () => {
+  /** Linux, where the key names the slot. */
+  const withCard = (deviceName: string | null) => {
+    const r = report(method({ hwAccel: 'vaapi', deviceKey: 'pci:0000:03:00.0', deviceName, driverVersion: '25.2', speed: figures(12) }), cpu(RYZEN));
+    setDetectReport(r);
+    return deviceOf('vaapi', r, { deviceKey: 'pci:0000:03:00.0' });
+  };
+  shows(withCard('Intel Arc A380'), 9);
+  writeFigures();
+  assert.equal(stored().films[0].by.device, 'Intel Arc A380');
+  assert.deepEqual([withCard('Intel Arc B580'), withCard('Intel Arc A380'), withCard(null)].map((d) => d.physicalKey), Array(3).fill('local:pci:0000:03:00.0'));
+  assert.deepEqual(['Intel Arc B580', 'Intel Arc A380', null].map((name) => filmSpeed(withCard(name), film())), [12, 9, 9], 'an unknown name fits');
+  shows(withCard('Intel Arc B580'), 20);
+  assert.equal(filmSpeed(withCard('Intel Arc B580'), film()), 20, 'and it begins anew');
+});
 
 test('what wasn\'t known of a device at first counts from when it is known', () => {
   shows(serverWith({ driverVersion: null }), 3);
@@ -414,10 +565,10 @@ test('the oldest go first when there are too many', async (t) => {
   assert.equal(figureLimits.rows, 500);
   figureLimits.rows = 3;
   const device = serverWith();
-  for (const size of [360, 480, 720, 1080]) filmShows(device, film({ size }), 7);
+  for (const size of [360, 480, 720, 1080]) filmShows(device, film({ size }), 7, another());
   // (This one has shown something once more since.)
-  filmShows(device, film({ size: 360 }), 7);
-  filmShows(device, film({ size: 2160 }), 7);
+  filmShows(device, film({ size: 360 }), 7, another());
+  filmShows(device, film({ size: 2160 }), 7, another());
   t.mock.timers.tick(60_000);
   assert.deepEqual(stored().films.map(({ work }) => work.size), [1080, 360, 2160]);
   assert.deepEqual([360, 480, 720, 1080, 2160].map((size) => filmSpeed(device, film({ size })) === 7), [true, false, false, true, true]);
@@ -444,7 +595,7 @@ test('a computer is removed: nothing is left of what films have shown there, and
 
 test('whatever is stored there instead, films begin anew; and what a later version keeps there stays', async () => {
   const device = serverWith();
-  (await restarted()).filmShows(device, film(), 3);
+  (await restarted()).filmShows(device, film(), 3, another());
   const [good] = stored().films;
   for (const odd of [null, 'x', 7, [], {}, { films: null }, { films: 'x' }, { films: [null, 7, 'x', [], {}] }, ...([
     { device: 7 }, { hw: null }, { work: null }, { work: 'x' }, { values: null }, { values: 'x' }, { values: [] }, { values: [null, 'x', 0, -1, 1e9] }, { by: null }, { by: 'x' },
@@ -452,10 +603,10 @@ test('whatever is stored there instead, films begin anew; and what a later versi
     setKv(KV, odd);
     const { filmShows, filmSpeed } = await restarted();
     assert.equal(filmSpeed(device, film()), 2.4, JSON.stringify(odd));
-    filmShows(device, film(), 2);
+    filmShows(device, film(), 2, another());
     assert.deepEqual([filmSpeed(device, film()), stored().format, stored().films.map(({ values }) => values)], [2, 1, [[2]]], JSON.stringify(odd));
   }
   setKv(KV, { format: 1, films: [{ ...good, seen: 5 }], lines: ['x'] });
-  (await restarted()).filmShows(device, film(), 3);
+  (await restarted()).filmShows(device, film(), 3, another());
   assert.deepEqual(stored(), { format: 1, films: [{ ...good, values: [3, 3], at: stored().films[0].at, seen: 5 }], lines: ['x'] });
 });
