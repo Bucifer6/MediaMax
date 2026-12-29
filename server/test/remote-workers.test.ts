@@ -593,6 +593,18 @@ test('a worker\'s report says which drivers it was tested with and how the worke
   assert.equal('runsIn' in reg.normaliseReport({ ffmpeg: {}, methods: [], runsIn: 'the cellar' })!, false);
 });
 
+test('a worker\'s report says which model a card is, also when it is stored; of the list of its devices nothing else is kept', () => {
+  const card = (n: number, more: object = {}) => ({ hwAccel: 'vaapi', deviceKey: `pci:0000:0${n}:00.0`, encode: {}, ...more });
+  const sent = { ffmpeg: {}, methods: [card(3), card(4), card(5, { pciId: 7 }), { hwAccel: 'none', deviceKey: 'cpu', encode: {} }], devices: [
+    null, 'x', { pci: '0000:03:00.0' }, { pci: '0000:03:00.0', pciId: '8086:56a5' }, { pci: '0000:04:00.0', pciId: { not: 'text' } }, { pci: null, pciId: '10de:2504' },
+  ] };
+  const r = reg.normaliseReport(sent)!;
+  const models = [r, reg.normaliseReport(JSON.parse(JSON.stringify(r)))!].map((x) => [x.devices, x.methods.map((m) => m.pciId)]);
+  assert.deepEqual(models, Array(2).fill([[], ['8086:56a5', undefined, undefined, undefined]]));
+  assert.deepEqual(r.methods.map((m) => 'pciId' in m), [true, false, false, false]);
+  assert.deepEqual(reg.normaliseReport({ ...sent, devices: 'x' })!.methods.map((m) => m.pciId), Array(4).fill(undefined));
+});
+
 test('a worker\'s report says how fast its devices are; a figure that can\'t be true counts as none', () => {
   const at = '2026-12-28T05:00:00.000Z';
   const method = (speed: unknown, cores?: unknown) => ({ hwAccel: 'none', encode: {}, speed, cores });
@@ -625,6 +637,8 @@ test('a worker\'s new figure forgets nothing that films have shown there, nor do
     assert.equal(known(), true, JSON.stringify(more));
   }
   assert.deepEqual([reg.workerReport(id)!.methods[0].speed, reg.workerReport(id)!.methods[0].cores], [{ fullHd: null }, 4]);
+  sends({ speed: { fullHd: null }, cores: 4, pciId: '8086:56a5' });
+  assert.deepEqual([reg.workerReport(id)!.methods[0].pciId, known()], ['8086:56a5', true], 'nor does it when the model of a card is known from now on');
   sends({ speed: { fullHd: null }, cores: 4, encode: { h264: { works: true, fps: 151 } } });
   assert.equal(known(), false);
 });

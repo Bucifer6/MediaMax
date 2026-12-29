@@ -1125,6 +1125,15 @@ if (process.platform !== 'darwin') {
     assert.deepEqual([await detectIfChanged(), triedOn(next.tried)], [true, ['on 1']]);
   });
 
+  test('another model with the same name and driver in the same place is in the stored list at once', NVENC, async (t) => {
+    const card = (pciId: string) => [{ ...nvidia(0), driverVersion: '1', pciId }];
+    computer(t, { cards: card('10de:2504') });
+    await detectHardware();
+    computer(t, { cards: card('10de:2487') });
+    await detectIfChanged();
+    assert.deepEqual(devices(), card('10de:2487'));
+  });
+
   test('no answer is no "none": the last list still holds, in a whole test too', NVENC, async (t) => {
     computer(t, { cards: cards() });
     await detectHardware();

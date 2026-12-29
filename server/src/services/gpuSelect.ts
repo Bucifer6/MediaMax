@@ -181,7 +181,7 @@ export function asPlacedNow(known: HwMethodResult, now: HwMethodResult): HwMetho
   const driverVersion = known.driverVersion ?? now.driverVersion;
   return {
     ...rest, id: now.id, device: now.device, gpuIndex: now.gpuIndex, deviceName: now.deviceName,
-    ...(now.cudaIndex !== undefined ? { cudaIndex: now.cudaIndex } : {}), ...(driverVersion ? { driverVersion } : {}),
+    ...(now.cudaIndex !== undefined ? { cudaIndex: now.cudaIndex } : {}), ...(driverVersion ? { driverVersion } : {}), ...(now.pciId ? { pciId: now.pciId } : {}),
   };
 }
 

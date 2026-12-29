@@ -2027,6 +2027,8 @@ export interface HwMethodResult {
   deviceKey?: string | null;
   /** The version of the driver with which it was tested (HwDevice.driverVersion). */
   driverVersion?: string | null;
+  /** HwDevice.pciId of its card. Only in a worker's report as the server keeps it, which has no list of `devices`. */
+  pciId?: string;
   /** The device/driver/encoder this method needs is present (a test was run). */
   available: boolean;
   /** H.264 hardware encoding works. */

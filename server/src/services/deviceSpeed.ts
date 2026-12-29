@@ -148,10 +148,11 @@ export function assumedSpeed(device: Device, work: FilmWork): number {
 export const figureLimits = { filmS: 60, upFilmS: 420, last: 5, writeMs: 60_000, rows: 500, diskBelow: 0.7 };
 
 /**
- * What a device was tested with, and its own name in the report; null: not known. With another FFmpeg, driver or processor, or another card in the same
- * slot, it is another device: what films have shown before says nothing then.
+ * What a device was tested with, and its own name and model in the report; null: not known. With another FFmpeg, driver or processor, or another card in
+ * the same slot, it is another device: what films have shown before says nothing then. (Two cards can have the same name: on Linux that of an Intel card is
+ * what its driver says of itself.)
  */
-const TESTED_WITH = ['ffmpeg', 'driver', 'processor', 'device'] as const;
+const TESTED_WITH = ['ffmpeg', 'driver', 'processor', 'device', 'pciId'] as const;
 type TestedWith = Record<(typeof TESTED_WITH)[number], string | null>;
 /** The kinds of film that have values of their own. */
 type Kind = Omit<FilmWork, 'sourceKbps'> & { highBitrate: boolean };
@@ -179,7 +180,7 @@ function placeOf(device: Device, { sourceKbps, ...film }: FilmWork, report: HwDe
 
 const testedWith = (report: HwDetectReport | null, its: HwMethodResult | undefined): TestedWith => ({
   ffmpeg: report?.ffmpeg.version ?? null, driver: its?.driverVersion ?? null, processor: report?.methods.find((m) => m.hwAccel === 'none')?.deviceName ?? null,
-  device: its?.deviceName ?? null,
+  device: its?.deviceName ?? null, pciId: its?.pciId ?? (report?.devices ?? []).find((d) => d.pciId && its?.deviceKey === `pci:${d.pci}`)?.pciId ?? null,
 });
 /** What isn't known speaks against nothing. */
 const fits = (before: TestedWith, now: TestedWith): boolean =>

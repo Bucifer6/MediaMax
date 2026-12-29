@@ -30,6 +30,7 @@ import { methodDeviceKey, untilTested } from '../gpuSelect.js';
 import { speedMemory } from '../keepUp.js';
 import { getKv, setKv } from '../settings.js';
 import { HttpError } from '../../util/errors.js';
+import { objectOr } from '../../util/misc.js';
 import { noRoom } from '../../util/freeSpace.js';
 import { newId } from '../../util/ids.js';
 import { logger } from '../../util/log.js';
@@ -456,6 +457,12 @@ const speeds = (v: unknown): HwSpeed | undefined => {
 export function normaliseReport(raw: unknown): HwDetectReport | null {
   const r = (raw && typeof raw === 'object' ? raw : null) as Record<string, any> | null;
   if (!r || !Array.isArray(r.methods) || !r.ffmpeg || typeof r.ffmpeg !== 'object') return null;
+  /** By device key: which model each card is, as the report's list of devices says. (On Windows the key itself says it.) */
+  const models = new Map((Array.isArray(r.devices) ? (r.devices as unknown[]) : []).slice(0, 64).flatMap((x): [string, string][] => {
+    const d = objectOr(x) as Record<string, unknown>;
+    const [pci, pciId] = [str(d.pci), str(d.pciId)];
+    return pci && pciId ? [[`pci:${pci}`, pciId]] : [];
+  }));
   const methods = (r.methods as unknown[]).slice(0, 64).flatMap((x) => {
     const m = (x && typeof x === 'object' ? x : null) as Record<string, any> | null;
     if (!m || !HW.includes(m.hwAccel)) return [];
@@ -467,11 +474,12 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
     })) as HwDetectReport['methods'][number]['encode'];
     const tm = (m.toneMapping && typeof m.toneMapping === 'object' ? m.toneMapping : {}) as Record<string, unknown>;
     const speed = speeds(m.speed);
+    const pciId = models.get(str(m.deviceKey) ?? '') ?? str(m.pciId);
     const tried = (Array.isArray(tm.tried) ? tm.tried : []).flatMap((t: any) => (t && TONEMAP_PATHS.includes(t.path) ? [{ path: t.path, ...test(t) }] : []));
     return [{
       id: str(m.id) ?? m.hwAccel, hwAccel: m.hwAccel, label: str(m.label) ?? m.hwAccel, device: str(m.device),
       gpuIndex: Number.isInteger(m.gpuIndex) ? m.gpuIndex : null, deviceName: str(m.deviceName), deviceKey: str(m.deviceKey),
-      ...(str(m.driverVersion) ? { driverVersion: str(m.driverVersion) } : {}),
+      ...(str(m.driverVersion) ? { driverVersion: str(m.driverVersion) } : {}), ...(pciId ? { pciId } : {}),
       ...(m.qsvApi === 'dxva2' || m.qsvApi === 'd3d11' ? { qsvApi: m.qsvApi } : {}),
       available: m.available === true, works: m.works === true && encode.h264.works, error: str(m.error), encode,
       decode: optTest(m.decode), tenBit: optTest(m.tenBit), overlay: optTest(m.overlay),
@@ -496,14 +504,14 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
 }
 
 /**
- * By device: what a report says it can do, but not where it is, which number it has, how fast it is or whether another one is better.
+ * By device: what a report says it can do, but not where it is, which number or model it has, how fast it is or whether another one is better.
  * Its driver, where one isn't known, is that of the `other` report: to learn it is no new result.
  */
 function resultsByDevice(r: HwDetectReport, other: HwDetectReport): Map<string, object[]> {
   const drivers = new Map(other.methods.map((m) => [methodDeviceKey(m, other.platform), m.driverVersion]));
   const out = new Map<string, object[]>();
   for (const m of r.methods.filter((x) => x.available)) {
-    const { id: _id, device: _device, gpuIndex: _gpuIndex, deviceKey: _deviceKey, recommended: _recommended, speed: _speed, cores: _cores, driverVersion, ...result }: HwMethodResult = m;
+    const { id: _id, device: _device, gpuIndex: _gpuIndex, deviceKey: _deviceKey, recommended: _recommended, speed: _speed, cores: _cores, pciId: _pciId, driverVersion, ...result }: HwMethodResult = m;
     const key = methodDeviceKey(m, r.platform);
     out.set(key, [...(out.get(key) ?? []), { ...result, driver: driverVersion ?? drivers.get(key) }]);
   }

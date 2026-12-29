@@ -386,7 +386,7 @@ test('what films have shown is kept over a restart, and written once a minute at
   one.filmShows(device, film(), 2, another());
   const [{ at, ...row }] = stored().films;
   assert.deepEqual([stored().format, row], [1, {
-    device: 'local:cpu', hw: 'none', values: [2], by: { ffmpeg: '8.1.3', driver: null, processor: RYZEN, device: RYZEN },
+    device: 'local:cpu', hw: 'none', values: [2], by: { ffmpeg: '8.1.3', driver: null, processor: RYZEN, device: RYZEN, pciId: null },
     work: { codec: 'h264', above1080: false, hdr: false, burnIn: false, preset: 'veryfast', fast: false, size: 1080, highBitrate: false },
   }]);
   assert.ok(Date.parse(at) >= begun && Date.parse(at) <= Date.now(), at);
@@ -522,6 +522,33 @@ test('another card in the same slot, with the same driver: what films have shown
   shows(withCard('Intel Arc B580'), 20);
   assert.equal(filmSpeed(withCard('Intel Arc B580'), film()), 20, 'and it begins anew');
 });
+
+for (const where of ['this server', 'a helper']) {
+  test(`another Intel card in the same slot of ${where}, on Linux: its name and its driver are the same, but its model isn't. What films have shown of the one before counts no more`, () => {
+    const workerId = where === 'a helper' ? reg.createWorker('PC').worker.id : undefined;
+    if (workerId) cleanup.push(() => reg.deleteWorker(workerId));
+    /** The name of such a card is what its driver says of itself. */
+    const name = 'Intel iHD driver for Intel(R) Gen Graphics - 25.2.0 ()';
+    const [slot, path] = ['0000:03:00.0', '/dev/dri/renderD128'];
+    /** `pciId`: the card's vendor and model; null: not known. */
+    const withCard = (pciId: string | null, more: Partial<HwMethodResult> = {}) => {
+      const r = { ...report(method({ hwAccel: 'vaapi', device: path, deviceKey: `pci:${slot}`, deviceName: name, driverVersion: name, speed: figures(12), ...more }), cpu(RYZEN)), platform: 'linux' };
+      r.devices = [{ kind: 'dri', path, name, driver: `i915 / ${name}`, vendor: 'intel', index: null, pci: slot, pciId, driverVersion: name }];
+      if (workerId) reg.saveReport(workerId, reg.normaliseReport(JSON.parse(JSON.stringify(r)))!);
+      else setDetectReport(r);
+      return deviceOf('vaapi', r, { deviceKey: `pci:${slot}`, workerId });
+    };
+    const [A380, B580] = ['8086:56a5', '8086:e20b'];
+    shows(withCard(A380), 9);
+    assert.deepEqual([A380, B580, null, A380].map((id) => filmSpeed(withCard(id), film())), [9, 12, 9, 9], 'an unknown model fits');
+    writeFigures();
+    assert.deepEqual([stored().films[0].by.device, stored().films[0].by.pciId], [name, A380]);
+    // (Its results are those of the one before until it has been tried: a helper sends reports from the middle of a test.)
+    if (workerId) assert.equal(filmSpeed(withCard(B580, { incomplete: true, encode: { ...method({}).encode, h264: { works: false, error: 'not tested', fps: null, skipped: true, encoder: null } } }), film()), 12, 'not tried yet');
+    shows(withCard(B580), 20);
+    assert.equal(filmSpeed(withCard(B580), film()), 20, 'and it begins anew');
+  });
+}
 
 test('what wasn\'t known of a device at first counts from when it is known', () => {
   shows(serverWith({ driverVersion: null }), 3);
