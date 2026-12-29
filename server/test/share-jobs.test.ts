@@ -18,7 +18,7 @@ const { db } = await import('../src/db.ts');
 const { buildApp } = await import('../src/app.ts');
 const { authenticate, createUser, issueToken } = await import('../src/services/auth.ts');
 const { avoid, avoidedIn, forgetCards, setAside } = await import('../src/services/cardsAside.ts');
-const { jobLoad, softwareTarget } = await import('../src/services/gpuSelect.ts');
+const { jobLoad, softwareTarget, worksOn } = await import('../src/services/gpuSelect.ts');
 const { filmShows, filmSpeed } = await import('../src/services/deviceSpeed.ts');
 const { toGuid } = await import('../src/services/jellyfin/ids.ts');
 const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');
@@ -554,6 +554,79 @@ for (const balancing of ['automatic', 'priority'] as const) {
     for (const [what, id, o] of ONLY_HERE) assert.equal(await goes(id(), o), null, `${what}, and this server is at its limit`);
   });
 }
+
+for (const balancing of ['automatic', 'priority'] as const) {
+  for (const maxJobs of [undefined, 1]) {
+    test(`CPU fallback off, and only another computer in the list, which is full (${balancing}${maxJobs ? ', it takes one film' : ''}): whoever has a place here goes on here with the next film, and the one over there keeps what it has`, async (t) => {
+      fakeConverter();
+      const pc = helper(t, 'PC', [processor({ fullHd: 1.6 })]);
+      thisServer(t, [processor({ fullHd: 5 })], { ...HEVC, maxConcurrent: 4, segmentSeconds: 4, ...list(balancing, { id: 'pc', workerId: pc.id, maxJobs, ...CPU }), softwareFallback: false });
+      /** What this server converts for a viewer: a film while that computer is away, or what only this server can convert. */
+      const hasPlaceHere: [string, (d: ReturnType<typeof device>) => Promise<unknown>][] = [
+        ['a film from when that computer was away', async (d) => {
+          pc.leaves();
+          assert.equal(where(await d.plays(title())), 'here none');
+          pc.comes();
+        }],
+        ...ONLY_HERE.map(([what, id, o]): (typeof hasPlaceHere)[number] => [what, async (d) => assert.equal(where(await d.plays(id(), o)), 'here none')]),
+      ];
+      for (const [what, begins] of hasPlaceHere) {
+        const [a, b] = [device(), device()];
+        await begins(a);
+        assert.equal(where(await b.plays(title())), 'PC none', what);
+        assert.equal(await device().asks(title()), null, `${what}: a new viewer`);
+        for (const player of [{}, TAKES_HEVC]) {
+          const next = (await a.asks(title(), player))!;
+          assert.deepEqual([goesTo(next), next.job!.opts.form, lastChoices().at(-1)!.why], ['here none', FORMS.h264, 'nobody else takes it, it has a place here'], `the next film after ${what}`);
+        }
+        assert.equal(worksOn(pc.entries()[0].physicalKey).length, 1, what);
+        // A computer that has room gets it, as it gets any other film.
+        stopAllSessions();
+        await begins(a);
+        assert.equal(goesTo(await a.asks(title())), 'PC none', `${what}, and that computer has room`);
+        stopAllSessions();
+      }
+    });
+  }
+}
+
+test('the same with HEVC, which two other computers would make: the film that begins here is in H.264, and could go on there in that', async (t) => {
+  fakeConverter();
+  const pcs = ['PC', 'Twin'].map((name) => helper(t, name, [card({ fullHd: 10 })]));
+  thisServer(t, [processor({ fullHd: 5 })], { ...HEVC, segmentSeconds: 4, ...list('priority', ...pcs.map(({ id }) => ({ id, workerId: id, maxJobs: 1 }))), softwareFallback: false });
+  const a = device();
+  for (const pc of pcs) pc.leaves();
+  await a.plays(title());
+  for (const pc of pcs) pc.comes();
+  assert.deepEqual((await device().plays(title(), TAKES_HEVC)).job!.opts.form, FORMS.hevc);
+  assert.equal(goesTo(await device().asks(title(), TAKES_HEVC)), 'Twin nvenc');
+  const { opts } = (await a.plays(title(), TAKES_HEVC)).job!;
+  assert.deepEqual([opts.form, opts.chain!.map(({ workerId, codec }) => [workerId && workerName(workerId), codec])], [FORMS.h264, [[null, 'h264'], ['PC', 'h264'], ['Twin', 'h264']]]);
+});
+
+for (const balancing of ['automatic', 'priority'] as const) {
+  test(`CPU fallback off, and the only computer in the list is full (${balancing}): a viewer asks once more for the film that is playing there, and it goes on there`, async (t) => {
+    fakeConverter();
+    const pc = helper(t, 'PC', [processor({ fullHd: 1.6 })]);
+    thisServer(t, [processor({ fullHd: 5 })], { maxConcurrent: 4, segmentSeconds: 4, ...list(balancing, { id: 'pc', workerId: pc.id, ...CPU }), softwareFallback: false });
+    const [d, id] = [device(), title()];
+    assert.equal(where(await d.plays(id)), 'PC none');
+    takesPlace(t, { ...pc.entries()[0], entryId: 'pc' });
+    assert.equal(where(await d.plays(id)), 'PC none');
+  });
+}
+
+test('Automatic, CPU fallback off: neither a helper nor this server does one more film well enough, and the helper has clearly more to spare: it gets it, also from somebody who has a place here', async (t) => {
+  fakeConverter();
+  const pc = helper(t, 'PC', [processor({ fullHd: 1.8 })]);
+  thisServer(t, [processor({ fullHd: 1.2 })], { maxConcurrent: 4, segmentSeconds: 4, ...list('automatic', { id: 'pc', workerId: pc.id, ...CPU }, { id: 'here', ...CPU }), softwareFallback: false });
+  for (let n = 0; n < 2; n++) takesPlace(t, { ...entriesOf(getDetectReport(false)!)[0], entryId: 'here' });
+  takesPlace(t, { ...pc.entries()[0], entryId: 'pc' });
+  const a = device();
+  await a.watches(channel());
+  assert.equal(encoderLoad(), 3);
+  assert.equal(goesTo(await a.asks(title())), 'PC none');
+});
 
 test('Automatic, CPU fallback off: a film that was playing goes to the only computer in the list, though that is too slow for one more', async (t) => {
   const pc = helper(t, 'PC', [processor({ fullHd: 1.6 })]);

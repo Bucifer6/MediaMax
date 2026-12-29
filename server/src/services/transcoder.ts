@@ -900,7 +900,8 @@ export const goesByRule = (o: TranscodeOptions): boolean => isFilm(o) && remoteE
  * Who converts a picture for a player that starts now (`id`: its conversion). It is asked once, and everything goes by the answer: the form, the
  * size that it begins with, its first job. null: it is refused, for nobody who has room takes it.
  * `leaving`: what the start replaces. `playing`: this player had it a moment ago. Then it isn't refused, and neither is a start that frees a place
- * here: what this server has goes above its limit for them, when nobody else has room.
+ * here: what this server has goes above its limit for them, when nobody else has room. A start that only frees a place here begins in that one before it goes to
+ * another computer that is full, on this server's processor if need be.
  * `prepared`: it only gets ready for Play, and what is `leaving` goes on until then. So that has its places at the entries still, and frees none here. But what
  * the device had prepared before ends now: `prepared` says which conversion that is (by job id).
  * What is prepared gives its place to a film that really starts, so the first one can be full with such films: whoever asks ends them (playback.ts
@@ -937,7 +938,15 @@ export function chooseMachine(
     const again = ask(pastPrepared());
     if (!again.refused) answer = again;
   }
-  return answer.refused && !goesAhead ? null : answer.chosen;
+  const { refused, chosen } = answer;
+  if (refused && !goesAhead) return null;
+  // Only computers are left that are full, or too slow for one more: they would refuse another viewer. This film begins in the place that it frees here
+  // instead, and theirs keep what they have. (A film that was playing already goes there all the same, as ever.)
+  const tooMuch = refused || (!!chosen.place && !atLeast(chosen.place.toSpare, shareLimits.enough));
+  if (playing || !goesAhead || !tooMuch || chosen.chain.some(({ workerId }) => !workerId)) return chosen;
+  const here = softwareTarget();
+  const behind = chosen.chain.filter(({ noH264 }) => !noH264).map((e) => ({ ...e, codec: 'h264' as const }));
+  return { chain: [here, ...behind], form: settledBy(here), places: new Map(), place: null, why: whyThere(null, 'nobody', goesAhead) };
 }
 
 /**
