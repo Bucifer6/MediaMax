@@ -82,7 +82,10 @@ test('texts that must be in every catalogue', () => {
 test('the hint of the switch for CPU fallback says what it means with Automatic, by the name that this has in each language', () => {
   for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
     const hint = cat['admin.targets.softwareFallbackHint'] as string;
-    assert.ok(hint.includes(cat['admin.targets.balancing.automatic'] as string), `${code}: ${hint}`);
+    const inIt = hint.indexOf(cat['admin.targets.balancing.automatic'] as string);
+    assert.ok(inIt > 0, `${code}: ${hint}`);
+    // (For what only this server converts it isn't so: that must not read like what comes after the colon.)
+    assert.match(hint.slice(inIt), /^[^()]+\([^()]+\)\s?: [^()]+$/, code);
   }
 });
 
