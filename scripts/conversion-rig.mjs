@@ -886,10 +886,10 @@ const settings = () => (options.setting ? [options.setting] : ['veryfast', 'supe
  * is much slower fails. Where it is too low films only go elsewhere until some have shown better: that is named and no more, but beyond 1.6 something
  * must be wrong with the figure.
  */
-const judgeFigures = (films) => ({
-  ok: films.every(({ times }) => times >= 0.75 && times <= 1.6),
-  faster: films.filter(({ times }) => times > 1.25 && times <= 1.6).map(({ device, film, times }) => `${device}, ${film}: ${times} times its figure`),
-});
+function judgeFigures(films) {
+  const those = (are) => films.filter(({ times }) => are(times)).map(({ device, film, times }) => `${device}, ${film}: ${times} times its figure`);
+  return { wrong: those((times) => times < 0.75 || times > 1.6), faster: those((times) => times > 1.25 && times <= 1.6) };
+}
 
 const checks = {
   async start() {
@@ -1173,8 +1173,8 @@ const checks = {
       }
       return { tests: methods.map(({ deviceName, hwAccel, speed }) => ({ device: deviceName, method: hwAccel, ...speed })), films: seen };
     });
-    const { ok, faster } = judgeFigures(result.films);
-    return { must: 'no film slower than three quarters of its figure, and none more than 1.6 times as fast', ok: ok && clean(result), faster, ...result };
+    const { wrong, faster } = judgeFigures(result.films);
+    return { must: 'no film slower than three quarters of its figure, and none more than 1.6 times as fast', ok: !wrong.length && clean(result), wrong, faster, ...result };
   },
 };
 
