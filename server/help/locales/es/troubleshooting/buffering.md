@@ -43,7 +43,8 @@ Cuando el servidor no puede convertir una película al ritmo al que se reproduce
 
 1. **Las demás películas ceden sitio.** La conversión de las películas que ya van muy por delante descansa un momento, para que el servidor tenga más tiempo para la que está empezando o a punto de pararse. Se siguen reproduciendo con lo que ya está listo, y su conversión descansa como máximo 20 segundos por minuto para cada espectador que necesita ese tiempo.
 2. **Un ajuste más rápido.** Si es el procesador el que convierte, la película sigue con un ajuste más rápido. La imagen queda casi igual. Si una película no puede cambiar de ajuste mientras se reproduce, la siguiente del mismo tipo empieza con el ajuste más rápido.
-3. **Una imagen más pequeña**, pero solo si eso no basta: consulta [Una imagen más pequeña](help:buffering#smaller-picture).
+3. **Otro equipo.** Cuando [otros equipos](help:admin-transcoding#other-computers) ayudan a tu servidor, una película que sigue yendo demasiado lenta continúa en uno que la convierte más rápido, o vuelve al servidor desde uno que es demasiado lento. Las películas que no pueden cambiar de equipo sin detenerse se quedan donde están.
+4. **Una imagen más pequeña**, pero solo si nada más ayuda: consulta [Una imagen más pequeña](help:buffering#smaller-picture).
 
 Administradores: con un ajuste más rápido, **Administración → Resumen** muestra junto a la película *"Se usa un ajuste más rápido: este servidor no daba abasto"*. No tienes que hacer nada, pero la [transcodificación por hardware](help:admin-transcoding) le quita este trabajo al procesador.
 
@@ -69,7 +70,7 @@ Administradores: esto es lo que significan las notas de **Administración → Re
 | *"Empieza en 720p: este servidor no daba abasto con 1080p"* | Una película anterior fue demasiado para el servidor en 1080p, así que esta ha empezado con una resolución menor. |
 | *"Empieza en 720p: Garage PC no daba abasto con 1080p"* | Una película anterior fue demasiado para ese equipo en 1080p, así que esta ha empezado allí con una resolución menor. |
 | *"El archivo se lee más despacio de lo que se reproduce: revisa el disco o el recurso compartido de red"* | El archivo de la película llega demasiado despacio. Una imagen más pequeña no ayudaría, así que la resolución no cambia. Revisa el disco, el recurso compartido de red o la unidad en la nube donde está. |
-| *"4K HDR es demasiado para el procesador de este servidor: activa la aceleración por hardware"* | El procesador es demasiado lento para esta película y al servidor no le queda nada que cambiar. Hace falta una GPU. |
+| *"4K HDR es demasiado para el procesador de este servidor: activa la aceleración por hardware"* | El procesador es demasiado lento para esta película y al servidor no le queda nada que cambiar. Hace falta una GPU, en este servidor o en otro equipo que ayude. |
 | *"Movida desde Garage PC: era demasiado lento para esta película"* | Otro equipo convertía esta película, pero el equipo o su conexión iba demasiado lento. La película sigue donde se convierte más rápido. |
 | *"Movida desde este servidor: era demasiado lento para esta película"* | Este servidor era demasiado lento para la película, que sigue en otro equipo que la convierte más rápido. |
 | *"Movida desde Garage PC: ahora no acepta películas"* | El equipo que convertía esta película no acepta ninguna en este momento, por ejemplo porque está en pausa. La película sigue en otro equipo o en este servidor. |

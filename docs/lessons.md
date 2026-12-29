@@ -229,4 +229,9 @@
 - Why: `selectList.ts` next to `SelectList.tsx` built on Linux and broke the build on macOS (Windows treats them alike too), where `./tv/SelectList` found the helper (2026-12-22).
 - Areas: all code | Added 2026-12-22 | Last confirmed 2026-12-22 | Enforced by CI's macOS build
 
+### L47: The sender of a large upload may never hear that it was refused
+- Do: in a test of a refused upload, count the tries that arrive at the server, not the answers that the sender gets; and never let the sender's next step depend on hearing the refusal.
+- Why: a server that refuses an upload before it has read all of it ends the connection, and the answer can be lost with that: with 3 MB between two programs on Linux in 31 of 40 tries. On Windows a test waited for that answer in vain (2026-12-29).
+- Areas: server/src/routes/workers.ts, server/src/worker/relay.ts, tests of uploads | Added 2026-12-29 | Last confirmed 2026-12-29 | Enforced by `server/test/worker-tickets.test.ts`
+
 ## Retired

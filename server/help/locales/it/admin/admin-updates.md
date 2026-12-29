@@ -73,8 +73,9 @@ Quando chiedi aiuto, **Amministrazione → Attività e log → Scarica diagnosti
 
 - versione, sistema operativo, CPU, memoria e spazio su disco;
 - versione di ffmpeg e l'ultimo report di **Rileva hardware**;
+- quanto velocemente questo server e altri computer convertono i film, e dove sono andati gli ultimi film (senza i loro titoli);
 - modalità di rete, conteggi delle librerie e risultati delle attività pianificate;
 - impostazioni, con **ogni password, chiave API, token e URL di webhook rimossi**;
 - log recenti del server, con token e credenziali rimossi.
 
-Controllalo prima di condividerlo; potrebbe contenere ancora nomi di librerie, percorsi di cartelle e indirizzi IP.
+Controllalo prima di condividerlo; potrebbe contenere ancora nomi di librerie e di computer, percorsi di cartelle e indirizzi IP.

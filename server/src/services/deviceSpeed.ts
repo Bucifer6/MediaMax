@@ -253,6 +253,9 @@ export function writeFigures(): void {
   if (unwritten) write();
 }
 
+/** What films have shown, as it is stored: a value for each film, and never which film that was. */
+export const shownByFilms = (): Stored[] => [...rows().values()].map((row) => ({ ...row, values: row.values.map(({ times }) => times) }));
+
 /** What is kept, without what doesn't fit any more, and the oldest when there is too much. What a later version keeps there as well stays. */
 function store(): void {
   const all = rows();
@@ -263,8 +266,7 @@ function store(): void {
     if (!fits(by, testedWith(report, resultOf(hw, device.slice(cardsOf(workerId).length), report)))) all.delete(id);
   }
   for (const id of [...all.keys()].slice(0, -figureLimits.rows)) all.delete(id);
-  const films = [...all.values()].map((row): Stored => ({ ...row, values: row.values.map(({ times }) => times) }));
-  setKv(KV, { ...objectOr(getKv<unknown>(KV, null)), format: 1, films });
+  setKv(KV, { ...objectOr(getKv<unknown>(KV, null)), format: 1, films: shownByFilms() });
 }
 
 /** With so many digits a speed is kept. */

@@ -155,6 +155,10 @@ from 1.0.50 on. Other players (Roku, the Jellyfin apps, Play to devices) and dow
 
 What the server does while it converts a film:
 
+- **Other computers can help.** A film then goes to whoever has the most to spare, by how fast each device is, what it is doing
+  and how fast the network is: graphics cards first, and this server's processor last. In Advanced mode that is the way of
+  balancing called *Automatic*; the other ways go by your list. See
+  [REMOTE_TRANSCODING.md](REMOTE_TRANSCODING.md#who-gets-a-film).
 - **It works ahead, then pauses.** With 3 minutes ready ahead of you the conversion pauses, and it goes on when less than
   80 seconds are left. On Windows this needs the FFmpeg that comes with Vibe; another one runs on to the end at full speed,
   and the log says so once. A film that is only repackaged isn't paused on Windows once it plays.
@@ -180,17 +184,21 @@ What the server does while it converts a film:
   its picture isn't lowered either; the next one like it begins with `superfast`.
   A film on a remote worker keeps its preset while the connection to that worker is what is slow, since a faster one wouldn't help.
   Workers from 1.0.64 on say so; with an older one a slow connection looks just like a slow converter.
+- **Then another computer**, when one helps: a film that is still too slow goes on at a machine that converts it at least 1.25
+  times as fast, also when it is the connection to its computer that is slow. It keeps its size, and doesn't stop for it. A film
+  with one stream header for all of it can't do that and stays where it is.
 - **Then a smaller picture**: two thirds of the height (1080p, 720p, 480p), at most twice and never below 360p, and only when
-  making room didn't help and the film's file can be read fast enough. In the middle of a film this happens only in Chrome, Edge
+  nothing before that has helped and the film's file can be read fast enough. In the middle of a film this happens only in Chrome, Edge
   and other Chromium browsers, with *Original* or a quality picked by hand, and not in an fMP4 stream. Everywhere else a film keeps
   its size and the next one starts smaller. In *Auto* the player stays in charge of the size: the next film only has fewer large
-  ones in its list. During a film the picture never gets larger again. It never gets smaller on a remote worker, nor when the film
-  comes from an IPTV provider: there it can be the connection that is slow.
+  ones in its list. During a film the picture never gets larger again. It doesn't get smaller when it can be a connection
+  that is slow: with a film from an IPTV provider, and on a remote worker unless that says that its converter is what is slow.
 - **What a device manages is remembered**, and the next films of the same kind begin with it. *Why* in Stats for nerds then says
-  *"Starting at 720p: this server could not keep up at 1080p"*. A film with plenty to spare gives one step back to the ones after
-  it. What a film from an IPTV provider needed isn't remembered: the provider may have been slow. All of it is forgotten when the
-  server restarts, when the transcoding settings change and after a new hardware test.
-- *Admin → Overview* says so beside a film that got the faster setting or a smaller picture. The limits behind all this are in [PERFORMANCE.md](PERFORMANCE.md#when-a-conversion-is-too-slow).
+  *"Starting at 720p: this server could not keep up at 1080p"*, or names the other computer. A film with plenty to spare gives
+  one step back to the ones after it. What a film from an IPTV provider needed isn't remembered: the provider may have been
+  slow. All of it is forgotten when the server restarts, when the transcoding settings change and after a new hardware test.
+- *Admin → Overview* says so beside a film that got the faster setting or a smaller picture, or has moved to another computer.
+  The limits behind all this are in [PERFORMANCE.md](PERFORMANCE.md#when-a-conversion-is-too-slow).
 - **A full segment disk stops nothing for good.** The finished parts stay, and the film goes on when there is room;
   *Admin → Overview* shows *"The segment disk is full"*. The disk is the one with `VIBE_TRANSCODE_DIR`. Parts already watched
   are not deleted yet, so a long film needs about 4 GB for every 65 minutes at 8 Mbps.

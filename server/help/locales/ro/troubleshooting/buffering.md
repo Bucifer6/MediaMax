@@ -43,7 +43,8 @@ Când serverul nu poate converti un film la fel de repede cum se redă, încearc
 
 1. **Celelalte filme fac loc.** Conversia filmelor care au deja un avans mare ia o scurtă pauză, ca serverul să aibă mai mult timp pentru filmul care tocmai pornește sau care e pe cale să se oprească. Filmele acelea se redau mai departe din ce este gata, iar conversia lor stă pe loc cel mult 20 de secunde pe minut pentru fiecare spectator care are nevoie de acest timp.
 2. **O setare mai rapidă.** Dacă procesorul face conversia, filmul continuă cu o setare mai rapidă. Imaginea rămâne aproape la fel. Dacă un film nu poate schimba setarea în timpul redării, următorul de același fel începe cu setarea mai rapidă.
-3. **O imagine mai mică**, dar numai dacă tot nu ajunge: vezi [O imagine mai mică](help:buffering#smaller-picture).
+3. **Alt calculator.** Când [alte calculatoare](help:admin-transcoding#other-computers) îți ajută serverul, un film care merge tot prea încet continuă pe unul care îl convertește mai repede sau revine pe server de pe unul prea lent. Filmele care nu pot schimba calculatorul fără oprire rămân unde sunt.
+4. **O imagine mai mică**, dar numai dacă nimic altceva nu ajută: vezi [O imagine mai mică](help:buffering#smaller-picture).
 
 Administratori: la o setare mai rapidă, **Administrare → Prezentare generală** arată la film *"Se folosește o setare mai rapidă: serverul nu a ținut pasul"*. Nu trebuie să faci nimic, dar [transcodarea hardware](help:admin-transcoding) scutește procesorul de munca aceasta.
 
@@ -69,7 +70,7 @@ Administratori: iată ce înseamnă notele din **Administrare → Prezentare gen
 | *"Începe la 720p: serverul nu a ținut pasul la 1080p"* | Un film anterior a fost prea greu pentru server la 1080p, așa că acesta a început la o rezoluție mai mică. |
 | *"Începe la 720p: Garage PC nu a ținut pasul la 1080p"* | Un film anterior a fost prea greu pentru acel computer la 1080p, așa că acesta a început acolo la o rezoluție mai mică. |
 | *"Fișierul se citește mai încet decât se redă: verifică discul sau partajarea de rețea"* | Fișierul filmului vine prea încet. O imagine mai mică nu ar ajuta, așa că rezoluția rămâne aceeași. Verifică discul, partajarea de rețea sau spațiul din cloud pe care se află. |
-| *"4K HDR este prea mult pentru procesorul acestui server: activează accelerarea hardware"* | Procesorul este prea lent pentru filmul acesta, iar serverul nu mai are ce să schimbe. E nevoie de o placă video. |
+| *"4K HDR este prea mult pentru procesorul acestui server: activează accelerarea hardware"* | Procesorul este prea lent pentru filmul acesta, iar serverul nu mai are ce să schimbe. E nevoie de o placă video, în acest server sau în alt calculator care ajută. |
 | *"Mutat de pe Garage PC: era prea lent pentru acest film"* | Alt computer convertea acest film, dar computerul sau conexiunea lui mergea prea încet. Filmul continuă acolo unde este convertit mai repede. |
 | *"Mutat de pe acest server: era prea lent pentru acest film"* | Acest server era prea lent pentru film, care continuă pe alt computer, care îl convertește mai repede. |
 | *"Mutat de pe Garage PC: momentan nu primește filme"* | Computerul care convertea acest film nu primește niciunul momentan, de exemplu pentru că este în pauză. Filmul continuă pe alt computer sau pe acest server. |

@@ -43,7 +43,8 @@ Quand le serveur ne peut pas convertir un film au rythme de la lecture, il réag
 
 1. **Les autres films laissent la place.** La conversion des films qui ont déjà beaucoup d’avance se met un moment en pause, pour que le serveur ait plus de temps pour celui qui démarre ou qui est sur le point de s’arrêter. Leur lecture continue avec ce qui est déjà prêt, et leur conversion reste en pause au plus 20 secondes par minute pour chaque spectateur qui a besoin de ce temps.
 2. **Un réglage plus rapide.** Si c’est le processeur qui convertit, le film continue avec un réglage plus rapide. L’image reste presque la même. Si un film ne peut pas changer de réglage pendant la lecture, le suivant du même type démarre avec le réglage plus rapide.
-3. **Une image plus petite**, mais seulement si cela ne suffit pas : voir [Une image plus petite](help:buffering#smaller-picture).
+3. **Un autre ordinateur.** Quand [d’autres ordinateurs](help:admin-transcoding#other-computers) aident votre serveur, un film toujours trop lent continue sur un ordinateur qui le convertit plus vite, ou revient sur le serveur depuis un ordinateur trop lent. Les films qui ne peuvent pas changer d’ordinateur sans s’arrêter restent où ils sont.
+4. **Une image plus petite**, mais seulement si rien d’autre n’aide : voir [Une image plus petite](help:buffering#smaller-picture).
 
 Administrateurs : avec un réglage plus rapide, **Administration → Vue d’ensemble** affiche pour ce film *"Réglage plus rapide utilisé : ce serveur n’arrivait pas à suivre"*. Vous n’avez rien à faire, mais le [transcodage matériel](help:admin-transcoding) décharge le processeur de ce travail.
 
@@ -69,7 +70,7 @@ Administrateurs : voici ce que signifient les notes de **Administration → Vue 
 | *"Démarrage en 720p : ce serveur n’arrivait pas à suivre en 1080p"* | Un film précédent était trop lourd pour le serveur en 1080p, donc celui-ci a démarré à une résolution plus basse. |
 | *"Démarrage en 720p : Garage PC n’arrivait pas à suivre en 1080p"* | Un film précédent était trop lourd pour cet ordinateur en 1080p, donc celui-ci y a démarré à une résolution plus basse. |
 | *"Le fichier arrive trop lentement pour la lecture : vérifiez le disque ou le partage réseau"* | Le fichier du film arrive trop lentement. Une image plus petite n’y changerait rien, donc la résolution reste la même. Vérifiez le disque, le partage réseau ou l’espace cloud où il se trouve. |
-| *"La 4K HDR est trop lourde pour le processeur de ce serveur : activez l’accélération matérielle"* | Le processeur est trop lent pour ce film et le serveur ne peut plus rien changer. Il faut un GPU. |
+| *"La 4K HDR est trop lourde pour le processeur de ce serveur : activez l’accélération matérielle"* | Le processeur est trop lent pour ce film et le serveur ne peut plus rien changer. Il faut un GPU, dans ce serveur ou dans un autre ordinateur qui aide. |
 | *"Déplacé depuis Garage PC : trop lent pour ce film"* | Un autre ordinateur convertissait ce film, mais l’ordinateur ou sa connexion allait trop lentement. Le film continue là où il est converti plus vite. |
 | *"Déplacé depuis ce serveur : trop lent pour ce film"* | Ce serveur était trop lent pour le film, qui continue sur un autre ordinateur qui le convertit plus vite. |
 | *"Déplacé depuis Garage PC : cet ordinateur ne prend aucun film pour le moment"* | L’ordinateur qui convertissait ce film n’en prend aucun pour le moment, par exemple parce qu’il est en pause. Le film continue sur un autre ordinateur ou sur ce serveur. |

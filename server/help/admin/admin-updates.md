@@ -73,8 +73,9 @@ When asking for help, **Admin → Activity & logs → Download diagnostics** cre
 
 - version, operating system, CPU, memory and disk space;
 - ffmpeg version and the last **Detect hardware** report;
+- how fast this server and other computers convert films, and where the last films went (without their titles);
 - network mode, library counts and scheduled task results;
 - settings, with **every password, API key, token and webhook URL removed**;
 - recent server logs, with tokens and credentials removed.
 
-Look through it before sharing; it may still contain library names, folder paths and IP addresses.
+Look through it before sharing; it may still contain library names, names of computers, folder paths and IP addresses.

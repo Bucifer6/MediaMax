@@ -43,7 +43,8 @@ When the server can't convert a film as fast as it plays, it does something abou
 
 1. **Other films make room.** Films that are converted well ahead of their viewers rest for a moment, so that the server has more time for the one that is starting or about to stop. They go on playing from what is ready, and they rest for at most 20 seconds a minute for each viewer who needs that time.
 2. **A faster setting.** If the processor does the converting, the film goes on with a faster setting. The picture stays almost the same. When a film can't change its setting while it plays, the next one like it begins with the faster one.
-3. **A smaller picture**, but only when that isn't enough: see [A smaller picture](help:buffering#smaller-picture).
+3. **Another computer.** When [other computers](help:admin-transcoding#other-computers) help your server, a film that is still too slow goes on at one that converts it faster, or comes back to the server from one that is too slow. Films that can't change computers without a stop stay where they are.
+4. **A smaller picture**, but only when nothing else helps: see [A smaller picture](help:buffering#smaller-picture).
 
 Admins: with a faster setting, **Admin → Overview** shows *"Faster setting used: this server could not keep up"* on the film. You don't have to do anything, but [hardware transcoding](help:admin-transcoding) takes this work off the processor.
 
@@ -69,7 +70,7 @@ Admins: this is what the notes on **Admin → Overview** mean. The *Starting at*
 | *"Starting at 720p: this server could not keep up at 1080p"* | An earlier film was too much for the server at 1080p, so this one began smaller. |
 | *"Starting at 720p: Garage PC could not keep up at 1080p"* | An earlier film was too much for that computer at 1080p, so this one began smaller there. |
 | *"Reading the file is slower than playback: check the disk or network share"* | The film's file comes in too slowly. A smaller picture wouldn't help, so the size stays. Check the disk, network share or cloud drive that it is on. |
-| *"4K HDR is too much for this server's processor: turn on hardware conversion"* | The processor is too slow for this film, and there is nothing left that the server could change. It takes a GPU. |
+| *"4K HDR is too much for this server's processor: turn on hardware conversion"* | The processor is too slow for this film, and there is nothing left that the server could change. It takes a GPU, in this server or in another computer that helps. |
 | *"Moved from Garage PC: it was too slow for this film"* | Another computer converted this film, but it or its connection was too slow. The film goes on where it is converted faster. |
 | *"Moved from this server: it was too slow for this film"* | This server was too slow for the film, which goes on at another computer that converts it faster. |
 | *"Moved from Garage PC: it takes no films just now"* | The computer that converted this film takes none at the moment, for example because it is paused. The film goes on at another computer or on this server. |

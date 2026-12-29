@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Measures conversions: how long viewers wait when films are converted for them, one alone and several at once. The results
- * are in docs/PERFORMANCE.md, "Conversions, measured".
+ * Measures conversions: how long viewers wait when films are converted for them, one alone and several at once, and how fast
+ * this computer is at it. The results are in docs/PERFORMANCE.md, "Conversions, measured" and "Who converts a film, measured".
  *
  *   npm run build && node scripts/conversion-rig.mjs start skip --ffmpeg <folder with ffmpeg and ffprobe>
  *
@@ -33,13 +33,14 @@ Checks
   remember     films one after another on a converter that is too slow, then on one that is fast again (not on Windows)
   together     three viewers with different qualities: one skips while another starts
   ending       every player is closed and the server is stopped while a film is paused (not on Windows)
+  speed        how fast each device converts a minute of each kind of film, against the figure by which films are given to it
   all          all of them
 
 Options
   --root <folder>       the checkout (built) or unpacked release to measure (default: this checkout)
   --ffmpeg <folder>     where its ffmpeg and ffprobe are (default: beside a release, build/ffmpeg, else the installed ones)
   --films <folder>      keep the test films here and use them again (default: a temporary folder; they take 5 GB,
-                        16 GB where one file can't have several names)
+                        16 GB where one file can't have several names, and those of speed 1 GB)
   --work <folder>       where the server keeps its data and its log (default: a temporary folder, removed at the end)
   --keys, --signals     pause converters in this way (default: as the server does here)
   --test <words>        more for VIBE_CONVERSION_TEST: no-room, no-keep-up
@@ -173,6 +174,10 @@ exec "${converter('ffmpeg')}" "$@"
 const FILMS = ['Rig Alpha', 'Rig Bravo', 'Rig Charlie', 'Rig Delta'];
 const FILM_MINUTES = 40;
 const TWO_COPIES = 'Rig Echo';
+/** For `speed`: a minute each of what a device's figure is another one for (deviceSpeed.ts speedFactors). */
+const KINDS = { hd: 'Rig Foxtrot', hd40: 'Rig Golf', hd50: 'Rig Hotel', hdHdr: 'Rig India', uhd: 'Rig Juliett', uhdHdr: 'Rig Kilo' };
+/** Those that the checks need which are asked for (main). */
+const titles = [];
 /** Goes up when the films are made another way, so that a folder of --films that was made before is made again. */
 const FILMS_VERSION = 2;
 
@@ -180,27 +185,43 @@ const FILMS_VERSION = 2;
 function checkHdr(file) {
   const [picture] = JSON.parse(run(converter('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_transfer,color_primaries', '-of', 'json', file])).streams;
   for (const [field, wanted] of [['color_transfer', 'smpte2084'], ['color_primaries', 'bt2020']]) {
-    if (picture[field] !== wanted) throw new Error(`the 4K film has no HDR mark (${field} ${picture[field] ?? 'unknown'})`);
+    if (picture[field] !== wanted) throw new Error(`${path.basename(file)} has no HDR mark (${field} ${picture[field] ?? 'unknown'})`);
   }
 }
 
-function makeFilms(folder) {
-  const file = (title, more = '') => path.join(folder, `${title} (2001)`, `${title} (2001)${more}.mkv`);
-  const done = path.join(folder, 'made.txt');
-  const made = `Films for scripts/conversion-rig.mjs, version ${FILMS_VERSION}. Test pictures, nothing else.\n`;
+/** Makes these films in this folder, unless a file there (`note`) says that they were made this way. `make` gets what makes one, and where it goes. */
+function makeOnce(folder, note, made, make) {
+  const done = path.join(folder, note);
   if (fs.existsSync(done) && fs.readFileSync(done, 'utf8') === made) return;
   say(`Making the films in ${folder}`);
-  for (const title of [...FILMS, TWO_COPIES]) fs.mkdirSync(path.dirname(file(title)), { recursive: true });
+  const file = (title, more = '') => {
+    const it = path.join(folder, `${title} (2001)`, `${title} (2001)${more}.mkv`);
+    fs.mkdirSync(path.dirname(it), { recursive: true });
+    return it;
+  };
   const ffmpeg = (...args) => run(converter('ffmpeg'), ['-hide_banner', '-v', 'error', '-nostdin', '-y', ...args]);
   const stretch = path.join(folder, 'stretch.mkv');
   /** A short stretch is encoded and then repeated without encoding it again. `marks`: a filter that is added to the picture's. */
-  const film = (minutes, out, size, noise, video, sound, marks = '') => {
-    ffmpeg('-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=24,noise=alls=${noise}:allf=t${marks && `,${marks}`}`, '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000', '-t', '20', ...video, '-g', '48', ...sound, stretch);
+  const film = (minutes, out, size, noise, video, sound, marks = '', rate = 24) => {
+    ffmpeg('-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=${rate},noise=alls=${noise}:allf=t${marks && `,${marks}`}`, '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000', '-t', '20', ...video, '-g', String(2 * rate), ...sound, stretch);
     ffmpeg('-stream_loop', String(minutes * 3 - 1), '-i', stretch, '-map', '0', '-c', 'copy', out);
   };
-  const h264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-b:v', '12M', '-maxrate', '14M', '-bufsize', '24M'];
-  const surround = ['-c:a', 'ac3', '-ac', '6', '-b:a', '448k'];
-  film(FILM_MINUTES, file(FILMS[0]), '1920x1080', 8, h264, surround);
+  make(film, file);
+  fs.rmSync(stretch);
+  fs.writeFileSync(done, made);
+}
+
+const HD = '1920x1080';
+const UHD = '3840x2160';
+const h264 = (preset, mbits, most) => ['-c:v', 'libx264', '-preset', preset, '-pix_fmt', 'yuv420p', '-b:v', `${mbits}M`, '-maxrate', `${most}M`, '-bufsize', `${2 * mbits}M`];
+const surround = ['-c:a', 'ac3', '-ac', '6', '-b:a', '448k'];
+const hdr = (mbits) => ['-pix_fmt', 'yuv420p10le', '-c:v', 'libx265', '-preset', 'ultrafast', '-b:v', `${mbits}M`, '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc',
+  '-x265-params', 'log-level=error:keyint=48:hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400'];
+/** The shipped converter keeps the encoder's colour options only when the pictures it is given say the same. */
+const HDR_MARKS = 'setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc';
+
+const makeFilms = (folder) => makeOnce(folder, 'made.txt', `Films for scripts/conversion-rig.mjs, version ${FILMS_VERSION}. Test pictures, nothing else.\n`, (film, file) => {
+  film(FILM_MINUTES, file(FILMS[0]), HD, 8, h264('ultrafast', 12, 14), surround);
   for (const title of FILMS.slice(1)) {
     fs.rmSync(file(title), { force: true });
     try {
@@ -209,15 +230,21 @@ function makeFilms(folder) {
       fs.copyFileSync(file(FILMS[0]), file(title));
     }
   }
-  const hdr = ['-pix_fmt', 'yuv420p10le', '-c:v', 'libx265', '-preset', 'ultrafast', '-b:v', '25M', '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc',
-    '-x265-params', 'log-level=error:keyint=48:hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400'];
-  // The shipped converter keeps the encoder's colour options only when the pictures it is given say the same.
-  film(5, file(TWO_COPIES, ' - 2160p'), '3840x2160', 4, hdr, surround, 'setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc');
+  film(5, file(TWO_COPIES, ' - 2160p'), UHD, 4, hdr(25), surround, HDR_MARKS);
   checkHdr(file(TWO_COPIES, ' - 2160p'));
-  film(5, file(TWO_COPIES, ' - 1080p'), '1920x1080', 4, h264, ['-c:a', 'aac', '-ac', '2', '-b:a', '192k']);
-  fs.rmSync(stretch);
-  fs.writeFileSync(done, made);
-}
+  film(5, file(TWO_COPIES, ' - 1080p'), HD, 4, h264('ultrafast', 12, 14), ['-c:a', 'aac', '-ac', '2', '-b:a', '192k']);
+});
+
+/** In the way of the pictures with which a device is tested (speedTest.ts speedPictures), so that the kind is what makes the difference. */
+const makeKinds = (folder) => makeOnce(folder, 'made-speed.txt', 'Films for "scripts/conversion-rig.mjs speed", version 1. Test pictures, nothing else.\n', (film, file) => {
+  film(1, file(KINDS.hd), HD, 8, h264('faster', 10, 20), surround);
+  film(1, file(KINDS.hd40), HD, 16, h264('faster', 40, 60), surround);
+  film(1, file(KINDS.hd50), HD, 8, h264('faster', 15, 30), surround, '', 50);
+  film(1, file(KINDS.hdHdr), HD, 16, hdr(12), surround, HDR_MARKS);
+  film(1, file(KINDS.uhd), UHD, 16, ['-pix_fmt', 'yuv420p', '-c:v', 'libx265', '-preset', 'ultrafast', '-b:v', '40M', '-x265-params', 'log-level=error:keyint=48'], surround);
+  film(1, file(KINDS.uhdHdr), UHD, 16, hdr(40), surround, HDR_MARKS);
+  for (const title of [KINDS.hdHdr, KINDS.uhdHdr]) checkHdr(file(title));
+});
 
 /* -------------------------------- processes -------------------------------- */
 
@@ -305,7 +332,7 @@ class Server extends VibeServer {
     await this.call('PUT', '/settings', { transcoding: { mode: 'basic', hwAccel: 'none', targets: [], maxConcurrent: 8, preset }, updates: { autoCheck: false, autoInstall: false }, trickplay: { enabled: false } });
     if (!isNew) return;
     await this.call('POST', '/libraries', { name: 'Conversion rig', type: 'movies', paths: [films], fetchMetadata: false });
-    await until(async () => !(await this.call('GET', '/libraries')).some((l) => l.scanning || l.itemCount < FILMS.length + 1), 120, 'the scan of the films');
+    await until(async () => !(await this.call('GET', '/libraries')).some((l) => l.scanning || l.itemCount < titles.length), 120, 'the scan of the films');
   }
 
   async meet() {
@@ -313,7 +340,7 @@ class Server extends VibeServer {
     this.version = (await this.call('GET', '/system/info')).version;
     const { items } = await this.call('GET', '/items?type=movie&search=Rig&limit=100').then((r) => (r.items.length ? r : this.call('GET', '/items?type=movie&limit=100')));
     for (const { title, id } of items) this.items[title] = id;
-    const missing = [...FILMS, TWO_COPIES].filter((t) => !this.items[t]);
+    const missing = titles.filter((t) => !this.items[t]);
     if (missing.length) throw new Error(`The server has no ${missing.join(', ')}: add the folder of --films as a library first`);
   }
 
@@ -349,11 +376,11 @@ class Server extends VibeServer {
 
 /* -------------------------------- the player -------------------------------- */
 
-/** What the web app in Chrome says it can play. (Recorded there; Chrome on Linux has no HEVC.) */
-const profile = (maxBitrate) => ({
+/** What the web app in Chrome says it can play. (Recorded there; Chrome on Linux has no HEVC.) `height`: of its screen. */
+const profile = (maxBitrate, height) => ({
   videoCodecs: ['h264', 'vp9', 'vp8', 'av1'], tenBitCodecs: ['av1', 'vp9'], audioCodecs: ['aac', 'mp3', 'opus', 'vorbis', 'flac', 'pcm'], multichannelAudioCodecs: ['aac', 'opus', 'flac'],
   containers: ['mp4', 'm4v', 'mov', 'webm', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'oga', 'wav'], videoRange: { hdr10: false, hdr10Plus: false, hlg: false, dolbyVision: false, hdrDisplay: false },
-  supportsHls: true, maxWidth: 1920, maxOutputHeight: 1080, player: 'html5', maxAudioChannels: 2, maxBitrate,
+  supportsHls: true, maxWidth: (height * 16) / 9, maxOutputHeight: height, player: 'html5', maxAudioChannels: 2, maxBitrate,
 });
 /**
  * What a player in Auto says of its connection, in kbps: too little for the films as they are, so that their picture is converted,
@@ -380,9 +407,9 @@ class Player {
   askedAgain = [];
   watched = 0;
 
-  /** `kbps`: the quality picked by hand, null: Original. `auto`: Auto. `parts`: it loads no more than this. */
-  constructor(server, name, { kbps = null, auto = false, parts = Infinity } = {}) {
-    Object.assign(this, { server, name, kbps, auto, limit: parts });
+  /** `kbps`: the quality picked by hand, null: Original. `auto`: Auto. `parts`: it loads no more than this. `height`: of its screen. */
+  constructor(server, name, { kbps = null, auto = false, parts = Infinity, height = 1080 } = {}) {
+    Object.assign(this, { server, name, kbps, auto, limit: parts, height });
   }
 
   /** Presses Play. Doesn't wait for the picture: see `goingOn`. */
@@ -396,7 +423,7 @@ class Player {
     this.reporting = setInterval(() => this.playing && this.report(), 10_000);
     const knows = (version) => this.server.isFrom(version);
     const body = {
-      startMs: from * 1000, ...(knows('1.0.57') ? { tracksFrom: 'none' } : {}), deviceProfile: profile(this.auto ? null : this.kbps), subtitleFormats: ['srt', 'vtt', 'ass', 'pgs'],
+      startMs: from * 1000, ...(knows('1.0.57') ? { tracksFrom: 'none' } : {}), deviceProfile: profile(this.auto ? null : this.kbps, this.height), subtitleFormats: ['srt', 'vtt', 'ass', 'pgs'],
       ...(this.auto ? { adaptive: true, measuredBandwidth: AUTO_KBPS } : {}), ...(knows('1.0.58') ? { midFilmSize: true } : {}),
     };
     this.info = await this.server.call('POST', `/playback/${this.server.items[title]}`, body, this.headers);
@@ -1078,6 +1105,63 @@ const checks = {
       await server.stop();
     }
   },
+
+  async speed() {
+    /** `height`: of the picture that is made. `processor`: that alone has speed settings. */
+    const kinds = [
+      { film: 'Full HD', title: KINDS.hd },
+      { film: 'Full HD, faster setting', title: KINDS.hd, preset: 'superfast', processor: true },
+      { film: 'Full HD to 720p', title: KINDS.hd, height: 720 },
+      { film: 'Full HD, 40 Mbit/s', title: KINDS.hd40 },
+      { film: 'Full HD, 50 pictures/s', title: KINDS.hd50 },
+      { film: 'Full HD in HDR', title: KINDS.hdHdr },
+      { film: '4K to Full HD', title: KINDS.uhd },
+      { film: '4K HDR to Full HD', title: KINDS.uhdHdr },
+      { film: '4K HDR to 720p', title: KINDS.uhdHdr, height: 720 },
+      { film: '4K HDR to 4K', title: KINDS.uhdHdr, height: 2160 },
+    ];
+    const KBPS = { 720: 4000, 1080: 8000, 2160: 20_000 };
+    // (Nothing is to help a film that is slow, nor a player to wait for it: it asks for no part.)
+    const result = await withServer({ test: ['no-keep-up'] }, async (server, play) => {
+      /** Everything goes to this device, by its figures: only then the server measures them, and says what they are. */
+      const only = ({ hwAccel, deviceKey, device, gpuIndex, qsvApi }, preset = 'veryfast') => server.call('PUT', '/settings', { transcoding: {
+        mode: 'advanced', balancing: 'automatic', softwareFallback: false, preset, targets: [{ id: 'rig', enabled: true, hwAccel, deviceKey, vaapiDevice: device, gpuIndex, qsvApi }],
+      } });
+      if (!(await server.call('GET', '/admin/transcoding/load')).balancings?.includes('automatic')) throw new Error('this server doesn\'t measure yet how fast its devices are');
+      await only({ hwAccel: 'none' });
+      await server.call('POST', '/admin/transcoding/detect');
+      say('the hardware test is over; the speed tests begin within a minute');
+      const measured = ({ hwAccel, speed, toneMapping }) => speed && (hwAccel === 'none' || !toneMapping.path || speed.hdr4k !== undefined);
+      const methods = await until(async () => {
+        const { report } = await server.call('GET', '/admin/transcoding/detect');
+        const all = report.methods.filter((m) => m.works);
+        return all.length && all.every(measured) && all;
+      }, 1200, 'the speed tests');
+      const seen = [];
+      for (const m of methods) {
+        for (const { film, title, preset, processor, height = 1080 } of kinds) {
+          if (processor && m.hwAccel !== 'none') continue;
+          await only(m, preset);
+          const since = Date.now();
+          const p = await play('viewer', title, { kbps: KBPS[height], height, parts: 0 });
+          const end = await until(() => server.lines(/: the run from part \d+ (ended|failed)/, since)[0], 900, `${film}: all of it`);
+          const [begin] = server.lines(/: run from part 0 /, since);
+          const [choice] = server.lines(/: goes to .* to spare/, since);
+          await p.close();
+          await server.leftovers();
+          // (The sound can be a hair longer than the picture, and then a part of its own.)
+          const last = Number(end.text.match(/ended after part (\d+) \(0\)$/)?.[1]);
+          if (!(last >= Math.floor(p.info.durationMs / 1000 / PART_S) - 1)) throw new Error(`${film}: not made in one go (${end.text})`);
+          const [, device, figure] = choice.text.match(/goes to (.*), ([\d.]+) to spare/);
+          const shown = ((last + 1) * PART_S) / ((end.at - begin.at) / 1000);
+          seen.push({ device, method: m.hwAccel, film, figure: Number(figure), shown: round(shown, 2), times: round(shown / figure, 2) });
+          say(JSON.stringify(seen.at(-1)));
+        }
+      }
+      return { tests: methods.map(({ deviceName, hwAccel, speed }) => ({ device: deviceName, method: hwAccel, ...speed })), films: seen };
+    });
+    return { must: 'each film within a quarter of its figure', ok: result.films.every(({ times }) => Math.abs(times - 1) <= 0.25) && clean(result), ...result };
+  },
 };
 
 /* ------------------------------------- */
@@ -1091,10 +1175,13 @@ async function main() {
   if (options.server && (own.length || options.keys || options.signals || options.test)) throw new Error(`Only with a server that this script starts itself: ${[...own, options.keys && '--keys', options.signals && '--signals', options.test && '--test'].filter(Boolean).join(', ')}`);
   if (options.keys && !(await knowsKeys())) throw new Error(`${converter('ffmpeg')} can't be paused with keys: use the one that comes with Vibe (--ffmpeg)`);
   fs.mkdirSync(work, { recursive: true });
+  const [others, speed] = [names.some((n) => n !== 'speed'), names.includes('speed')];
+  titles.push(...(others ? [...FILMS, TWO_COPIES] : []), ...(speed ? Object.values(KINDS) : []));
   if (!options.server) {
     program();
     fs.mkdirSync(films, { recursive: true });
-    makeFilms(films);
+    if (others) makeFilms(films);
+    if (speed) makeKinds(films);
   }
   for (const name of names) {
     if (halt.forGood) return;

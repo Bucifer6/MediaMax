@@ -187,7 +187,7 @@ children, Home rows, search, My List and similar) leave it out to keep payloads 
 | GET 🔑 | `/playback/bandwidth-test` | `?bytes=N` | `N` random (incompressible) bytes, clamped to 8 KiB…`streaming.bandwidthTestMaxBytes` (20 MB); `Cache-Control: no-store, no-transform`. Rate-limited per user (30 requests / 200 MB per minute → 429). Time the body to estimate throughput |
 | GET 🔑 | `/stream/hls/:sessionId/r<N>.m3u8`, `r<N>_seg<n>.ts\|m4s`, `r<N>_init.mp4`, `r<N>_seg<n>_init.mp4` | | Adaptive transcodes: rendition playlists and segments referenced by `master.m3u8`. A segment can come with `X-Kinora-Converter`: see *Adaptive streaming* below |
 | GET 🔑 | `/stream/download/:itemId` | | original file as attachment (needs `allowDownloads`) |
-| GET 🛡️ | `/sessions` | | `ActiveSession[]` (`transcodeInfo.notes`: what there is to say about a film's conversion, in English: *"The segment disk is full"*, *"Faster setting used: …"*, *"Picture lowered to 720p: …"*, *"Reading the file is slower than playback: …"*, *"4K HDR is too much for this server's processor: …"*) |
+| GET 🛡️ | `/sessions` | | `ActiveSession[]` (`transcodeInfo.notes`: what there is to say about a film's conversion, in English: *"The segment disk is full"*, *"Faster setting used: …"*, *"Picture lowered to 720p: …"*, *"Reading the file is slower than playback: …"*, *"4K HDR is too much for this server's processor: …"*, *"Moved from Garage PC: …"*; `transcodeInfo.computer`: the name of the computer that converts it, missing when that is this server) |
 | DELETE 🛡️ | `/sessions/:id` | `?reason=` | `{ ok: true }` |
 
 `PlaybackInfo.url` is server-relative and already contains `?token=`; prepend the server base URL.
@@ -205,7 +205,7 @@ answer: another file has others. With `mediaId` that file always plays, and with
 **A smaller picture.** When the server can't convert a film as fast as it plays, it may make the picture smaller. A client that can go on
 when the size changes in the middle of a stream with one variant, without a new playlist, says so with `midFilmSize: true`. Without it, and
 always with `adaptive: true`, the size of the picture is only changed by the client. The next film can start smaller for any client; `reasons` then has a line like
-*"Starting at 720p: this server could not keep up at 1080p"*.
+*"Starting at 720p: this server could not keep up at 1080p"*, or with the name of another computer in place of *this server*.
 
 **A header with each part.** When a graphics card or a PC fails, another one can go on with a converted film. In fMP4 it writes another
 stream header, and may make another codec (H.264 instead of AV1). A client that can go on then says so with `headerPerPart: true`, also
@@ -247,11 +247,12 @@ bandwidth (the client may return to direct play when the connection recovers). `
 `isLocal` describe the limits that applied. Settings: `ServerSettings.streaming` (`adaptive`, `renditionIdleSeconds`,
 `remoteMaxBitrate`, `bandwidthTestMaxBytes`).
 
-A segment of a rendition can come with the header `X-Kinora-Converter`, about the server's converter at that size, since a player can't
-tell a slow converter from a slow connection. `helping`: slower than the film, but a faster setting is on its way or has only just come,
-so don't change the size yet. `slow`: slower, and nothing makes it faster at this size. `free`: nothing the server knows speaks against
-the next larger size. Without the header there is nothing to say. When a player goes on with a smaller rendition while the converter
-was slower than the film, the next films like it begin with what the server manages.
+A segment of a rendition can come with the header `X-Kinora-Converter`, about the server's converter at that size, since a
+player can't tell a slow converter from a slow connection. `helping`: slower than the film, but a faster setting or a faster
+computer is on its way or has only just come, so don't change the size yet. `slow`: slower, and nothing makes it faster at this
+size. `free`: nothing the server knows speaks against the next larger size. Without the header there is nothing to say. When a
+player goes on with a smaller rendition while the converter was slower than the film, the next films like it begin with what the
+server manages.
 
 ## Live TV / IPTV
 | Method | Path | Body | Returns |
@@ -328,6 +329,30 @@ plus `vaapiDevice` (VA-API/QSV on Linux) or `gpuIndex` (NVENC, QSV/AMF on Window
 Related settings in `ServerSettings.transcoding`: `preferredCodecs` (e.g. `["hevc","h264"]`), `allowHevcEncoding`,
 `allowAv1Encoding`, `hardwareToneMapping`, `gpuIndex`. `ActiveSession.transcodeInfo` adds `hwFallback` (why a session left
 the hardware path) and `toneMap`.
+
+## Other computers that convert films (🛡️)
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/admin/workers` | | `TranscodeWorkerInfo[]` |
+| POST | `/admin/workers` | `{ name }` | `{ worker, key }`: pairs one. The key is only shown here. An administrator signed in on a device: an API key gets 403 `api_key_not_allowed` |
+| PATCH | `/admin/workers/:id` | `{ name?, use?, paused? }` | `TranscodeWorkerInfo`. What isn't given stays as it is. `use`: `auto`, `busy` (only when the server is busy) or `never`. `paused`: 409 `worker_offline` while it isn't connected, 409 `worker_too_old` up to 1.0.66 |
+| DELETE | `/admin/workers/:id` | | `{ ok: true }`: its key stops working at once |
+| POST | `/admin/workers/:id/detect` | | `{ ok: true }`: its hardware test begins, and its report comes about a minute later. 400 `worker_offline` |
+
+An unknown id gets 404 `worker_unknown` (with `detect` 400 `worker_offline`). `PATCH` with `use` or `paused` is new after
+1.0.66: an older server takes such a request for a new name. So send them only when its answer has the field.
+
+`TranscodeWorkerInfo` has what the worker last said of itself (`host`, `platform`, `version`, `report`, …), and after 1.0.66 also:
+
+- `use`: what was chosen, null: nothing yet. `last`: `lostOften` or `fullScreen`, why it gets films only when nobody else can
+  take them; null: nothing of the kind.
+- `state`: the first that holds of `new`, `asleep`, `away` (these two with `since`), `paused`, `battery`, `inUse`, `testing`,
+  `converting`, `ready`; `films`: how many it has to convert.
+- `paused` (missing: it can't be paused), and `gone { why, at }` while it isn't there.
+- `processor { name, cores, fullHd }` and `cards [{ name, works, fullHd, fourKHdr, error? }]`: what it converts with. `fullHd`
+  and `fourKHdr` say how many times as fast as it plays such a film is converted there; null: not known. Divided by 1.5 and
+  rounded down that is the number of films side by side that the pages show.
+- `networkMbps`: how fast the line between the two is, the slower of its two ways; null: not measured.
 
 ## Discovery: recommendations, My List, calendar, notifications
 | Method | Path | Body / Query | Returns |

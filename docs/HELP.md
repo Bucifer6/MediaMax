@@ -75,9 +75,10 @@ anchors, placeholders, search ranking and audiences. `npm test -w web` checks th
 
 ## Diagnostics
 
-**Admin → Activity & logs → Download diagnostics** (`GET /api/v1/admin/diagnostics.zip`, admins only, once per 30 s)
-bundles versions, OS/CPU/memory/disks, ffmpeg versions, the last hardware detection report, network mode, library
-counts, scheduled tasks, settings and the last 5 MB of logs. Settings go through the existing write-only masking and
-then a key-name redactor (passwords, keys, tokens, webhook URLs, hashes); URLs keep only scheme and host; log lines
-lose tokens, API keys, credentials, `Authorization` headers and Xtream paths. Tables with credentials (users, API keys,
-live sources, guide sources, linked accounts) are only counted.
+**Admin → Activity & logs → Download diagnostics** (`GET /api/v1/admin/diagnostics.zip`, admins only, once per 30 s) bundles
+versions, OS/CPU/memory/disks, ffmpeg versions, the last hardware detection report, how fast each device of this server and of
+other computers converts films with the last choices of who gets one (no titles), network mode, library counts, scheduled tasks,
+settings and the last 5 MB of logs. Settings go through the existing write-only masking and then a key-name redactor (passwords,
+keys, tokens, webhook URLs, hashes); URLs keep only scheme and host; log lines lose tokens, API keys, credentials,
+`Authorization` headers and Xtream paths. Tables with credentials (users, API keys, live sources, guide sources, linked
+accounts) are only counted.

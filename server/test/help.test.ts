@@ -208,6 +208,24 @@ test('the help and the scheduled task call the page with that line and "Detect h
   assert.deepEqual(said.filter(({ about, name }) => !about?.includes(name)).map(({ at, name }) => `${at}: not "${name}"`), []);
 });
 
+test('the help calls the other computers that convert films, and what can be chosen and pressed there, what the page calls it, in every language', async () => {
+  const keys = ['use', 'use.auto', 'use.busy', 'use.never', 'pause', 'goOn', 'add', 'pair'].map((key) => `admin.workers.${key}`);
+  const said = (await inEveryLanguage('admin-transcoding')).map(({ code, body, t }) => {
+    const section = body.split(/^## /m).find((part) => part.split('\n')[0].replace(/ \{#[\w-]+\}$/, '') === t('admin.workers.title')) ?? '';
+    return { code, missing: [...(section ? [] : ['admin.workers.title']), ...[...keys, 'admin.targets.balancing.automatic'].filter((key) => !section.includes(`*${t(key)}*`))] };
+  });
+  assert.deepEqual(said, said.map(({ code }) => ({ code, missing: [] })));
+});
+
+test('the help names every way of load balancing as the page does, in every language', async () => {
+  const { BALANCINGS } = await import('../src/services/settings.ts');
+  const missing = (await inEveryLanguage('admin-transcoding')).flatMap(({ code, body, t }) => {
+    const about = body.split('\n\n').find((part) => part.startsWith(`**${t('admin.targets.balancing')}**`)) ?? '';
+    return BALANCINGS.map((way) => t(`admin.targets.balancing.${way}`)).filter((name) => !about.includes(`*${name}*`)).map((name) => `${code}: ${name}`);
+  });
+  assert.deepEqual(missing, []);
+});
+
 test('release notes: every translation matches the English notes (version, sections, one bullet per bullet)', async () => {
   const dir = path.resolve(import.meta.dirname, '../help');
   const parse = (f: string) => help.parseFrontMatter(fs.readFileSync(f, 'utf8'));
