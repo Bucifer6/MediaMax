@@ -150,7 +150,7 @@ export default async function workerRoutes(app: FastifyInstance) {
    */
   app.get('/workers/line', async (req, reply) => {
     serveTest(req.headers['x-worker-ticket'], req.ip, reply.raw);
-    return reply.header('Content-Type', 'application/octet-stream').header('Content-Length', lineTiming.maxBytes).header('Cache-Control', 'no-store').send(testBytes());
+    return reply.header('Content-Type', 'application/octet-stream').header('Content-Length', lineTiming.maxBytes).header('Cache-Control', 'no-store').send(testBytes(lineTiming.maxBytes));
   });
   app.put('/workers/line', async (req, reply) => {
     serveTest(req.headers['x-worker-ticket'], req.ip, reply.raw);

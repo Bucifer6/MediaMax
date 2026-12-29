@@ -31,12 +31,14 @@ import { takeTicket } from './tickets.js';
 const log = logger('workers');
 
 /**
- * ms, maxBytes: how long a test takes each way, and how much it sends at most. afterMs: how long after the hello it begins. lookMs: when that can't be,
- * how often it is looked whether it can by now. answerMs: how long a worker has for its answer. onceMs: no other test before that has gone by.
+ * ms, maxBytes, maxBackBytes: how long a test takes each way, and how much this server sends at most, and the worker. (That goes as one request, and many
+ * proxies take no more than 64 MB from one, as those do that Vibe has settings for. On a line on which it is over sooner it is long enough all the same.)
+ * afterMs: how long after the hello it begins. lookMs: when that can't be, how often it is looked whether it can by now. answerMs: how long a worker has for
+ * its answer. onceMs: no other test before that has gone by.
  * sampleMs: while a film waits for the network it is counted so often what the line has carried, and `samples` of them count, the last ones. cardMs: how
  * long the answer of a network card counts. (Tests change them.)
  */
-export const lineTiming = { ms: 3000, maxBytes: 268_435_456, afterMs: 20_000, lookMs: 60_000, answerMs: 30_000, onceMs: 86_400_000, sampleMs: 5000, samples: 10, cardMs: 3_600_000 };
+export const lineTiming = { ms: 3000, maxBytes: 268_435_456, maxBackBytes: 50_331_648, afterMs: 20_000, lookMs: 60_000, answerMs: 30_000, onceMs: 86_400_000, sampleMs: 5000, samples: 10, cardMs: 3_600_000 };
 /** So many samples make a figure. */
 const LEAST_SAMPLES = 3;
 /** One that films show is another one when it differs from the present one by more than this part of it: from sample to sample it swings by some per cent. */
@@ -171,11 +173,11 @@ export function lineTested(id: string, said: Extract<WorkerToServer, { type: 'li
 /* --------------------------------- the test --------------------------------- */
 
 let block: Buffer | undefined;
-/** What is sent in a test: one block of random bytes again and again, which nothing on the way can make smaller. */
-export function testBytes(): Readable {
+/** What is sent in a test, so many bytes: one block of random ones again and again, which nothing on the way can make smaller. */
+export function testBytes(all: number): Readable {
   const bytes = (block ??= crypto.randomBytes(1024 ** 2));
   return Readable.from((function* () {
-    for (let left = lineTiming.maxBytes; left > 0; left -= bytes.length) yield bytes.subarray(0, left);
+    for (let left = all; left > 0; left -= bytes.length) yield bytes.subarray(0, left);
   })());
 }
 

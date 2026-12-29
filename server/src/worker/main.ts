@@ -120,7 +120,7 @@ async function testLine(relay: Relay, askTicket: () => Promise<string | null>, s
   if (stop.aborted) return { down: null, up: null };
   if (down.mbps === null) return { down: null, up: null, why: `what the server sends: ${down.why}` };
   // (The server answers while this is still being sent. With `close` it would end the line at once then, and the answer could be lost.)
-  const up = await request('PUT', { 'content-type': 'application/octet-stream', connection: 'keep-alive' }, (r) => void testBytes().pipe(r), async (answer) => {
+  const up = await request('PUT', { 'content-type': 'application/octet-stream', connection: 'keep-alive' }, (r) => void testBytes(lineTiming.maxBackBytes).pipe(r), async (answer) => {
     const { mbps } = JSON.parse((await answer.setEncoding('utf8').toArray()).join('')) as { mbps?: unknown };
     return typeof mbps === 'number' ? mbps : null;
   });

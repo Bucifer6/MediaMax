@@ -198,8 +198,8 @@ test('a run begins or goes on during the test: the server breaks it off without 
 
 /* ---------------------------------- the worker's side ---------------------------------- */
 
-/** How a server answers: with this number, not at all, or by breaking the request off. */
-type Answers = number | 'nothing' | 'breaks';
+/** How a server answers: with this number, not at all, by breaking the request off, or as behind a proxy that takes no more than 64 MB from a request. */
+type Answers = number | 'nothing' | 'breaks' | 'up to 64 MB';
 const NONE = { type: 'line.tested', down: null, up: null };
 /**
  * The worker program with a server that answers a network test like this, else as it should. `gives`: whether it answers when it is asked for a ticket,
@@ -217,6 +217,14 @@ async function atServer(says: { GET?: Answers; PUT?: Answers } = {}, { gives = (
       const status = says[method] ?? 200;
       if (status === 'breaks') return void req.socket.destroy();
       if (status === 'nothing') return;
+      if (status === 'up to 64 MB') {
+        let bytes = 0;
+        req.on('data', (d) => {
+          bytes += d.length;
+          if (bytes > 64_000_000 && !res.headersSent) res.writeHead(413).end('{}');
+        }).on('end', () => void (res.headersSent || res.end('{"mbps":900}')));
+        return;
+      }
       res.writeHead(status, { 'content-type': 'application/json' });
       if (status !== 200) return void res.end('{}');
       if (method === 'PUT') return void setTimeout(() => res.end('{"mbps":50}'), 300);
@@ -271,6 +279,12 @@ test('the server takes no test from there just now: that is no figure, also when
     // (With nothing else in it: no ticket, and no address.)
     assert.deepEqual((await why(before + (reason ? 1 : 0))).slice(before), reason ? [reason] : [], `${GET} ${PUT}`);
   }
+});
+
+test('a proxy before the server takes no more than 64 MB from a request, and the line is so fast that more would go through in the time of a test: the way back has its figure all the same', async () => {
+  const { asked, tests, why } = await atServer({ PUT: 'up to 64 MB' }, { lineTest: { ms: 3000 } });
+  const { down, up } = await tests();
+  assert.deepEqual([typeof down, up, asked.length, await why()], ['number', 900, 2, []]);
 });
 
 test('nobody answers the way back at all, or it gets no ticket: that can be so only just now, so it is no test. After the third one in a row the way there counts alone, as it does at once when an answer doesn\'t come in time', async () => {
