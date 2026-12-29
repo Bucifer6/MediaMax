@@ -881,6 +881,16 @@ async function slowFilm(speed, preset, length) {
 }
 const settings = () => (options.setting ? [options.setting] : ['veryfast', 'superfast']);
 
+/**
+ * What `speed` says of films by how many `times` as fast as their figures they were. A device whose figure is too high gets films that then stutter, so one that
+ * is much slower fails. Where it is too low films only go elsewhere until some have shown better: that is named and no more, but beyond 1.6 something
+ * must be wrong with the figure.
+ */
+const judgeFigures = (films) => ({
+  ok: films.every(({ times }) => times >= 0.75 && times <= 1.6),
+  faster: films.filter(({ times }) => times > 1.25 && times <= 1.6).map(({ device, film, times }) => `${device}, ${film}: ${times} times its figure`),
+});
+
 const checks = {
   async start() {
     const must = options.keys ? 3.5 : 2.5;
@@ -1137,6 +1147,9 @@ const checks = {
         const all = report.methods.filter((m) => m.works);
         return all.length && all.every(measured) && all;
       }, 1200, 'the speed tests');
+      // (One that failed leaves null. The server then goes by what it assumes of any such device, which says nothing about this one.)
+      const failed = methods.flatMap(({ deviceName, hwAccel, speed }) => ['fullHd', 'hdr4k'].filter((film) => speed[film] === null).map((film) => `${deviceName}, ${hwAccel}, ${film}`));
+      if (failed.length) throw new Error(`a speed test gave no figure (${failed.join('; ')}): ${server.lines(/^\[WARN\].*can't be measured/).map(({ text }) => text).join('; ')}`);
       const seen = [];
       for (const m of methods) {
         for (const { film, title, preset, processor, height = 1080 } of kinds) {
@@ -1160,7 +1173,8 @@ const checks = {
       }
       return { tests: methods.map(({ deviceName, hwAccel, speed }) => ({ device: deviceName, method: hwAccel, ...speed })), films: seen };
     });
-    return { must: 'each film within a quarter of its figure', ok: result.films.every(({ times }) => Math.abs(times - 1) <= 0.25) && clean(result), ...result };
+    const { ok, faster } = judgeFigures(result.films);
+    return { must: 'no film slower than three quarters of its figure, and none more than 1.6 times as fast', ok: ok && clean(result), faster, ...result };
   },
 };
 

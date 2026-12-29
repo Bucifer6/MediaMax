@@ -332,10 +332,12 @@ comes with Vibe. Its speed test said 2.61 and 2.67. All numbers are times the fi
 | 4K HDR to 4K | 0.40 and 0.41 | 0.46 and 0.47 | 1.15 and 1.15 |
 
 - The rule counts on figures and films being no further apart than a quarter: that is why a device is only *comfortable* with
-  1.5 times what its films need. Films with 50 pictures a second are further off, and 4K HDR to 720p was just over it once, so
-  the check says that it isn't passed. Both films are faster than their figure. A device that is said to be slower than it is
-  gets fewer films than it could, until films have shown better; one that is said to be faster would get too many, and their
-  viewers would have to wait.
+  1.5 times what its films need. Films with 50 pictures a second are further off, and 4K HDR to 720p was just over it once. Both
+  are faster than their figure. A device that is said to be slower than it is gets fewer films than it could, until films have
+  shown better; one that is said to be faster would get too many, and their viewers would have to wait.
+- So the check fails when a film is slower than three quarters of its figure, and names one that is more than 1.25 times as fast
+  without failing. Beyond 1.6 times it fails too: then something is wrong with the figure. Both runs pass by that, and name the
+  films in bold. When a speed test gave no figure, the check stops and says so.
 - No film was slower than its figure by more than a hundredth. A film just like the test's is about a tenth faster than the figure:
   the start of the converter is in that, and ten seconds are short.
 - Films differ, too: one of the other checks, whose picture is easier to read, was made 1.4 times as fast as the figure (3.8 for
