@@ -209,7 +209,7 @@ async function otherComputersWithoutAnswers(page, url) {
     return silent ? route.abort() : route.fulfill({ json: computers });
   });
   let sent = 0;
-  await page.route('**/api/v1/admin/workers/*', (route) => {
+  await page.route('**/api/v1/admin/workers/**', (route) => {
     sent++;
     waiting.push(route);
   });
@@ -264,6 +264,8 @@ async function otherComputersWithoutAnswers(page, url) {
   await press(use, 'ArrowDown');
   must((await choice()) === 'Automatically', 'a choice is shown that isn\'t sent');
   await press(button('Test hardware again'), 'Enter');
+  // (A request that is sent all the same takes a moment to get here.)
+  await page.waitForTimeout(100);
   must(sent === 1, `${sent} requests for one computer at the same time`);
   computers = [{ ...garage, state: 'paused', paused: true }];
   await answer(computers[0]);

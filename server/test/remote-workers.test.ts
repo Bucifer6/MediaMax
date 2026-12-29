@@ -632,6 +632,10 @@ test('an admin pauses a worker: that counts at once, before it has answered, and
     const { error, name, paused } = r.json();
     return r.statusCode === 200 ? { name, paused } : `${r.statusCode} ${error}`;
   };
+  const testHardware = async (id: string) => {
+    const r = await app.inject({ method: 'POST', url: `/api/v1/admin/workers/${id}/detect`, headers: { authorization: `Bearer ${admin}` } });
+    return `${r.statusCode} ${r.json().error}`;
+  };
   const w = online(t, 'Living room', { guest: GUEST });
   const next = filmsGoTo(t, w.id);
   assert.deepEqual([w.info().paused, next()], [false, w.id]);
@@ -661,8 +665,7 @@ test('an admin pauses a worker: that counts at once, before it has answered, and
   assert.deepEqual([w.info().name, w.info().paused, w.sent.length], ['Hall', true, length]);
   w.says({ type: 'goodbye', why: 'sleep' });
   assert.equal(await patch(w.id, { name: 'Attic', paused: false }), '409 worker_offline');
-  const detect = await app.inject({ method: 'POST', url: `/api/v1/admin/workers/${w.id}/detect`, headers: { authorization: `Bearer ${admin}` } });
-  assert.deepEqual([detect.statusCode, detect.json().error], [400, 'worker_offline'], 'nor can its hardware be tested');
+  assert.equal(await testHardware(w.id), '400 worker_offline', 'nor can its hardware be tested');
   w.leaves();
   assert.equal(await patch(w.id, { name: 'Attic', paused: false }), '409 worker_offline');
   assert.deepEqual([w.info().name, w.info().paused, w.sent.length], ['Hall', true, length], 'as it last said');
@@ -670,12 +673,12 @@ test('an admin pauses a worker: that counts at once, before it has answered, and
   assert.equal(await patch(w.id, { name: 'Attic', paused: true }), '409 worker_too_old');
   assert.deepEqual([w.info().name, w.info().paused, w.sent.filter((m) => m.type === 'pause').length], ['Hall', undefined, 3]);
 
-  // Removed twice, as from two windows: the second hears why there is nothing to remove, and so does whoever renames it.
+  // Removed twice, as from two windows: the second hears why there is nothing to remove, and so does whoever renames it or tests its hardware.
   const remove = async () => {
     const r = await app.inject({ method: 'DELETE', url: `/api/v1/admin/workers/${w.id}`, headers: { authorization: `Bearer ${admin}` } });
     return `${r.statusCode} ${r.json().error}`;
   };
-  assert.deepEqual([await remove(), await remove(), await patch(w.id, { name: 'Attic' })], ['200 undefined', '404 worker_unknown', '404 worker_unknown']);
+  assert.deepEqual([await remove(), await remove(), await patch(w.id, { name: 'Attic' }), await testHardware(w.id)], ['200 undefined', '404 worker_unknown', '404 worker_unknown', '404 worker_unknown']);
 });
 
 test('a paused worker gets no new film, nor does its processor in the place of a card; one whose header it wrote goes on there', () => {

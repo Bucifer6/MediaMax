@@ -339,8 +339,8 @@ the hardware path) and `toneMap`.
 | DELETE | `/admin/workers/:id` | | `{ ok: true }`: its key stops working at once |
 | POST | `/admin/workers/:id/detect` | | `{ ok: true }`: its hardware test begins, and its report comes about a minute later. 400 `worker_offline` |
 
-An unknown id gets 404 `worker_unknown` (with `detect` 400 `worker_offline`). `PATCH` with `use` or `paused` is new after
-1.0.66: an older server takes such a request for a new name. So send them only when its answer has the field.
+An unknown id gets 404 `worker_unknown`. `PATCH` with `use` or `paused` is new after 1.0.66: an older server takes such a
+request for a new name. So send them only when its answer has the field.
 
 `TranscodeWorkerInfo` has what the worker last said of itself (`host`, `platform`, `version`, `report`, …), and after 1.0.66 also:
 

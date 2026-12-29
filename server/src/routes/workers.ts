@@ -362,6 +362,7 @@ export default async function workerRoutes(app: FastifyInstance) {
   /** Ask the worker to run Detect hardware; its report arrives a minute or so later. */
   app.post<{ Params: { id: string } }>('/admin/workers/:id/detect', async (req) => {
     requireAdmin(req);
+    if (!workerPaired(req.params.id)) throw notPaired();
     if (!requestDetection(req.params.id)) throw new HttpError(400, 'The worker is offline', 'worker_offline');
     return { ok: true };
   });
