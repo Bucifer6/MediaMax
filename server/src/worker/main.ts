@@ -533,6 +533,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     let address: string | null = null;
     /** Where this computer is on this connection: it can have several as well. */
     let from: string | null = null;
+    let port: number | undefined;
     /** Why it has failed, as far as this side can tell. */
     let failed = '';
     /** This connection is over, however that was found out. Only once: a socket that was given up can still close, much later. */
@@ -605,13 +606,14 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     sock.on('upgrade', ({ socket }) => {
       address = socket.remoteAddress ?? null;
       from = socket.localAddress ?? null;
+      port = socket.localPort;
     });
     sock.on('open', () => {
       if (ws !== sock) return;
       clearTimeout(opening);
       heardAt = Date.now();
       relay.newLine(address, from);
-      send({ type: 'hello', key, version: config.version, host: os.hostname(), platform: process.platform, arch: process.arch, ffmpegVersion: ffmpegVersionString(), serverUrl: base, detecting, runs: [...jobs.keys()], startId, cardTests: true, guest: guest.state, oneAddress: true });
+      send({ type: 'hello', key, version: config.version, host: os.hostname(), platform: process.platform, arch: process.arch, ffmpegVersion: ffmpegVersionString(), serverUrl: base, detecting, runs: [...jobs.keys()], startId, cardTests: true, guest: guest.state, oneAddress: true, port });
     });
     sock.on('message', (data) => {
       if (ws !== sock) return;

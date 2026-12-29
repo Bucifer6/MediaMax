@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import type { Socket } from 'node:net';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -55,7 +56,7 @@ export default async function workerRoutes(app: FastifyInstance) {
    */
   app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true }, (socket, req) => {
     // (Asked at once: a line that is closed before anybody has asked has no address any more. Later the socket still knows it.)
-    const { ip, socket: { localAddress } } = req;
+    const { ip, socket: { localAddress, remotePort } } = req;
     let w = req.query.key ? workerForKey(req.query.key) : null;
     if (req.query.key && !w) {
       socket.close(4001, 'unknown worker key');
@@ -111,7 +112,10 @@ export default async function workerRoutes(app: FastifyInstance) {
           return;
         }
         const { key: _key, ...hello } = m;
-        const keepsRuns = attach(w.id, { ...hello, host: typeof m.host === 'string' ? m.host.slice(0, 120) : '', serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')), ip, localAddress);
+        // Some proxies are told to name whom they stand for with each request, but not for WebSockets. Such a line has the proxy's address, and the port isn't
+        // the worker's. (One that says no port counts as connected without a proxy, and so does a worker on the proxy's own computer that is.)
+        const silentProxy = req.headers['x-forwarded-for'] === undefined && typeof m.port === 'number' && m.port !== remotePort;
+        const keepsRuns = attach(w.id, { ...hello, host: typeof m.host === 'string' ? m.host.slice(0, 120) : '', serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')), ip, localAddress, silentProxy);
         attached = true;
         heard();
         watch(keepsRuns ? workerSocketTiming.keeps : workerSocketTiming);
@@ -155,7 +159,7 @@ export default async function workerRoutes(app: FastifyInstance) {
 
   /** The job whose run is at work. Throws when there is none, and when the request doesn't come from where its worker is (jobAccess). */
   const jobOf = (req: FastifyRequest<{ Params: { token: string } }>) => {
-    const job = jobAccess(req.params.token, req.ip);
+    const job = jobAccess(req.params.token, req.ip, req.socket.remoteAddress);
     if (!job) throw notFound('No such job');
     return job;
   };
@@ -192,8 +196,8 @@ export default async function workerRoutes(app: FastifyInstance) {
   });
 
   /** HLS output from the worker (playlist, segments, init): written atomically into the job folder, or thrown away. */
-  const upload = async (req: { params: { token: string; file: string }; body: unknown; raw: Readable; ip: string }) => {
-    const job = uploadAccess(req.params.token, req.ip);
+  const upload = async (req: { params: { token: string; file: string }; body: unknown; raw: Readable; ip: string; socket: Socket }) => {
+    const job = uploadAccess(req.params.token, req.ip, req.socket.remoteAddress);
     if (!job) throw notFound('No such job');
     if (!OUTPUT_FILE.test(req.params.file)) throw badRequest('Not an HLS output file');
     const body = req.body && typeof (req.body as Readable).pipe === 'function' ? (req.body as Readable) : req.raw;

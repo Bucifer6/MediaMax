@@ -801,9 +801,9 @@ test('the converter\'s film comes from the address that the connection has reach
   await w.until('its end', () => about(link, 0, 'job.exit').length === 1);
 });
 
-test('the converter\'s film and its parts go out from the address that the connection has at this computer, and the hello says so', { skip: process.platform === 'darwin' && 'macOS has only 127.0.0.1' }, async () => {
+test('the converter\'s film and its parts go out from the address that the connection has at this computer, and the hello says so, and its port', { skip: process.platform === 'darwin' && 'macOS has only 127.0.0.1' }, async () => {
   const { w, link } = await converting({ from: '127.0.0.2', fake: { FAKE_PART_MS: '200', FAKE_READS: '1' } });
-  assert.deepEqual([link.raw.remoteAddress, link.heard[0].oneAddress], ['127.0.0.2', true]);
+  assert.deepEqual([link.raw.remoteAddress, link.heard[0].oneAddress, link.heard[0].port], ['127.0.0.2', true, link.raw.remotePort]);
   await w.until('the film to be asked for, and a part', () => link.converter !== null && w.uploads.length > 0);
   assert.deepEqual([...new Set(w.from)], ['127.0.0.2']);
   signal(link, 0, 'SIGKILL');

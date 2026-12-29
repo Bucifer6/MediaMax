@@ -26,14 +26,14 @@ export function giveTicket(workerId: string, purpose: 'network'): string {
 }
 
 /**
- * Whose ticket comes with a request for this purpose from this address; it is used up then. null: it isn't good, or not here. (That leaves it
- * to the computer that it was given to.)
+ * Whose ticket comes with a request for this purpose from this address (`through`: as for fromItsLine); it is used up then. null: it isn't good, or not here.
+ * (That leaves it to the computer that it was given to.)
  */
-export function takeTicket(ticket: unknown, purpose: 'network', address: string): string | null {
+export function takeTicket(ticket: unknown, purpose: 'network', address: string, through?: string): string | null {
   if (typeof ticket !== 'string') return null;
   const hash = hashOf(ticket);
   const t = tickets.get(hash);
-  if (!t || t.purpose !== purpose || performance.now() > t.until || !fromItsLine(t.workerId, address)) return null;
+  if (!t || t.purpose !== purpose || performance.now() > t.until || !fromItsLine(t.workerId, address, through)) return null;
   tickets.delete(hash);
   return t.workerId;
 }

@@ -78,8 +78,9 @@ export type WorkerToServer =
    * out from that one, the system chooses the address for some seconds (relay.ts `withoutMs`). Older ones always leave it to the system.
    * When this line comes from the home network, the server gives a run's film to that address only, and takes its uploads only from there
    * (registry.ts jobAccess). To any other one it says "not now", so that a run gets over those seconds.
+   * `port`: the one that this line has at its computer. When the server sees another one, somebody stands between them (routes/workers.ts).
    */
-  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: true }
+  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: true; port?: number }
   | { type: 'job.started'; jobId: string }
   /**
    * What its converter says. After `keep` and `pause` its last words come once more, since nobody knows what of them has arrived: always

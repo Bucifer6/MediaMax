@@ -215,7 +215,7 @@ let serving: { id: string; answer: ServerResponse } | null = null;
  * after a while, also when whoever has asked takes nothing or goes on sending.
  */
 export function serveTest(ticket: unknown, address: string, answer: ServerResponse): void {
-  const id = takeTicket(ticket, 'network', address);
+  const id = takeTicket(ticket, 'network', address, answer.req.socket.remoteAddress);
   if (id === null) throw unauthorized();
   if (serving && !serving.answer.closed) throw new HttpError(503, 'Not now: another line is being tested', 'not_now');
   serving = { id, answer };

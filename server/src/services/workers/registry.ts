@@ -74,8 +74,11 @@ interface Connection {
 }
 
 const connections = new Map<string, Connection>();
-/** By worker id: where its present line comes from, or its last one if that is gone (plainAddress). */
-const lineAddresses = new Map<string, string>();
+/**
+ * By worker id: where its present line comes from, or its last one if that is gone (plainAddress). `silentProxy`: that is the address of a proxy, which hasn't
+ * said for whom the line is.
+ */
+const lineAddresses = new Map<string, { address: string; silentProxy: boolean }>();
 /** Running remote runs by run id. A job that restarts (seek, fallback) gets a new run id, so messages about an earlier
  * run (its exit after we killed it, late stderr) can never end or feed the current one. */
 const remoteJobs = new Map<string, RemoteProcess>();
@@ -139,10 +142,12 @@ export const workerOneAddress = (id: string): boolean => (connections.get(id)?.h
 /**
  * Whether a request from this address can be this worker's: it comes from where the worker's line does, or did last. That is only known of a
  * worker at home that keeps to one address. Over the internet one computer can have several, so there every address will do.
+ * `through`: who has brought it here, by the address of its socket. That is another one only when it is a proxy which this server believes. When the worker's
+ * line has come through that one without a word for whom, nobody knows where the worker is: then what comes through it can be the worker's.
  */
-export function fromItsLine(id: string, address: string): boolean {
+export function fromItsLine(id: string, address: string, through = address): boolean {
   const line = lineAddresses.get(id);
-  return !line || !isLocalAddress(line) || !workerOneAddress(id) || plainAddress(address) === line;
+  return !line || !isLocalAddress(line.address) || !workerOneAddress(id) || plainAddress(line.silentProxy ? through : address) === line.address;
 }
 
 /**
@@ -345,8 +350,9 @@ function lineGone(id: string, goodbye?: Goodbye): void {
  * that must be the first word on the new line, so the runs hear of it only after that. Answers whether it keeps its runs.
  * @param address where the line comes from.
  * @param here the address of this server that it has reached, if that is known.
+ * @param silentProxy it comes through a proxy that hasn't said for whom: `address` is the proxy's.
  */
-export function attach(id: string, said: Hello, send: Connection['send'], close: Connection['close'], address: string, here?: string): boolean {
+export function attach(id: string, said: Hello, send: Connection['send'], close: Connection['close'], address: string, here?: string, silentProxy = false): boolean {
   const named = namedRuns(said.runs);
   const hello = helloOf(said);
   // (Asked before this hello takes the place of its last one. An older worker doesn't say.)
@@ -357,7 +363,7 @@ export function attach(id: string, said: Hello, send: Connection['send'], close:
   endCardQuestions(id);
   endTickets(id);
   connections.set(id, { send, close, hello, detecting: !!hello.detecting, keepsRuns: !!named, leaving: false });
-  lineAddresses.set(id, plainAddress(address));
+  lineAddresses.set(id, { address: plainAddress(address), silentProxy });
   lineIsNew(id, here);
   update(id, { hello, lastSeenAt: new Date().toISOString(), gone: undefined });
   log.info(`Worker ${workerName(id)} connected from ${hello.host} (${hello.platform}/${hello.arch}, ffmpeg ${hello.ffmpegVersion ?? '?'})`);
@@ -384,7 +390,7 @@ export function attach(id: string, said: Hello, send: Connection['send'], close:
  * (An old line of the worker can still be open. Where it is now, the present one says.)
  */
 export function lineComesFrom(id: string, send: Connection['send'], address: string): void {
-  if (connections.get(id)?.send === send) lineAddresses.set(id, plainAddress(address));
+  if (connections.get(id)?.send === send) lineAddresses.set(id, { ...lineAddresses.get(id)!, address: plainAddress(address) });
 }
 
 /** The socket closed. */
@@ -932,20 +938,20 @@ export class RemoteProcess extends EventEmitter {
  * worker itself, whose relay can't use that address for a moment (worker/relay.ts) or whose new line isn't here yet. This is thrown and not
  * answered, so that nobody takes it for a film that can't be read.
  */
-function onlyForItsWorker<T extends { workerId: string; run: RemoteProcess }>(job: T, address: string): T {
-  if (fromItsLine(job.workerId, address)) return job;
-  job.run.refused(plainAddress(address), lineAddresses.get(job.workerId)!);
+function onlyForItsWorker<T extends { workerId: string; run: RemoteProcess }>(job: T, address: string, through?: string): T {
+  if (fromItsLine(job.workerId, address, through)) return job;
+  job.run.refused(plainAddress(address), lineAddresses.get(job.workerId)!.address);
   throw new HttpError(503, 'Not now: this address isn\'t the one that the worker is connected from', 'not_now');
 }
-/** What a job token gives access to while its run is at work (routes/workers.ts). `address`: where the request comes from. */
-export function jobAccess(token: string, address: string) {
+/** What a job token gives access to while its run is at work (routes/workers.ts). `address`, `through`: where the request comes from (fromItsLine). */
+export function jobAccess(token: string, address: string, through?: string) {
   const job = jobTokens.get(token);
-  return job && !job.run.exited ? onlyForItsWorker(job, address) : null;
+  return job && !job.run.exited ? onlyForItsWorker(job, address, through) : null;
 }
 /** The same for uploads, which are also taken from a film's run that has ended a moment ago (RemoteProcess.unwanted). */
-export function uploadAccess(token: string, address: string) {
+export function uploadAccess(token: string, address: string, through?: string) {
   const job = jobTokens.get(token);
-  return job && (!job.run.exited || job.run.film) ? onlyForItsWorker(job, address) : null;
+  return job && (!job.run.exited || job.run.film) ? onlyForItsWorker(job, address, through) : null;
 }
 /** A job was stopped: nothing is left of its runs, the last one or those before it. */
 export function releaseRuns(jobId: string): void {

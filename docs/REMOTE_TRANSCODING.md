@@ -51,7 +51,7 @@ has the exact shape of each message.
 
 | From the worker | What it says |
 |---|---|
-| `hello` | The first message: its key, version, computer, FFmpeg, and the address at which it has reached the server. From 1.0.64 on also `runs`, `startId` and `cardTests` (see below). Workers after 1.0.66 also say `guest` (how their computer is doing) and `oneAddress` (all that they ask for a run comes from the address of this line) |
+| `hello` | The first message: its key, version, computer, FFmpeg, and the address at which it has reached the server. From 1.0.64 on also `runs`, `startId` and `cardTests` (see below). Workers after 1.0.66 also say `guest` (how their computer is doing), `oneAddress` (all that they ask for a run comes from the address of this line) and `port` (the one that this line has at their computer) |
 | `guest` | The same `guest` again when something in it has changed, or as the answer to `pause`: `paused`, `battery`, `inUse`, `onlyWhenUnused`, `fullScreen` (yes or no), `free` (what other programs leave of the processor, 0 to 1) and `freeMemory` (in bytes). null: it can't tell |
 | `job.started`, `job.stderr`, `job.exit`, `job.error`, `job.alive` | How a run is getting on, and what it waits for (`waitsFor`) |
 | `detecting`, `card.tested` | Its hardware test, and the test of one card. The report itself is large and goes by `POST /api/v1/workers/report` |
@@ -413,7 +413,9 @@ Where the rule decides, "the next entry" is whoever has most to spare at that mo
   it makes of them, only from the address that its line comes from, or came from last. Any other address hears 503 `not_now`,
   not 404, since that would end the run. This is checked at each request, behind a trusted proxy by the address that the proxy
   names. It isn't checked for workers up to 1.0.66, which don't say it, nor over the internet, where one computer can come from
-  several addresses.
+  several addresses. A proxy that names the worker for its requests but not for its WebSocket (`X-Forwarded-For` missing in a
+  location of its own) leaves only its own address with the line: then whatever comes through that proxy is taken. The server
+  knows this from the `port` that the worker says: it isn't the one at which the proxy has connected.
 - The worker connects with its key. **Remove** works at once, whatever the worker does: its key stops working, its connection
   is cut, its conversions end and their addresses go. Its films go on elsewhere as after a goodbye (see *When the line to a worker
   is gone*). A removed worker that connects again is refused (code 4001): the program exits and asks to be paired again.
