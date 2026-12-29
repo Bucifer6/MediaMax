@@ -6566,6 +6566,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.hdrTooMuch': 'Il 4K HDR è troppo per il processore di questo server: attiva l\'accelerazione hardware',
   'admin.sessionText.movedTooSlow': 'Spostato da {computer}: era troppo lento per questo film',
   'admin.sessionText.movedTooSlowHere': 'Spostato da questo server: era troppo lento per questo film',
+  'admin.sessionText.movedPaused': 'Spostato da {computer}: al momento non accetta film',
   'admin.sessionText.hardware': 'Accelerazione hardware: {name}',
   'admin.sessionText.software': 'Software (CPU)',
   'admin.sessionText.convertedBy': 'Convertito da {computer}',

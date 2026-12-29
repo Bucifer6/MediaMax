@@ -22,10 +22,10 @@ import { avoid, avoidedIn, cardsOf, clearSuspects, deviceAside, isSuspected, kee
 import { freesPlace, roomHere } from './conversionLimit.js';
 import type { FilmWork } from './deviceSpeed.js';
 import { SOFTWARE_ENTRY, buildChain, cardTakesFilmsOf, configuredTargets, conversionsOn, isFull, jobLoad, makersOf, methodFor, processorInPlaceOf, resolveTarget, softwareTarget, takersByRule, whyNothingNew, type Chain, type ChainDeps, type Leaving, type ResolvedTarget, type SelectionRequest } from './gpuSelect.js';
-import { candidates, comesLast, fasterByRule, fasterInList, figureAt, filmUsesRule, inPlaceOf, inRuleOrder, mayHelp, notNow, noteChoice, toSpareAt, whyThere, type FilmFacts } from './placing.js';
+import { betterElsewhere, candidates, comesLast, fasterByRule, fasterInList, figureAt, filmUsesRule, inPlaceOf, inRuleOrder, mayHelp, notNow, noteChoice, toSpareAt, whyThere, type FilmFacts } from './placing.js';
 import { kindOf, type Kind, type Place } from './share.js';
 import { LAST_WORDS } from './workers/protocol.js';
-import { useOf } from './workers/helpers.js';
+import { helperNow, onHelperChange, useOf } from './workers/helpers.js';
 import { releaseRuns, startRemoteJob, uploadGrace, workerFfmpegVersion, workerGuest, workerName, workerOnline, workerPaired, workerPauses, workerReport, type FilmUploads } from './workers/registry.js';
 import { goneLimits, whatNow, type Gone } from './filmAway.js';
 import { formOf, judgeHeader, takesHeaderPerPart, type FilmForm, type HeaderMemory } from './filmForm.js';
@@ -1266,6 +1266,12 @@ interface FilmState {
   room: { readonly since: number; readonly nobodySince: number | null; readonly askedAt: number; readonly smallerAfter: number | null } | null;
   /** Whether somebody would take it from here, as it was when that was last asked (goesElsewhere). null: nobody has been asked. */
   elsewhere: { readonly is: boolean; readonly askedAt: number } | null;
+  /**
+   * For leaveIfUnwelcome: when it was last looked whether the film leaves its computer, which it didn't. null: not since something about the computers that
+   * help has changed. `leavesAfter`: it leaves after this part, which is here, once the run's list has that too.
+   */
+  stayedAt: number | null;
+  leavesAfter: number | null;
   /** Whether the film's file can be read fast enough (testReading): since when that is known, and what ends the test. */
   reading: { readonly is: KeepUpView['reading']; readonly at: number; readonly stop: AbortController | null };
   /** What the next films should begin with, as far as this one has found out, by device (TranscodeJob.device): learnedHere. */
@@ -1308,6 +1314,12 @@ const ASKS_AGAIN_MS = 30_000;
 const READ_AHEAD_S = 60;
 /** Whether somebody would take a film that is too slow is asked again after this long at the earliest: that takes a look at all devices. */
 const ELSEWHERE_AGAIN_MS = 5000;
+/**
+ * A film leaves a computer that takes none just now with this much in hand at least, so that its viewer doesn't notice; and when nobody else takes it,
+ * that is asked again after so long.
+ */
+const LEAVES_WITH_MS = 15_000;
+const LEAVES_AGAIN_MS = 30_000;
 /** A file that was read too slowly is tested again after this long at the earliest. */
 const READ_AGAIN_MS = 5 * 60_000;
 /** How far past a run's newest part to look for new ones, again from each one found. */
@@ -1419,6 +1431,8 @@ export class TranscodeJob {
   /** The film jobs between their first start and their stop, and the timer that has each of them look at its run. */
   private static readonly films = new Set<TranscodeJob>();
   private static filmTimer: ReturnType<typeof setInterval> | null = null;
+  /** Hears when something about the computers that help has changed, from the first film on (not while the modules load: helpers.ts). */
+  private static hearsOfHelpers: (() => void) | null = null;
   /** When that was last, by the clock on the wall: the films' own (filmTiming.now) can stand still while the PC sleeps. */
   private static tickedAt = 0;
 
@@ -1446,7 +1460,7 @@ export class TranscodeJob {
       rule: new RetryRule(), failedRun: 0, short: new Map(), whole: new Set(), device: '', shown: -1, nothingFrom: null, asking: null, full: false, freed: 0, emptySince: null, fullLogged: false, notes: new Map(), movedFrom: null,
       speed: new DelayMeter(seconds), all: new DelayMeter(seconds), way: '', untimed: false, untimedAll: false, comingIn: null, faster: !!opts.faster, tooSlowAt: opts.tooSlowAt, heightLimit: opts.smaller?.height ?? null, stepsDown: opts.smaller?.stepsDown ?? 0,
       spare: new DelayMeter(seconds), among: '', lent: true, gaveBack: false,
-      room: null, elsewhere: null, reading: { is: 'untested', at: 0, stop: null }, learned: new Map(), nextWhy: null, leaving: null,
+      room: null, elsewhere: null, stayedAt: null, leavesAfter: null, reading: { is: 'untested', at: 0, stop: null }, learned: new Map(), nextWhy: null, leaving: null,
       gone: null, trying: null, lastWords: '', startAgain: false,
     } : null;
     if (opts.faster) this.film?.notes.set('speed', filmNotes.faster(opts.tooSlowAt));
@@ -2718,6 +2732,9 @@ export class TranscodeJob {
     if (!TranscodeJob.filmTimer) TranscodeJob.tickedAt = Date.now();
     TranscodeJob.filmTimer ??= setInterval(TranscodeJob.stepFilms, FILM_STEP_MS);
     TranscodeJob.filmTimer.unref?.();
+    TranscodeJob.hearsOfHelpers ??= onHelperChange(() => {
+      for (const { film } of TranscodeJob.films) if (film) film.stayedAt = null;
+    });
     try {
       if (f.remote) this.clearList(f);
       this.run(from);
@@ -2758,8 +2775,8 @@ export class TranscodeJob {
    * A film's converter: everything about it is decided here, on every request, when a run ends and every 500 ms, in this
    * order: which parts are new; whether it has plenty to spare; whether the disk is full; whether each run's header fits; what the
    * end of a run means; whether a run has lost its header; what becomes of the film when its machine can't go on with it; whether
-   * the run is stuck; whether it keeps up with the film; which run there should be; who makes room for whom (that is decided for
-   * all films at once); whether it should pause.
+   * it leaves a computer that takes no films just now; whether the run is stuck; whether it keeps up with the film; which run there
+   * should be; who makes room for whom (that is decided for all films at once); whether it should pause.
    */
   private step() {
     const f = this.film;
@@ -2777,6 +2794,7 @@ export class TranscodeJob {
       this.lookAtMachine(f);
       // While its machine can't go on with it nobody can judge its run, and nothing starts.
       if (!f.gone) {
+        this.leaveIfUnwelcome(f);
         this.restartStuck(f);
         this.keepUp(f);
       }
@@ -3456,6 +3474,38 @@ export class TranscodeJob {
   }
 
   /**
+   * The computer that converts the film takes none just now: it is paused, runs on battery, or somebody uses it. Then the film goes on elsewhere, if it can
+   * do that without a stop and somebody does it comfortably, or at least well enough (placing.ts betterElsewhere). Any other finishes there. It leaves with
+   * enough in hand, right after a part or while nothing is being made. (Nothing has failed there, and its run goes on until then: so this isn't `gone`.)
+   */
+  private leaveIfUnwelcome(f: FilmState) {
+    const { entry: { workerId } } = this;
+    const now = filmTiming.now();
+    const partIsHere = f.made >= this.startNumber && (f.partMs === 0 || f.leavesAfter === f.made);
+    f.leavesAfter = null;
+    if (!workerId || f.leaving || f.fileTest || !f.wanted || f.done || !this.movesFreely) return;
+    if (f.stayedAt !== null && now - f.stayedAt < LEAVES_AGAIN_MS) return;
+    if (helperNow(workerId).takesNew) return void (f.stayedAt = now);
+    if (!this.exited && !this.pause?.paused && !partIsHere) return;
+    if (!this.exited && this.newestMayBeShort(f)) return void (f.leavesAfter = f.made);
+    const inHandMs = this.inHandMs(f) ?? this.lead(f) * f.limits.seconds * 1000;
+    // (Infinity: nothing is left to be made.)
+    if (inHandMs < LEAVES_WITH_MS || inHandMs === Infinity) return;
+    const asked = this.asPlaying(this.entry);
+    const film = filmFacts(this.optionsNow(), asked);
+    const next = betterElsewhere(this.takersNow(asked, cardsOf(workerId)), film, this.byRule);
+    if (!next) return void (f.stayedAt = now);
+    const computer = workerName(workerId);
+    const why = `${computer} takes no films just now`;
+    if (!this.exited) this.endRunToMove(f, why);
+    this.goTo(next, why, filmNotes.movedPaused(computer), { toSpare: figureAt(next, film) });
+    // (As in lookAtMachine: its place is there already, and nothing of the run before says anything about the next one, which can be a long time away.)
+    this.takePlace(this.entry);
+    this.proc = null;
+    this.nextAtOnce(f);
+  }
+
+  /**
    * What the player still has, plus the finished parts after that; Infinity: up to the film's end. null: nobody knows. (Of this
    * quality's parts alone. What the player has can be of several.)
    */
@@ -3674,6 +3724,18 @@ export class TranscodeJob {
   }
 
   /**
+   * Who could take the film now, without a stop, from the place that it leaves (as in slowPlace): by what everybody has to spare, or those further down its
+   * list that have room, in that order. Nobody that it avoids. (That this server is at its limit is for the caller to say.)
+   */
+  private takersNow(asked: Asked, leaves: string): ResolvedTarget[] {
+    const [request, facts] = this.factsNow(asked);
+    const could = (e: ResolvedTarget) => !isAt(e.physicalKey, leaves) && this.canTakeOver(e);
+    if (this.byRule) return takersByRule(getSettings().transcoding, request, facts).filter(could);
+    const further = this.offered([...this.furtherDown()]).map((i) => this.chain[i]);
+    return further.filter((e) => could(e) && !isFull(e, facts) && !deviceAside(e) && !facts.avoided!(e.physicalKey));
+  }
+
+  /**
    * Who takes the film from the place where it gets on too slowly: somebody that does it well enough, and so much faster than it gets on now (share.ts
    * shareLimits.move). By what everybody has to spare, or the next one of its list. Nobody that it avoids, nor another device behind the same slow line.
    * Whether this server is below its limit isn't asked. `why`: as for whyThere.
@@ -3681,17 +3743,14 @@ export class TranscodeJob {
   private fasterMachine(f: FilmState): { entry: ResolvedTarget; place: Pick<Place, 'toSpare'>; why: string } | null {
     const now = this.paceOf(f).averageUpTo(16);
     if (now === null) return null;
-    const { slowPlace } = this;
     const asked = this.asPlaying(this.entry);
     const film = filmFacts(this.optionsNow(), asked);
-    const [request, facts] = this.factsNow(asked);
-    const could = (e: ResolvedTarget) => !isAt(e.physicalKey, slowPlace) && this.canTakeOver(e);
+    const others = this.takersNow(asked, this.slowPlace);
     if (this.byRule) {
-      const next = fasterByRule(takersByRule(getSettings().transcoding, request, facts).filter(could), now, film);
+      const next = fasterByRule(others, now, film);
       return next && { ...next, why: whyThere(next.place, null) };
     }
-    const further = this.offered([...this.furtherDown()]).map((i) => this.chain[i]);
-    const entry = fasterInList(further.filter((e) => could(e) && !isFull(e, facts) && !deviceAside(e) && !facts.avoided!(e.physicalKey)), now, film);
+    const entry = fasterInList(others, now, film);
     return entry && { entry, place: { toSpare: figureAt(entry, film) }, why: whyThere(null, null) };
   }
 
@@ -4409,6 +4468,7 @@ export const filmNotes = {
   /** The film goes on elsewhere: it has left a computer that helps, or this server. */
   movedTooSlow: (computer: string) => `Moved from ${computer}: it was too slow for this film`,
   movedTooSlowHere: 'Moved from this server: it was too slow for this film',
+  movedPaused: (computer: string) => `Moved from ${computer}: it takes no films just now`,
 } as const;
 
 /**

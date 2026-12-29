@@ -6588,6 +6588,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.hdrTooMuch': 'La 4K HDR est trop lourde pour le processeur de ce serveur : activez l’accélération matérielle',
   'admin.sessionText.movedTooSlow': 'Déplacé depuis {computer} : trop lent pour ce film',
   'admin.sessionText.movedTooSlowHere': 'Déplacé depuis ce serveur : trop lent pour ce film',
+  'admin.sessionText.movedPaused': 'Déplacé depuis {computer} : cet ordinateur ne prend aucun film pour le moment',
   'admin.sessionText.hardware': 'Accélération matérielle : {name}',
   'admin.sessionText.software': 'Logiciel (CPU)',
   'admin.sessionText.convertedBy': 'Converti par {computer}',

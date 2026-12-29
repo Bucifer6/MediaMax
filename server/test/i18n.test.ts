@@ -62,7 +62,7 @@ test('server text (notifications, Wrapped, tasks…) is in every catalogue', () 
  */
 const IN_EVERY_CATALOGUE = [
   'admin.sessionText.convertedBy', 'admin.sessionText.fasterSettingOn', 'admin.sessionText.smallerPictureOn', 'admin.sessionText.movedTooSlow', 'admin.sessionText.movedTooSlowHere',
-  'admin.targets.balancing.automatic', 'admin.targets.balancing.automatic.hint',
+  'admin.sessionText.movedPaused', 'admin.targets.balancing.automatic', 'admin.targets.balancing.automatic.hint',
   ...Object.keys(en).filter((k) => k.startsWith('player.reason.')),
 ];
 test('texts that must be in every catalogue', () => {
@@ -238,11 +238,11 @@ test('transcode reasons: every form the server writes is translated; unknown tex
 
 test('every note a film\'s conversion can have is translated', async () => {
   const { filmNotes } = await import('../src/services/transcoder.ts');
-  const { faster, startsSmaller, smaller, movedTooSlow, ...plain } = filmNotes;
+  const { faster, startsSmaller, smaller, movedTooSlow, movedPaused, ...plain } = filmNotes;
   const uhd = { width: 3840, height: 2160 };
   // (Who converts it is written in sessionDetails.ts. People choose their computers' names.)
   const computers = ['Garage PC', 'Office: upstairs/2'];
-  const named = computers.map((name) => ({ name, notes: [`Converted by ${name}`, faster(name), smaller(1080, 720, {}, name), smaller(2160, 1440, uhd, name), movedTooSlow(name)], line: startsSmaller({ tooMuch: 1080, size: 720 }, name) }));
+  const named = computers.map((name) => ({ name, notes: [`Converted by ${name}`, faster(name), smaller(1080, 720, {}, name), smaller(2160, 1440, uhd, name), movedTooSlow(name), movedPaused(name)], line: startsSmaller({ tooMuch: 1080, size: 720 }, name) }));
   const notes = [...Object.values(plain), faster(), smaller(1080, 720, {}), smaller(2160, 1440, uhd), ...named.flatMap((n) => n.notes)];
   const lines = [startsSmaller({ tooMuch: 1080, size: 720 }), ...named.map((n) => n.line)];
   // (One with sizes in it needs a line of its own above.)

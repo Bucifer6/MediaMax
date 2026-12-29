@@ -96,7 +96,7 @@ async function inEveryLanguage(slug: string) {
 
 test('what the player and the dashboard say about a slow server is quoted word for word, in every language', async () => {
   const { filmNotes } = await import('../src/services/transcoder.ts');
-  const { faster, startsSmaller, smaller, movedTooSlow, ...plain } = filmNotes;
+  const { faster, startsSmaller, smaller, movedTooSlow, movedPaused, ...plain } = filmNotes;
   const line = startsSmaller({ tooMuch: 1080, size: 720 });
   const pc = 'Garage PC';
   for (const { code, body, t } of await inEveryLanguage('buffering')) {
@@ -105,7 +105,7 @@ test('what the player and the dashboard say about a slow server is quoted word f
       assert.ok(body.includes(text), `${code}/buffering: "${text}" is not explained`);
     }
     // Those with the name of a computer each have a row in the table.
-    const texts = [...[faster(pc), smaller(1080, 720, {}, pc)].map((note) => i18nCore.translateFilmNote(note, t)), i18nCore.translateReason(startsSmaller({ tooMuch: 1080, size: 720 }, pc), t)];
+    const texts = [...[faster(pc), smaller(1080, 720, {}, pc), movedPaused(pc)].map((note) => i18nCore.translateFilmNote(note, t)), i18nCore.translateReason(startsSmaller({ tooMuch: 1080, size: 720 }, pc), t)];
     for (const text of texts) assert.ok(body.split('\n').some((l) => l.startsWith(`| *"${text}"* | `)), `${code}/buffering: no row for "${text}"`);
   }
   for (const slug of ['buffering', 'streaming-quality']) {

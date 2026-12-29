@@ -72,6 +72,7 @@ Amministratori: ecco che cosa significano le note in **Amministrazione → Panor
 | *"Il 4K HDR è troppo per il processore di questo server: attiva l'accelerazione hardware"* | Il processore è troppo lento per questo film e il server non ha altro da cambiare. Serve una GPU. |
 | *"Spostato da Garage PC: era troppo lento per questo film"* | Un altro computer convertiva questo film, ma il computer o la sua connessione andava troppo lentamente. Il film continua dove viene convertito più in fretta. |
 | *"Spostato da questo server: era troppo lento per questo film"* | Questo server era troppo lento per il film, che continua su un altro computer che lo converte più in fretta. |
+| *"Spostato da Garage PC: al momento non accetta film"* | Il computer che convertiva questo film al momento non ne accetta, per esempio perché è in pausa. Il film continua su un altro computer o su questo server. |
 
 Che cosa aiuta:
 

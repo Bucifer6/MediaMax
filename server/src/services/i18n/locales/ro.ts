@@ -6825,6 +6825,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.sessionText.hdrTooMuch': '4K HDR este prea mult pentru procesorul acestui server: activează accelerarea hardware',
   'admin.sessionText.movedTooSlow': 'Mutat de pe {computer}: era prea lent pentru acest film',
   'admin.sessionText.movedTooSlowHere': 'Mutat de pe acest server: era prea lent pentru acest film',
+  'admin.sessionText.movedPaused': 'Mutat de pe {computer}: momentan nu primește filme',
   'admin.sessionText.hardware': 'Accelerare hardware: {name}',
   'admin.sessionText.software': 'Software (procesor)',
   'admin.sessionText.convertedBy': 'Convertit de {computer}',

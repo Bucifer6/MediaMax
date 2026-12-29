@@ -5,7 +5,8 @@
  *
  * Which devices can take a film at all is for gpuSelect.ts to say (buildChain). It gets from here what stands for choice (candidates), who takes
  * no film just now (notNow) and the order (inRuleOrder), or whether a film that is playing goes elsewhere (inPlaceOf, fasterByRule); and where the list
- * decides, what a helper can carry (toSpareAt), who comes last, and who takes a film that is too slow where it is (fasterInList).
+ * decides, what a helper can carry (toSpareAt), who comes last, and who takes a film that is too slow where it is (fasterInList). For both: who takes
+ * one from a computer that takes none just now (betterElsewhere).
  *
  * This file, deviceSpeed.ts and transcoder.ts need each other, so nothing of theirs is called while the modules load.
  */
@@ -150,6 +151,17 @@ export function fasterInList(rest: ResolvedTarget[], now: number, film: FilmFact
   const asked = question(rest, film);
   const least = Math.max(shareLimits.enough, shareLimits.move * now);
   return rest.find((_, i) => atLeast(toSpare(asked.devices[i], asked).all, least)) ?? null;
+}
+
+/**
+ * Where a film goes on whose computer takes none just now: to whoever does it comfortably, or else well enough (share.ts Place.step), by a list to the next
+ * one there that does it well enough; this server only below its limit. null: there is nobody, so the film finishes where it is. `offered`: who else could
+ * take it now, by a list (`byRule` is false) those that have room, in its order.
+ */
+export function betterElsewhere(offered: ResolvedTarget[], film: FilmFacts, byRule = true): ResolvedTarget | null {
+  if (!byRule) return fasterInList(offered.filter((e) => e.workerId || film.room !== 'no'), 0, film);
+  const [first] = inRuleOrder(offered, film);
+  return first && first.place.step < 5 ? first.entry : null;
 }
 
 /* ------------------------------- what was chosen ------------------------------- */

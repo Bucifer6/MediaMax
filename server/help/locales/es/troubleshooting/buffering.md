@@ -72,6 +72,7 @@ Administradores: esto es lo que significan las notas de **Administración → Re
 | *"4K HDR es demasiado para el procesador de este servidor: activa la aceleración por hardware"* | El procesador es demasiado lento para esta película y al servidor no le queda nada que cambiar. Hace falta una GPU. |
 | *"Movida desde Garage PC: era demasiado lento para esta película"* | Otro equipo convertía esta película, pero el equipo o su conexión iba demasiado lento. La película sigue donde se convierte más rápido. |
 | *"Movida desde este servidor: era demasiado lento para esta película"* | Este servidor era demasiado lento para la película, que sigue en otro equipo que la convierte más rápido. |
+| *"Movida desde Garage PC: ahora no acepta películas"* | El equipo que convertía esta película no acepta ninguna en este momento, por ejemplo porque está en pausa. La película sigue en otro equipo o en este servidor. |
 
 Qué ayuda:
 

@@ -7,7 +7,7 @@ import type { Leaving, ResolvedTarget } from '../src/services/gpuSelect.ts';
 import type { Question } from '../src/services/share.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 
-const { fasterInList, figuresMatter, inRuleOrder, lastChoices, memoryNeeds, notNow, noteChoice, question, toSpareAt } = await import('../src/services/placing.ts');
+const { betterElsewhere, fasterInList, figuresMatter, inRuleOrder, lastChoices, memoryNeeds, notNow, noteChoice, question, toSpareAt } = await import('../src/services/placing.ts');
 const { db } = await import('../src/db.ts');
 const { jobLoad } = await import('../src/services/gpuSelect.ts');
 const { getSettings } = await import('../src/services/settings.ts');
@@ -131,6 +131,19 @@ test('by a list a film that is too slow goes to the next one that does it well e
   takesPlace(t, b);
   assert.equal(goes(0.5), c, 'with a film there already B would have 0.6 left');
   assert.equal(goes(0.5, [ofServer()[0]])?.workerId, null, 'this server too, at its limit or not');
+});
+
+test('the computer of a film takes none just now: it goes to whoever does it best, comfortably or at least well enough, or to the next one in the list that does; this server only below its limit', (t) => {
+  thisServer(t, [FOUR_CORES]);
+  const [here] = ofServer();
+  const [a, b, c] = Object.entries({ A: 0.9, B: 1.2, C: 1.6 }).map(([name, fullHd]) => helper(t, name, [processor({ fullHd })]).entries()[0]);
+  const goes = (offered: ResolvedTarget[], byRule: boolean, room: 'yes' | 'no' = 'yes') => betterElsewhere(offered, { opts: FULL_HD, playing: true, room }, byRule);
+  assert.deepEqual([goes([a, b, c, here], true), goes([a, b, c, here], false)], [c, b]);
+  assert.deepEqual([goes([a, b], true), goes([a, b], false)], [b, b], 'well enough');
+  assert.deepEqual([goes([a, here], true), goes([a, here], false)], [here, here]);
+  for (const byRule of [true, false]) {
+    assert.deepEqual([goes([a, here], byRule, 'no'), goes([a], byRule), goes([], byRule)], [null, null, null], byRule ? 'the rule' : 'a list');
+  }
 });
 
 test('a helper is looked up once for one question, however many devices and films it has', (t) => {

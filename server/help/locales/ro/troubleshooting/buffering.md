@@ -72,6 +72,7 @@ Administratori: iată ce înseamnă notele din **Administrare → Prezentare gen
 | *"4K HDR este prea mult pentru procesorul acestui server: activează accelerarea hardware"* | Procesorul este prea lent pentru filmul acesta, iar serverul nu mai are ce să schimbe. E nevoie de o placă video. |
 | *"Mutat de pe Garage PC: era prea lent pentru acest film"* | Alt computer convertea acest film, dar computerul sau conexiunea lui mergea prea încet. Filmul continuă acolo unde este convertit mai repede. |
 | *"Mutat de pe acest server: era prea lent pentru acest film"* | Acest server era prea lent pentru film, care continuă pe alt computer, care îl convertește mai repede. |
+| *"Mutat de pe Garage PC: momentan nu primește filme"* | Computerul care convertea acest film nu primește niciunul momentan, de exemplu pentru că este în pauză. Filmul continuă pe alt computer sau pe acest server. |
 
 Ce ajută:
 

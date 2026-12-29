@@ -143,6 +143,7 @@ const FILM_NOTES: ReasonRule[] = [
   [/^4K HDR is too much for this server's processor: turn on hardware conversion$/, 'admin.sessionText.hdrTooMuch', () => ({})],
   [/^Moved from this server: it was too slow for this film$/, 'admin.sessionText.movedTooSlowHere', () => ({})],
   [/^Moved from (.+): it was too slow for this film$/, 'admin.sessionText.movedTooSlow', (m) => ({ computer: m[1] })],
+  [/^Moved from (.+): it takes no films just now$/, 'admin.sessionText.movedPaused', (m) => ({ computer: m[1] })],
   [/^Converted by (.+)$/, 'admin.sessionText.convertedBy', (m) => ({ computer: m[1] })],
 ];
 

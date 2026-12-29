@@ -17,7 +17,7 @@ process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { db } = await import('../src/db.ts');
 const { buildApp } = await import('../src/app.ts');
 const { authenticate, createUser, issueToken } = await import('../src/services/auth.ts');
-const { avoid, forgetCards, setAside } = await import('../src/services/cardsAside.ts');
+const { avoid, avoidedIn, forgetCards, setAside } = await import('../src/services/cardsAside.ts');
 const { jobLoad, softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { toGuid } = await import('../src/services/jellyfin/ids.ts');
 const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');
@@ -31,7 +31,7 @@ const { onWorkerMessage, workerName } = await import('../src/services/workers/re
 const { recentLogLines } = await import('../src/util/log.ts');
 const { FULL_HD, card, helper, processor, takesPlace, thisServer } = await import('./computers.ts');
 const { REMOVE, fakeConverter, lacking, until } = await import('./film-fake.ts');
-const { filmJob, hurry, pass, player, refused } = await import('./film-jobs.ts');
+const { filmJob, hurry, listOf, pass, player, refused, still } = await import('./film-jobs.ts');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-share-jobs-'));
 const user = await createUser({ username: 'share', password: 'pw-123456', isAdmin: true });
@@ -113,8 +113,8 @@ function device() {
     watches: (id: string) => playChannel(ctx, id, { reencode: 'always' }, '127.0.0.1'),
     /** One file of what it plays: how the server answers. */
     gets: async (session: { id: string }, file: string) => (await send('GET', `stream/hls/${session.id}/${file}`)).statusCode,
-    /** It reports that it plays there: how the server answers. */
-    isAt: async (session: { id: string }, positionMs: number) => (await send('POST', `playback/sessions/${session.id}/progress`, { positionMs, state: 'playing' })).statusCode,
+    /** It reports that it plays there, or is paused: how the server answers. */
+    isAt: async (session: { id: string }, positionMs: number, state: 'playing' | 'paused' = 'playing') => (await send('POST', `playback/sessions/${session.id}/progress`, { positionMs, state })).statusCode,
     asksAsJellyfin: async (id: string) => (await app.inject({
       method: 'POST', url: `/jellyfin/Items/${toGuid('item', id)}/PlaybackInfo`, headers: { 'x-emby-token': token },
       payload: { DeviceProfile: { DirectPlayProfiles: [], TranscodingProfiles: [{ Container: 'ts', Type: 'Video', Protocol: 'hls', VideoCodec: 'h264', AudioCodec: 'aac' }] } },
@@ -688,11 +688,11 @@ test('this server gets a film of its own between a prepared start and Play: one 
 /** How films go by what everybody has to spare: in Basic mode, and with Automatic and every device in the list. */
 const BY_RULE = ['Basic', 'Automatic'] as const;
 type Helper = ReturnType<typeof helper>;
-/** This server has these devices, and these computers help it. */
-function house(t: TestContext, way: typeof BY_RULE[number], methods: HwMethodResult[], helpers: Helper[], more: Partial<Transcoding> = {}) {
+/** This server has these devices, and these computers help it. (In a list without *Automatic* they come first.) */
+function house(t: TestContext, way: typeof WAYS[number], methods: HwMethodResult[], helpers: Helper[], more: Partial<Transcoding> = {}) {
   const here = methods.map(({ hwAccel, deviceKey }, i) => ({ id: `here-${i}`, hwAccel, deviceKey: deviceKey! }));
   const theirs = helpers.flatMap((pc) => pc.entries().map(({ entryId: id, hw, physicalKey }) => ({ id, workerId: pc.id, hwAccel: hw, deviceKey: physicalKey.slice(`worker:${pc.id}:`.length) })));
-  thisServer(t, methods, { maxConcurrent: 10, segmentSeconds: 4, ...(way === 'Basic' ? { hwAccel: here.find((x) => x.hwAccel !== 'none')?.hwAccel ?? 'none' } : list('automatic', ...here, ...theirs)), ...more });
+  thisServer(t, methods, { maxConcurrent: 10, segmentSeconds: 4, ...(way === 'Basic' ? { hwAccel: here.find((x) => x.hwAccel !== 'none')?.hwAccel ?? 'none' } : way === 'Automatic' ? list('automatic', ...here, ...theirs) : list('priority', ...theirs, ...here)), ...more });
 }
 /** Somebody changes the settings. */
 const settingsNow = (transcoding: Partial<Transcoding>) => updateSettings({ transcoding: { ...getSettings().transcoding, ...transcoding } });
@@ -724,14 +724,17 @@ function failsAlways(t: TestContext, words: string, ...computers: Helper[]) {
   }, 10);
   t.after(() => clearInterval(timer));
 }
+/** A file of this run arrives: one of its parts, its header or its list. */
+async function arrives({ args }: Helper['runs'][number], file: number | 'init.mp4' | 'ff.m3u8', payload: Buffer | string) {
+  const address = typeof file === 'number' ? args[args.indexOf('-hls_segment_filename') + 1].replace('%d', String(file)) : args.at(-1)!.replace('ff.m3u8', file);
+  const { pathname, search } = new URL(address);
+  const r = await app.inject({ method: 'PUT', url: pathname + search, headers: { 'content-type': 'application/octet-stream' }, payload });
+  assert.equal(r.statusCode, 200, r.body);
+}
 /** What the latest run at this computer has made arrives, one after the other: these parts, or its header. */
 async function sends({ runs }: Helper, ...files: (number | 'init.mp4')[]) {
-  const { args } = runs.at(-1)!;
   for (const file of files) {
-    const address = typeof file === 'number' ? args[args.indexOf('-hls_segment_filename') + 1].replace('%d', String(file)) : args.at(-1)!.replace('ff.m3u8', file);
-    const { pathname, search } = new URL(address);
-    const r = await app.inject({ method: 'PUT', url: pathname + search, headers: { 'content-type': 'application/octet-stream' }, payload: Buffer.alloc(200, `${file} from run ${runs.length}`) });
-    assert.equal(r.statusCode, 200, r.body);
+    await arrives(runs.at(-1)!, file, Buffer.alloc(200, `${file} from run ${runs.length}`));
     pass(500);
   }
 }
@@ -1538,6 +1541,319 @@ test('a film in Auto has moved to another computer in one quality and is back in
   pc.is({ paused: true });
   void session.abr!.segment(first, 0).catch(() => {});
   assert.deepEqual([session.abr!.activeId, where(session), notesOf(session)], [first, 'here none', []]);
+});
+
+/* ---------------------------------- its computer takes none just now ---------------------------------- */
+
+const MOVED = 'Moved from PC: it takes no films just now';
+/** A computer converts films nine times as fast as they play, and this server so many times. Time passes only when the test says so. */
+function aFastComputer(t: TestContext, way: typeof WAYS[number], { its = [processor({ fullHd: 9 })], fullHd = 2.5, others = [], ...more }: {
+  its?: HwMethodResult[]; fullHd?: number; others?: Helper[];
+} & Partial<Transcoding> = {}) {
+  still();
+  const fake = fakeConverter();
+  const pc = helper(t, 'PC', its, { use: 'auto' });
+  house(t, way, [processor({ fullHd })], [pc, ...others], more);
+  return { pc, fake };
+}
+/** The latest run of this film at a computer. */
+const runAt = (pc: Helper, { job }: Playing) => pc.runs.findLast(({ jobId }) => jobId.startsWith(`${job!.id}.`))!;
+/** That run's list, with its parts up to this one. `seconds`: how long that is. */
+const listUpTo = ({ args }: Helper['runs'][number], last: number, seconds = 4) => {
+  const first = Number(args[args.indexOf('-start_number') + 1]);
+  return listOf(Object.fromEntries(Array.from({ length: last + 1 - first }, (_, i) => [first + i, first + i === last ? seconds : 4])));
+};
+/** That run finishes these parts: each arrives, and with it the list that says how long it is. */
+async function makes(pc: Helper, session: Playing, first: number, last = first) {
+  const run = runAt(pc, session);
+  for (let n = first; n <= last; n++) {
+    await arrives(run, n, `part ${n} from PC`.padEnd(200, '.'));
+    await arrives(run, 'ff.m3u8', listUpTo(run, n));
+    pass(500);
+  }
+}
+/** The player gets these parts, and the viewer has paused at so many seconds. */
+async function watches(d: ReturnType<typeof device>, session: Playing, last: number, atSeconds: number) {
+  const { activeId } = session.abr ?? {};
+  for (let n = 0; n <= last; n++) assert.equal(await d.gets(session, `${activeId === undefined ? '' : `r${activeId}_`}seg${n}.${session.job!.segmentExt}`), 200);
+  assert.equal(await d.isAt(session, atSeconds * 1000, 'paused'), 200);
+}
+/** A film at that computer whose player has 24 s in hand, or finished ahead of it. The run there is at part 6. */
+async function wellAhead(pc: Helper, o?: Partial<PlaybackRequest>, d = device()) {
+  const session = await d.plays(title(), o);
+  assert.match(where(session), /^PC /);
+  if (session.job!.segmentExt === 'm4s') await arrives(runAt(pc, session), 'init.mp4', 'the header'.padEnd(200, '.'));
+  await makes(pc, session, 0, 5);
+  await watches(d, session, 2, 0);
+  return session;
+}
+/** The film's runs: where each began, and why. */
+const runsOf = ({ job }: Playing) => recentLogLines(5000).flatMap((l) => (l.includes(`Conversion ${job!.id}: run from `) ? [l.slice(l.indexOf('run from '))] : []));
+
+for (const way of WAYS) {
+  test(`${way}: a computer is paused: a film that can go on elsewhere does so right after a part, one with a single stream header finishes there`, async (t) => {
+    const { pc, fake } = aFastComputer(t, way);
+    const [moves, stays] = [await wellAhead(pc), await wellAhead(pc, ONE_HEADER)];
+    pc.is({ paused: true });
+    pass(1000);
+    assert.deepEqual([where(moves), fake.begun], ['PC none', 0], 'in the middle of a part');
+    await makes(pc, moves, 6);
+    await makes(pc, stays, 6);
+    assert.deepEqual([where(moves), where(stays), encoderLoad()], ['here none', 'PC none', 1]);
+    assert.deepEqual(runsOf(moves), ['run from part 0 (first)', 'run from part 7 (next)']);
+    assert.match(fs.readFileSync(moves.job!.segmentPath(6), 'utf8'), /^part 6 from PC/);
+    // Nothing has failed.
+    const { info, id, opts } = moves.job!;
+    assert.deepEqual([info!.notes, info!.hwFallback, moves.job!.failed], [[MOVED], null, null]);
+    assert.match(choicesOf(moves).at(-1)!, /, 2\.50 to spare \(PC takes no films just now\)$/);
+    assert.equal(choicesOf(moves).length, 2);
+    assert.deepEqual(recentLogLines(5000).filter((l) => l.includes(id) && /failed|WARN|continued on/i.test(l)), []);
+    assert.ok(!avoidedIn(opts.input, pc.entries()[0].physicalKey), 'it may go back there');
+    for (let n = 7; n < 12; n++) {
+      pass(15_000);
+      await makes(pc, stays, n);
+    }
+    assert.deepEqual([where(stays), runsOf(stays).length, stays.job!.exited, notesOf(stays)], ['PC none', 1, false, []]);
+  });
+
+  for (const [what, fullHd, begins] of [
+    ['this server is at its limit', 2.5, (t: TestContext) => othersAt(t, softwareTarget(), 1)],
+    ['this server is too slow beside what it has to do', 1.8, (t: TestContext) => othersAt(t, softwareTarget(), 1)],
+    ['the film has failed here a moment ago', 2.5, (_t: TestContext, { job }: Playing) => {
+      avoid(job!.opts.input, 'local:cpu', OPENS);
+      return () => forgetCards('');
+    }],
+  ] as const) {
+    test(`${way}: a computer is paused, and ${what}: its films finish there, however long that takes`, async (t) => {
+      const { pc, fake } = aFastComputer(t, way, { fullHd, maxConcurrent: what.endsWith('at its limit') ? 1 : 10 });
+      const films = [await wellAhead(pc), await wellAhead(pc, ONE_HEADER)];
+      const ends = begins(t, films[0]);
+      pc.is({ paused: true });
+      for (let n = 6; n < 12; n++) {
+        pass(20_000);
+        for (const film of films) await makes(pc, film, n);
+      }
+      assert.deepEqual(films.map((film) => [where(film), runsOf(film).length, film.job!.exited, notesOf(film)]), films.map(() => ['PC none', 1, false, []]));
+      assert.equal(fake.begun, 0);
+      ends();
+      pass(30_000);
+      for (const film of films) await makes(pc, film, 12);
+      assert.deepEqual(films.map(where), ['here none', 'PC none'], 'nothing but that was in the way');
+    });
+  }
+
+  test(`${way}: a computer is paused whose card has a film, and its processor would be next: the film goes on here, for all of that computer is paused`, async (t) => {
+    const { pc } = aFastComputer(t, way, { its: [card({ fullHd: 20 }), processor({ fullHd: 9 })] });
+    const session = await wellAhead(pc);
+    assert.equal(where(session), 'PC nvenc');
+    pc.is({ paused: true });
+    await makes(pc, session, 6);
+    assert.equal(where(session), 'here none');
+  });
+
+  test(`${way}: a computer is paused with two films, and elsewhere there is room for one: one goes, and the other one as soon as there is room again, which is looked for every 30 s`, async (t) => {
+    const { pc } = aFastComputer(t, way, { maxConcurrent: 1 });
+    const films = [await wellAhead(pc), await wellAhead(pc)];
+    pc.is({ paused: true });
+    // Both have a part at the same moment.
+    for (const film of films) {
+      await arrives(runAt(pc, film), 'ff.m3u8', listUpTo(runAt(pc, film), 6));
+      await arrives(runAt(pc, film), 6, 'part 6 from PC'.padEnd(200, '.'));
+    }
+    pass(500);
+    const [goes, waits] = where(films[0]) === 'here none' ? films : films.toReversed();
+    assert.deepEqual([where(goes), where(waits), encoderLoad()], ['here none', 'PC none', 1]);
+    stopSession(goes.id);
+    pass(15_000);
+    await makes(pc, waits, 7);
+    assert.equal(where(waits), 'PC none', 'it was asked 15 s ago');
+    pass(15_000);
+    await makes(pc, waits, 8);
+    assert.deepEqual([where(waits), notesOf(waits)], ['here none', [MOVED]]);
+  });
+}
+
+test('a film has left a computer that was paused, and that goes on again: a skip takes it back, and nothing else does', async (t) => {
+  const { pc } = aFastComputer(t, 'Basic');
+  const session = await wellAhead(pc);
+  pc.is({ paused: true });
+  await makes(pc, session, 6);
+  pc.is({ paused: false });
+  pass(5000);
+  assert.deepEqual([where(session), notesOf(session)], ['here none', [MOVED]]);
+  assert.deepEqual([skips(session), notesOf(session)], ['PC none', []]);
+});
+
+test('a film leaves a computer that is paused only with 15 s in hand, or as much finished ahead of its player when nobody knows what that has', async (t) => {
+  for (const [what, atSeconds, leavesAfter] of [['known', 10, 6], ['not known', null, 5]] as const) {
+    const { pc } = aFastComputer(t, 'Basic');
+    const d = device();
+    const session = await d.plays(title());
+    await makes(pc, session, 0, 3);
+    if (atSeconds !== null) await watches(d, session, 3, atSeconds);
+    else assert.equal(await d.gets(session, 'seg2.ts'), 200);
+    pc.is({ paused: true });
+    pass(1000);
+    for (let n = 4; n <= leavesAfter; n++) {
+      assert.equal(where(session), 'PC none', `${what}, before part ${n}`);
+      await makes(pc, session, n);
+    }
+    assert.equal(where(session), 'here none', what);
+    stopAllSessions();
+  }
+});
+
+test('two viewers have paused, and so much is finished that nothing is made at the moment: a film leaves a computer that is paused at once, and goes on elsewhere when it is needed; its place there counts for the other one', async (t) => {
+  const { pc, fake } = aFastComputer(t, 'Basic', { fullHd: 1.8 });
+  const [d, other] = [device(), device()];
+  const [session, stays] = [await d.plays(title()), await other.plays(title())];
+  for (const [its, film] of [[d, session], [other, stays]] as const) {
+    await makes(pc, film, 0, 45);
+    await watches(its, film, 0, 0);
+    assert.ok(recentLogLines(5000).some((l) => l.includes(`Conversion ${film.job!.id}: paused after part 45 `)));
+  }
+  pc.is({ paused: true });
+  pass(1000);
+  assert.deepEqual([where(session), where(stays), fake.begun, notesOf(session)], ['here none', 'PC none', 0, [MOVED]], 'two would be too many here');
+  pass(3600_000);
+  assert.equal(fake.begun, 0);
+  for (let n = 1; n < 27; n++) assert.equal(await d.gets(session, `seg${n}.ts`), 200);
+  assert.equal(fake.begun, 0);
+  assert.equal(await d.gets(session, 'seg27.ts'), 200);
+  assert.deepEqual([fake.begun, runsOf(session).at(-1)], [1, 'run from part 46 (next)']);
+});
+
+test('no run is at work, for the viewer has gone back to where much is finished: the film leaves a computer that is paused at once', async (t) => {
+  const { pc, fake } = aFastComputer(t, 'Basic');
+  const d = device();
+  const session = await d.plays(title());
+  await makes(pc, session, 0, 29);
+  await watches(d, session, 1, 0);
+  void d.gets(session, 'seg200.ts').catch(() => {});
+  await until('the run there', () => runsOf(session).length === 2);
+  await makes(pc, session, 200, 201);
+  assert.equal(await d.gets(session, 'seg2.ts'), 200);
+  pass(3000);
+  assert.deepEqual([where(session), session.job!.exited], ['PC none', true]);
+  pc.is({ paused: true });
+  pass(1000);
+  assert.deepEqual([where(session), encoderLoad(), fake.begun], ['here none', 1, 0]);
+});
+
+test('a film whose last part has just been made stays at a computer that is paused: nothing is left to go on with', async (t) => {
+  const { pc, fake } = aFastComputer(t, 'Basic');
+  const d = device();
+  const session = await d.plays(title('movie', { duration_ms: 40_000 }));
+  await makes(pc, session, 0, 8);
+  await watches(d, session, 2, 0);
+  pc.is({ paused: true });
+  await makes(pc, session, 9);
+  pass(60_000);
+  assert.deepEqual([where(session), session.job!.busy, fake.begun, notesOf(session)], ['PC none', false, 0, []]);
+});
+
+test('a computer is paused and goes on again before anybody has looked: its films stay', async (t) => {
+  const { pc } = aFastComputer(t, 'Basic');
+  const session = await wellAhead(pc);
+  pc.is({ paused: true });
+  pc.is({ paused: false });
+  await makes(pc, session, 6, 8);
+  assert.deepEqual([where(session), runsOf(session).length], ['PC none', 1]);
+});
+
+for (const [what, says, leaves] of [
+  ['somebody uses it', { inUse: true }, false], ['somebody uses it, and it is to convert only when nobody does', { inUse: true, onlyWhenUnused: true }, true],
+  ['nobody uses it, and only then it is to convert', { onlyWhenUnused: true }, false], ['it runs on battery', { battery: true }, true], ['a game fills its screen', { fullScreen: true }, false],
+] as const) {
+  test(`a film is at another computer, and ${what}: it ${leaves ? 'goes on elsewhere' : 'stays there'}`, async (t) => {
+    const { pc } = aFastComputer(t, 'Basic');
+    const session = await wellAhead(pc);
+    pc.is(says);
+    await makes(pc, session, 6);
+    assert.equal(where(session), leaves ? 'here none' : 'PC none');
+  });
+}
+
+for (const way of WAYS) {
+  test(`${way}: two computers are paused, and nobody else has room for a film: as soon as one of them goes on again it gets the film, after the next part`, async (t) => {
+    const other = helper(t, 'Other', [processor({ fullHd: 1.2 })], { use: 'auto' });
+    const { pc } = aFastComputer(t, way, { others: [other], maxConcurrent: 1 });
+    const session = await wellAhead(pc);
+    filmsHere(t, 1);
+    for (const one of [pc, other]) one.is({ paused: true });
+    await makes(pc, session, 6);
+    assert.equal(where(session), 'PC none');
+    other.is({ paused: false });
+    pass(1000);
+    assert.equal(where(session), 'PC none');
+    await makes(pc, session, 7);
+    assert.deepEqual([where(session), notesOf(session), other.runs.length], ['Other none', [MOVED], 1]);
+  });
+
+  test(`${way}: a computer with a film in Auto is paused: the quality that plays goes on elsewhere, and the next one begins there too; one that the player has left finishes where it is`, async (t) => {
+    const { pc } = aFastComputer(t, way);
+    const session = await wellAhead(pc, { adaptive: true });
+    const left = { ...session, job: session.job! };
+    // (Somebody still waits for a part of it.)
+    void session.abr!.segment(session.abr!.activeId, 7).catch(() => {});
+    changesQuality(session);
+    assert.deepEqual([where(session), where(left)], ['PC none', 'PC none']);
+    await makes(pc, session, 0, 5);
+    pc.is({ paused: true });
+    await makes(pc, left, 6);
+    assert.deepEqual([where(left), left.job.exited], ['PC none', false]);
+    await makes(pc, session, 6);
+    assert.deepEqual([where(session), notesOf(session), where(left)], ['here none', [MOVED], 'PC none']);
+    changesQuality(session);
+    assert.equal(where(session), 'here none');
+  });
+}
+
+for (const [what, seconds, begins] of [['whole', 4, 7], ['cut short, for the converter there has ended in the middle of it', 1.5, 6], ['lost', null, 7]] as const) {
+  test(`a film leaves a computer that is paused right after a part, whose list comes a moment later and says how long that is: it is ${what}`, async (t) => {
+    const { pc } = aFastComputer(t, 'Basic');
+    // (Here nothing comes after that part, which would show that it is whole.)
+    fakeConverter(() => ({ FAKE_HANG_AT: 7 }));
+    const d = device();
+    const session = await wellAhead(pc, {}, d);
+    const run = runAt(pc, session);
+    pc.is({ paused: true });
+    await arrives(run, 6, 'part 6 from PC'.padEnd(200, '.'));
+    pass(500);
+    assert.equal(where(session), 'PC none', 'for a moment nobody can say whether that part is whole');
+    if (seconds === null) pass(1000);
+    else {
+      await arrives(run, 'ff.m3u8', listUpTo(run, 6, seconds));
+      pass(500);
+    }
+    assert.deepEqual([where(session), runsOf(session).at(-1)], ['here none', `run from part ${begins} (next)`]);
+    let got = 0;
+    void d.gets(session, 'seg6.ts').then((status) => (got = status));
+    await until('the part, without any time passing', () => got === 200);
+  });
+}
+
+test('a run at a computer that is paused has just failed, for want of its film: that goes on elsewhere at once, for what has failed there says nothing about it', async (t) => {
+  const { pc, fake } = aFastComputer(t, 'Basic');
+  const session = await wellAhead(pc);
+  pc.fails('Stream map \'0:v:0\' matches no streams.');
+  pass(500);
+  assert.deepEqual([where(session), session.job!.exited], ['PC none', true], 'it is tried again there when somebody waits for a part');
+  pc.is({ paused: true });
+  pass(500);
+  assert.deepEqual([where(session), runsOf(session).at(-1), fake.begun, session.job!.info!.hwFallback], ['here none', 'run from part 6 (next)', 1, null]);
+});
+
+test('a film stands still in the middle of a part, for another one that has just begun beside it: it leaves a computer that is paused at once', async (t) => {
+  const { pc } = aFastComputer(t, 'Basic');
+  const session = await wellAhead(pc);
+  pass(2000);
+  await device().plays(title());
+  pass(500);
+  assert.ok(recentLogLines(5000).some((l) => l.includes(`Room: ${session.job!.id} is held for`)));
+  pc.is({ paused: true });
+  pass(500);
+  assert.deepEqual([where(session), runsOf(session).at(-1)], ['here none', 'run from part 6 (next)']);
 });
 
 /* ---------------------------------- a conversion of unknown length ---------------------------------- */

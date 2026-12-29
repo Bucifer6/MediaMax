@@ -72,6 +72,7 @@ Administrateurs : voici ce que signifient les notes de **Administration → Vue 
 | *"La 4K HDR est trop lourde pour le processeur de ce serveur : activez l’accélération matérielle"* | Le processeur est trop lent pour ce film et le serveur ne peut plus rien changer. Il faut un GPU. |
 | *"Déplacé depuis Garage PC : trop lent pour ce film"* | Un autre ordinateur convertissait ce film, mais l’ordinateur ou sa connexion allait trop lentement. Le film continue là où il est converti plus vite. |
 | *"Déplacé depuis ce serveur : trop lent pour ce film"* | Ce serveur était trop lent pour le film, qui continue sur un autre ordinateur qui le convertit plus vite. |
+| *"Déplacé depuis Garage PC : cet ordinateur ne prend aucun film pour le moment"* | L’ordinateur qui convertissait ce film n’en prend aucun pour le moment, par exemple parce qu’il est en pause. Le film continue sur un autre ordinateur ou sur ce serveur. |
 
 Ce qui aide :
 
