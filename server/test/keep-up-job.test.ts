@@ -2116,6 +2116,38 @@ for (const [what, isGone] of [['the converter here has yet to end', false], ['th
   });
 }
 
+test('Auto, and a film has just gone to a faster computer, whose run begins once the converter here has ended: its player hears nothing of how slow this server was', async (t) => {
+  const runs = standIns();
+  sharedDisk();
+  const pc = await helping('PC', [processor({ fullHd: 5 })]);
+  house(t, 'Basic', [TOO_WEAK], []);
+  pc.leaves();
+  const job = film({ adaptive: true });
+  job.start(0);
+  await getsOn(job, runs, [pc], 0, 0.7, { most: 12 });
+  assert.deepEqual([where(job), job.converterWord(null)], ['here none', 'slow']);
+  pc.returns([]);
+  runs[0].lingers = true;
+  const at = await getsOn(job, runs, [pc], 12, 0.7);
+  assert.deepEqual([where(job), pc.starts().length, job.converterWord(null)], ['PC none', 0, null]);
+  runs[0].end(null, 'SIGKILL');
+  assert.equal(await getsOn(job, runs, [pc], at, 0.7, { most: 6 }), at + 6);
+  assert.deepEqual([where(job), job.converterWord(null)], ['PC none', 'slow'], 'that one is too slow as well');
+});
+
+test('Auto, and a film is about to go on with the faster setting, once its converter has ended: its player hears that help is on its way, before that and after it', async () => {
+  const runs = standIns();
+  const job = watched(short(), { adaptive: true });
+  job.start(0);
+  await plays(job, runs, 0, 3, 0.9);
+  runs[0].lingers = true;
+  asksFor(job, 4);
+  assert.deepEqual([said(job, STEP).length, runs.length, job.converterWord(null)], [1, 1, 'helping']);
+  runs[0].end(null, 'SIGKILL');
+  await settled(job);
+  assert.deepEqual([runs.length, job.converterWord(null)], [2, 'helping']);
+});
+
 test('the file of a film at another computer is read too slowly for a while: that note goes, and the one with the name of that computer is back', async (t) => {
   const runs = standIns();
   const files = sharedDisk();

@@ -3817,6 +3817,9 @@ export class TranscodeJob {
   converterWord(larger: number | null): ConverterWord | null {
     const { film: f, device, opts: { film: who, sourceWidth: width, sourceHeight: height } } = this;
     if (!f || !who || !this.info || !conversionTest.keepUp) return null;
+    // The film goes on at another machine, whose first run is still to come (as in leftForSmaller). When it is only the faster setting that comes, its
+    // player hears that.
+    if (f.way !== this.way && f.nextWhy !== 'faster') return null;
     const mayGrow = () => {
       const size = pictureSize(larger!, { width, height });
       const { running } = conversionsOn(device, who);
