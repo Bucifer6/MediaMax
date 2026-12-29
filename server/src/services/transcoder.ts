@@ -3823,12 +3823,15 @@ export class TranscodeJob {
   }
 
   /**
-   * The film goes on at this machine, for its own is too slow. Nothing has failed there, but the film avoids that place from now on. And the films that
+   * The film goes on at this machine, for its own is too slow. Nothing has failed there, but the film avoids that place from now on, and the next ones
+   * know how slow it was. And the films that
    * stay there have more of it for themselves: what was measured before says nothing about that, so none of them follows before it has shown it anew.
    */
   private leaveTooSlow(f: FilmState, proc: ProcLike, { entry, place, why }: NonNullable<ReturnType<TranscodeJob['fasterMachine']>>) {
     const { entry: from, slowPlace, slowLine } = this;
     const computer = from.workerId && workerName(from.workerId);
+    // (With a slow line it isn't the device that was too slow.)
+    if (!slowLine) this.takeShown(f, true);
     f.nextWhy = 'move';
     f.elsewhere = null;
     this.endRunToMove(f, 'for a faster machine');
@@ -4011,23 +4014,26 @@ export class TranscodeJob {
 
   /**
    * What was measured until now counts for the device that it was measured on, whether or not the film is still there. From now on it is measured anew.
-   * Whatever goes wrong with that, the film goes on, or is stopped: it is only a figure.
+   * Whatever goes wrong with that, the film goes on, or is stopped: it is only a figure. `leaves`: it goes on elsewhere, for its device is too slow.
    */
-  private takeShown(f: FilmState) {
-    void this.countShown(f).catch((e: Error) => log.warn(`Conversion ${this.id}: what it has shown of its device's speed doesn't count: ${e.message}`));
+  private takeShown(f: FilmState, leaves = false) {
+    void this.countShown(f, leaves).catch((e: Error) => log.warn(`Conversion ${this.id}: what it has shown of its device's speed doesn't count: ${e.message}`));
   }
 
   /**
    * From when on it counts: deviceSpeed.ts figureLimits. It may only raise the figure where it can have been a connection that was slow, and beside a channel: how
    * much of the device that takes nobody knows, but the film alone would have been at least as fast. (It counts at once, unless the disk has to be asked.)
+   * One that `leaves` has shown it sooner: its player ran short over that, and others have made room if they could. What counts then is what it was found too
+   * slow by (keepUp.ts nextStep), and not how quick it was before somebody used that computer.
    */
-  private async countShown(f: FilmState) {
-    const { film, speed } = f.shows.measured;
+  private async countShown(f: FilmState, leaves: boolean) {
+    const { film, speed: onTheWhole } = f.shows.measured;
     if (!f.showsOf) return;
     const { at, work, atWork, sure } = f.showsOf;
+    const speed = (leaves ? f.shows.averageUpTo(160) : null) ?? onTheWhole;
     f.shows.reset();
     f.showsOf.sure = false;
-    if (film < figureLimits.filmS) return;
+    if (film < (leaves ? figureLimits.leavesS : figureLimits.filmS)) return;
     const free = at.workerId && at.hw === 'none' ? helperNow(at.workerId).free : 1;
     const shown = (atWork.live ? speed : speed * atWork.count) / free;
     const figure = filmSpeed(at, work);
@@ -4036,8 +4042,9 @@ export class TranscodeJob {
     const upwardsOnly = !sure || atWork.live;
     const counts = () => filmShows(at, work, shown, input, upwardsOnly);
     if (upwardsOnly || shown >= figureLimits.diskBelow * figure) return counts();
-    // It may be the disk. What the film has found out about that itself does when it was made no faster than it plays.
-    const reading = speed > 1 ? 'untested' : this.readingNow(f);
+    // It may be the disk. What the film has found out about that itself does when it was made no faster than it plays, and when that isn't long ago.
+    const { is, at: knownAt } = f.reading;
+    const reading = speed > 1 || (is !== 'testing' && filmTiming.now() - knownAt >= READ_AGAIN_MS) ? 'untested' : is;
     if (reading === 'fine') return counts();
     if (reading !== 'untested') return;
     // Whether it gives the film clearly faster than that was made: as if that was how fast it plays. (When the file is gone that was no fast disk either.)

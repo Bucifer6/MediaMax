@@ -182,8 +182,9 @@ line, and names no film and no viewer there.
 - **No figure yet**: a processor counts as 0.5 for each thread, 4 at most, a card as 4 (2 for sources above 1080p).
 - **Films correct the figures**, for each device and kind of film. What a film shows is its measured speed times the number of
   conversions that are at work there just then. The median of the last five films counts, over restarts too. A value below the
-  figure counts from 60 s of film on, one above it from 420 s on, for an opening is made several times as fast as the rest. With
-  another FFmpeg, driver or card they count no more.
+  figure counts from 60 s of film on, one above it from 420 s on, for an opening is made several times as fast as the rest. A film
+  that goes on elsewhere since the device was too slow for it has shown that after 16 s, so the next one doesn't begin there again
+  (not when the line was what was slow, or the disk, nor beside a live channel). With another FFmpeg, driver or card they count no more.
 - **The line** (`workers/line.ts`): 20 s after a worker has connected, at most once a day and only while nothing is converted
   there, random bytes go for 3 s each way over `GET` and `PUT /api/v1/workers/line`, counted where they arrive. A film that
   begins ends the test at once. After that films correct the figure while one of them waits for the network. This server's own

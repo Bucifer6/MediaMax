@@ -153,12 +153,13 @@ export function speedAtBest(device: Device, work: FilmWork, report = speedReport
 /* ------------------------------ what films have shown ------------------------------ */
 
 /**
- * What a film shows (transcoder.ts takeShown) counts from `filmS` seconds of it on when that is less than the device's figure, and from `upFilmS` on
+ * What a film shows (transcoder.ts takeShown) counts from `filmS` seconds of it on when that is less than the device's figure, from `leavesS` on when the
+ * film goes on elsewhere since the device was too slow for it, or the next one would begin there again, and from `upFilmS` on
  * when it is more: an opening and credits are made several times as fast as the rest, and for somebody who only looks into a film for two minutes up to
  * 360 s are made. After `upFilmS` it is measured anew. Below `diskBelow` times the figure it may be the disk that is slow. The `last` films for a device
  * and a kind of film count. They are written every `writeMs` at most, for so many `rows` of devices and kinds. (Tests change them.)
  */
-export const figureLimits = { filmS: 60, upFilmS: 420, last: 5, writeMs: 60_000, rows: 500, diskBelow: 0.7 };
+export const figureLimits = { filmS: 60, leavesS: 16, upFilmS: 420, last: 5, writeMs: 60_000, rows: 500, diskBelow: 0.7 };
 
 /**
  * What a device was tested with, and its own name and model in the report; null: not known. With another FFmpeg, driver or processor, or another card in
