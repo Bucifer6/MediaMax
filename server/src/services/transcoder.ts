@@ -4063,6 +4063,8 @@ export class TranscodeJob {
     f.shows.reset();
     f.showsOf.sure = false;
     if (film < (leaves ? figureLimits.leavesS : figureLimits.filmS)) return;
+    // (It goes on with the settings with which it began. With another number of threads this server's processor isn't the one that the next films get.)
+    if (at.hw === 'none' && !at.workerId && f.settings.threads !== getSettings().transcoding.threads) return;
     const free = at.workerId && at.hw === 'none' ? helperNow(at.workerId).free : 1;
     const shown = (atWork.live ? speed : speed * atWork.count) / free;
     const figure = filmSpeed(at, work);

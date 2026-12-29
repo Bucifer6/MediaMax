@@ -179,7 +179,8 @@ line, and names no film and no viewer there.
   once. A test waits for Vibe's own films and ends when one begins. When other programs used more than a tenth of the processor
   meanwhile it is made again later, after 10 minutes and then every hour, each time only once they have used no more than that for
   a minute: a computer that they keep busy has its first test and no other. One that is paused has none, not even the first, and
-  a pause ends one that is running. This server tests itself only when another computer could get films, or *Automatic* is chosen.
+  a pause ends one that is running. This server tests itself only when another computer could get films, or *Automatic* is chosen,
+  and its processor anew when the setting *Threads* has changed.
 - **Other kinds of film** are worked out from that (`deviceSpeed.ts speedFactors`): 4K, HDR, 50 pictures a second, other sizes
   and settings. [PERFORMANCE.md](PERFORMANCE.md#who-converts-a-film-measured) has what was measured.
 - **No figure yet**: a processor counts as 0.5 for each thread, 4 at most, a card as 4 (2 for sources above 1080p).
@@ -188,7 +189,8 @@ line, and names no film and no viewer there.
   figure counts from 60 s of film on, one above it from 420 s on, for an opening is made several times as fast as the rest. A film
   that goes on elsewhere since the device was too slow for it has shown that after 16 s, so the next one doesn't begin there again
   (not when the line was what was slow, or the disk, nor beside a live channel). What films have shown with the faster setting is
-  the most that counts for a slower one, unless newer films in that one have shown better. With another FFmpeg, driver or card they count no more.
+  the most that counts for a slower one, unless newer films in that one have shown better. With another FFmpeg, driver or card they count no
+  more, nor those of this server's processor with another number of *Threads*.
 - **The line** (`workers/line.ts`): 20 s after a worker has connected, at most once a day and only while nothing is converted
   there and it isn't paused, random bytes go for 3 s each way over `GET` and `PUT /api/v1/workers/line`, counted where they arrive. A film that
   begins ends the test at once. After that films correct the figure while one of them waits for the network. This server's own

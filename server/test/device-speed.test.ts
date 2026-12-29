@@ -387,7 +387,7 @@ test('what films have shown is kept over a restart, and written once a minute at
   one.filmShows(device, film(), 2, another());
   const [{ at, ...row }] = stored().films;
   assert.deepEqual([stored().format, row], [1, {
-    device: 'local:cpu', hw: 'none', values: [2], by: { ffmpeg: '8.1.3', driver: null, processor: RYZEN, device: RYZEN, pciId: null },
+    device: 'local:cpu', hw: 'none', values: [2], by: { ffmpeg: '8.1.3', driver: null, processor: RYZEN, device: RYZEN, pciId: null, threads: '0' },
     work: { codec: 'h264', above1080: false, hdr: false, burnIn: false, preset: 'veryfast', fast: false, size: 1080, highBitrate: false },
   }]);
   assert.ok(Date.parse(at) >= begun && Date.parse(at) <= Date.now(), at);
@@ -566,11 +566,39 @@ test('changed settings forget nothing, nor does a new measurement of the same de
   shows(device, 3);
   const usual = getSettings().transcoding;
   cleanup.push(() => updateSettings({ transcoding: usual }));
-  updateSettings({ transcoding: { ...usual, preset: 'medium', threads: 2 } });
+  updateSettings({ transcoding: { ...usual, preset: 'medium' } });
   assert.equal(filmSpeed(device, film()), 3);
   serverWith({ speed: figures(4) });
   assert.equal(filmSpeed(device, film()), 3);
   assert.equal(filmSpeed(device, film(FOUR_K)), 4 * 0.42, 'only for the kind of film that has shown something');
+});
+
+test('another number of threads for this server\'s processor: what films have shown with the last one counts no more, but with that number it does again. A card doesn\'t go by it, nor does another computer, and a row that doesn\'t name one still fits', async () => {
+  const r = report(cpu(RYZEN, { speed: figures(4.8) }), method({ hwAccel: 'nvenc', gpuIndex: 0, deviceKey: 'pci:0000:01:00.0', speed: figures(12) }));
+  setDetectReport(r);
+  const workerId = reg.createWorker('PC').worker.id;
+  const usual = getSettings().transcoding;
+  cleanup.push(() => reg.deleteWorker(workerId), () => updateSettings({ transcoding: usual }));
+  const set = (threads: number) => updateSettings({ transcoding: { ...usual, threads } });
+  reg.saveReport(workerId, report(cpu(RYZEN, { speed: figures(4.8) })));
+  const [here, card, there] = [deviceOf('none', r), deviceOf('nvenc', r, { gpuIndex: 0 }), deviceOf('none', reg.workerReport(workerId), { workerId })];
+  const speeds = () => [here, card, there].map((device) => filmSpeed(device, film()));
+  for (const device of [here, card, there]) shows(device, 5);
+  assert.deepEqual(speeds(), [5, 5, 5]);
+  set(2);
+  assert.deepEqual(speeds(), [4.8, 5, 5]);
+  shows(here, 1.4);
+  assert.deepEqual(speeds(), [1.4, 5, 5]);
+  set(4);
+  assert.deepEqual(speeds(), [4.8, 5, 5]);
+  set(2);
+  assert.deepEqual(speeds(), [1.4, 5, 5]);
+  writeFigures();
+  // From before the number was kept.
+  setKv(KV, { ...stored(), films: stored().films.map(({ by: { threads: _threads, ...by }, ...row }) => ({ ...row, by })) });
+  set(8);
+  const { filmSpeed: afterwards } = await restarted();
+  assert.equal(afterwards(here, film()), 1.4);
 });
 
 test('an entry made for a card that was replaced goes by what films have shown of the card that is there now', () => {

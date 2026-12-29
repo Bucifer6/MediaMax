@@ -734,6 +734,66 @@ test('a speed test waits until no film is converted here, and one that a film ha
   assert.deepEqual([tried, figuresOf(method('nvenc')), speedLines()], [['on 0', '4K on 0'], { fullHd: 2, hdr4k: 2 }, []]);
 });
 
+test('the setting for the threads has changed: this server\'s processor is measured anew with the new number, also on a busy computer and after a restart, and its old figure is no better one. The encoder\'s preset changes nothing, nor do the threads at a worker', async (t) => {
+  t.after(() => void updateSettings({ transcoding }));
+  const set = (o: Partial<typeof transcoding>) => updateSettings({ transcoding: { ...transcoding, ...o } });
+  setDetectReport(reportOf(foundCard(0, { speed: { fullHd: figure(14), hdr4k: figure(5) } }), foundProcessor({ speed: { fullHd: figure(4.8) } })));
+  const threads: string[] = [];
+  const run = (what: string, args: string[]) => {
+    threads.push(args.includes('-threads') ? args[args.indexOf('-threads') + 1] : 'all');
+    return { figure: figure(what === 'processor' ? 1.5 : 14, 0.3) };
+  };
+  const watch = { soonMs: 60_000, hourMs: 60_000 };
+  const { tried, end } = measuring(t, { others: 0.3, run, watch });
+  const fullHd = () => method('none')!.speed!.fullHd;
+  set({ preset: 'medium' });
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried, fullHd()], [[], figure(4.8)]);
+  set({ threads: 2 });
+  await until('its test', () => tried.length === 1 && !speedTestRunning());
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried, threads, fullHd()], [['processor'], ['2'], { ...figure(1.5, 0.3), threads: 2 }]);
+  // (All of them again: a figure from before the setting was there counts for that.)
+  set({ threads: 0 });
+  await until('the next one', () => tried.length === 2 && !speedTestRunning());
+  assert.deepEqual([threads.at(-1), fullHd()], ['all', figure(1.5, 0.3)]);
+  end();
+
+  // While the server is started again.
+  set({ threads: 4 });
+  const next = measuring(t, { run });
+  await until('its test', () => next.tried.length === 1 && !speedTestRunning());
+  assert.deepEqual([next.tried, fullHd()!.threads], [['processor'], 4]);
+  next.end();
+  // A worker uses all that its processor has.
+  setDetectReport(reportOf(foundProcessor({ speed: { fullHd: figure(4.8) } })));
+  const worker = measuring(t, { below: true, run });
+  await sleep(LOOKS_MS);
+  assert.deepEqual(worker.tried, []);
+  worker.end();
+
+  // (Nothing of these is left for the next tests.)
+  set({});
+  const last = measuring(t);
+  measureAgain();
+  await until('the last test', () => last.tried.length === 1 && !speedTestRunning());
+});
+
+test('that setting changes while the processor is tested: what comes out of that test doesn\'t count, and another one follows', async (t) => {
+  t.after(() => void updateSettings({ transcoding }));
+  setDetectReport(reportOf(foundProcessor()));
+  const { tried } = measuring(t, { run: async () => {
+    if (tried.length > 1) return { figure: figure(1.5) };
+    updateSettings({ transcoding: { ...transcoding, threads: 2 } });
+    return { figure: figure(4.8) };
+  } });
+  const heard: unknown[] = [];
+  t.after(onHardwareTest({ stored: () => void heard.push(method('none')!.speed!.fullHd) }));
+  await until('its figure', () => heard.length > 0);
+  await sleep(LOOKS_MS);
+  assert.deepEqual([heard, tried.length], [[{ ...figure(1.5), threads: 2 }], 2]);
+});
+
 test('nothing is measured while nobody wants the figures', async (t) => {
   setDetectReport(reportOf(foundProcessor()));
   let wanted = false;

@@ -1996,6 +1996,8 @@ export interface SpeedFigure {
   others: number;
   /** The film wasn't through when the test's time was over. */
   cutShort?: true;
+  /** A processor's, with only so many of its threads, as a setting says. Absent: with all. */
+  threads?: number;
 }
 
 /** A device's speed with one kind of film each; null: it couldn't be measured. */

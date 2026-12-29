@@ -975,26 +975,39 @@ const SPEED_FILMS: Record<Film, { name: string; height: number; kbps: number }> 
   hdr4k: { name: 'a 4K HDR film', height: 2160, kbps: 20_000 },
 };
 
-/** What gives one figure of one method in this report. `device`: its key. */
-interface SpeedTest { id: string; device: string; method: HwMethodResult; film: Film; report: HwDetectReport }
+/**
+ * What gives one figure of one method in this report. `device`: its key. `threads`: how many the processor may use; 0: all. `figure`: the one that is there,
+ * unless that is a processor's with another number of threads.
+ */
+interface SpeedTest { id: string; device: string; method: HwMethodResult; film: Film; report: HwDetectReport; threads: number; figure: SpeedFigure | null }
+
+/** A worker's films use all threads of its processor: the setting for those is about the server's (measureSpeeds). */
+let allThreads = false;
 
 /** In their order: the processor, then each card. Only what works, and 4K HDR only on a card that has a way to map the tones. */
 function speedTestsOf(report: HwDetectReport): SpeedTest[] {
   const [processor, cards] = [true, false].map((is) => report.methods.filter((m) => m.works && (m.hwAccel === 'none') === is));
   const test = (method: HwMethodResult, film: Film): SpeedTest => {
     const device = methodDeviceKey(method, report.platform);
-    return { id: `${device}|${method.hwAccel}|${film}`, device, method, film, report };
+    const threads = method.hwAccel === 'none' && !allThreads ? getSettings().transcoding.threads : 0;
+    const last = method.speed?.[film];
+    return { id: `${device}|${method.hwAccel}|${film}`, device, method, film, report, threads, figure: last && (last.threads ?? 0) === threads ? last : null };
   };
   return [...processor.map((m) => test(m, 'fullHd')), ...cards.flatMap((m) => [test(m, 'fullHd'), ...(m.toneMapping.path ? [test(m, 'hdr4k')] : [])])];
 }
 
 /**
  * By id, when a test's time comes (performance.now()), where the report alone doesn't say it: that has a figure, or none. `again`: the last
- * one has given none that is good, and that wasn't the device's fault (laterAgain).
+ * one has given none that is good, and that wasn't the device's fault (laterAgain). `threads`: those of the test that it is about.
  */
-const nextAt = new Map<string, { at: number; again?: boolean }>();
+const nextAt = new Map<string, { at: number; again?: boolean; threads: number }>();
+/** What that says of this test. With another number of threads it is another one. */
+const nextOf = ({ id, threads }: SpeedTest) => {
+  const next = nextAt.get(id);
+  return next?.threads === threads ? next : undefined;
+};
 /** After `soonMs`, and from then on every `hourMs`, until there is a figure that is good. */
-const laterAgain = (id: string) => void nextAt.set(id, { at: performance.now() + (nextAt.get(id)?.again ? speedWatch.hourMs : speedWatch.soonMs), again: true });
+const laterAgain = (t: SpeedTest) => void nextAt.set(t.id, { at: performance.now() + (nextOf(t)?.again ? speedWatch.hourMs : speedWatch.soonMs), again: true, threads: t.threads });
 
 /**
  * The tests whose time has come. One that only makes a figure better that is there already waits until the computer is `quiet`: on one that others keep busy
@@ -1003,11 +1016,11 @@ const laterAgain = (id: string) => void nextAt.set(id, { at: performance.now() +
 function dueTests(quiet: boolean): SpeedTest[] {
   const report = getDetectReport(false);
   const now = performance.now();
-  return !report ? [] : speedTestsOf(report).filter(({ id, method, film }) => {
-    const figure = method.speed?.[film];
+  return !report ? [] : speedTestsOf(report).filter((t) => {
+    const { figure } = t;
     // (From before this program started.)
-    if (figure && figure.others > speedWatch.quiet && !nextAt.has(id)) laterAgain(id);
-    const next = nextAt.get(id);
+    if (figure && figure.others > speedWatch.quiet && !nextOf(t)) laterAgain(t);
+    const next = nextOf(t);
     return next ? now >= next.at && (quiet || !next.again || !figure) : !figure;
   });
 }
@@ -1018,7 +1031,7 @@ function dueTests(quiet: boolean): SpeedTest[] {
  */
 export function measureAgain(devices?: string[]): void {
   const report = getDetectReport(false);
-  for (const { id, device } of report ? speedTestsOf(report) : []) if (!devices || devices.includes(device)) nextAt.set(id, { at: 0 });
+  for (const { id, device, threads } of report ? speedTestsOf(report) : []) if (!devices || devices.includes(device)) nextAt.set(id, { at: 0, threads });
 }
 
 /**
@@ -1048,11 +1061,8 @@ function withItsFigures(m: HwMethodResult, before: HwMethodResult[] = []): HwMet
   return { ...result, ...(speed ? { speed } : {}), ...(last.cores ? { cores: last.cores } : {}) };
 }
 
-/**
- * The command of a speed test: that of a film, with the setting `veryfast` on every computer. `threads`: how many the processor may use;
- * 0: all.
- */
-function speedArgs({ method: m, film, report }: SpeedTest, picture: string, threads: number): string[] {
+/** The command of a speed test: that of a film, with the setting `veryfast` on every computer. */
+function speedArgs({ method: m, film, report, threads }: SpeedTest, picture: string): string[] {
   const { height, kbps } = SPEED_FILMS[film];
   const { features } = report.ffmpeg as { features?: FfmpegFeatures };
   const decode = !!(film === 'hdr4k' ? m.tenBit : m.decode)?.works;
@@ -1066,16 +1076,18 @@ function speedArgs({ method: m, film, report }: SpeedTest, picture: string, thre
  * What came out of this test goes into the report that is stored now. null: the device can't be measured with this film. Not so when there is a figure already:
  * then it could be, and something was in the way this time (a game can have filled the card's memory). That figure stays, and the test comes again.
  */
-function storeFigure({ id, film }: SpeedTest, figure: SpeedFigure | null) {
+function storeFigure(t: SpeedTest, made: SpeedFigure | null) {
+  const { id, film, threads } = t;
+  const figure = made && threads ? { ...made, threads } : made;
   const last = getDetectReport(false);
-  const now = last && speedTestsOf(last).find((t) => t.id === id);
+  // (None when the number of threads has changed meanwhile: with that it is measured anew.)
+  const now = last && speedTestsOf(last).find((x) => x.id === id && x.threads === threads);
   if (!now) return;
-  const { method, report } = now;
-  const before = method.speed?.[film];
+  const { method, report, figure: before } = now;
   const disturbed = !!figure && figure.others > speedWatch.quiet;
-  if (disturbed || (!figure && before)) laterAgain(id);
+  if (disturbed || (!figure && before)) laterAgain(t);
   else if (figure) nextAt.delete(id);
-  else nextAt.set(id, { at: Infinity });
+  else nextAt.set(id, { at: Infinity, threads });
   // (What other programs take only lowers a figure.)
   const stays = before && (!figure || (disturbed && before.times > figure.times));
   const speed = { fullHd: null, ...method.speed, [film]: stays ? before : figure };
@@ -1097,6 +1109,7 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
   if (!conversionTest.speeds) return () => {};
   const end = new AbortController();
   const o = { below, stop: end.signal };
+  allThreads = below;
   const goesOn = () => !end.signal.aborted && idle() && wanted();
   /** Since the last look, and what that has shown. */
   let used = watchOthers();
@@ -1121,7 +1134,7 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
     } catch (e) {
       if ((e as Error).name === 'AbortError') return undefined;
       log.warn(says(t, `can't be measured now: ${(e as Error).message}`));
-      laterAgain(t.id);
+      laterAgain(t);
       return undefined;
     }
   };
@@ -1131,7 +1144,7 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
     const onCard = m.hwAccel !== 'none';
     if (onCard && ((await stuckOn(device)) || !goesOn())) return;
     if (onCard) givenUp.delete(device);
-    const r = await hardwareTest.speed(speedArgs(t, picture, below ? 0 : getSettings().transcoding.threads), o);
+    const r = await hardwareTest.speed(speedArgs(t, picture), o);
     const timedOut = `Timed out after ${Math.round((speedTiming.mostMs + speedTiming.endMs) / 1000)}s`;
     if (onCard && r.stillThere) givenUp.set(device, { result: { ok: false, error: timedOut, fps: null, timedOut: true, stillThere: r.stillThere }, cand: m, at: performance.now() });
     if (r.figure) log.debug(says(t, `is ${r.figure.times.toFixed(2)} times its playing speed (other programs used ${Math.round(r.figure.others * 100)} % of the processor)`));

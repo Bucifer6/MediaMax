@@ -15,6 +15,7 @@ const { figureLimits, filmShows, filmSpeed, forgetFigures, shownByFilms } = awai
 const { atWorkOn, jobLoad, otherConversion, softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { disk } = await import('../src/services/readTest.ts');
+const { getSettings, updateSettings } = await import('../src/services/settings.ts');
 const { chooseMachine, filmWork } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { card, processor, takesPlace, thisServer } = await import('./computers.ts');
@@ -680,6 +681,24 @@ for (const [what, o, left] of [['in its own setting', QUICKEST, 0.6], ['with the
       return chooseMachine(`day-${days}`, { ...job.opts, ...another() })!.chain[0].workerId ? 'PC' : 'here';
     }), ['PC', 'PC', 'PC', 'PC', 'here', 'here', 'here'], 'the first one after the week brings it out');
     assert.equal(figureAt(HERE, job).toFixed(1), left === 0.6 ? '12.6' : '9.0');
+  });
+}
+
+for (const [where, expected] of [['here: that goes on with its own number, so it shows nothing any more', 2], ['at a worker, whose processor has nothing to do with it: that counts', 3]] as const) {
+  test(`the setting for the threads changes while a film is converted ${where}`, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    const pc = expected === 3 ? await helping('PC', [processor({ fullHd: 2 })]) : null;
+    thisServer(t, [processor({ fullHd: pc ? 1 : 2 })]);
+    const film = pc ? null : atWork(runs, {});
+    const job = film?.job ?? watched(new Hand(20), BIG);
+    if (pc) job.start(0);
+    assert.equal(job.entry.workerId, pc?.id ?? null);
+    updateSettings({ transcoding: { ...getSettings().transcoding, threads: 2 } });
+    if (pc) await madeThere(pc, job, 0, MORE + 1, 3, 'converter');
+    else await sideBySide([film!], MORE + 1, 3);
+    job.stop();
+    near(figureAt(job.entry, job), expected, 'its figure');
   });
 }
 

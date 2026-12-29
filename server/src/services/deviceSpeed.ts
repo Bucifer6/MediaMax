@@ -12,7 +12,7 @@ import { isObject, median, objectOr, withinLast } from '../util/misc.js';
 import { cardsOf, workerOf } from './cardsAside.js';
 import { methodDeviceKey, modelOf, type ResolvedTarget } from './gpuSelect.js';
 import { FASTER_PRESET, SETTING_COSTS, isAsFast, type WorkKind } from './keepUp.js';
-import { getKv, setKv } from './settings.js';
+import { getKv, getSettings, setKv } from './settings.js';
 import { getDetectReport } from './transcoder.js';
 import { lineKeepsOut } from './workers/line.js';
 import { requestSpeedTest, workerPaired, workerReport } from './workers/registry.js';
@@ -179,9 +179,9 @@ export const figureLimits = { filmS: 60, leavesS: 16, upFilmS: 420, last: 5, wri
 /**
  * What a device was tested with, and its own name and model in the report; null: not known. With another FFmpeg, driver or processor, or another card in
  * the same slot, it is another device: what films have shown before says nothing then. (Two cards can have the same name: on Linux that of an Intel card is
- * what its driver says of itself.)
+ * what its driver says of itself.) So is this server's processor with another number of `threads`: how many its films may use there is a setting. (0: all.)
  */
-const TESTED_WITH = ['ffmpeg', 'driver', 'processor', 'device', 'pciId'] as const;
+const TESTED_WITH = ['ffmpeg', 'driver', 'processor', 'device', 'pciId', 'threads'] as const;
 type TestedWith = Record<(typeof TESTED_WITH)[number], string | null>;
 /** The kinds of film that have values of their own. */
 type Kind = Omit<FilmWork, 'sourceKbps'> & { highBitrate: boolean };
@@ -209,9 +209,9 @@ function placeOf(device: Device, work: FilmWork, report: HwDetectReport | null) 
   return { key, row, id: idOf(row.device, row.hw, row.work), its: resultOf(device.hw, key, report) };
 }
 
-const testedWith = (report: HwDetectReport | null, its: HwMethodResult | undefined): TestedWith => ({
+const testedWith = (report: HwDetectReport | null, its: HwMethodResult | undefined, { device, hw }: Pick<Stored, 'device' | 'hw'>): TestedWith => ({
   ffmpeg: report?.ffmpeg.version ?? null, driver: its?.driverVersion ?? null, processor: report?.methods.find((m) => m.hwAccel === 'none')?.deviceName ?? null,
-  device: its?.deviceName ?? null, pciId: modelOf(its, report),
+  device: its?.deviceName ?? null, pciId: modelOf(its, report), threads: hw === 'none' && !workerOf(device) ? String(getSettings().transcoding.threads) : null,
 });
 /** What isn't known speaks against nothing. */
 const fits = (before: TestedWith, now: TestedWith): boolean =>
@@ -232,7 +232,7 @@ function rows(): Map<string, Shown> {
 /** What films have shown there, if it still counts. */
 function shownThere(id: string, report: HwDetectReport | null, its: HwMethodResult | undefined): Shown | null {
   const shown = rows().get(id);
-  return shown && fits(shown.by, testedWith(report, its)) ? shown : null;
+  return shown && fits(shown.by, testedWith(report, its, shown)) ? shown : null;
 }
 
 /** Until then nothing is written. */
@@ -279,7 +279,7 @@ function store(): void {
   for (const [id, { device, hw, by }] of all) {
     const workerId = workerOf(device);
     const report = reports.get(workerId) ?? null;
-    if (!fits(by, testedWith(report, resultOf(hw, device.slice(cardsOf(workerId).length), report)))) all.delete(id);
+    if (!fits(by, testedWith(report, resultOf(hw, device.slice(cardsOf(workerId).length), report), { device, hw }))) all.delete(id);
   }
   for (const id of [...all.keys()].slice(0, -figureLimits.rows)) all.delete(id);
   setKv(KV, { ...objectOr(getKv<unknown>(KV, null)), format: 1, films: shownByFilms() });
@@ -298,7 +298,7 @@ export function filmShows(device: Device, work: FilmWork, speed: number, film: s
   const report = speedReport(device.workerId);
   const before = filmSpeed(device, work, report);
   const { row, id, its } = placeOf(device, work, report);
-  const now = testedWith(report, its);
+  const now = testedWith(report, its, row);
   const all = rows();
   const old = all.get(id);
   const goesOn = old && fits(old.by, now) ? old : null;
