@@ -55,7 +55,8 @@ import { createNumberEntry, matchDisplayFor, useNativeRemoteKeys } from './remot
 import { ChannelBanner } from './ChannelBanner';
 import { BANNER_MS, SURF_TUNE_MS, channelLabel, matchNumber, stepChannel, surfList } from './surf';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { loadSubtitle, type SubtitleLoad } from './subtitleLoad';
+import { loadSubtitle } from './subtitleLoad';
+import type { SubtitlePoll } from './subtitlePoll';
 import { activeCues, parseVtt, type Cue } from './vtt';
 import { applySyncMap, cleanCueText, hdrActive, hdrControlsOpacity, hdrSubtitleColor, pickAudio, pickSubtitle, shouldAutoSkip, visibleSubtitles, type SyncMap } from './playerPrefs';
 import { formatSubDelay, nudgeSubDelay, SUB_DELAY_STEP, subtitleLift, subtitleLook, syncMovedKind } from './subtitleStyle';
@@ -201,7 +202,7 @@ export function VideoPlayerScreen({ target, intro, marathonId = null }: { target
   const subDelayRef = useRef(subDelayMs);
   subDelayRef.current = subDelayMs;
   /** The server subtitle being loaded: told about skips. */
-  const subLoad = useRef<SubtitleLoad | null>(null);
+  const subLoad = useRef<SubtitlePoll | null>(null);
   /** AutoSync results per server subtitle track (index → time map), applied to the cue times. */
   const [syncMaps, setSyncMaps] = useState<Record<number, SyncMap | null>>({});
   const syncMap = sub.kind === 'server' ? syncMaps[sub.track.index] ?? null : null;

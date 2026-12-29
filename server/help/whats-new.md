@@ -1,7 +1,13 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.65
+version: 1.0.66
 ---
+
+**Subtitles soon after a skip · 1.0.66**
+
+- **Skip far ahead and the subtitles are there within seconds.** This is about subtitles inside a big film that Vibe hasn't read to the end yet. Once such a film had played for a while, Vibe looked for new lines only every 10 seconds, so after a skip they could take 20 seconds or more. Now it looks as soon as you stop skipping: on Samsung, LG and Hisense TVs and in a browser. In our tests, the first subtitle came 2 to 7 seconds after the skip instead of 9 to 24.
+- **Phone app 1.0.54** does the same, on phones and on Android TV, Fire TV and Apple TV. Subtitles that you turn on in the middle of a film also show within seconds there.
+- **What we couldn't try.** We tested in Chrome, set up like a Samsung TV, and not on a TV or phone itself.
 
 **Subtitles that show right away · 1.0.65**
 
