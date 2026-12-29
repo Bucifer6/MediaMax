@@ -286,25 +286,28 @@ test('nobody answers the way back at all, or it gets no ticket: that can be so o
   assert.equal(reasons.at(-1), `${isSent}no answer in time`);
 });
 
-test('a run that begins ends the test at the worker within 0.5 s too, when the server doesn\'t break it off', async () => {
-  const { w, link, asked, tests } = await atServer({}, { fake: WORKS, lineTest: { ms: 3000 } });
+test('a run that begins ends the test at the worker within 0.5 s too, when the server doesn\'t break it off. While it is converted there is none, and the log says so once', async () => {
+  const { w, link, asked, tests, why } = await atServer({}, { fake: WORKS, lineTest: { ms: 3000 } });
   const answer = tests();
   await w.until('the test', () => asked.length === 1);
   const begun = performance.now();
   convert(w, link, 0);
   assert.deepEqual(await answer, { type: 'line.tested', down: null, up: null });
   assert.ok(performance.now() - begun < 500, `after ${performance.now() - begun} ms`);
+  for (let n = 0; n < 2; n++) assert.deepEqual([await tests(), asked], [NONE, []]);
+  assert.deepEqual(await why(1), ['No figure for the line to the server: a film is converted here']);
 });
 
 test('a test of the line and one of how fast the computer is wait for each other', { skip: !hasEncoder('libx264') && 'no libx264' }, async () => {
   const report = tested('1');
-  const { w, asked, tests } = await atServer({}, {
+  const { w, asked, tests, why } = await atServer({}, {
     report: { ...report, devices: [], methods: report.methods.slice(-1) }, cards: [], env: { VIBE_LOG_LEVEL: 'debug' },
     speeds: { watch: { lookMs: 50 }, timing: { film: 1000, leastMs: 2000, mostMs: 2000 }, picture: ['-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=24', '-c:v', 'libx264', '-preset', 'ultrafast'] },
   });
   await w.until('the picture of the speed test', () => fs.existsSync(path.join(w.data, 'cache', 'hwdetect', 'speed-fullhd-1.mp4')), 20_000);
   await sleep(300);
-  assert.deepEqual([await tests(), asked], [{ type: 'line.tested', down: null, up: null }, []], 'the speed test is running');
+  for (let n = 0; n < 2; n++) assert.deepEqual([await tests(), asked], [NONE, []], 'the speed test is running');
+  assert.deepEqual(await why(1), ['No figure for the line to the server: a speed test is running here']);
   const hasFigure = () => /The speed of .* is [\d.]+ times its playing speed/.test(w.said());
   assert.equal(hasFigure(), false);
   await w.until('its figure', hasFigure, 20_000);

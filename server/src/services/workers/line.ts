@@ -344,8 +344,14 @@ export async function cardSpeed(address: string, o: Partial<typeof system> = {})
     const question = `(Get-NetAdapter -Physical -InterfaceIndex (Get-NetIPAddress -IPAddress '${address}').InterfaceIndex).Speed`;
     // (It can take PowerShell some seconds to have what it needs for that. Nobody waits for it.)
     const { status, stdout, stderr, timedOut, failed } = await ask('powershell', ['-NoProfile', '-Command', question], 30_000);
-    if (status === 0) return figure(Number(stdout) / 1e6);
-    const why = failed ?? (timedOut ? 'no answer in time' : stderr.replace(/\s+/g, ' ').trim().slice(0, 300) || `PowerShell ended with ${status}`);
+    const mbps = status === 0 ? figure(Number(stdout) / 1e6) : null;
+    if (mbps !== null) {
+      reasons.delete(address);
+      return mbps;
+    }
+    // (With 0 it can have gone wrong as well: Windows PowerShell ends like that when what fails stands in brackets, as here.)
+    const words = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 300);
+    const why = failed ?? (timedOut ? 'no answer in time' : words(stderr) || (status === 0 ? `PowerShell's answer is '${words(stdout)}'` : `PowerShell ended with ${status}`));
     sayOnce(address, `The network card with this server's address ${address} has no speed to go by: ${why}`);
     return null;
   }

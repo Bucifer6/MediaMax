@@ -302,7 +302,9 @@ export async function runWorker(platform: string = process.platform): Promise<vo
     const { signal } = (lineTest = new AbortController());
     let figures: Pick<TestedLine, 'down' | 'up'> = { down: null, up: null };
     try {
-      if (idle() && !speedTestRunning()) {
+      const busy = !idle() ? 'a film is converted here' : speedTestRunning() ? 'a speed test is running here' : null;
+      if (busy) sayWhy(busy, () => log.debug(`No figure for the line to the server: ${busy}`));
+      else {
         const { why, unsure: isUnsure, ...ways } = await testLine(relay, askTicket, AbortSignal.any([signal, nextConversion()]));
         unsure = isUnsure ? unsure + 1 : 0;
         if (!isUnsure || unsure === UNSURE_TESTS) figures = ways;

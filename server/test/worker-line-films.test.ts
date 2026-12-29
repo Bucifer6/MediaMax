@@ -242,14 +242,25 @@ test('the same on Windows, where PowerShell says it in bits; when it has no answ
     },
   });
   const said = () => recentLogLines(1000).flatMap((l) => /The network card with this server's address 192\.168\.1\.2 .*/.exec(l)?.[0] ?? []);
+  /** What the log says for the first time after an answer without a figure. */
+  const why = async (...answer: Parameters<typeof speed>) => {
+    const before = said().length;
+    assert.equal(await speed(...answer), null);
+    return said().slice(before).map((line) => line.replace('The network card with this server\'s address 192.168.1.2 has no speed to go by: ', ''));
+  };
   const stderr = 'Get-NetAdapter : No MSFT_NetAdapter objects found\r\nwith property \'InterfaceIndex\'.\r\n';
-  for (const more of [{ stderr }, { stderr }, { status: null, timedOut: true }, { status: null, failed: 'spawn powershell ENOENT' }]) assert.equal(await speed('', 1, more), null);
-  assert.deepEqual(said(), [
-    'Get-NetAdapter : No MSFT_NetAdapter objects found with property \'InterfaceIndex\'.', 'no answer in time', 'spawn powershell ENOENT',
-  ].map((why) => `The network card with this server's address 192.168.1.2 has no speed to go by: ${why}`));
-  assert.deepEqual([await speed('1000000000\r\n'), await speed('2500000000\r\n'), await speed('866700000\r\n')], [1000, 2500, 866.7]);
+  const words = 'Get-NetAdapter : No MSFT_NetAdapter objects found with property \'InterfaceIndex\'.';
+  // (PowerShell ends with 0 all the same when a question like this one goes wrong.)
+  assert.deepEqual([await why('', 0, { stderr }), await why('', 0, { stderr }), await why('', 1, { stderr })], [[words], [], []]);
+  assert.deepEqual([await why('', null, { timedOut: true }), await why('', null, { failed: 'spawn powershell ENOENT' })], [['no answer in time'], ['spawn powershell ENOENT']]);
+  const lines = said().length;
+  assert.deepEqual([await speed('1000000000\r\n'), await speed('2500000000\r\n'), await speed('866700000\r\n'), said().length], [1000, 2500, 866.7, lines]);
+  assert.deepEqual(await why('', null, { failed: 'spawn powershell ENOENT' }), ['spawn powershell ENOENT'], 'it had a figure in between');
   // (The largest number is what Windows says when it doesn't know.)
-  assert.deepEqual([await speed(''), await speed('0\r\n'), await speed('9223372036854775807\r\n'), await speed('1000000000\r\n', 1), await speed('', null)], [null, null, null, null, null]);
+  for (const [stdout, status, reason] of [
+    ['', 0, 'PowerShell\'s answer is \'\''], ['0\r\n', 0, 'PowerShell\'s answer is \'0\''], ['9223372036854775807\r\n', 0, 'PowerShell\'s answer is \'9223372036854775807\''],
+    ['1000000000\r\n', 1, 'PowerShell ended with 1'], ['', null, 'PowerShell ended with null'],
+  ] as const) assert.deepEqual(await why(stdout, status), [reason]);
   assert.ok(asked.every((question) => question.includes('\'192.168.1.2\'')));
 });
 
