@@ -552,9 +552,22 @@ const ownMs = () => {
   return (user + system) / 1000;
 };
 
-/** One test as runSpeed there does it: `q` once 10 s of film are made and 5 s are over, or after 15 s. */
-async function speedTest(found, what, list) {
-  const [begun, busy, own] = [performance.now(), busyMs(), ownMs()];
+/** A program that keeps a thread busy, as far as the others let it, and says all the time how many ms of the processor it has had. */
+const BUSY = `const fs = require('fs'); const fd = fs.openSync(process.argv[1], 'w');
+for (let next = 0; ;) {
+  const now = performance.now();
+  if (now < next) continue;
+  next = now + 50;
+  const { user, system } = process.cpuUsage();
+  fs.writeSync(fd, String(Math.round((user + system) / 1000)).padStart(12), 0);
+}`;
+
+/**
+ * One test as runSpeed there does it: `q` once 10 s of film are made and 5 s are over, or after 15 s. `besideMs`: what a busy program beside it has had
+ * so far. The answer: what others have had, as a share of the computer and in ms, and what that program has had of it.
+ */
+async function speedTest(found, what, list, besideMs = () => 0) {
+  const [begun, busy, own, beside] = [performance.now(), busyMs(), ownMs(), besideMs()];
   const passed = () => performance.now() - begun;
   const child = spawn(ffmpeg, ['-hide_banner', '-loglevel', '+level+info', '-benchmark', '-nostats', '-progress', 'pipe:1', '-f', 'concat', '-i', list, '-an', ...videoArgs(24), '-f', 'null', '-'], { stdio: ['pipe', 'pipe', 'pipe'] });
   running.add(child);
@@ -574,11 +587,11 @@ async function speedTest(found, what, list) {
     if (ended !== null) {
       found.problem(`${what}: it ended before q: ${ended}`);
       found.detail(`${what}, last output`, output || '(nothing)');
-      return NaN;
+      return { others: NaN, othersMs: NaN, busyMs: NaN };
     }
     child.stdin.write('q');
     const quit = await waitFor(() => ended !== null, 10_000);
-    const [whole, used] = [passed(), busyMs() - busy - (ownMs() - own)];
+    const [whole, used, busyHad] = [passed(), busyMs() - busy - (ownMs() - own), besideMs() - beside];
     const its = /bench: utime=([\d.]+)s stime=([\d.]+)s/.exec(output);
     const memory = /bench: maxrss=(\d+)/.exec(output)?.[1];
     if (quit === null || quit > 3000) found.problem(`${what}: it did not end within 3 s of q`);
@@ -586,9 +599,10 @@ async function speedTest(found, what, list) {
     if (!film) found.problem(`${what}: it made nothing`);
     if (!its || !memory) found.problem(`${what}: it did not say what it has used`);
     if (found.problems.length) found.detail(`${what}, last output`, output || '(nothing)');
-    const others = its ? (used - (Number(its[1]) + Number(its[2])) * 1000) / (whole * os.cpus().length) : NaN;
-    found.note(`${what}: ${film.toFixed(1)} s of film in ${(at / 1000).toFixed(1)} s, so ${(film / (at / 1000)).toFixed(2)} times; end ${ms(quit)} after q; others ${others.toFixed(3)}; ${Math.round(memory / 1024)} MB`);
-    return others;
+    const othersMs = its ? used - (Number(its[1]) + Number(its[2])) * 1000 : NaN;
+    const others = othersMs / (whole * os.cpus().length);
+    found.note(`${what}: ${film.toFixed(1)} s of film in ${(at / 1000).toFixed(1)} s, so ${(film / (at / 1000)).toFixed(2)} times; end ${ms(quit)} after q; others ${others.toFixed(3)}, ${ms(Math.round(othersMs))}${busyHad ? `, the busy program ${ms(busyHad)}` : ''}; ${Math.round(memory / 1024)} MB`);
+    return { others, othersMs, busyMs: busyHad };
   } finally {
     if (ended === null) child.kill('SIGKILL');
     await waitFor(() => ended !== null, 10_000);
@@ -605,13 +619,20 @@ async function checkSpeedTest(found) {
     lists[name] = path.join(work, `${name}.txt`);
     fs.writeFileSync(lists[name], `file '${name}.mp4'\n`.repeat(200));
   }
+  // (Where a test has gone wrong it has said so, and there is no figure to go by.)
   const alone = await speedTest(found, 'alone', lists['speed-fullhd-1']);
-  const loop = spawn(process.execPath, ['-e', 'for (;;);'], { stdio: 'ignore' });
+  // (With nothing taken off for the converter it would be nearly all. Some of it is always others: the system checks new files or updates itself.)
+  if (alone.others >= 0.5) found.problem('what the converter has used itself counts as used by others');
+  const says = path.join(work, 'busy.txt');
+  const loop = spawn(process.execPath, ['-e', BUSY, says], { stdio: 'ignore' });
   running.add(loop);
+  const hasHad = () => Number(fs.readFileSync(says, 'utf8'));
   try {
-    const beside = await speedTest(found, 'beside a busy program', lists['speed-fullhd-1']);
-    // One of its threads has that much to do, as far as the converter lets it.
-    if (!(beside > alone + 0.3 / os.cpus().length)) found.problem('the busy program does not show in what others have used');
+    if ((await waitFor(() => fs.existsSync(says) && hasHad() > 0, 10_000)) === null) return found.problem('the busy program did not start');
+    // By what that program says itself, not by the test alone: on GitHub's machine something else can be at work in one of the two and not in the other.
+    const beside = await speedTest(found, 'beside a busy program', lists['speed-fullhd-1'], hasHad);
+    if (beside.busyMs < 1000) found.problem('the busy program had nearly nothing of the processor, so this says nothing');
+    else if (beside.othersMs < beside.busyMs / 2) found.problem('the busy program does not show in what others have used');
   } finally {
     loop.kill('SIGKILL');
     running.delete(loop);
