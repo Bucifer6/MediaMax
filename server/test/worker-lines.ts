@@ -51,51 +51,61 @@ export async function lineOf(mbps: number) {
   const TICK = 10;
   const line = { url: '', mbps, testedAt: 0 };
   const bytesPerMs = () => (line.mbps * 1e6) / 8 / 1000;
-  /** So much of each connection waits before it. */
-  const most = () => Math.max(64 * 1024, 5 * TICK * bytesPerMs());
   interface Pipe { from: Socket; to: Socket; pieces: Buffer[]; held: number; ended: boolean }
+  /**
+   * `owed`: what it would have let through while this program was held up, for a line goes on meanwhile. That comes afterwards, as fast as it can, unless
+   * nothing has waited for it for some ticks (`idle`).
+   */
+  interface Way { pipes: Set<Pipe>; owed: number; idle: number }
+  /** So much of each connection waits before it. */
+  const most = ({ owed }: Way) => Math.max(64 * 1024, 5 * TICK * bytesPerMs()) + owed;
   /** The connections of network tests, by their end at the worker. */
   const tests = new Set<Socket>();
-  const ways: [Set<Pipe>, Set<Pipe>] = [new Set(), new Set()];
-  const pipe = (way: Set<Pipe>, from: Socket, to: Socket) => {
+  const ways: [Way, Way] = [{ pipes: new Set(), owed: 0, idle: 0 }, { pipes: new Set(), owed: 0, idle: 0 }];
+  const pipe = (way: Way, from: Socket, to: Socket) => {
     const p: Pipe = { from, to, pieces: [], held: 0, ended: false };
-    way.add(p);
+    way.pipes.add(p);
     from.on('data', (d) => {
       p.pieces.push(d);
       p.held += d.length;
-      if (p.held > most()) from.pause();
+      if (p.held > most(way)) from.pause();
     }).on('end', () => (p.ended = true)).on('error', () => {}).on('close', () => {
-      way.delete(p);
+      way.pipes.delete(p);
       to.destroy();
     });
   };
-  /** Hands on what the line lets through in this time, a small piece of each connection in turn. */
-  const carry = (way: Set<Pipe>, bytes: number) => {
-    for (let left = bytes; left > 0;) {
-      const waiting = [...way].filter((p) => p.pieces.length);
-      if (!waiting.length) return;
+  /** Hands on what the line lets through now, a small piece of each connection in turn. Answers what is left of that when nothing waits any more. */
+  const carry = (way: Way, bytes: number): number => {
+    let left = bytes;
+    while (left > 0) {
+      const waiting = [...way.pipes].filter((p) => p.pieces.length);
+      if (!waiting.length) return left;
       for (const p of waiting) {
         const piece = p.pieces[0].subarray(0, Math.min(1500, Math.ceil(left)));
-        if (!piece.length) return;
+        if (!piece.length) return 0;
         p.pieces[0] = p.pieces[0].subarray(piece.length);
         if (!p.pieces[0].length) p.pieces.shift();
         p.held -= piece.length;
         left -= piece.length;
         p.to.write(piece);
         if (tests.has(p.from) || tests.has(p.to)) line.testedAt = performance.now();
-        if (p.held <= most()) p.from.resume();
+        if (p.held <= most(way)) p.from.resume();
       }
     }
+    return 0;
   };
   let last = performance.now();
   const timer = setInterval(() => {
     const now = performance.now();
-    // (When this program was held up, that time is lost, as it would be to a line.)
-    const bytes = bytesPerMs() * Math.min(now - last, 5 * TICK);
+    const ms = now - last;
     last = now;
     for (const way of ways) {
-      carry(way, bytes);
-      for (const p of way) if (p.ended && !p.pieces.length) p.to.end();
+      way.owed += bytesPerMs() * Math.max(0, ms - 5 * TICK);
+      const all = bytesPerMs() * Math.min(ms, 5 * TICK) + way.owed;
+      const left = carry(way, all);
+      way.idle = left < all ? 0 : way.idle + 1;
+      way.owed = way.idle > 5 ? 0 : Math.min(way.owed, left);
+      for (const p of way.pipes) if (p.ended && !p.pieces.length) p.to.end();
     }
   }, TICK);
   const between = net.createServer((near) => {
@@ -107,7 +117,7 @@ export async function lineOf(mbps: number) {
   await new Promise<void>((resolve) => between.listen(0, '127.0.0.1', resolve));
   cleanup.push(() => {
     clearInterval(timer);
-    for (const { from } of [...ways[0], ...ways[1]]) from.destroy();
+    for (const { from } of ways.flatMap(({ pipes }) => [...pipes])) from.destroy();
     between.close();
   });
   line.url = `http://127.0.0.1:${(between.address() as AddressInfo).port}`;

@@ -18,7 +18,7 @@ const { againTiming, filmShows } = await import('../src/services/deviceSpeed.ts'
 const { inRuleOrder } = await import('../src/services/placing.ts');
 const { joinRoom } = await import('../src/services/room.ts');
 const { setUse } = await import('../src/services/workers/helpers.ts');
-const { helperLineMbps, lineKeepsOut, lineTiming, networkCards, serverLineMbps } = await import('../src/services/workers/line.ts');
+const { arrives, helperLineMbps, lineKeepsOut, lineTiming, networkCards, serverLineMbps } = await import('../src/services/workers/line.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { giveTicket, takeTicket } = await import('../src/services/workers/tickets.ts');
 const { filmWork, getDetectReport, hasEncoder } = await import('../src/services/transcoder.ts');
@@ -68,6 +68,24 @@ test('lines of 8 and of 100 Mbit/s: both ways are known to within 15 %, after 3 
   // (One request at a time, or the second would have been refused, and made again.)
   assert.deepEqual(requests.map(({ method }) => method), ['GET', 'PUT', 'GET', 'PUT']);
   for (const { ms } of requests) assert.ok(ms! > 1400 && ms! < 2500, `${ms} ms`);
+});
+
+test('the lines of these tests are as fast as they say, also when this program is held up in the middle of a test', async () => {
+  times({ ms: 1000 });
+  const pc = computer();
+  for (const mbps of [8, 100]) {
+    const { url } = await lineOf(mbps);
+    const request = http.get(url + LINE, { agent: false, headers: { 'x-worker-ticket': giveTicket(pc.id, 'network') } });
+    request.on('error', () => {});
+    const [answer] = (await once(request, 'response')) as [http.IncomingMessage];
+    setTimeout(() => {
+      for (const till = performance.now() + 300; performance.now() < till;);
+    }, 300);
+    const figure = await arrives(answer);
+    request.destroy();
+    assert.ok(near(figure, mbps), `${mbps} Mbit/s: ${figure}`);
+    await until('the end of its request', () => requests.at(-1)!.ms !== null);
+  }
 });
 
 test('the line goes out from 127.0.0.2: the server sees both requests come from there', { skip: process.platform === 'darwin' && 'macOS has only 127.0.0.1' }, async () => {
