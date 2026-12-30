@@ -1336,7 +1336,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.workers.detecting': 'Se detectează hardware-ul…',
   'admin.workers.cardAside': '{card} nu mai funcționează ({time}).',
   'admin.workers.cardAsideProcessor': 'Acest calculator continuă cu procesorul său.',
-  'admin.workers.state.new': 'Nu s-a conectat încă. Rulează comanda pe acel calculator.',
+  'admin.workers.state.new': 'Nu s-a conectat încă. Rulează comanda pe acel calculator. Dacă nu mai ai comanda, elimină acest calculator și asociază-l din nou.',
   'admin.workers.state.asleep': 'În repaus, ultima conexiune: {time}',
   'admin.workers.state.away': 'Nu răspunde, ultima conexiune: {time}',
   'admin.workers.state.paused': 'În pauză',

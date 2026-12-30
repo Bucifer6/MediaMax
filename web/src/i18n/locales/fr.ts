@@ -1264,7 +1264,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'admin.workers.detecting': 'Détection du matériel…',
   'admin.workers.cardAside': '{card} ne fonctionne plus depuis {time}.',
   'admin.workers.cardAsideProcessor': 'Cet ordinateur continue avec son processeur.',
-  'admin.workers.state.new': 'Pas encore connecté. Lancez la commande sur cet ordinateur.',
+  'admin.workers.state.new': 'Pas encore connecté. Lancez la commande sur cet ordinateur. Si vous n’avez plus la commande, supprimez cet ordinateur et associez-le à nouveau.',
   'admin.workers.state.asleep': 'En veille depuis {time}',
   'admin.workers.state.away': 'Injoignable depuis {time}',
   'admin.workers.state.paused': 'En pause',

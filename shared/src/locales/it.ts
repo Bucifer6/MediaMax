@@ -1265,7 +1265,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.workers.detecting': 'Rilevamento hardware…',
   'admin.workers.cardAside': '{card} non funziona più ({time}).',
   'admin.workers.cardAsideProcessor': 'Questo computer continua con il suo processore.',
-  'admin.workers.state.new': 'Non ancora connesso. Esegui il comando su quel computer.',
+  'admin.workers.state.new': 'Non ancora connesso. Esegui il comando su quel computer. Se non hai più il comando, rimuovi questo computer e abbinalo di nuovo.',
   'admin.workers.state.asleep': 'In standby, ultima connessione: {time}',
   'admin.workers.state.away': 'Non raggiungibile, ultima connessione: {time}',
   'admin.workers.state.paused': 'In pausa',

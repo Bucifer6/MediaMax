@@ -29,7 +29,7 @@ const withCard = (more: Partial<typeof CARD> | { fullHd: null } | { fourKHdr: nu
 
 /** One computer for each state, what is said of it, and in which tone. */
 const STATES: [ComputerFacts, string, Line['tone']][] = [
-  [{ online: false, state: 'new' }, 'Not connected yet. Run the command on that computer.', undefined],
+  [{ online: false, state: 'new' }, 'Not connected yet. Run the command on that computer. If you no longer have it, remove this computer and pair it again.', undefined],
   [{ online: false, state: 'asleep', since: AT }, 'Asleep since 22:10', undefined],
   [{ online: false, state: 'away', since: AT }, 'Not reachable since 22:10', 'warn'],
   [{ online: true, state: 'paused' }, 'Paused', undefined],

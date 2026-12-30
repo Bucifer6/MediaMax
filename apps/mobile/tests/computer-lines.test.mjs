@@ -36,7 +36,7 @@ test('what a computer is doing comes first: every state', () => {
   const since = '2026-01-05T21:10:00.000Z';
   const then = `${formatDate(since)} ${formatTime(since)}`;
   for (const [c, text, tone] of [
-    [{ online: false, state: 'new' }, 'Not connected yet. Run the command on that computer.'],
+    [{ online: false, state: 'new' }, 'Not connected yet. Run the command on that computer. If you no longer have it, remove this computer and pair it again.'],
     [{ state: 'ready' }, 'Ready', 'ok'],
     [{ state: 'converting', films: 2 }, 'Converting 2 films', 'ok'],
     [{ state: 'paused', paused: true }, 'Paused'],

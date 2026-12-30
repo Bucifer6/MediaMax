@@ -1347,7 +1347,7 @@ export const en = {
   'admin.workers.detecting': 'Detecting hardware…',
   'admin.workers.cardAside': '{card} hasn\'t worked since {time}.',
   'admin.workers.cardAsideProcessor': 'This computer goes on with its processor.',
-  'admin.workers.state.new': 'Not connected yet. Run the command on that computer.',
+  'admin.workers.state.new': 'Not connected yet. Run the command on that computer. If you no longer have it, remove this computer and pair it again.',
   'admin.workers.state.asleep': 'Asleep since {time}',
   'admin.workers.state.away': 'Not reachable since {time}',
   'admin.workers.state.paused': 'Paused',
