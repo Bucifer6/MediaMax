@@ -65,7 +65,7 @@ async function main() {
     log.info(`${sig} received, shutting down`);
     // Don't hang on a stuck integration or a long-lived connection.
     setTimeout(() => process.exit(0), 10000).unref();
-    endSpeedTests(); // (ended hard in the middle of one, the server would take it for one at which the computer went down)
+    endSpeedTests(); // (ended hard in the middle of one, and the computer started again before Vibe is: the server would take it for one at which that went down)
     stopScheduler();
     stopBandwidthSampler();
     // Child processes (transcodes, recordings) are not killed with the server on every platform.
