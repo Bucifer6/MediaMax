@@ -500,7 +500,7 @@ test('five codes in 10 minutes: the sixth press goes nowhere and hears for how l
   assert.equal((await refusedWith(pc, at(port)))[0], 'too_many_codes');
 });
 
-test('what never came to a code doesn\'t count as one', async (t) => {
+test('what ends before this computer has given its random number away doesn\'t count as a code', async (t) => {
   inContainer(t);
   const pc = await fresh();
   joinLimits.begunPerAddress = 20;
@@ -508,6 +508,11 @@ test('what never came to a code doesn\'t count as one', async (t) => {
   for (let i = 0; i < 5; i++) {
     pc.asks(typed(there));
     await pc.hears('otherAddress');
+    pc.asks(at(port), { serverId: 'another' });
+    assert.equal((await pc.hears('refused')).why, 'another');
+    setMayAsk(false);
+    assert.deepEqual(await refusedWith(pc, at(port)), ['pairing_off', null]);
+    setMayAsk(true);
   }
   await shows(pc, typed(there, { agreed: true }));
 });
@@ -586,6 +591,64 @@ test('an offer in which something is missing or isn\'t what it should be gets no
     assert.deepEqual([heard, stored.asked?.name], right ? [['ask', 'open'], 'Shed'] : [['ask'], undefined], JSON.stringify(more));
     await pc.stored({ stop: true });
   }
+});
+
+test('each random number that this computer has given away counts as a code, also when the line ends right after it: the sixth press goes nowhere', async (t) => {
+  const pc = await fresh();
+  let [lines, opened] = [0, 0];
+  const its = await pretends(t, older, (ws, says) => {
+    lines++;
+    ws.on('message', (m) => {
+      if (JSON.parse(String(m)).type === 'ask') return says(offerOf(its));
+      opened++;
+      ws.close();
+    });
+  });
+  for (let i = 0; i < 5; i++) {
+    pc.asks(at(its));
+    await pc.hears('brokenOff');
+    await pc.stored({ sleptMs: MINUTE });
+  }
+  assert.deepEqual([lines, opened], [5, 5]);
+  const [why, againMs] = await refusedWith(pc, at(its));
+  assert.deepEqual([why, lines, opened, pc.states()], ['too_many_codes', 5, 5, ['refused']]);
+  about(againMs, 5 * MINUTE);
+  await pc.stored({ sleptMs: againMs as number });
+  pc.asks(at(its));
+  await pc.hears('brokenOff');
+  assert.equal(opened, 6);
+});
+
+test('two pairings at once with room for one code: only one gives its random number away', async (t) => {
+  const pc = await fresh();
+  /** Their lines are open, and they have had no offer yet. */
+  const held: (() => void)[] = [];
+  let opened = 0;
+  const its = await pretends(t, older, (ws, says) => ws.on('message', (m) => {
+    if (JSON.parse(String(m)).type === 'ask') return void held.push(() => says(offerOf(its)));
+    opened++;
+    ws.close();
+  }));
+  const press = () => pc.tell({ join: { at: at(its), name: 'Garage PC' } });
+  for (let i = 0; i < 4; i++) {
+    pc.asks(at(its));
+    await until('its line', () => held.length === 1);
+    held.pop()!();
+    await pc.hears('brokenOff');
+  }
+  pc.said.length = 0;
+  press();
+  press();
+  await until('both lines', () => held.length === 2);
+  for (const goesOn of held) goesOn();
+  await until('both to end', () => pc.said.length === 4);
+  assert.deepEqual(pc.states().sort(), ['asking', 'asking', 'brokenOff', 'refused']);
+  const refused = pc.said.find((s) => s.state === 'refused') as Joining & { state: 'refused' };
+  assert.equal(refused.why, 'too_many_codes');
+  about(refused.againMs, 10 * MINUTE);
+  assert.equal(opened, 5);
+  // The other one's request can still have been approved.
+  assert.equal((await pc.stored()).asked?.id, 'pretended');
 });
 
 test('approved before a person has seen a code: that isn\'t believed', async (t) => {

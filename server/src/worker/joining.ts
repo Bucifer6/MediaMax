@@ -24,7 +24,8 @@ import { AddressError, homeLookup, serverAt } from './search.js';
 const log = logger('worker');
 
 /**
- * `codes`: so many are shown within `codesMs`. `askedMs`: how long a server can approve what was asked of it. `openMs`: how long
+ * `codes`: so many may come about within `codesMs`. One counts as soon as this computer's random number goes out, whatever
+ * becomes of it then: from there on the server knows the code, shown or not. `askedMs`: how long a server can approve what was asked of it. `openMs`: how long
  * opening the line may take, finding the server's name included. `silentMs`: a server that says nothing for so long is gone; it asks every 3 s whether this
  * computer is still there. (Tests change them.)
  */
@@ -36,21 +37,22 @@ const LONGEST_MESSAGE = 16 * 1024;
  * What a person is told. After `asking` and `waiting` something follows, all else is the last word.
  * `until`: when nobody can approve it any more, by the clock on the wall. `says`: the address that the server names, instead of the one that was reached (`dialled`).
  * `brokenOff`: nobody knows whether it was approved, if it had come so far (askedServer). `server`: its version, if it says one.
- * `why`: the server's own word (services/workers/asking.ts, fromHome.ts, gate.ts); `too_many_codes`: this computer has shown too many; `another`: another server than
+ * `why`: the server's own word (services/workers/asking.ts, fromHome.ts, gate.ts); `too_many_codes`: this computer has had too many; `another`: another server than
  * the one that was wanted is there; `not_home`: also when its name leads to no address at home; `certificate`: its own isn't accepted. `againMs`: when it is worth
  * another press; null: that isn't a matter of time.
  */
 export type Joining = { state: 'asking' } | { state: 'waiting'; code: string; until: number } | { state: 'otherAddress'; says: string; dialled: string } | { state: 'approved' }
   | { state: 'declined' | 'expired' | 'off' | 'brokenOff' } | { state: 'version'; server: string | null } | { state: 'refused'; why: string; againMs: number | null };
 
-/** When the last codes were shown, by the clock on the wall: a computer can sleep meanwhile. */
+/** When the last codes came about, by the clock on the wall: a computer can sleep meanwhile. */
 let codes: number[] = [];
-/** In how many ms there may be another one. 0: now. */
-function nextCodeIn(): number {
+/** The word for it when there may be no other one yet. */
+function tooManyCodes(): Joining | null {
   const now = Date.now();
   // (A clock that is set back must not make it longer.)
   codes = codes.map((at) => Math.min(at, now)).filter((at) => now - at < joiningLimits.codesMs);
-  return codes.length < joiningLimits.codes ? 0 : codes[codes.length - joiningLimits.codes] + joiningLimits.codesMs - now;
+  if (codes.length < joiningLimits.codes) return null;
+  return { state: 'refused', why: 'too_many_codes', againMs: codes[codes.length - joiningLimits.codes] + joiningLimits.codesMs - now };
 }
 
 const bytes = (text: string) => Buffer.from(text, 'base64url');
@@ -83,9 +85,9 @@ function readOffer({ id, name, key, nonce, address }: Record<string, unknown>) {
  * request back, and nothing more is said. Throws when the address can't be one.
  */
 export function join({ at, name, serverId }: { at: ServerAddress; name: string; serverId?: string }, say: (s: Joining) => void): { stop(): void } {
-  const againMs = nextCodeIn();
-  if (againMs) {
-    say({ state: 'refused', why: 'too_many_codes', againMs });
+  const tooMany = tooManyCodes();
+  if (tooMany) {
+    say(tooMany);
     return { stop: () => {} };
   }
 
@@ -154,11 +156,15 @@ export function join({ at, name, serverId }: { at: ServerAddress; name: string; 
     if (!offer) return breakOff('it says something of itself that isn\'t understood');
     if (serverId !== undefined && offer.id !== serverId) return end({ state: 'refused', why: 'another', againMs: null });
     if (offer.address !== dialled && !at.agreed) return end({ state: 'otherAddress', says: offer.address, dialled });
+    // (Another pairing can have had the last one meanwhile.)
+    const tooMany = tooManyCodes();
+    if (tooMany) return end(tooMany);
     server = { id: offer.id, name: offer.name, key: offer.key, at };
     // From here on it can be approved, and that word can get lost with the line, or with this program.
     noteAsked({ ...server, until: Date.now() + joiningLimits.askedMs });
     asked = true;
     talk = { serverId: offer.id, server: bytes(offer.key), worker: bytes(identity().publicKey), workerNonce: nonce, serverNonce: bytes(offer.nonce), address: offer.address };
+    codes.push(Date.now());
     tell({ type: 'open', nonce: nonce.toString('base64url') });
   };
   const hearWord = (m: Record<string, unknown>) => {
@@ -167,7 +173,6 @@ export function join({ at, name, serverId }: { at: ServerAddress; name: string; 
       case 'waiting': {
         if (!talk || shown) break;
         shown = true;
-        codes.push(Date.now());
         const forMs = typeof m.forMs === 'number' && m.forMs > 0 ? Math.min(m.forMs, joiningLimits.askedMs) : joiningLimits.askedMs;
         say({ state: 'waiting', code: codeOf(talk), until: Date.now() + forMs });
         break;
