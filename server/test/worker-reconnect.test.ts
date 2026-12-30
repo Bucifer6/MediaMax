@@ -474,6 +474,26 @@ test('the folder of a test goes, also while a program that is just ending works 
   assert.deepEqual(await gone, [0, null]);
 });
 
+test('something in the folder of a test stays in use: that is given up after 10 s, with what the last try has said', async (t) => {
+  const tries: fs.RmOptions[] = [];
+  t.mock.method(fs.promises, 'rm', async (_: string, o: fs.RmOptions) => {
+    tries.push(o);
+    throw Object.assign(new Error(`EBUSY at try ${tries.length}`), { code: 'EBUSY' });
+  });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const begun = Date.now();
+  let why: Error | null = null;
+  removeAll('in use').catch((e: Error) => (why = e));
+  const looks = async () => {
+    await new Promise(setImmediate);
+    return why === null;
+  };
+  while (await looks() && Date.now() - begun < 60_000) t.mock.timers.tick(100);
+  assert.deepEqual([Date.now() - begun, why!.message], [10_000, 'EBUSY at try 101']);
+  // (With tries of its own at each level of the folder it took almost 8 minutes.)
+  assert.ok(tries.every((o) => !o.maxRetries));
+});
+
 test('a folder in which several programs were started goes when each of them has ended, and what they had at work ends with them', async (t) => {
   let [folder, converts]: [string, number | null] = ['', null];
   const programs: number[] = [];

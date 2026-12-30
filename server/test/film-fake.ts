@@ -12,9 +12,18 @@ export const FAKE = fileURLToPath(new URL('./fake-converter.mjs', import.meta.ur
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-fake-'));
 /**
  * Takes a test's own folder away at its end: wait for it. Windows doesn't remove what a program that is just ending still has open, nor the folder it works in,
- * so all of it is tried again until that program is gone. (fs.rmSync has the same options and doesn't: an empty folder in use is an error at once.)
+ * so all of it is tried again until that program is gone, for 10 s at most. (Not by `maxRetries`: fs.rmSync doesn't try again for an empty folder in use, and
+ * fs.promises.rm does at each level of the folder, which together takes almost 8 minutes for something that stays.)
  */
-export const removeAll = (folder: string) => fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+export async function removeAll(folder: string) {
+  for (const begun = Date.now(); ; await sleep(100)) {
+    try {
+      return await fs.promises.rm(folder, { recursive: true, force: true });
+    } catch (e) {
+      if (Date.now() - begun >= 10_000) throw e;
+    }
+  }
+}
 after(() => removeAll(dir));
 const realRun = converterSpawn.run;
 afterEach(() => {
