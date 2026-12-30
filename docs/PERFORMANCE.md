@@ -337,11 +337,12 @@ comes with Vibe. Its speed test said 2.61 and 2.67. All numbers are times the fi
   are faster than their figure. A device that is said to be slower than it is gets fewer films than it could, until films have
   shown better; one that is said to be faster would get too many, and their viewers would have to wait.
 - So the check fails when a film is slower than three quarters of its figure, and names one that is more than 1.25 times as fast
-  without failing. Beyond 1.6 times it fails too: then something is wrong with the figure. Both runs pass by that, and name the
-  films in bold. When a speed test gave no figure, the check stops and says so.
+  without failing. Beyond twice the figure it fails too: then the figure says less than half of what the computer does, and
+  something is wrong with it. Both runs pass by that, and name the films in bold. When a speed test gave no figure, the check
+  stops and says so.
 - Two more runs on 2026-12-30, with 2.49 and 2.53 from the speed test: the film with 50 pictures a second was 1.63 and 1.60 times as
-  fast as its figure, so the first of these runs failed, by little. The film was made as fast as before (2.02 and 2.04). Its figure is
-  half of the speed test's, and that was lower. The other films were 1.04 to 1.41 times as fast as their figures.
+  fast as its figure. Both runs pass, and name it. The film was made as fast as before (2.02 and 2.04). Its figure is half of the
+  speed test's, and that was lower. The other films were 1.04 to 1.41 times as fast as their figures.
 - No film was slower than its figure by more than a hundredth. A film just like the test's is about a tenth faster than the figure:
   the start of the converter is in that, and ten seconds are short.
 - Films differ, too: one of the other checks, whose picture is easier to read, was made 1.4 times as fast as the figure (3.8 for

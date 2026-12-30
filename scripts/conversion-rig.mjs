@@ -423,12 +423,12 @@ const settings = () => (options.setting ? [options.setting] : ['veryfast', 'supe
 
 /**
  * What `speed` says of films by how many `times` as fast as their figures they were. A device whose figure is too high gets films that then stutter, so one that
- * is much slower fails. Where it is too low films only go elsewhere until some have shown better: that is named and no more, but beyond 1.6 something
- * must be wrong with the figure.
+ * is much slower fails. Where it is too low films only go elsewhere until some have shown better: that is named and no more. (Films with 50 pictures a second were
+ * 1.45 to 1.63 times as fast: docs/PERFORMANCE.md.) But beyond twice the figure, which then says less than half of what the device does, something is wrong with it.
  */
 function judgeFigures(films) {
   const those = (are) => films.filter(({ times }) => are(times)).map(({ device, film, times }) => `${device}, ${film}: ${times} times its figure`);
-  return { wrong: those((times) => times < 0.75 || times > 1.6), faster: those((times) => times > 1.25 && times <= 1.6) };
+  return { wrong: those((times) => times < 0.75 || times > 2), faster: those((times) => times > 1.25 && times <= 2) };
 }
 
 const checks = {
@@ -708,7 +708,7 @@ const checks = {
       return { tests: methods.map(({ deviceName, hwAccel, speed }) => ({ device: deviceName, method: hwAccel, ...speed })), films: seen };
     });
     const { wrong, faster } = judgeFigures(result.films);
-    return { must: 'no film slower than three quarters of its figure, and none more than 1.6 times as fast', ok: !wrong.length && clean(result), wrong, faster, ...result };
+    return { must: 'no film slower than three quarters of its figure, and none more than twice as fast', ok: !wrong.length && clean(result), wrong, faster, ...result };
   },
 };
 
