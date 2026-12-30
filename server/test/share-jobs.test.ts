@@ -256,6 +256,26 @@ for (const way of ['Basic', 'Automatic'] as const) {
   });
 }
 
+for (const way of ['Basic', 'Automatic'] as const) {
+  test(`${way}: the same with another computer's processor, which would have been the next one to try: the film begins where its form was settled, and the next one there`, NVENC, async (t) => {
+    fakeConverter();
+    const pcs = ['PC', 'Twin'].map((name) => helper(t, name, [card({ fullHd: 1.2 })], { use: 'auto' }));
+    const shed = helper(t, 'Shed', [processor({ fullHd: 9 })], { use: 'auto' });
+    const targets = [{ id: 'here', ...CPU }, ...pcs.map(({ id }) => ({ id, workerId: id })), { id: 'shed', workerId: shed.id, ...CPU }];
+    thisServer(t, [processor({ fullHd: 1 })], { segmentSeconds: 4, ...(way === 'Basic' ? {} : list('automatic', ...targets)), ...HEVC });
+    const [at] = shed.entries();
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() - 8 * 86_400_000 });
+    filmShows(at, filmWork(FULL_HD, at), 1.1, 'a film of last week');
+    t.mock.timers.reset();
+    const plays = async () => {
+      const session = await device().plays(title(), TAKES_HEVC);
+      return [where(session), session.job!.opts.form, session.job!.info!.videoCodec];
+    };
+    assert.deepEqual(await plays(), ['PC nvenc', FORMS.hevc, 'hevc_nvenc']);
+    assert.deepEqual(await plays(), ['Shed none', FORMS.h264, 'libx264']);
+  });
+}
+
 for (const twin of [false, true]) {
   test(`a list, HEVC is wished, and its first computer has no room for one more film in H.264, but would have for one in HEVC: ${twin ? 'another one has the same encoder, so it gets the film' : 'nobody could go on for it, so the film begins at the next entry'}`, NVENC, async (t) => {
     fakeConverter();
