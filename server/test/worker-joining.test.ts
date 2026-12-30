@@ -243,11 +243,13 @@ test('a version may have a word behind it', async () => {
   assert.equal(waiting()[0].version, '1.0.69-beta.1');
 });
 
+/** What a computer says first, made so long. */
+const long = (own: number, bytes: number) => {
+  const ask = { ...computer().ask(own), more: '' };
+  return JSON.stringify({ ...ask, more: 'x'.repeat(bytes - JSON.stringify(ask).length) });
+};
+
 test('nothing it says is longer than 4 KB', async () => {
-  const long = (own: number, bytes: number) => {
-    const ask = { ...computer().ask(own), more: '' };
-    return JSON.stringify({ ...ask, more: 'x'.repeat(bytes - JSON.stringify(ask).length) });
-  };
   const [fits, tooLong] = [await lineTo(port, PAIR, from(HOME)), await lineTo(port, PAIR, from(HOME))];
   fits.say(long(fits.own, 4096));
   await until('the offer', () => fits.heard.length > 0);
@@ -327,6 +329,17 @@ test('a proxy on the way: one that is believed and names the computer passes it 
   assert.deepEqual([await line.closed(), line.heard], [[1000, 'proxied'], [{ type: 'refused', why: 'proxied' }]]);
 });
 
+test('one that is refused because somebody has passed it on without a word has begun as well', async () => {
+  process.env.MEDIAMAX_PAIR_THIS_COMPUTER = '1';
+  const between = await goBetween(port);
+  for (let i = 0; i < 5; i++) {
+    const line = await lineTo(between, PAIR);
+    line.say(computer().ask(line.own));
+    assert.equal((await line.closed())[1], 'proxied');
+  }
+  assert.equal((await refusal(between, PAIR))?.error, 'too_many_begun');
+});
+
 /* ---------------------------------- how many ---------------------------------- */
 
 /** Refused with this word, and told to come again in about so many minutes. */
@@ -391,6 +404,15 @@ test('one that isn\'t understood has begun as well, and one that never asked has
     assert.equal((await line.closed())[0], 4011);
   }
   assert.equal(await word(), 'too_many_begun');
+});
+
+test('one that asks in more than 4 KB has begun as well', async () => {
+  for (let i = 0; i < 5; i++) {
+    const line = await lineTo(port, PAIR, from(HOME));
+    line.say(long(line.own, 4097));
+    assert.deepEqual([(await line.closed())[0], line.heard], [4000, []]);
+  }
+  await tooMany(HOME, 'too_many_begun', 10);
 });
 
 test('the 21st that begins in all is one too many', async () => {

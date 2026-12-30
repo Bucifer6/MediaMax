@@ -79,8 +79,9 @@ export default async function workerJoiningRoutes(app: FastifyInstance) {
       silentMs = 0;
       countedTo = performance.now();
       const m = read(raw);
-      if (m?.type === 'ask' && !pairing) {
-        pairing = begin(m, caller, address, { isOpen, say, end: (code, why) => socket.close(code, why) }, throughSomebody(req, m.port));
+      // (What is too long isn't read. When it comes first it is taken for an `ask` that isn't understood, so it counts as one that has begun.)
+      if (!pairing && (m?.type === 'ask' || raw.length > MOST_BYTES)) {
+        pairing = begin(m, caller, address, { isOpen, say, end: (code, why) => socket.close(code, why) }, throughSomebody(req, m?.port));
       } else if (m?.type === 'open' && pairing) {
         pairing.open(m.nonce);
         if (!isOpen()) return;
