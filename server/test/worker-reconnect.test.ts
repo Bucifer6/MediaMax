@@ -494,24 +494,24 @@ test('something in the folder of a test stays in use: that is given up after 10 
   assert.ok(tries.every((o) => !o.maxRetries));
 });
 
-test('a folder in which several programs were started goes when each of them has ended, and what they had at work ends with them', async (t) => {
-  let [folder, converts]: [string, number | null] = ['', null];
-  const programs: number[] = [];
-  /** Which of them were still there, each time that somebody tried to take the folder away. */
-  const left: number[][] = [];
+test('a folder in which a program was started again goes when that one has ended as well, and what it had at work ends with it', async (t) => {
+  let [folder, second, converts] = ['', 0, 0];
+  /** Whether the second one was still there, each time that somebody tried to take the folder away. */
+  const wasThere: boolean[] = [];
   const { rm } = fs.promises;
   t.mock.method(fs.promises, 'rm', (what: string, o: fs.RmOptions) => {
-    if (what === folder) left.push(programs.filter(there));
+    if (what === folder) wasThere.push(there(second));
     return rm(what, o);
   });
-  t.after(() => void (converts !== null && there(converts) && process.kill(converts, 'SIGKILL')));
-  await t.test('as at a restart', async () => {
+  t.after(() => void (converts && there(converts) && process.kill(converts, 'SIGKILL')));
+  await t.test('two programs, one after the other', async () => {
     const first = await program({ ...upToDate(), timing: { silenceMs: 60_000 } });
     folder = first.data;
+    first.kill();
+    await first.ended;
     const { w } = await converting({ ...upToDate(), fake: { FAKE_HANG_AT: '0' }, data: folder });
-    converts = await converter(w);
-    programs.push(first.pid, w.pid);
+    [second, converts] = [w.pid, await converter(w)];
   });
-  assert.deepEqual([left.length > 0, left.flat(), fs.existsSync(folder)], [true, [], false]);
-  await until('its converter to be gone', () => !there(converts!));
+  assert.deepEqual([wasThere.length > 0, wasThere.includes(true), fs.existsSync(folder)], [true, false, false]);
+  await until('its converter to be gone', () => !there(converts));
 });

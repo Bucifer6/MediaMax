@@ -169,8 +169,8 @@ export function workerProgram(data: string, base: string, key: string, wants: ob
     const wasThere = p.exitCode === null && p.signalCode === null;
     p.kill('SIGKILL');
     await ended;
-    // (Its last words can come after its end.)
-    if (p.connected) await once(p, 'disconnect');
+    // (Its last words can come after its end. That they are all here shows when the line to it closes, unless a program that it has started holds that open.)
+    if (p.connected) await Promise.race([once(p, 'disconnect'), sleep(1000)]);
     for (const pid of wasThere ? atWork : []) {
       try {
         process.kill(pid, 'SIGKILL');
