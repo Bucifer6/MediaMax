@@ -437,6 +437,8 @@ Where the rule decides, "the next entry" is whoever has most to spare at that mo
   path and audio filter) through the check.
 - The worker's relay can only be reached from its own computer, and answers only for the addresses of the runs that are at work there.
   It passes on nothing but their film and their uploads, follows no redirect, and names no address in the log.
+- A connection that hasn't said `hello` after 10 s is closed, and at most 5 of one address and 30 in all may be open without one; the next one
+  gets 429 with `Retry-After`, and the worker tries again.
 - A worker that sends nothing for 60 s (the server pings every 20 s) is dropped, and its running jobs are lost (see *Failures*).
   One that keeps its conversions while its line is gone is asked every 5 s and dropped after 10 s. Time in which the
   server itself stood still doesn't count.

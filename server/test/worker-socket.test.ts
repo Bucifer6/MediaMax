@@ -36,6 +36,7 @@ type Program = import('./worker-program.ts').Program;
 
 workerSocketTiming.pingMs = 50;
 workerSocketTiming.quietMs = 400;
+workerSocketTiming.identifyMs = 400;
 const app = await buildApp();
 await app.listen({ port: 0, host: '127.0.0.1' });
 const url = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}/api/v1/workers/connect`;
@@ -97,9 +98,7 @@ test('a paired worker that answers pings stays connected past the deadline', asy
 
 test('a removed worker: its line is cut, not asked to close, and no other line of it gets in', async (t) => {
   // No line is to end because it was silent.
-  const usual = workerSocketTiming.quietMs;
-  t.after(() => void (workerSocketTiming.quietMs = usual));
-  workerSocketTiming.quietMs = 10_000;
+  timing(t, { quietMs: 10_000, identifyMs: 10_000 });
   const { worker, key } = createWorker('Removed');
   const hello = JSON.stringify({ type: 'hello', key, version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: 'http://127.0.0.1:1' });
   const line = async (address = url) => {

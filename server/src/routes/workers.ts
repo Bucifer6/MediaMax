@@ -14,6 +14,7 @@ import { devicesOf, makerOf, methodDeviceKey, methodFor, resolveTarget, untested
 import { mayHelp } from '../services/placing.js';
 import { getSettings } from '../services/settings.js';
 import { anotherCardFor, filmWork, workerEncoderWorks } from '../services/transcoder.js';
+import { enter } from '../services/workers/gate.js';
 import { isUse, setUse } from '../services/workers/helpers.js';
 import { arrives, filmGoesOut, lineTiming, pieceComesIn, serveTest, testBytes } from '../services/workers/line.js';
 import {
@@ -28,12 +29,14 @@ import { confinedPath } from '../util/servablePaths.js';
 const log = logger('workers');
 
 /**
- * Worker sockets: how often we ping, and how long one may stay without a hello or without a word. `keeps`: the same for a worker that
- * keeps its runs while its line is gone. It loses nothing when it is given up, so that is done soon. (Tests lower them.)
+ * Worker sockets: how often we ping, and how long one may stay without a word. `identifyMs`: how long without a hello, which every version says at once.
+ * `keeps`: the first two for a worker that keeps its runs while its line is gone. It loses nothing when it is given up, so that is done soon. (Tests lower them.)
  */
-export const workerSocketTiming = { pingMs: 20000, quietMs: 60000, keeps: { pingMs: 5000, quietMs: 10_000 } };
+export const workerSocketTiming = { pingMs: 20000, quietMs: 60000, identifyMs: 10_000, keeps: { pingMs: 5000, quietMs: 10_000 } };
 /** Looks at a socket from one ping to the next. */
 const LOOKS_PER_PING = 5;
+/** From one look to the next at a socket that hasn't said hello. */
+const HELLO_LOOK_MS = 1000;
 
 const MIME: Record<string, string> = { '.mkv': 'video/x-matroska', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.ts': 'video/mp2t', '.m2ts': 'video/mp2t', '.avi': 'video/x-msvideo', '.webm': 'video/webm', '.mov': 'video/quicktime' };
 
@@ -47,14 +50,16 @@ export default async function workerRoutes(app: FastifyInstance) {
 
   /* --------------------------- worker side --------------------------- */
 
+  /** By request, what frees the place of a line that hasn't said yet who it is. */
+  const places = new WeakMap<FastifyRequest, () => void>();
   /**
    * The worker's socket. It authenticates with its pairing key in its first message (hello), not in the URL, so the key
-   * never lands in proxy access logs; \`?key=\` is still accepted from 0.9.0/0.9.1 workers. A worker that sends nothing
-   * (not even the pong to our ping) for 60 s is dropped, which hands its running jobs to the next entry. One that keeps its runs
-   * is dropped after 10 s, and its films are away then (registry.ts). After a goodbye the line has that time left to close, whatever
-   * still comes on it.
+   * never lands in proxy access logs; \`?key=\` is still accepted from 0.9.0/0.9.1 workers. Only so many may be open without
+   * a hello (gate.ts), each for 10 s. A worker that sends nothing (not even the pong to our ping) for 60 s is dropped, which hands
+   * its running jobs to the next entry. One that keeps its runs is dropped after 10 s, and its films are away then (registry.ts).
+   * After a goodbye the line has that time left to close, whatever still comes on it.
    */
-  app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true }, (socket, req) => {
+  app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true, preValidation: async (req) => void places.set(req, enter(req, req.ip)) }, (socket, req) => {
     // (Asked at once: a line that is closed before anybody has asked has no address any more. Later the socket still knows it.)
     const { ip, socket: { localAddress, remotePort } } = req;
     let w = req.query.key ? workerForKey(req.query.key) : null;
@@ -76,9 +81,8 @@ export default async function workerRoutes(app: FastifyInstance) {
       countedTo = performance.now();
     };
     let looks: ReturnType<typeof setInterval> | undefined;
-    const watch = (timing: { pingMs: number; quietMs: number }) => {
+    const watch = (quietMs: number, lookMs: number) => {
       clearInterval(looks);
-      const lookMs = timing.pingMs / LOOKS_PER_PING;
       let n = 0;
       looks = setInterval(() => {
         const now = performance.now();
@@ -86,13 +90,14 @@ export default async function workerRoutes(app: FastifyInstance) {
         silentMs += Math.min(now - countedTo, 2 * lookMs);
         countedTo = now;
         // No hello in all that time, or not a word: not a worker, or a dead or half-open connection.
-        if (silentMs > timing.quietMs) return socket.terminate();
+        if (silentMs > quietMs) return socket.terminate();
         // Asked anew each time: somebody can have changed which proxies are believed (Admin → Network).
         if (attached && w) lineComesFrom(w.id, send, req.ip);
-        if (++n % LOOKS_PER_PING === 0) send({ type: 'ping' });
+        // (Before its hello it is asked nothing.)
+        if (attached && ++n % LOOKS_PER_PING === 0) send({ type: 'ping' });
       }, lookMs);
     };
-    watch(workerSocketTiming);
+    watch(workerSocketTiming.identifyMs, HELLO_LOOK_MS);
     socket.on('message', (raw: Buffer) => {
       if (attached && !leaving) heard();
       let m: WorkerToServer;
@@ -117,8 +122,10 @@ export default async function workerRoutes(app: FastifyInstance) {
         const silentProxy = req.headers['x-forwarded-for'] === undefined && typeof m.port === 'number' && m.port !== remotePort;
         const keepsRuns = attach(w.id, { ...hello, host: typeof m.host === 'string' ? m.host.slice(0, 120) : '', serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')), ip, localAddress, silentProxy);
         attached = true;
+        places.get(req)?.();
         heard();
-        watch(keepsRuns ? workerSocketTiming.keeps : workerSocketTiming);
+        const { pingMs, quietMs } = keepsRuns ? workerSocketTiming.keeps : workerSocketTiming;
+        watch(quietMs, pingMs / LOOKS_PER_PING);
         return;
       }
       if (attached && w && m && typeof m.type === 'string') {
