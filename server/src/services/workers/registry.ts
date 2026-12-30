@@ -324,16 +324,21 @@ export function workerForKey(key: string | null | undefined): WorkerRecord | nul
 }
 
 /**
- * An approved computer leaves for good. It is forgotten as if an administrator had removed it, and Activity says that it went by itself. When that can't be
- * stored it stays, and so does its line.
+ * An approved computer leaves for good. It is forgotten as if an administrator had removed it, and Activity says that it went by itself. When it can't be
+ * forgotten it stays, and so does its line. When only Activity can't say so, it is gone all the same.
  */
 function leavesForGood(id: string): void {
   const name = workerName(id);
   try {
     deleteWorker(id);
-    logActivity('worker.leave', `${name} has left`);
   } catch (e) {
     log.warn(`Worker ${name} wants to leave, and that could not be stored: ${(e as Error).message}`);
+    return;
+  }
+  try {
+    logActivity('worker.leave', `${name} has left`);
+  } catch (e) {
+    log.warn(`Worker ${name} has left for good, and Activity could not say so: ${(e as Error).message}`);
   }
 }
 
@@ -552,7 +557,9 @@ export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection
 const HW = ['none', 'vaapi', 'nvenc', 'qsv', 'videotoolbox', 'v4l2m2m', 'amf', 'rkmpp'];
 const TONEMAP_PATHS = ['software', 'libplacebo', 'vaapi', 'opencl', 'qsv', 'cuda'];
 const strs = (v: unknown, max = 500): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 200)).slice(0, max) : []);
-const str = (v: unknown): string | null => (typeof v === 'string' ? v.slice(0, 300) : null);
+/** So much of each text that a worker says is kept. */
+export const LONGEST_TEXT = 300;
+const str = (v: unknown): string | null => (typeof v === 'string' ? v.slice(0, LONGEST_TEXT) : null);
 const test = (v: unknown) => {
   const t = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   return { works: t.works === true, error: str(t.error), fps: typeof t.fps === 'number' && Number.isFinite(t.fps) ? t.fps : null, ...(t.skipped === true ? { skipped: true } : {}) };

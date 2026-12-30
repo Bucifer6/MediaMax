@@ -22,7 +22,7 @@ import { enter, refusedLine } from '../services/workers/gate.js';
 import { isUse, setUse } from '../services/workers/helpers.js';
 import { arrives, filmGoesOut, lineTiming, pieceComesIn, serveTest, testBytes } from '../services/workers/line.js';
 import {
-  attach, createWorker, deleteWorker, detach, isTaken, jobAccess, lineComesFrom, listWorkers, normaliseReport, onWorkerMessage, pauseWorker, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerName, workerOnline, workerPaired, workerReport, type RemoteProcess, type Upload,
+  attach, createWorker, deleteWorker, detach, isTaken, jobAccess, lineComesFrom, listWorkers, LONGEST_TEXT, normaliseReport, onWorkerMessage, pauseWorker, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerName, workerOnline, workerPaired, workerReport, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
 import { JOIN_PROTOCOL, addressOf, isKey, proves, serverSays, signed, workerSays, type Talk } from '../services/workers/proof.js';
 import { OUTPUT_FILE, uploadLimit, type Hello, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
@@ -193,6 +193,8 @@ export default async function workerRoutes(app: FastifyInstance) {
       const startId = typeof hello.startId === 'string' ? hello.startId : '';
       if (!proves(workerSays(talk, startId), talk.worker, hello.proof)) return notUnderstood('it could not prove who it is');
       if (!startId || hello.oneAddress !== true) return notUnderstood('its hello lacks something');
+      // (A longer one would be kept only in part, and the same start would count as another one when it comes again.)
+      if (startId.length > LONGEST_TEXT) return notUnderstood('the name of its start is too long');
       if (isTaken(computer.id, startId)) return refuse(4009, 'taken', `${computer.name} is connected already, by another start of its program or from a copy of it`);
       if (throughSomebody(req, hello.port)) return refuse(4010, 'proxied', 'its line comes through another computer or a proxy that doesn\'t say so');
       return computer.id;

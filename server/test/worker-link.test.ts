@@ -1,13 +1,12 @@
 // The line of a computer that an administrator has approved (/workers/link): the server proves itself first, then the computer, and from its hello on it is the
 // same line as that of a worker by command. The lines are real ones, and a test plays the computer at the other end. They and the requests come from this
 // computer; X-Forwarded-For stands for where they come from.
-import { test, after, mock } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import type { IncomingMessage } from 'node:http';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -26,18 +25,13 @@ const { recentLogLines } = await import('../src/util/log.ts');
 const { cleanup, inLibrary, sourceFile } = await import('./film-jobs.ts');
 const { removeAll, sleep, until } = await import('./film-fake.ts');
 const { processor, report } = await import('./computers.ts');
+const { goBetween, runsIn } = await import('./worker-callers.ts');
 
 type Talk = Parameters<typeof workerSays>[0];
 type Keys = ReturnType<typeof newKeys>;
 
 const [HOME, OTHER] = ['192.168.1.5', '192.168.1.6'];
 const LINK = '/api/v1/workers/link';
-
-/** Whether this server runs in a container, whatever the computer is that runs the tests. */
-let container = false;
-delete process.env.KUBERNETES_SERVICE_HOST;
-const { existsSync } = fs;
-mock.method(fs, 'existsSync', (p: fs.PathLike) => (['/.dockerenv', '/run/.containerenv'].includes(String(p)) ? container && p === '/.dockerenv' : existsSync(p)));
 
 const app = await buildApp();
 /** This server doesn't know which of its addresses the next lines have reached. */
@@ -52,21 +46,6 @@ after(() => app.close());
 function fromHere() {
   process.env.MEDIAMAX_PAIR_THIS_COMPUTER = '1';
   cleanup.push(() => void delete process.env.MEDIAMAX_PAIR_THIS_COMPUTER);
-}
-/** A go-between on this computer, with a port of its own. `names`: it says for whom it stands. Answers its port. */
-async function goBetween(names?: string): Promise<number> {
-  const between = net.createServer((client) => {
-    const line = net.connect(port, '127.0.0.1');
-    client.once('data', (head) => {
-      line.write(names ? head.toString('latin1').replace('\r\n', `\r\nX-Forwarded-For: ${names}\r\n`) : head, 'latin1');
-      client.pipe(line);
-    });
-    line.pipe(client);
-    for (const [one, other] of [[client, line], [line, client]]) one.on('error', () => {}).on('close', () => other.destroy());
-  });
-  await new Promise<void>((resolve) => between.listen(0, '127.0.0.1', resolve));
-  cleanup.push(() => void between.close());
-  return (between.address() as AddressInfo).port;
 }
 
 /* ------------------------------- the computer's side ------------------------------- */
@@ -338,6 +317,27 @@ test('the same start takes the place of its own line', async () => {
   assert.deepEqual([await first.closed(), isOpen(second), reg.workerOnline(pc.id)], [[4003, 'replaced'], true, true]);
 });
 
+test('the name of a start has 300 characters at most, and one as long as that takes the place of its own line', async () => {
+  const pc = approved();
+  const [longest, tooLong] = ['s'.repeat(300), 's'.repeat(301)];
+  const first = await pc.comes(longest);
+  const second = await pc.comes(longest);
+  assert.deepEqual(await first.closed(), [4003, 'replaced']);
+  const third = await greeted(pc.keys);
+  hello(third, pc.keys, tooLong);
+  assert.deepEqual([await third.closed(), third.heard, isOpen(second)], [[4000, 'not understood'], [], true]);
+
+  // A worker by command may say what it likes.
+  const { worker: { id }, key } = reg.createWorker('By command, with a long name');
+  cleanup.push(() => void reg.deleteWorker(id));
+  for (let i = 0; i < 2; i++) {
+    const line = await open({}, '/api/v1/workers/connect');
+    line.say({ type: 'hello', key, version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: server, startId: tooLong, port: line.own });
+    await until('the welcome', () => line.heard.length > 0);
+    assert.equal(line.heard[0].type, 'welcome');
+  }
+});
+
 test('a line without its hello is cut after 10 s, also when it has said who it is', async (t) => {
   assert.equal(workerSocketTiming.identifyMs, 10_000);
   t.after(() => void (workerSocketTiming.identifyMs = 10_000));
@@ -360,7 +360,7 @@ test('a line that has another port here than at its computer has come through so
     hello(g, pc.keys, 'start-1', more);
     return g;
   };
-  const between = await goBetween();
+  const between = await goBetween(port);
   for (const [what, g] of [
     ['it says another port', await knocks({ from: null }, { port: 1 })], ['it says none', await knocks({ from: null }, { port: undefined })], ['a real go-between', await knocks({ from: null, at: between })],
   ] as const) assert.deepEqual([await g.closed(), g.heard], [[4010, 'proxied'], []], what);
@@ -368,15 +368,14 @@ test('a line that has another port here than at its computer has come through so
   (await pc.comes('start-1', {}, { from: null })).ws.close();
   await until('the line to be gone', () => !reg.workerOnline(pc.id));
 
-  container = true;
-  cleanup.push(() => void (container = false));
+  runsIn.container = true;
   const g = await pc.comes('start-1', {}, { from: null, at: between });
   assert.notEqual(g.talk.address, g.dialled, 'the computer can see that by the address');
 });
 
 test('a go-between that is trusted and names the computer lets it in, from where that one is', async () => {
   const pc = approved();
-  await pc.comes('start-1', {}, { from: null, at: await goBetween(HOME) });
+  await pc.comes('start-1', {}, { from: null, at: await goBetween(port, HOME) });
   assert.equal(reg.listWorkers().find((w) => w.id === pc.id)!.address, HOME);
 });
 
@@ -467,6 +466,20 @@ test('a computer that leaves for good is forgotten, and Activity says so', async
   g.say({ type: 'leaves' });
   await g.closed();
   assert.deepEqual([reg.workerPaired(pc.id), standing(pc.keys.publicKey), goodbyes()], [false, 'removed', [[null, `${pc.name} has left`]]]);
+});
+
+test('a computer leaves for good and Activity can\'t say so: it is forgotten all the same, and the log says which of the two failed', async () => {
+  const pc = approved();
+  const g = await pc.comes('start-1');
+  const before = goodbyes();
+  db.exec("CREATE TRIGGER no_activity BEFORE INSERT ON activity WHEN NEW.type = 'worker.leave' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  cleanup.push(() => db.exec('DROP TRIGGER IF EXISTS no_activity'));
+  g.say({ type: 'leaves' });
+  await g.closed();
+  assert.deepEqual([reg.workerPaired(pc.id), standing(pc.keys.publicKey), goodbyes()], [false, 'removed', before]);
+  const said = recentLogLines(1000).filter((l) => l.includes(pc.name) && l.includes('disk is full'));
+  assert.equal(said.length, 1);
+  assert.match(said[0], /has left for good, and Activity could not say so/);
 });
 
 test('a worker by command can\'t be made to leave by that word', async () => {

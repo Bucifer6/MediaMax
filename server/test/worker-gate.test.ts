@@ -4,7 +4,6 @@
 import { test, after, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
@@ -19,14 +18,10 @@ const { throughSomebody, whoAsks } = await import('../src/services/workers/fromH
 const { createWorker, workerOnline } = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { sleep, until } = await import('./film-fake.ts');
+const { goBetween, runsIn } = await import('./worker-callers.ts');
 
 const [HOME, OTHER, PROXY, OWN] = ['192.168.1.5', '192.168.1.6', '10.0.0.1', '192.168.1.20'];
 
-/** Whether this server runs in a container, whatever the computer is that runs the tests. */
-let container = false;
-delete process.env.KUBERNETES_SERVICE_HOST;
-const { existsSync } = fs;
-mock.method(fs, 'existsSync', (p: fs.PathLike) => (['/.dockerenv', '/run/.containerenv'].includes(String(p)) ? container && p === '/.dockerenv' : existsSync(p)));
 /** The network cards of this server. */
 mock.method(os, 'networkInterfaces', () => ({
   lan: [
@@ -48,19 +43,14 @@ const { port } = app.server.address() as AddressInfo;
 const CONNECT = '/api/v1/workers/connect';
 
 const sockets = new Set<WebSocket>();
-const servers: net.Server[] = [];
 afterEach(async () => {
   for (const s of sockets) s.terminate();
   sockets.clear();
   await until('all lines to be gone', () => app.websocketServer.clients.size === 0);
-  container = false;
-  for (const name of ['KUBERNETES_SERVICE_HOST', 'MEDIAMAX_PAIR_THIS_COMPUTER']) delete process.env[name];
+  delete process.env.MEDIAMAX_PAIR_THIS_COMPUTER;
   saveNetwork({ mode: 'direct' });
 });
-after(async () => {
-  for (const s of servers) s.close();
-  await app.close();
-});
+after(() => app.close());
 
 /* ------------------------------- who asks ------------------------------- */
 
@@ -125,35 +115,18 @@ test('this computer itself may not, by none of its addresses, unless a test says
 
 test('in a container nobody knows whether an address is the computer\'s own', async () => {
   const { place: _, ...rest } = await asks(HOME);
-  container = true;
+  runsIn.container = true;
   assert.deepEqual(await asks(HOME), { ...rest, place: 'unknown' });
   assert.equal(await asks('203.0.113.7'), '403 not_home');
   process.env.MEDIAMAX_PAIR_THIS_COMPUTER = '1';
   assert.equal((await asks(OWN)).place, 'home');
   assert.equal((await asks(HOME)).place, 'unknown');
-  container = false;
+  runsIn.container = false;
   process.env.KUBERNETES_SERVICE_HOST = '10.96.0.1';
   assert.equal((await asks(HOME)).place, 'unknown');
 });
 
 /* -------------------------------- lines -------------------------------- */
-
-/** A go-between on this computer, with a port of its own. `names`: it says for whom it stands. Answers its port. */
-async function goBetween(names?: string): Promise<number> {
-  const server = net.createServer((client) => {
-    const line = net.connect(port, '127.0.0.1');
-    client.once('data', (head) => {
-      line.write(names ? head.toString('latin1').replace('\r\n', `\r\nX-Forwarded-For: ${names}\r\n`) : head, 'latin1');
-      client.pipe(line);
-    });
-    line.pipe(client);
-    for (const [one, other] of [[client, line], [line, client]]) one.on('error', () => {}).on('close', () => other.destroy());
-  });
-  servers.push(server);
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  return (server.address() as AddressInfo).port;
-}
 
 interface Refusal { status: number; retryAfter: string | undefined; error: string; message: string; inBody: number }
 /** A try to open a line, and what became of it. `from`: the address that it comes from. */
@@ -204,12 +177,12 @@ test('a go-between with a port of its own is noticed by the worker\'s, unless it
       return JSON.parse(String(m));
     };
   };
-  const [straight, silentOne, naming] = [await line(), await line(await goBetween()), await line(await goBetween(HOME))];
+  const [straight, silentOne, naming] = [await line(), await line(await goBetween(port)), await line(await goBetween(port, HOME))];
   assert.equal((await straight()).through, false);
   assert.equal((await silentOne()).through, true);
   assert.deepEqual(await naming(), { through: false, caller: { address: HOME, via: '127.0.0.1', place: 'home' } });
   for (const odd of [null, 'x', 0, {}]) assert.equal((await straight(odd)).through, true, `no port: ${JSON.stringify(odd)}`);
-  container = true;
+  runsIn.container = true;
   assert.equal((await silentOne()).through, false, 'in a container all have another port');
 });
 
@@ -219,7 +192,7 @@ test('a port that isn\'t said is not that of a line of which the server doesn\'t
 
 test('a worker by command is let in from anywhere, and through a proxy that says nothing', async () => {
   for (const from of ['100.64.1.2', '203.0.113.7']) assert.equal(workerOnline(await saysHello(await letIn(from))), true, from);
-  const { ws, own } = await knock(null, { at: await goBetween() });
+  const { ws, own } = await knock(null, { at: await goBetween(port) });
   assert.equal(workerOnline(await saysHello(ws, { port: own })), true);
 });
 

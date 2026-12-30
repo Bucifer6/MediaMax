@@ -109,8 +109,10 @@ test('remote worker endpoints refuse unknown keys and job tokens', async () => {
     assert.equal((await call(method, url)).statusCode, 404, `${method} ${url}`);
   }
   assert.equal((await call('POST', '/api/v1/workers/report', { 'x-worker-key': 'vw_wrong' })).statusCode, 401);
-  // Without the WebSocket upgrade the socket route is not served at all.
-  for (const way of ['connect?key=vw_wrong', 'link']) assert.notEqual((await call('GET', `/api/v1/workers/${way}`)).statusCode, 200, way);
+  // Without the WebSocket upgrade the socket routes are not served at all. (Asked from the home network: `link` refuses this computer itself before that.)
+  for (const way of ['connect?key=vw_wrong', 'link']) {
+    assert.equal((await app.inject({ url: `/api/v1/workers/${way}`, remoteAddress: '192.168.1.5' })).statusCode, 404, way);
+  }
 });
 
 test('whether a computer is to help convert is chosen by an admin alone', async () => {
