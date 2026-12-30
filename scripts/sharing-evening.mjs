@@ -59,6 +59,8 @@ const SKIP_LONGER_S = 2;
 const AT_ONCE_HERE = 1;
 /** With half its speed the line has at most this part of the lowest figure from before. (Seen in eleven evenings: 0.52 to 0.65 times.) */
 const SLOWER_LINE = 0.75;
+/** So long the line stays as fast as it is until films have shown how fast that is, which they do while they wait for it. */
+const LINE_SHOWN_WITHIN_S = 30;
 /** A film alone is no further from its computer's figure than this part of it: what the rule of who gets a film counts on (server/src/services/share.ts). */
 const FIGURES_WITHIN = 0.25;
 /** After every film is over: so long until no converter, file or connection may be left. */
@@ -437,6 +439,7 @@ async function evening() {
   await wait(5);
 
   // (Last, when nobody has to go to Attic PC any more: at half its speed the line would carry four films only just.)
+  await until(() => lineFiguresOf(attic).some(({ byFilms }) => byFilms), LINE_SHOWN_WITHIN_S, 'a figure of the line from films').catch(unlessHalted);
   lineWas = lineFiguresOf(attic);
   line.bytesPerSecond /= 2;
   say(`The line to ${attic.name} carries half as much from now on (the server counts on ${lineWas.at(-1).mbps} Mbit/s)`);

@@ -115,12 +115,13 @@ export const lineFigures = (log, name) => log.flatMap(({ text }) => {
 
 /**
  * Whether the server has noticed that a line is slower: it counts on no more than this part of what films had shown `before`. Of that it is the lowest figure,
- * for they go up and down by themselves: 30.5, 21.8 and 20.2 Mbit/s within a quarter of a minute in one evening, over a line as fast as ever. (Where films had
- * shown nothing, it is the test's.)
+ * for they go up and down by themselves: 30.5, 21.8 and 20.2 Mbit/s within a quarter of a minute in one evening, over a line as fast as ever. Where films had
+ * shown nothing the verdict says so. The line's test is no measure for this: it said 16 Mbit/s of the line of which films showed 18 to 30.
  */
 export function noticedSlower(before, is, part) {
-  const shown = before.filter(({ byFilms }) => byFilms);
-  const was = Math.min(...(shown.length ? shown : before).map(({ mbps }) => mbps));
+  const shown = before.filter(({ byFilms }) => byFilms).map(({ mbps }) => mbps);
+  if (!shown.length) return { ok: false, beforeMbps: null, afterMbps: is, why: 'films had shown no figure of the line before it was slowed down' };
+  const was = Math.min(...shown);
   return { ok: is <= part * was, beforeMbps: was, afterMbps: is };
 }
 

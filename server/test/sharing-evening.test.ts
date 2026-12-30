@@ -116,6 +116,13 @@ test('a figure that goes up and down by itself is no slower line, whenever it is
   }
 });
 
+test('films had shown nothing of the line before it was slowed down: the verdict says so, and doesn\'t go by what the test had said', () => {
+  for (const is of [11.1, 12.6]) {
+    const { ok, why, ...measured } = noticedSlower(lineFigures([TESTED], 'Attic PC'), is, 0.75) as { ok: boolean; why?: string };
+    assert.deepEqual([ok, measured, typeof why], [false, { beforeMbps: null, afterMbps: is }, 'string']);
+  }
+});
+
 test('the figure of a line by the server\'s log: the lower one of its test, and what films show; other lines don\'t count', () => {
   const log = [TESTED, { text: 'workers: The line to worker Garage PC: 3286.8 Mbit/s there, 3987.8 back' }, said(15), { text: 'transcoder: Conversion a: run from part 0 (first)' }];
   assert.deepEqual(lineFigures(log, 'Attic PC'), [{ mbps: 16, byFilms: false }, { mbps: 15, byFilms: true }]);
