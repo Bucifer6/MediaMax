@@ -1039,9 +1039,10 @@ export function measureAgain(devices?: string[]): void {
 }
 
 /**
- * These devices have a new result, and the others weren't tested. A figure that they still have holds (withItsFigures has taken those of another driver or
- * card away): a device whose hardware test never gets complete is tested again every hour, and would be measured each time. What has none is measured now. One
- * that couldn't be measured is tried once more, but not before all of its device is tested, or that would come every hour as well.
+ * These devices have a new result, and the others weren't tested. A figure that they still have holds (withItsFigures has taken those of another driver, of
+ * another card and of another way to convert away): a device whose hardware test never gets complete is tested again every hour, and would be measured each
+ * time. What has none is measured now. One that couldn't be measured is tried once more, but not before all of its device is tested, or that would come every
+ * hour as well.
  */
 function measureMissing(report: HwDetectReport, devices: Set<string>): void {
   const incomplete = new Set(report.methods.filter((m) => m.incomplete).map((m) => methodDeviceKey(m, report.platform)));
@@ -1051,9 +1052,15 @@ function measureMissing(report: HwDetectReport, devices: Set<string>): void {
   }
 }
 
+/** How this method converts such a film: of what a hardware test has found out, all that the command of its speed test goes by (speedArgs). */
+const waysOf = ({ decode, tenBit, toneMapping, qsvApi, encode }: HwMethodResult, film: Film) => ({
+  decode: !!(film === 'hdr4k' ? tenBit : decode)?.works, toneMap: film === 'hdr4k' ? toneMapping.path : null, qsvApi, lowPower: !!(encode.h264 as { lowPower?: boolean }).lowPower,
+});
+
 /**
  * A new result with the figures that its device had: they count until it is measured anew. Not those of another card or processor in its
- * place, or of another driver. (Another card with the same name and driver isn't seen here, but by hasReplaced.)
+ * place, or of another driver. (Another card with the same name and driver isn't seen here, but by hasReplaced.) Nor one from when it converted such films in
+ * another way, as while its decoding test hung: that would stay for good, and say too little or too much. (Without the one for Full HD both are measured anew.)
  */
 function withItsFigures(m: HwMethodResult, before: HwMethodResult[] = []): HwMethodResult {
   const { speed: _speed, cores: _cores, ...result } = m;
@@ -1061,7 +1068,8 @@ function withItsFigures(m: HwMethodResult, before: HwMethodResult[] = []): HwMet
   const another = (what: 'deviceName' | 'driverVersion') => !!last?.[what] && !!m[what] && last[what] !== m[what];
   if (!m.works || !last || another('deviceName') || another('driverVersion')) return result;
   // (Without a way to map the tones any more there won't be a new figure for 4K HDR.)
-  const speed = last.speed && (m.toneMapping.path ? last.speed : { fullHd: last.speed.fullHd });
+  const holds = (film: Film) => isDeepStrictEqual(waysOf(last, film), waysOf(m, film));
+  const speed = last.speed && holds('fullHd') && (m.toneMapping.path && holds('hdr4k') ? last.speed : { fullHd: last.speed.fullHd });
   return { ...result, ...(speed ? { speed } : {}), ...(last.cores ? { cores: last.cores } : {}) };
 }
 

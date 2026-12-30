@@ -1983,6 +1983,64 @@ if (process.platform !== 'darwin') {
     assert.deepEqual([measuredOn(tried), fullHd()], [['on 1'], [14, 15, 14]]);
   });
 
+  test('a card has a good figure from when its decoding test hung, so that the processor decoded for it: as soon as that test passes it is measured once more, as it converts from then on', NVENC, async (t) => {
+    let hangs = true;
+    computer(t, { cards: cards(), run: (what, card) => (hangs && card === 1 && what === 'decode' ? late() : fine) });
+    await detectHardware();
+    const { tried } = measuring(t, { run: (what, args) => ({ figure: figure(what === 'on 1' && !args.includes('-hwaccel') ? 4 : 12) }) });
+    const settled = async () => {
+      await until('all tests', () => fullHd().every((times) => times !== undefined) && !speedTestRunning());
+      await sleep(LOOKS_MS);
+    };
+    await settled();
+    assert.deepEqual(fullHd(), [12, 4, 12]);
+    tried.length = 0;
+    assert.equal(await detectIfChanged(), true, 'it is incomplete');
+    await sleep(LOOKS_MS);
+    assert.deepEqual([tried, fullHd()], [[], [12, 4, 12]], 'as incomplete as before');
+    hangs = false;
+    assert.equal(await detectIfChanged(), true);
+    await settled();
+    assert.deepEqual([measuredOn(tried), tried.filter((x) => x === 'on 1').length, fullHd()], [['on 1'], 1, [12, 12, 12]]);
+    tried.length = 0;
+    await testDevices([keys[2]]);
+    await sleep(LOOKS_MS);
+    assert.deepEqual(tried, []);
+  });
+
+  test('a test of one card finds that it converts in another way by now: a figure from before doesn\'t hold any more, neither until it is measured nor when that fails; what only concerns 4K leaves the one for Full HD', NVENC, async (t) => {
+    computer(t, { cards: cards() });
+    await detectHardware();
+    const all = stored()!;
+    const another = method('nvenc', 1)!.toneMapping.path === 'software' ? 'libplacebo' : 'software';
+    const no = { works: false, error: 'No', fps: null };
+    const before = (more: (m: HwMethodResult) => Partial<HwMethodResult>, speed = { fullHd: figure(14), hdr4k: figure(5) }) =>
+      setDetectReport({ ...all, methods: all.methods.map((m) => (m.gpuIndex === 1 ? { ...m, speed, ...more(m) } : { ...m, speed: { fullHd: figure(14) } })) });
+    const holds = async () => {
+      await testDevices([keys[2]]);
+      return figuresOf(method('nvenc', 1));
+    };
+    // (An NVIDIA card has only some of these ways. Every card is looked at alike.)
+    for (const [what, more, expected] of [
+      ['nothing', () => ({}), { fullHd: 14, hdr4k: 5 }],
+      ['what a film isn\'t converted by', () => ({ fps: 1, notes: ['Another'], overlay: no }), { fullHd: 14, hdr4k: 5 }],
+      ['decoding', () => ({ decode: no }), undefined],
+      ['decoding of 10 bit', () => ({ tenBit: no }), { fullHd: 14 }],
+      ['the way of tone mapping', () => ({ toneMapping: { path: another, tried: [] } }), { fullHd: 14 }],
+      ['the interface', () => ({ qsvApi: 'dxva2' }), undefined],
+      ['the encoder\'s low-power mode', (m) => ({ encode: { ...m.encode, h264: { ...m.encode.h264, lowPower: true } } }), undefined],
+    ] as [string, (m: HwMethodResult) => Partial<HwMethodResult>, object | undefined][]) {
+      before(more);
+      assert.deepEqual(await holds(), expected, what);
+    }
+    // It can't be measured in its new way: how fast it was in the old one says nothing.
+    before(() => ({ decode: no }));
+    await holds();
+    measuring(t, { run: (what) => (what === 'on 1' ? { figure: null, ended: 'failed', stderr: '[error] No such thing' } : undefined) });
+    await until('its tests', () => method('nvenc', 1)!.speed?.hdr4k?.times === 2);
+    assert.deepEqual(figuresOf(method('nvenc', 1)), { fullHd: null, hdr4k: 2 });
+  });
+
   test('another processor than in the last report is tested and measured anew, whichever device is tested; a report that names none says nothing', NVENC, async (t) => {
     const { tried } = computer(t, { cards: cards() });
     await detectHardware();
