@@ -49,8 +49,8 @@ export async function quietMachine({ quietBelow = 0.1, inARow = 5, lookS = 1, mo
 /** Which computer has each conversion, line by line from the server's log. */
 export class Conversions {
   /**
-   * Each time that a computer was chosen for one: { id, from, to, here }. `from`: the one that had it until then (null: it is a new film's), `here`: how
-   * many others the server was converting then.
+   * Each time that a computer was chosen for one: { id, from, to, here, placeHere }. `from`: the one that had it until then (null: it is a new film's), `here`:
+   * how many others the server was converting then, `placeHere`: it isn't refused though nobody has room, for its device has a place at the server.
    */
   choices = [];
   /** By a conversion's id: the computer that has it now, or had it last. */
@@ -73,7 +73,7 @@ export class Conversions {
     else if (/^(goes to|run from part) /.test(what)) this.made.delete(id);
     if (!what.startsWith('goes to ')) return;
     const to = this.computerOf(what.slice('goes to '.length));
-    this.choices.push({ id, from: this.places.get(id) ?? null, to, here: this.othersHere(id) });
+    this.choices.push({ id, from: this.places.get(id) ?? null, to, here: this.othersHere(id), placeHere: what.includes('it has a place here') });
     this.places.set(id, to);
   }
 
@@ -94,15 +94,17 @@ export class Conversions {
 }
 
 /**
- * Whether the server (`here`) has kept to its limit: so many conversions `atOnce`, and one more for each film that was playing and has come on top of that.
- * `most`: so many it had at once, by the converters that were there. A new film has to have found it full, else the evening has shown nothing of this.
+ * Whether the server (`here`) has kept to its limit: so many conversions `atOnce`, and one more for each film that was playing and has come on top of that, or
+ * whose device had a place there. `most`: so many it had at once, by the converters that were there. A new film without such a place has to have found it full,
+ * else the evening has shown nothing of this.
  */
 export function keptToLimit(choices, here, most, atOnce) {
   const full = choices.filter((c) => c.here >= atOnce);
   const above = full.filter((c) => c.to === here);
-  const [newAbove, playingAbove] = [above.filter((c) => !c.from).length, above.filter((c) => c.from && c.from !== here).length];
-  const foundItFull = full.filter((c) => !c.from).length;
-  return { ok: !newAbove && foundItFull > 0 && most <= atOnce + playingAbove, most, newAbove, playingAbove, foundItFull };
+  const playingAbove = above.filter((c) => c.from && c.from !== here).length;
+  const [placeHereAbove, newAbove] = [true, false].map((has) => above.filter((c) => !c.from && c.placeHere === has).length);
+  const foundItFull = full.filter((c) => !c.from && !c.placeHere).length;
+  return { ok: !newAbove && foundItFull > 0 && most <= atOnce + playingAbove + placeHereAbove, most, newAbove, placeHereAbove, playingAbove, foundItFull };
 }
 
 /* ----------------------------------- the line ----------------------------------- */

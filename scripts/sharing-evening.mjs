@@ -53,8 +53,8 @@ const LONGER_THAN_A_START_S = 2;
  */
 const SKIP_LONGER_S = 2;
 /**
- * So many films this server may convert at once, and only films that are playing may come on top of that. With two it would never have to say no: while a
- * computer is away the other one takes three of the five films comfortably.
+ * So many films this server may convert at once. Only films that are playing may come on top of that, and new ones of a device that has a place here. With two it
+ * would never have to say no: while a computer is away the other one takes three of the five films comfortably.
  */
 const AT_ONCE_HERE = 1;
 /** With half its speed the line has at most this part of the lowest figure from before. (Seen in eleven evenings: 0.52 to 0.65 times.) */
@@ -83,7 +83,7 @@ const criteria = {
   stops: { limit: `none longer than the longest start and ${LONGER_THAN_A_START_S} s more` },
   skips: { limit: `at least one, and each answered within the longest start and ${LONGER_THAN_A_START_S + SKIP_LONGER_S} s more` },
   moves: { limit: 'at least one film left Garage PC when it was shut down, and one when it was paused' },
-  serverLimit: { limit: `${AT_ONCE_HERE} at once on this server, above that only films that were playing; and a new film that found it full` },
+  serverLimit: { limit: `${AT_ONCE_HERE} at once on this server, above that only films that were playing (playingAbove) and new ones of a device that had a place there (placeHereAbove); and another new film that found it full` },
   slowLine: { limit: `the line to Attic PC counts for at most ${SLOWER_LINE} times the lowest figure that films had shown of it before` },
   figures: { limit: `each film alone at the computer that was asked for it (device), ${1 - FIGURES_WITHIN} to ${1 + FIGURES_WITHIN} times that one's figure and, but for Attic PC, what it had to spare (toSpare)` },
   leftOver: { limit: `nothing within ${GONE_WITHIN_S} s, but for one connection of each worker` },

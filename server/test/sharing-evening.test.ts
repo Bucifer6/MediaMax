@@ -33,7 +33,7 @@ test('two films that are playing come to the server in the same moment: the seco
   for (const id of ['one', 'two']) e.goesTo(id, HERE, false);
   for (const id of ['one', 'two']) e.at.add(id);
   e.goesTo('new', 'Attic PC');
-  assert.deepEqual(e.kept(2), { ok: true, most: 2, newAbove: 0, playingAbove: 1, foundItFull: 1 });
+  assert.deepEqual(e.kept(2), { ok: true, most: 2, newAbove: 0, placeHereAbove: 0, playingAbove: 1, foundItFull: 1 });
 });
 
 test('a film that is playing and comes on top of the limit allows itself, and no other one', () => {
@@ -50,8 +50,22 @@ test('a new film above the limit isn\'t allowed, whether the one before it has i
     const e = anEvening();
     e.goesTo('one', HERE, begins);
     e.goesTo('two', HERE);
-    assert.deepEqual(e.kept(2), { ok: false, most: 2, newAbove: 1, playingAbove: 0, foundItFull: 1 });
+    assert.deepEqual(e.kept(2), { ok: false, most: 2, newAbove: 1, placeHereAbove: 0, playingAbove: 0, foundItFull: 1 });
   }
+});
+
+test('a new film above the limit that the server allows because its device has a place there is no crossed limit: it allows itself, and is counted by a name of its own', () => {
+  const e = anEvening();
+  e.goesTo('one', HERE);
+  e.says('two', 'goes to Software (CPU), 0.83 to spare (above the limit, it has a place here)');
+  e.at.add('two');
+  assert.equal(e.kept(2).ok, false, 'the evening has shown nothing of the limit by that');
+  e.goesTo('three', 'Attic PC');
+  assert.deepEqual(e.kept(2), { ok: true, most: 2, newAbove: 0, placeHereAbove: 1, playingAbove: 0, foundItFull: 1 });
+  assert.equal(e.kept(3).ok, false);
+  // (Another one that has none is still one too many.)
+  e.goesTo('four', HERE);
+  assert.deepEqual(e.kept(3), { ok: false, most: 3, newAbove: 1, placeHereAbove: 1, playingAbove: 0, foundItFull: 2 });
 });
 
 test('a film takes no place any more when its viewer has gone, when all of it is made and when it is elsewhere; and it takes one again', () => {
@@ -66,7 +80,7 @@ test('a film takes no place any more when its viewer has gone, when all of it is
     leave(e);
     e.at.delete('one');
     e.goesTo('two', HERE);
-    assert.deepEqual(e.conversions.choices.at(-1), { id: 'two', from: null, to: HERE, here: 0 }, why);
+    assert.deepEqual(e.conversions.choices.at(-1), { id: 'two', from: null, to: HERE, here: 0, placeHere: false }, why);
   }
   // (Its viewer has skipped back to where parts are missing.)
   const e = anEvening();
@@ -90,7 +104,7 @@ test('a converter counts too when the log has said nothing of its film', () => {
   const e = anEvening();
   e.at.add('unknown');
   e.goesTo('one', HERE);
-  assert.deepEqual(e.kept(2), { ok: false, most: 2, newAbove: 1, playingAbove: 0, foundItFull: 1 });
+  assert.deepEqual(e.kept(2), { ok: false, most: 2, newAbove: 1, placeHereAbove: 0, playingAbove: 0, foundItFull: 1 });
 });
 
 /** What films showed of one line of 16 Mbit/s each way in eleven evenings: while it was that fast, and in the end, with half of that. */
