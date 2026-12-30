@@ -1,7 +1,12 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.67
+version: 1.0.68
 ---
+
+**Menos memoria después de iniciar sesión · 1.0.68**
+
+- **Vibe ya no se queda con memoria después de los inicios de sesión.** Se trata de los servidores en Linux y en Docker. Cada contraseña o PIN que se comprobaba podía dejar algo de memoria ocupada hasta reiniciar el servidor, con el tiempo hasta 1 GB más o menos. Ahora casi no queda nada.
+- **No tienes que hacer nada.** Las contraseñas, los PIN y los dispositivos con la sesión iniciada siguen como están, e iniciar sesión es igual de rápido que antes.
 
 **Las películas van al equipo que tiene más margen · 1.0.67**
 

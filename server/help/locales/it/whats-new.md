@@ -1,7 +1,12 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.67
+version: 1.0.68
 ---
+
+**Meno memoria dopo gli accessi · 1.0.68**
+
+- **Vibe non trattiene più memoria dopo gli accessi.** Riguarda i server su Linux e in Docker. Ogni password o PIN controllato poteva lasciare occupata un po' di memoria fino al riavvio del server, col tempo fino a circa 1 GB. Ora non ne resta quasi nulla.
+- **Non devi fare nulla.** Password, PIN e dispositivi che hanno già eseguito l'accesso restano come sono, e l'accesso è veloce come prima.
 
 **I film vanno al computer che ha più margine · 1.0.67**
 
