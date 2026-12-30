@@ -63,10 +63,6 @@ export default async function workerRoutes(app: FastifyInstance) {
     // (Asked at once: a line that is closed before anybody has asked has no address any more. Later the socket still knows it.)
     const { ip, socket: { localAddress, remotePort } } = req;
     let w = req.query.key ? workerForKey(req.query.key) : null;
-    if (req.query.key && !w) {
-      socket.close(4001, 'unknown worker key');
-      return;
-    }
     /** It has said goodbye: it is told and asked nothing more, and what it still says doesn't keep the line open. */
     let leaving = false;
     const send = (m: ServerToWorker) => {
@@ -98,6 +94,15 @@ export default async function workerRoutes(app: FastifyInstance) {
       }, lookMs);
     };
     watch(workerSocketTiming.identifyMs, HELLO_LOOK_MS);
+    socket.on('close', () => {
+      clearInterval(looks);
+      if (attached && w) detach(w.id, send);
+    });
+    // (Only now: it has a place until it has closed, and need not answer. So it is looked at like the others.)
+    if (req.query.key && !w) {
+      socket.close(4001, 'unknown worker key');
+      return;
+    }
     socket.on('message', (raw: Buffer) => {
       if (attached && !leaving) heard();
       let m: WorkerToServer;
@@ -132,10 +137,6 @@ export default async function workerRoutes(app: FastifyInstance) {
         if (m.type === 'goodbye') leaving = true;
         onWorkerMessage(w.id, m, send);
       }
-    });
-    socket.on('close', () => {
-      clearInterval(looks);
-      if (attached && w) detach(w.id, send);
     });
   });
 

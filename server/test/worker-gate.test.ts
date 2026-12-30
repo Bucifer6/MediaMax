@@ -344,3 +344,26 @@ test('a line that says other things, but no hello, is cut after 10 s', async (t)
   assert.deepEqual(heard, [], 'and nothing is said to it before');
   assert.equal(worker.readyState, WebSocket.OPEN, 'one that has said hello stays');
 });
+
+test('a line with a wrong key in its address has no longer than the others, also when it doesn\'t answer the server\'s goodbye', async (t) => {
+  t.after(() => void (workerSocketTiming.identifyMs = 10_000));
+  workerSocketTiming.identifyMs = 1000;
+  // Bare connections: they read what comes, and answer nothing.
+  const lines = Array.from({ length: 5 }, () => net.connect(port, '127.0.0.1'));
+  try {
+    const gone = lines.map((line) => once(line, 'close'));
+    const refused = await Promise.all(lines.map((line) => new Promise<boolean>((resolve) => {
+      let heard = Buffer.alloc(0);
+      // The server closes with the code 4001.
+      line.on('data', (d) => (heard = Buffer.concat([heard, d])).includes(Buffer.from([4001 >> 8, 4001 & 255])) && resolve(true)).on('error', () => {}).on('close', () => resolve(false));
+      line.write(`GET ${CONNECT}?key=vw_wrong HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nX-Forwarded-For: ${HOME}\r\n\r\n`);
+    })));
+    assert.deepEqual(refused, [true, true, true, true, true]);
+    await full(HOME);
+    assert.ok(await within(Promise.all(gone), 10_000), 'cut, and not only when the time for closing is over');
+    await silent(HOME, 5);
+    await full(HOME);
+  } finally {
+    for (const line of lines) line.destroy();
+  }
+});
