@@ -13,7 +13,8 @@
        from a folder ordinary users can write to (such as Downloads);
     2. registers a scheduled task "Vibe" that starts at boot as SYSTEM, has no run-time limit, and is
        started again within 5 minutes if it ever exits (to stop it for good: Disable-ScheduledTask Vibe);
-    3. opens the port in Windows Firewall (TCP, plus UDP 1900 for DLNA discovery);
+    3. opens the port in Windows Firewall (TCP, plus UDP 1900 for DLNA discovery and UDP 8484, by which computers
+       that are to help with converting find this server);
     4. starts it now.
 
   Run it again from a newer zip to upgrade: it stops the task, replaces the program files and starts it
@@ -536,7 +537,9 @@ New-NetFirewallRule -DisplayName "$RuleName (HTTP $Port)" -Direction Inbound -Ac
   -LocalPort $Port -Program $exe -Profile $profiles | Out-Null
 New-NetFirewallRule -DisplayName "$RuleName (DLNA discovery)" -Direction Inbound -Action Allow -Protocol UDP `
   -LocalPort 1900 -Program $exe -Profile $profiles | Out-Null
-Write-Host "Opened TCP $Port and UDP 1900 in Windows Firewall ($profiles networks)."
+New-NetFirewallRule -DisplayName "$RuleName (worker discovery)" -Direction Inbound -Action Allow -Protocol UDP `
+  -LocalPort 8484 -Program $exe -Profile $profiles | Out-Null
+Write-Host "Opened TCP $Port, UDP 1900 and UDP 8484 in Windows Firewall ($profiles networks)."
 
 # 5. Start now and wait for it to answer.
 Start-ScheduledTask -TaskName $TaskName

@@ -15,6 +15,7 @@ import { initListenBrainz } from './services/listenbrainz.js';
 import { getSettings, serverId } from './services/settings.js';
 import { syncDlna, stopDlna } from './services/dlna.js';
 import { syncJellyfinDiscovery, stopJellyfinDiscovery } from './services/jellyfin/discovery.js';
+import { startWorkerSearch, stopWorkerSearch } from './services/workers/searchAnswer.js';
 import { startRemoteAccess, stopRemoteAccess } from './services/remote.js';
 import { deactivateAll as deactivatePlugins, loadAll as loadPlugins } from './services/plugins.js';
 import { initHomeAssistant, stopHomeAssistant } from './services/smarthome/homeassistant.js';
@@ -75,6 +76,7 @@ async function main() {
     stopActiveRecordings();
     stopDlna();
     stopJellyfinDiscovery();
+    stopWorkerSearch();
     await stopHomeAssistant().catch(() => {});
     await deactivatePlugins().catch(() => {});
     await stopRenderers();
@@ -100,6 +102,7 @@ async function main() {
   void warmFeatureMap(); // whole-library features for radio and recommendations, built in the background
   syncDlna();
   syncJellyfinDiscovery();
+  startWorkerSearch();
   startRemoteAccess();
   initHomeAssistant();
   startRenderers();

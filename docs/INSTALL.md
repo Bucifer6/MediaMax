@@ -85,7 +85,8 @@ hardware transcoding keeps working. Add more groups (for example a group that ma
 `user: "1000:1000"` also works; then `/config` must already be writable by that user.
 
 **DLNA.** Smart TVs find DLNA servers by multicast, which does not cross Docker's bridge network. If you want
-DLNA, replace `ports:` with `network_mode: host`.
+DLNA, replace `ports:` with `network_mode: host`. The search by which computers that are to help with converting find the
+server (UDP 8484) doesn't normally reach a container either: type the server's address there.
 
 **Upgrade.** Take a backup (Admin → Backups), then:
 
@@ -119,7 +120,8 @@ Windows 10/11 or Server 2019+ (x64).
      follows: SYSTEM is usually refused by those shares and has no mapped drive letters. Add the share to a library by
      its network path (`\\nas\media`). Unattended: `/SERVICEUSER=nasuser /SERVICEPASSWORDFILE=C:\pw.txt` (the file is
      deleted).
-3. Pick the port (default 8484). Setup opens it in Windows Firewall for Private/Domain networks (tick *Also allow
+3. Pick the port (default 8484). Setup opens it in Windows Firewall, with UDP 1900 for DLNA and UDP 8484 for the search
+   by which computers that are to help with converting find the server, for Private/Domain networks (tick *Also allow
    connections on Public networks* to open it everywhere), adds a **Vibe** Start menu shortcut, and on the last page
    starts Vibe and opens the setup wizard in your browser.
 
@@ -177,7 +179,8 @@ with `"C:\Program Files\Vibe\unins000.exe" /VERYSILENT` (keeps the data; older i
    This copies Vibe to `C:\Program Files\Vibe` (a folder only administrators can change; an earlier install in
    `C:\Program Files\Kinora` is updated where it is), registers a
    **Vibe** task in Task Scheduler that starts at boot as SYSTEM without anyone signing in, opens TCP 8484 (and
-   UDP 1900 for DLNA) in Windows Firewall for Private/Domain networks, and starts it. If Vibe ever exits,
+   UDP 1900 for DLNA, and UDP 8484 for the search by which computers that are to help with converting find the server)
+   in Windows Firewall for Private/Domain networks, and starts it. If Vibe ever exits,
    the task starts it again within 5 minutes. Options: `-Port 9000`, `-AllNetworkProfiles` (also open the
    firewall on networks Windows calls Public).
 
@@ -234,6 +237,8 @@ with `StateDirectory=vibe`) and restarts on failure. Then:
 - logs: `journalctl -u vibe -f`;
 - other settings: `sudo systemctl edit vibe` and add `Environment=VIBE_PORT=9000` under `[Service]`;
 - firewall: `sudo ufw allow 8484/tcp` (or `firewall-cmd --add-port=8484/tcp --permanent && firewall-cmd --reload`).
+  Open 8484/udp the same way if computers that are to help with converting should find the server by themselves; else
+  type its address there.
 
 **Upgrade:**
 
@@ -302,7 +307,8 @@ transcode in software. If FFmpeg reports `permission denied` on `/dev/dri/render
 `sudo chmod 666 /dev/dri/renderD128` (add it as a **Triggered Task** at boot in Task Scheduler, as root, since
 DSM resets it on reboot).
 
-Firewall: if the DSM firewall is on, allow TCP 8484. Reverse proxy / HTTPS: **Control Panel → Login Portal →
+Firewall: if the DSM firewall is on, allow TCP 8484 (computers that are to help with converting get the server's address
+typed in). Reverse proxy / HTTPS: **Control Panel → Login Portal →
 Advanced → Reverse Proxy** to `localhost:8484` (enable WebSocket headers under Custom Header), and set **Public
 URL** in Admin → Settings.
 

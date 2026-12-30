@@ -4,11 +4,13 @@ import { test } from 'node:test';
 
 /* Setup sets the access to Vibe's folders on Windows with tray-data-access.ps1, the zip with install-service.ps1. Only
    the second one is in the zip, so what both need stands in both, word for word: a repair in one of them has to reach
-   the other. What the functions do is tried on Windows, in the Release workflow. */
+   the other. The firewall rules are made by the zip's script in one of setup's two modes, and by vibe.iss in the other.
+   What the functions and the rules do is tried on Windows, in the Release workflow. */
 
 const read = (file: string) => fs.readFileSync(new URL(`../../packaging/${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const setup = read('windows-installer/tray-data-access.ps1');
 const zip = read('windows/install-service.ps1');
+const wizard = read('windows-installer/vibe.iss');
 
 /** What both scripts need. */
 const SHARED = [
@@ -68,4 +70,26 @@ test('a function that was changed, left out or added in one script only is notic
   assert.deepEqual(differences(setup, zip.replace('function Test-Inside(', 'function Test-Within(')), ['Test-Inside is missing']);
   assert.deepEqual(differences(setup.replace('function Get-Rights(', 'function Get-Right('), zip), ['Get-Rights is missing']);
   assert.deepEqual(differences(`${setup}\nfunction Get-New { 1 }`, `${zip}\nfunction Get-New { 1 }`), ['Get-New is in both but not compared']);
+});
+
+/** The firewall rule of this name as a script makes it, without what is only Pascal's or PowerShell's way to write it over several lines. */
+function ruleIn(script: string, name: string): string[] {
+  const text = script.replace(/' \+\n\s*'|`\n/g, '').replace(/''/g, "'").replace(/' \+ (\w+) \+ '/g, '$$$1');
+  const at = [...text.matchAll(/New-NetFirewallRule [^|]*/g)].map((m) => m[0]).filter((rule) => rule.includes(`(${name})`));
+  return at.map((rule) => rule.replace(/\s+/g, ' ').trim());
+}
+
+for (const [what, script] of [['the setup program', wizard], ["the zip's script", zip]]) {
+  test(`${what} opens UDP 8484 for the search, on the same networks as DLNA`, () => {
+    const [dlna, search] = [ruleIn(script, 'DLNA discovery'), ruleIn(script, 'worker discovery')];
+    assert.equal(dlna.length, 1);
+    assert.match(dlna[0], /-Direction Inbound -Action Allow -Protocol UDP -LocalPort 1900 -Program \S+ -Profile \S+$/);
+    assert.deepEqual(search, [dlna[0].replace('DLNA discovery', 'worker discovery').replace('1900', '8484')]);
+  });
+}
+
+test('the command by which the setup program makes the rules holds no double quote, which would end it', () => {
+  const command = /RunPS\('Get-NetFirewallRule[^;]*;[^]*?\);\n/.exec(wizard)?.[0] ?? '';
+  assert.match(command, /worker discovery/);
+  assert.doesNotMatch(command, /"/);
 });

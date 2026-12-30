@@ -44,6 +44,16 @@ export function isLocalAddress(ip: string | null | undefined): boolean {
   return v4 === '127.0.0.1' || ip === '::1' || /^10\./.test(v4) || /^192\.168\./.test(v4) || /^172\.(1[6-9]|2\d|3[01])\./.test(v4) || /^169\.254\./.test(v4) || /^f[cd]/i.test(ip) || /^fe80/i.test(ip);
 }
 
+/** Tailscale's own IPv6 addresses. They look like those of a home network, but reach computers anywhere. */
+const TAILSCALE = /^fd7a:115c:a1e0:/i;
+
+/**
+ * Another computer on the home network: a real address (isLocalAddress goes by how the text begins), neither this computer itself nor one of Tailscale.
+ */
+export function isHomeAddress(ip: string | null | undefined): boolean {
+  return !!ip && net.isIP(ip) !== 0 && isLocalAddress(ip) && plainAddress(ip) !== '127.0.0.1' && ip !== '::1' && !TAILSCALE.test(ip);
+}
+
 /** DNS resolution used by the SSRF guard (replaceable in tests to simulate DNS rebinding). */
 type Resolver = (host: string) => Promise<{ address: string; family: number }[]>;
 const systemResolver: Resolver = (host) => dns.promises.lookup(host, { all: true, verbatim: true });

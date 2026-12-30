@@ -250,6 +250,7 @@ The server listens on port **8484** and serves the web app and API. For developm
 |---|---|---|
 | `VIBE_PORT` | `8484` | HTTP port |
 | `VIBE_HOST` | `0.0.0.0` | Address to listen on (`127.0.0.1` behind a local reverse proxy) |
+| `VIBE_WORKER_SEARCH` | on | `0` closes UDP 8484, by which computers that are to help with converting find this server on the home network |
 | `VIBE_DATA` | `./data` ([binaries and Docker](docs/INSTALL.md#where-your-data-lives-and-backups) differ) | Database, caches, branding assets, logs |
 | `VIBE_TRANSCODE_DIR` | `$DATA/transcodes` | HLS segment scratch space (a RAM disk is ideal) |
 | `VIBE_RECORDINGS` | `$DATA/recordings` | DVR output folder |

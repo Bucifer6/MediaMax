@@ -217,12 +217,29 @@ jobs:
             Get-ChildItem "$env:ProgramData\Vibe\logs" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
               Select-Object -Last 2 | ForEach-Object { "--- $($_.Name)"; Get-Content $_.FullName -Tail 40 -ErrorAction Continue }
           }
+          # Vibe's firewall rules: exactly these three, for the program in $app. The next step uses this too.
+          @'
+          function AssertRules([int]$port) {
+            $want = "Vibe (HTTP $port): TCP $port", 'Vibe (DLNA discovery): UDP 1900', 'Vibe (worker discovery): UDP 8484' |
+              ForEach-Object { "$_ for $app\vibe.exe, Domain,Private, Inbound Allow, on: True" }
+            $is = Get-NetFirewallRule -DisplayName 'Vibe (*' -ErrorAction SilentlyContinue | ForEach-Object {
+              $on = $_ | Get-NetFirewallPortFilter
+              $for = $_ | Get-NetFirewallApplicationFilter
+              "$($_.DisplayName): $($on.Protocol) $($on.LocalPort) for $($for.Program), $("$($_.Profile)" -replace ' '), $($_.Direction) $($_.Action), on: $($_.Enabled)"
+            }
+            $want, $is = (($want | Sort-Object) -join "`n"), (($is | Sort-Object) -join "`n")
+            if ($is -ne $want) { throw "the firewall rules are`n$is`nexpected`n$want" }
+            Write-Host "Firewall rules:`n$is"
+          }
+          '@ | Set-Content "$env:RUNNER_TEMP\assert-rules.ps1"
+          . "$env:RUNNER_TEMP\assert-rules.ps1"
+          $app = Join-Path $env:ProgramFiles 'Vibe'
           & powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install-service.ps1"
           if ($LASTEXITCODE) { throw "install failed ($LASTEXITCODE)" }
           $task = Get-ScheduledTask -TaskName Vibe
           $task.Principal | Format-List UserId, LogonType, RunLevel
           if ($task.Principal.UserId -notmatch 'SYSTEM') { throw 'task should run as SYSTEM' }
-          if (-not (Get-NetFirewallRule -DisplayName 'Vibe (HTTP 8484)')) { throw 'firewall rule missing' }
+          AssertRules 8484
           $info = $null
           for ($i = 0; $i -lt 30 -and -not $info; $i++) {
             try { $info = Invoke-RestMethod http://127.0.0.1:8484/api/v1/system/info } catch { Start-Sleep 1 }
@@ -312,6 +329,7 @@ jobs:
           Remove-Item Env:\MEDIAMAX_PORT -ErrorAction SilentlyContinue
           $setup = (Resolve-Path "release/vibe-$env:VERSION-windows-x64-setup.exe").Path
           $app = Join-Path $env:ProgramFiles 'Vibe'
+          . "$env:RUNNER_TEMP\assert-rules.ps1"
           $envKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
           function Install([string[]]$extra, [string]$name) {
             $log = Join-Path $env:RUNNER_TEMP "setup-$name.log"
@@ -461,7 +479,7 @@ jobs:
           if ($info.version -ne $env:VERSION) { throw "version $($info.version) != $env:VERSION" }
           if (-not (Get-Process VibeTray -ErrorAction SilentlyContinue)) { throw 'tray app not running' }
           if (-not (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Vibe -ErrorAction SilentlyContinue)) { throw 'sign-in start not set' }
-          if (-not (Get-NetFirewallRule -DisplayName 'Vibe (HTTP 8484)' -ErrorAction SilentlyContinue)) { throw 'firewall rule missing' }
+          AssertRules 8484
           if (Get-ScheduledTask -TaskName Vibe -ErrorAction SilentlyContinue) { throw 'tray mode must not register the task' }
           if (-not (Test-Path "$env:ProgramData\Vibe\vibe.db")) { throw 'database not created' }
           Set-Content "$env:RUNNER_TEMP\server-id.txt" $info.id
@@ -511,7 +529,7 @@ jobs:
           if ((Get-ItemProperty $envKey).VIBE_PORT -ne '18486') { throw 'port not stored' }
           if ((Get-ItemProperty 'HKLM:\SOFTWARE\Vibe').ServiceMode -ne 1) { throw 'service mode not recorded' }
           if (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Vibe -ErrorAction SilentlyContinue) { throw 'sign-in start left on' }
-          if (-not (Get-NetFirewallRule -DisplayName 'Vibe (HTTP 18486)' -ErrorAction SilentlyContinue)) { throw 'firewall rule missing' }
+          AssertRules 18486
           if (TrayUser) { throw 'TrayUser left behind in service mode' }
           AssertDataAccess 'tray to service' @()
           if ((Probe 'tray to service') -ne 'noread,nowrite') { throw 'another Windows user can open the data folder' }
@@ -682,7 +700,7 @@ jobs:
           $machineEnv = Get-ItemProperty $envKey
           if ($machineEnv.KINORA_PORT -or $machineEnv.VIBE_PORT -ne '18487') { throw 'port not moved to VIBE_PORT' }
           if (Get-NetFirewallRule -DisplayName 'Kinora*' -ErrorAction SilentlyContinue) { throw 'old firewall rules left behind' }
-          if (-not (Get-NetFirewallRule -DisplayName 'Vibe (HTTP 18487)' -ErrorAction SilentlyContinue)) { throw 'firewall rule missing' }
+          AssertRules 18487
           (Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru).WaitForExit(120000) | Out-Null
           for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $app 'vibe.exe')); $i++) { Start-Sleep 1 }
           net user vibeother /delete | Out-Null

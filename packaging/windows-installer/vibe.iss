@@ -520,6 +520,8 @@ begin
     'New-NetFirewallRule -DisplayName ''Vibe (HTTP ' + Port + ')'' -Direction Inbound -Action Allow -Protocol TCP -LocalPort ' + Port +
     ' -Program ''' + Exe + ''' -Profile ' + Profiles + ' | Out-Null; ' +
     'New-NetFirewallRule -DisplayName ''Vibe (DLNA discovery)'' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 1900' +
+    ' -Program ''' + Exe + ''' -Profile ' + Profiles + ' | Out-Null; ' +
+    'New-NetFirewallRule -DisplayName ''Vibe (worker discovery)'' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 8484' +
     ' -Program ''' + Exe + ''' -Profile ' + Profiles + ' | Out-Null');
 end;
 

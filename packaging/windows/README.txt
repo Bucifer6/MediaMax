@@ -34,7 +34,8 @@ Run at boot (recommended for a home server)
      powershell -ExecutionPolicy Bypass -File .\install-service.ps1
 
 This copies Vibe to C:\Program Files\Vibe (or updates an earlier install in C:\Program Files\Kinora), registers a "Vibe"
-scheduled task that starts at boot as SYSTEM (no sign-in needed) and opens TCP 8484 (and UDP 1900 for DLNA) in Windows Firewall.
+scheduled task that starts at boot as SYSTEM (no sign-in needed) and opens TCP 8484 in Windows Firewall, with
+UDP 1900 for DLNA and UDP 8484, by which computers that are to help with converting find this server.
 Options: -Port 9000, -AllNetworkProfiles (also open the firewall on "Public" networks),
 -User nasuser (run as that Windows account instead of SYSTEM, for NAS shares that need a password; asks for
 its password, or -PasswordFile pw.txt), -System (back to SYSTEM).
