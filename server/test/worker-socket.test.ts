@@ -532,11 +532,20 @@ test('how fast a worker\'s processor is comes in a report of its own after the o
 
 test('a worker that is stopped during a speed test, or whose terminal is closed, leaves no note of that. One that is ended hard does, but its processor is tested again at the next start, unless its computer has started since: then only when the server wants its hardware tested', { skip: noFfmpeg }, async () => {
   const notes = (w: Program) => fs.readdirSync(w.data).filter((f) => f.startsWith('speed-test-')).length;
+  const noteOf = (w: Program) => path.join(w.data, 'speed-test-cpu.json');
   const { speeds, ...more } = measures();
   /** One whose test goes on for some seconds, to the end of its list. */
   const busy = async () => {
     const w = await program({ ...more, onHello: welcome, speeds: { ...speeds, timing: { film: 1000, leastMs: 20_000, mostMs: 20_000 }, picture: speeds.picture.map((a) => a.replace('64x64', '640x360')) } });
-    await w.until('the note', () => notes(w) === 1 && fs.existsSync(path.join(w.data, 'cache', 'hwdetect', 'speed-fullhd-1.mp4')), 20_000);
+    // (The making of its picture has a note of its own, which goes before the test has one.)
+    await w.until('the note of the test itself', () => {
+      try {
+        const { at } = JSON.parse(fs.readFileSync(noteOf(w), 'utf8')) as { at: string };
+        return Date.parse(at) > fs.statSync(path.join(w.data, 'cache', 'hwdetect', 'speed-fullhd-1.mp4')).mtimeMs;
+      } catch {
+        return false;
+      }
+    }, 20_000);
     return w;
   };
   for (const name of ['SIGTERM', 'SIGHUP'] as const) {
@@ -550,8 +559,7 @@ test('a worker that is stopped during a speed test, or whose terminal is closed,
   first.kill();
   await first.ended;
   assert.equal(notes(first), 1);
-  const note = path.join(first.data, fs.readdirSync(first.data).find((f) => f.startsWith('speed-test-'))!);
-  const its = JSON.parse(fs.readFileSync(note, 'utf8')) as object;
+  const its = JSON.parse(fs.readFileSync(noteOf(first), 'utf8')) as object;
   const again = await program({ ...more, onHello: welcome, speeds, data: first.data });
   await again.until('its figure', () => hasFigure(again), 60_000);
   await again.until('the end of the test', () => notes(again) === 0);
@@ -561,7 +569,7 @@ test('a worker that is stopped during a speed test, or whose terminal is closed,
   await again.ended;
 
   // As if it had been written before this computer was started.
-  fs.writeFileSync(note, JSON.stringify({ ...its, at: new Date(Date.now() - os.uptime() * 1000 - 60_000).toISOString() }));
+  fs.writeFileSync(noteOf(first), JSON.stringify({ ...its, at: new Date(Date.now() - os.uptime() * 1000 - 60_000).toISOString() }));
   const w = await program({ ...more, onHello: welcome, speeds, data: first.data });
   await w.until('the word about it', () => /This computer went down/.test(w.said()));
   await sleep(1000);
