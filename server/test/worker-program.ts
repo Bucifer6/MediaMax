@@ -91,7 +91,11 @@ const WORKER = `
     const { connect } = net;
     net.connect = (options) => connect({ ...options, localAddress: o.from });
   }
-  if (memory) (await import('node:os')).default.freemem = () => memory;
+  if (memory) {
+    (await import('node:os')).default.freemem = () => memory;
+    // (Nor does a limit count that this computer may have for the tests.)
+    process.constrainedMemory = () => 0;
+  }
   if (o.guest) Object.assign((await import('./src/worker/guest.ts')).guestTiming, o.guest);
   if (o.lineTest) Object.assign((await import('./src/services/workers/line.ts')).lineTiming, o.lineTest);
   if (o.relay) Object.assign((await import('./src/worker/relay.ts')).relayTiming, o.relay);

@@ -25,6 +25,7 @@ const { raiseToNormal } = await import('../src/worker/main.ts');
 const { Guest } = await import('../src/worker/guest.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { db } = await import('../src/db.ts');
+const { freeMemoryOf } = await import('../src/util/freeMemory.ts');
 const { belowNormal } = await import('../src/util/lowPriority.ts');
 const {
   BACKOFF, CARDS, FAILS, SILENCE, WORKS, about, command, convert, converter, converting, detection, endAll, ended, ends, goesOn, hello, letIn, named, partsAt, partsOf, pings, program, say,
@@ -1075,6 +1076,7 @@ test('paused goes out at once, free memory only when it has changed by a quarter
 
 test('free memory is unknown on macOS, whose figure leaves out what the system would give back at once', (t) => {
   t.mock.method(os, 'freemem', () => 8e9);
+  t.mock.method(process, 'constrainedMemory', () => 0);
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   t.after(() => void Object.defineProperty(process, 'platform', platform));
   const freeOn = (value: string) => {
@@ -1084,6 +1086,34 @@ test('free memory is unknown on macOS, whose figure leaves out what the system w
     return guest.state.freeMemory;
   };
   assert.deepEqual(['linux', 'win32', 'darwin'].map(freeOn), [8e9, 8e9, null]);
+});
+
+/** A Linux system whose programs have 8 GB left, for a program with this limit, of which it has used so much; `files`: what the system tells about that. */
+const limited = (limit: number, used: number, files: Record<string, string> = {}) => freeMemoryOf({
+  platform: 'linux', free: () => 8e9, total: () => 16e9, limit: () => limit, available: () => limit - used,
+  read: (file) => files[file.replaceAll('\\', '/')] ?? assert.fail(`ENOENT: ${file}`),
+});
+
+test('a container with a limit has no more memory free than that leaves; what the system keeps of files there it would give back at once', () => {
+  // Without one Node says 0, or more than the computer has.
+  for (const none of [0, 2 ** 64, 9.2e18, 16.1e9]) assert.equal(limited(none, 1e9), 8e9, `${none}`);
+  // (Pictures in memory, as in /dev/shm, are no such files.)
+  const stat = 'anon 300000000\nfile 600000000\nshmem 100000000\ninactive_file 400000000\nactive_file 100000000\n';
+  const old = 'cache 600000000\ninactive_file 1\nactive_file 2\ntotal_cache 600000000\ntotal_inactive_file 400000000\ntotal_active_file 100000000\n';
+  const [now, before] = ['0::/', '12:cpu,cpuacct:/docker/1f\n4:memory:/docker/1f\n0::/'];
+  for (const [what, files] of [
+    ['its own group', { '/proc/self/cgroup': now, '/sys/fs/cgroup/memory.stat': stat }],
+    ['a service of a computer', { '/proc/self/cgroup': '0::/system.slice/vibe.service\n', '/sys/fs/cgroup/system.slice/vibe.service/memory.stat': stat, '/sys/fs/cgroup/memory.stat': 'inactive_file 5\nactive_file 5' }],
+    ['an older system, which names the group as it is outside', { '/proc/self/cgroup': before, '/sys/fs/cgroup/memory/memory.stat': old }],
+    ['an older system without containers', { '/proc/self/cgroup': before, '/sys/fs/cgroup/memory/docker/1f/memory.stat': old }],
+  ] as const) {
+    assert.equal(limited(1e9, 0.9e9, files), 0.6e9, what);
+    assert.equal(limited(15e9, 1e9, files), 8e9, `${what}: the computer has less`);
+  }
+  // Nobody says how much of it is files: then it is known only that it can't be more than the limit.
+  assert.equal(limited(1e9, 1e9), 1e9);
+  // Other systems know of no such thing.
+  assert.equal(freeMemoryOf({ platform: 'win32', free: () => 8e9, limit: () => 1e9, available: () => 0 }), 8e9);
 });
 
 test('an older server: guest, oneAddress and why do no harm', { skip: noMemory }, async () => {

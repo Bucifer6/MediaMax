@@ -179,7 +179,8 @@ line, and names no film and no viewer there.
   server's own command, and on a graphics card one in 4K HDR too. The figure is the film made divided by the time it took, the
   start included. A slow device stops after 15 s, a fast one goes on until 5 s are over. The pictures are made on each computer,
   once. The one in 4K takes 0.9 GB of memory: it is made, and its test begins, only while 2 GB are free. Else the card has no figure for
-  4K yet, and it is looked again after 10 minutes and then every hour (macOS doesn't say how much is free, so there it isn't asked).
+  4K yet, and it is looked again after 10 minutes and then every hour (macOS doesn't say how much is free, so there it isn't asked;
+  in a container with a limit it goes by what that leaves).
   A test waits for Vibe's own films and ends when one begins. When other programs used more than a tenth of the processor
   meanwhile it is made again later, after 10 minutes and then every hour, each time only once they have used no more than that for
   a minute: a computer that they keep busy has its first test and no other. One that is paused has none, not even the first, and
