@@ -7,8 +7,11 @@ import { throughSomebody, whoAsks, type Caller } from '../services/workers/fromH
 import { enter, refusedLine } from '../services/workers/gate.js';
 import { addressOf } from '../services/workers/proof.js';
 import { badRequest } from '../util/errors.js';
+import { logger } from '../util/log.js';
 import { isObject } from '../util/misc.js';
 import { withCards } from './workers.js';
+
+const log = logger('workers');
 
 /** Nothing that a computer says here is longer. */
 const MOST_BYTES = 4096;
@@ -113,11 +116,18 @@ export default async function workerJoiningRoutes(app: FastifyInstance) {
     return computersAsking();
   });
 
-  /** From now on the computer reads the films that it converts, so somebody has to have signed in for this: an API key isn't enough. */
+  /**
+   * From now on the computer reads the films that it converts, so somebody has to have signed in for this: an API key isn't enough. Once it is stored it has
+   * happened, and the answer says so, also when Activity can't.
+   */
   app.post<{ Params: { id: string } }>('/admin/workers/asking/:id/approve', async (req): Promise<TranscodeWorkerInfo> => {
     const { user } = requireAdminDevice(req);
     const worker = approve(req.params.id, user);
-    logActivity('worker.approve', `${user.displayName} approved the computer ${worker.name}`, { userId: user.id, userName: user.displayName, severity: 'warning' });
+    try {
+      logActivity('worker.approve', `${user.displayName} approved the computer ${worker.name}`, { userId: user.id, userName: user.displayName, severity: 'warning' });
+    } catch (e) {
+      log.warn(`The computer ${worker.name} was approved, and Activity could not say so: ${(e as Error).message}`);
+    }
     return withCards(worker);
   });
 

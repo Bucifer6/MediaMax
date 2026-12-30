@@ -19,6 +19,7 @@ const { getKv, serverId } = await import('../src/services/settings.ts');
 const { chooseMachine } = await import('../src/services/transcoder.ts');
 const { approve, joinLimits, mayAsk, onWaitingChange, setMayAsk, waiting } = await import('../src/services/workers/asking.ts');
 const { approvedComputers, serverKeys, standing } = await import('../src/services/workers/computers.ts');
+const { aboutOf } = await import('../src/services/workers/about.ts');
 const { setUse, useOf } = await import('../src/services/workers/helpers.ts');
 const { codeOf, newKeys, promiseOf } = await import('../src/services/workers/proof.ts');
 const { answerTo, askers, forgetAsker } = await import('../src/services/workers/searchAnswer.ts');
@@ -611,6 +612,20 @@ test('the disk is full at Approve: nobody has said yes, the request waits on, an
   await approves(t, line);
 });
 
+test('Activity can\'t say that a computer was approved: it is in all the same, whoever pressed the button gets it, and the log says so', async (t) => {
+  const line = await waits();
+  const { id } = await requestOf(line);
+  db.exec("CREATE TRIGGER no_activity BEFORE INSERT ON activity WHEN NEW.type = 'worker.approve' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  t.after(() => {
+    db.exec('DROP TRIGGER IF EXISTS no_activity');
+    for (const c of approvedComputers()) reg.deleteWorker(c.id);
+  });
+  const pc = await approves(t, line);
+  assert.deepEqual([pc.name, pc.paired, standing(line.pc.publicKey)], ['Garage PC', 'approved', 'known']);
+  assert.deepEqual([await line.closed(), await presses(id, 'approve')], [[1000, 'approved'], '409 request_approved']);
+  assert.equal(recentLogLines(2000).filter((l) => l.includes('Garage PC was approved, and Activity could not say so: ') && l.includes('disk is full')).length, 1);
+});
+
 /* ------------------------------ one that is known already ------------------------------ */
 
 test('a computer that was approved before stays the same one, with what is chosen for it, and the request says by which name it is known', async (t) => {
@@ -655,6 +670,17 @@ for (const [how, before, then] of [
     ws.close();
   });
 }
+
+test('a PC that is approved already and helps by command as well: approved again it keeps what was chosen for it, and the entry by command is never to help', async (t) => {
+  const line = await waits(HOME, SAME_PC);
+  const pc = await approves(t, line);
+  const old = helper(t, 'By command', [processor()], { use: 'busy' });
+  const again = await waits(HOME, { ...SAME_PC, keys: line.pc.keys });
+  const { before, helpsAlready } = await requestOf(again);
+  assert.deepEqual([before, helpsAlready, useOf(pc.id)], ['Shed PC', 'By command', 'auto']);
+  const { id, use } = await approves(t, again);
+  assert.deepEqual([id, use, useOf(pc.id), useOf(old.id)], [pc.id, 'auto', 'auto', 'never']);
+});
 
 test('the disk is full when the app takes the place of the command: neither has changed', async (t) => {
   const old = helper(t, 'Shed PC', [processor()], { use: 'busy' });
@@ -738,6 +764,28 @@ test('that nobody can be told of a request doesn\'t end it: the log says so', as
   assert.equal(recentLogLines(2000).filter((l) => l.includes('could not be told of it: ') && l.includes('disk is full')).length, 1);
 });
 
+test('when one administrator can\'t be told, all others have their one line in the hour, and Activity has its own', async (t) => {
+  const { admin } = await people();
+  const [eva, finn] = [await createUser({ username: 'joins-eva', password: 'pw-123456', isAdmin: true }), await createUser({ username: 'joins-finn', password: 'pw-123456', isAdmin: true })];
+  ahead += HOUR;
+  const fails = (when: string) => db.exec(`CREATE TRIGGER no_bell BEFORE INSERT ON notifications WHEN ${when} BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END`);
+  const thereIsRoom = () => db.exec('DROP TRIGGER IF EXISTS no_bell');
+  t.after(thereIsRoom);
+  const lines = () => [admin, eva, finn].map(({ id }) => listNotifications(getUser(id)).items.filter((n) => n.kind === 'computer').length);
+  const [[before], asked] = [lines(), activity('worker.ask').length];
+  const asks = () => activity('worker.ask').length - asked;
+
+  fails('1');
+  await waits(HOME);
+  assert.deepEqual([lines(), asks()], [[before, 0, 0], 1], 'nobody has a line, so the next request tries again');
+  thereIsRoom();
+  fails(`NEW.user_id = '${eva.id}'`);
+  await waits(OTHER);
+  assert.deepEqual([lines(), asks()], [[before + 1, 0, 1], 2]);
+  await waits('192.168.1.7');
+  assert.deepEqual([lines(), asks()], [[before + 1, 0, 1], 3], 'no second line within the hour');
+});
+
 test('who has met a limit in the last 10 minutes is named, with how often', async () => {
   await breakOff(HOME, 5);
   assert.deepEqual((await shown()).limited, []);
@@ -753,6 +801,19 @@ test('who has met a limit in the last 10 minutes is named, with how often', asyn
   assert.deepEqual(await named(), [[OTHER, 1]]);
   ahead += 6 * MINUTE;
   assert.deepEqual(await named(), []);
+});
+
+test('of one that goes on trying only what lies within the last 10 minutes is counted', async () => {
+  const counted = async () => (await shown()).limited.map(({ address, count }) => [address, count]);
+  await breakOff(HOME, 5);
+  for (let i = 0; i < 2; i++) await tooMany(HOME, 'too_many_begun', 10);
+  ahead += 6 * MINUTE;
+  await tooMany(HOME, 'too_many_begun', 4);
+  assert.deepEqual(await counted(), [[HOME, 3]]);
+  ahead += 5 * MINUTE;
+  assert.deepEqual(await counted(), [[HOME, 1]]);
+  ahead += 5 * MINUTE;
+  assert.deepEqual(await counted(), []);
 });
 
 test('one that is told on its open line that there are too many has met a limit too, and only the last ten are named', async () => {
@@ -841,6 +902,30 @@ test('an approved computer is told its name, the server\'s and how many films it
   await hears('the server\'s new name', { server: 'Vibe upstairs' });
   await sleep(1500);
   assert.equal(line.abouts.length, 5, 'nothing while nothing is new');
+});
+
+test('for what a computer is told at each look no stored report is read, and its name is the one that it has now', (t) => {
+  const { id, keys } = approved(t);
+  const name = () => aboutOf(id).name;
+  assert.equal(name(), 'Garage PC');
+  const reads = t.mock.method(db, 'get').mock;
+  aboutOf(id);
+  assert.deepEqual(reads.calls.map((call) => call.arguments[1]).filter((key) => key === 'transcodeWorkers' || key === 'approvedComputers'), []);
+
+  reg.renameWorker(id, 'Workshop PC');
+  assert.equal(name(), 'Workshop PC');
+  db.exec("CREATE TRIGGER disk_full BEFORE INSERT ON settings WHEN NEW.key = 'approvedComputers' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  try {
+    assert.throws(() => reg.renameWorker(id, 'Shed PC'), /disk is full/);
+    assert.throws(() => reg.approveComputer({ name: 'Shed PC', publicKey: keys.publicKey, approvedBy: 'admin' }), /disk is full/);
+  } finally {
+    db.exec('DROP TRIGGER disk_full');
+  }
+  assert.equal(name(), 'Workshop PC', 'that could not be stored');
+  reg.approveComputer({ name: 'Attic PC', publicKey: keys.publicKey, approvedBy: 'admin' });
+  assert.equal(name(), 'Attic PC');
+  reg.deleteWorker(id);
+  assert.equal(reg.workerName(id), 'Worker');
 });
 
 test('whether another machine has a card that converts films is looked up once a minute', async (t) => {

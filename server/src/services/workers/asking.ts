@@ -119,18 +119,20 @@ function noRoomToBegin({ address, place }: Caller): HttpError | null {
   return ms ? retryLater(429, 'Too many computers have asked to join in the last minutes.', 'too_many_begun', ms / 1000) : null;
 }
 
-/** Who has met one of these limits, by limitAddress: from where and how often, and when last. The last one is the last one here. */
-const met = new Map<string, { address: string; count: number; at: string; since: number }>();
+/** Who has met one of these limits, by limitAddress: from where, when last, and each time of the last minutes. The last one is the last one here. */
+const met = new Map<string, { address: string; at: string; times: number[] }>();
 const MOST_MET = 10;
+/** Those within the last `begunMs`. */
+const lately = (times: number[]) => times.filter((since) => performance.now() - since < joinLimits.begunMs);
 function noteLimit(address: string): void {
   const from = limitAddress(address);
-  const count = (limited().find((x) => x.from === from)?.count ?? 0) + 1;
+  const times = [...lately(met.get(from)?.times ?? []), performance.now()];
   met.delete(from);
-  met.set(from, { address, count, at: new Date().toISOString(), since: performance.now() });
+  met.set(from, { address, at: new Date().toISOString(), times });
   if (met.size > MOST_MET) met.delete([...met.keys()][0]);
 }
-/** Those of the last minutes (`begunMs`), the last one first. */
-const limited = () => [...met].filter(([, { since }]) => performance.now() - since < joinLimits.begunMs).map(([from, { address, count, at }]) => ({ from, address, count, at })).reverse();
+/** Those of the last minutes, with how often in that time, the last one first. */
+const limited = () => [...met.values()].map(({ address, at, times }) => ({ address, count: lately(times).length, at })).filter(({ count }) => count).reverse();
 
 /** Whether a computer may open a line on which to ask, before it is opened. `who` says who it is, or throws (whoAsks). Answers that, or throws. */
 export function lookBefore(who: () => Caller): Caller {
@@ -154,24 +156,34 @@ const askLineAt = new Map<string, number>();
 
 /**
  * Administrators have a line in the bell, without the code: that is on the page where they answer. Those that can't sign in or are only a profile have none.
- * It is one for all requests of an hour, and Activity has one for each address. When that can't be stored the request waits all the same.
+ * It is one for all requests of an hour, and Activity has one for each address. One that can't be stored keeps neither the others nor the request. The hour of
+ * the bell begins with the first line that is stored, so that nobody has two in it.
  */
 function tell({ name, caller: { address } }: Waiting): void {
   const now = performance.now();
-  try {
-    if (now - bellAt >= joinLimits.bellMs) {
-      for (const { id } of db.all<{ id: string }>('SELECT id FROM users WHERE is_admin = 1 AND disabled = 0 AND parent_user_id IS NULL')) {
-        notify(id, { kind: 'computer', itemId: null, title: tx('server.notif.computerAsks', { name }), body: tx('server.notif.computerAsksWhere'), link: '/admin' });
-      }
-      bellAt = now;
+  const unlessItFails = (who: string, store: () => void) => {
+    try {
+      store();
+    } catch (e) {
+      log.warn(`${name} (${address}) asks to join, and ${who} could not be told of it: ${(e as Error).message}`);
     }
-    for (const [from, at] of askLineAt) if (now - at >= joinLimits.askLineMs) askLineAt.delete(from);
-    if (askLineAt.has(limitAddress(address))) return;
+  };
+  if (now - bellAt >= joinLimits.bellMs) {
+    unlessItFails('administrators', () => {
+      for (const { id } of db.all<{ id: string }>('SELECT id FROM users WHERE is_admin = 1 AND disabled = 0 AND parent_user_id IS NULL')) {
+        unlessItFails('an administrator', () => {
+          notify(id, { kind: 'computer', itemId: null, title: tx('server.notif.computerAsks', { name }), body: tx('server.notif.computerAsksWhere'), link: '/admin' });
+          bellAt = now;
+        });
+      }
+    });
+  }
+  for (const [from, at] of askLineAt) if (now - at >= joinLimits.askLineMs) askLineAt.delete(from);
+  if (askLineAt.has(limitAddress(address))) return;
+  unlessItFails('Activity', () => {
     logActivity('worker.ask', `${name} asks to help convert films, from ${address}`);
     askLineAt.set(limitAddress(address), now);
-  } catch (e) {
-    log.warn(`${name} (${address}) asks to join, and administrators could not be told of it: ${(e as Error).message}`);
-  }
+  });
 }
 
 /* ---------------------------------- one asks ---------------------------------- */
@@ -299,8 +311,9 @@ function toAnswer(id: string): Pairing & { request: Waiting } {
 }
 
 /**
- * The computers that help by the command and could be the one that asks: they say the same name and system of themselves. `same`: it is one of them for sure,
- * for its line comes, or came last, from the very address of this request. Another address, or one that isn't known since this server has started, proves nothing.
+ * The computers that help by the command and could be the one that asks: they say the same name and system of themselves. `same`: it is taken for one of them,
+ * for its line comes, or came last, from the very address of this request. That is sure where this server sees the real addresses. In a container many computers
+ * can have one (`place` is 'unknown'), and then only these three agree. Another address, or one that isn't known since this server has started, proves nothing.
  */
 function byCommand({ host, platform, caller }: Waiting): { same: TranscodeWorkerInfo[]; alike: boolean } {
   const alike = host ? listWorkers().filter((w) => w.paired === 'command' && w.platform === platform && shownName(w.host) === host) : [];
@@ -338,5 +351,5 @@ export function computersAsking(): ComputersAsking {
   const requests = waiting();
   // (One that waits can still look for servers, and would be here twice.)
   for (const { caller, name } of requests) forgetAsker(caller.address, name);
-  return { out: APP_IS_OUT, mayAsk: mayAsk(), requests: requests.map(forAdmins), seen: askers(), limited: limited().map(({ address, count, at }) => ({ address, count, at })), download: null };
+  return { out: APP_IS_OUT, mayAsk: mayAsk(), requests: requests.map(forAdmins), seen: askers(), limited: limited(), download: null };
 }

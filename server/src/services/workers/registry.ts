@@ -162,7 +162,17 @@ export const workerIds = (): string[] => records().map((r) => r.id);
 export const workerReport = (id: string): HwDetectReport | null => normaliseReport(records().find((r) => r.id === id)?.report ?? null);
 /** The FFmpeg that a worker has, in the words in which ffmpegVersionString says it here (its report has the number alone). null: unknown. */
 export const workerFfmpegVersion = (id: string): string | null => (connections.get(id)?.hello ?? records().find((r) => r.id === id)?.hello)?.ffmpegVersion ?? null;
-export const workerName = (id: string): string => records().find((r) => r.id === id)?.name ?? 'Worker';
+/**
+ * By id, the names that somebody has asked for. An approved computer is told its name at every look at its line (about.ts), and the rows hold every computer's
+ * whole report. Whatever changes a name, or removes a computer, takes it out here once that is stored.
+ */
+const names = new Map<string, string>();
+export function workerName(id: string): string {
+  const name = names.get(id) ?? records().find((r) => r.id === id)?.name;
+  if (name === undefined) return 'Worker';
+  names.set(id, name);
+  return name;
+}
 /** The connection of a worker that takes jobs: it has said how it reaches this server, and no goodbye. */
 const readyConnection = (id: string): Connection | null => {
   const c = connections.get(id);
@@ -246,12 +256,14 @@ export function approveComputer({ name, publicKey, approvedBy, insteadOf = [] }:
     storeUse(r.id, use);
     for (const id of insteadOf) storeUse(id, 'never');
   });
+  names.delete(r.id);
   lookForChanges();
   return info(r);
 }
 
 export function renameWorker(id: string, name: string): TranscodeWorkerInfo | null {
   update(id, { name: nameFrom(name) });
+  names.delete(id);
   const r = records().find((x) => x.id === id);
   return r ? info(r) : null;
 }
@@ -287,6 +299,7 @@ export function deleteWorker(id: string): boolean {
     else save(byCommand().filter((r) => r.id !== id));
     storeUse(id, null);
   });
+  names.delete(id);
   forgetCards(`worker:${id}:`);
   forgetLosses(id);
   const c = connections.get(id);
