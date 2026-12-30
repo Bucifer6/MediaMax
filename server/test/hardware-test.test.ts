@@ -1120,8 +1120,11 @@ test('one that has made nothing, and one that was given up, say that', async (t)
 
 /** The notes of speed tests that haven't come to their end, by the names of their files. */
 const notes = () => Object.fromEntries(fs.readdirSync(config.dataDir).filter((f) => f.startsWith('speed-test-')).map((f) => [f, fs.readFileSync(path.join(config.dataDir, f), 'utf8')]));
-/** The computer went down in the middle of a test: the program starts, and these are still there. */
-const wentDown = (left: ReturnType<typeof notes>) => Object.entries(left).forEach(([f, text]) => fs.writeFileSync(path.join(config.dataDir, f), text));
+/** The computer went down in the middle of a test: it has just started, the program starts, and these are still there. */
+function wentDown(t: TestContext, left: ReturnType<typeof notes>) {
+  t.mock.method(os, 'uptime', () => 0);
+  Object.entries(left).forEach(([f, text]) => fs.writeFileSync(path.join(config.dataDir, f), text));
+}
 const aboutThat = () => recentLogLines(2000).filter((l) => l.includes('This computer went down'));
 
 test('the computer goes down during a speed test: at the next start that device isn\'t tested by itself, whoever asks for its figure, and the log says so once. The others are, and so is this one with another driver', async (t) => {
@@ -1137,7 +1140,7 @@ test('the computer goes down during a speed test: at the next start that device 
 
   for (let start = 0; start < 2; start++) {
     // (It is still there after a second start.)
-    if (!start) wentDown(left);
+    if (!start) wentDown(t, left);
     setDetectReport(report('1'));
     const lines = aboutThat().length;
     const { tried, end } = measuring(t);
@@ -1164,7 +1167,7 @@ test('such a device is tested again when somebody has the hardware tested, not a
   const first = measuring(t, { run: () => void (left = notes()) });
   await until('its test', () => first.tried.length === 1 && !speedTestRunning());
   first.end();
-  wentDown(left);
+  wentDown(t, left);
   const { tried } = measuring(t);
   await detectHardware(undefined, { asked: false });
   await sleep(LOOKS_MS);
@@ -1173,6 +1176,37 @@ test('such a device is tested again when somebody has the hardware tested, not a
   await until('its test', () => tried.length === 1 && !speedTestRunning());
   assert.deepEqual(notes(), {});
 });
+
+for (const [what, { up, ago }, counts] of [
+  ['the computer has started since', { up: 60, ago: 90 }, true],
+  ['the computer has been on all the time, so only the program was ended hard', { up: 3600, ago: 90 }, false],
+  ['it had been on for a minute then, and its clock was set forward by some seconds meanwhile', { up: 160, ago: 120 }, false],
+  ['a build that didn\'t write the time has left it', { up: 3600, ago: null }, true],
+  ['the computer has started since, and its clock was set back by some seconds', { up: 60, ago: 55 }, true],
+  ['the clock was set back to before it was written, so nobody can tell', { up: 3600, ago: -600 }, true],
+] as [string, { up: number; ago: number | null }, boolean][]) {
+  test(`a note of a speed test is there at the start, and ${what}: that device ${counts ? 'isn\'t tested by itself' : 'is tested like any other, and the note is gone'}`, async (t) => {
+    setDetectReport(reportOf(foundProcessor()));
+    let left: ReturnType<typeof notes> = {};
+    const first = measuring(t, { run: () => void (left = notes()) });
+    measureAgain();
+    await until('its test', () => first.tried.length === 1 && !speedTestRunning());
+    first.end();
+    const [[file, text]] = Object.entries(left);
+    const { at, ...device } = JSON.parse(text) as { at: string };
+    assert.ok(Math.abs(Date.now() - Date.parse(at)) < 60_000, at);
+    t.mock.method(os, 'uptime', () => up);
+    fs.writeFileSync(path.join(config.dataDir, file), JSON.stringify({ ...device, ...(ago === null ? {} : { at: new Date(Date.now() - ago * 1000).toISOString() }) }));
+    t.after(() => fs.rmSync(path.join(config.dataDir, file), REMOVE));
+
+    const lines = aboutThat().length;
+    const { tried } = measuring(t);
+    measureAgain();
+    if (!counts) await until('its test', () => tried.length === 1 && !speedTestRunning());
+    await sleep(LOOKS_MS);
+    assert.deepEqual([tried.length, Object.keys(notes()).length, aboutThat().length - lines], counts ? [0, 1, 1] : [1, 0, 0]);
+  });
+}
 
 test('no note is left of a speed test, however it ends', async (t) => {
   setDetectReport(reportOf(foundProcessor()));

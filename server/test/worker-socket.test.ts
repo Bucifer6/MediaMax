@@ -515,7 +515,7 @@ test('how fast a worker\'s processor is comes in a report of its own after the o
   assert.deepEqual([w.reports.length, detection(link).includes(true)], [2, false]);
 });
 
-test('a worker that is stopped during a speed test, or whose terminal is closed, leaves no note of that. One that is ended hard does, as when its computer goes down: then its processor is tested again only when the server wants its hardware tested', { skip: noFfmpeg }, async () => {
+test('a worker that is stopped during a speed test, or whose terminal is closed, leaves no note of that. One that is ended hard does, but its processor is tested again at the next start, unless its computer has started since: then only when the server wants its hardware tested', { skip: noFfmpeg }, async () => {
   const notes = (w: Program) => fs.readdirSync(w.data).filter((f) => f.startsWith('speed-test-')).length;
   const { speeds, ...more } = measures();
   /** One whose test goes on for some seconds, to the end of its list. */
@@ -530,18 +530,29 @@ test('a worker that is stopped during a speed test, or whose terminal is closed,
     assert.ok(await within(w.ended, 5000), 'it still runs');
     assert.equal(notes(w), 0, name);
   }
+  const hasFigure = (w: Program) => /The speed of .* is [\d.]+ times its playing speed/.test(w.said());
   const first = await busy();
   first.kill();
   await first.ended;
   assert.equal(notes(first), 1);
+  const note = path.join(first.data, fs.readdirSync(first.data).find((f) => f.startsWith('speed-test-'))!);
+  const its = JSON.parse(fs.readFileSync(note, 'utf8')) as object;
+  const again = await program({ ...more, onHello: welcome, speeds, data: first.data });
+  await again.until('its figure', () => hasFigure(again), 60_000);
+  await again.until('the end of the test', () => notes(again) === 0);
+  assert.match(again.said(), /DEBUG.* Vibe was ended hard while .* was being tested/);
+  assert.doesNotMatch(again.said(), /This computer went down/);
+  again.signal('SIGTERM');
+  await again.ended;
 
+  // As if it had been written before this computer was started.
+  fs.writeFileSync(note, JSON.stringify({ ...its, at: new Date(Date.now() - os.uptime() * 1000 - 60_000).toISOString() }));
   const w = await program({ ...more, onHello: welcome, speeds, data: first.data });
-  const hasFigure = () => /The speed of .* is [\d.]+ times its playing speed/.test(w.said());
   await w.until('the word about it', () => /This computer went down/.test(w.said()));
   await sleep(1000);
-  assert.deepEqual([hasFigure(), notes(w)], [false, 1]);
+  assert.deepEqual([hasFigure(w), notes(w)], [false, 1]);
   say(w.links[0], { type: 'detect' });
-  await w.until('its figure', hasFigure, 60_000);
+  await w.until('its figure', () => hasFigure(w), 60_000);
   await w.until('the end of the test', () => notes(w) === 0);
   assert.equal(w.said().split('This computer went down').length, 2, 'once');
 });

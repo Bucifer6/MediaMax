@@ -186,7 +186,8 @@ line, and names no film and no viewer there.
   a pause ends one that is running. This server tests itself only when another computer could get films, or *Automatic* is chosen,
   and its processor anew when the setting *Threads* has changed. A computer that goes down in the middle of a test isn't put
   through it again at each start: a note in its data folder (`speed-test-….json`) says which device it was, and that isn't tested
-  any more until somebody presses *Detect hardware* or it has another driver. The log says so.
+  any more until somebody presses *Detect hardware* or it has another driver. The log says so. (When only Vibe was ended hard, as by
+  an update on Windows, the computer has been on ever since: then the device is tested like any other.)
 - **Other kinds of film** are worked out from that (`deviceSpeed.ts speedFactors`): 4K, HDR, 50 pictures a second, other sizes
   and settings. [PERFORMANCE.md](PERFORMANCE.md#who-converts-a-film-measured) has what was measured.
 - **No figure yet**: a processor counts as 0.5 for each thread, 4 at most, a card as 4 (2 for sources above 1080p).
