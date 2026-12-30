@@ -1,26 +1,32 @@
 /**
- * Computers that ask to join: whether they may, how many at a time, and what is said until an administrator can see the request.
+ * Computers that ask to join: whether they may, how many at a time, what is said until an administrator can see the request, and what he answers.
  *
  * On its line (routes/workerJoining.ts) the computer says who it is and promises a random number (`ask`), the server says who it is itself (`offer`), and the
  * computer keeps its promise (`open`). From then on both show the same six digits (proof.ts), and the request waits for an administrator. All of it is in
  * memory: a request ends with its line, and with this server.
  */
 import crypto from 'node:crypto';
+import type { ComputersAsking, JoinRequest, TranscodeWorkerInfo, User } from '@mediamax/shared';
 import { config } from '../../config.js';
+import { db } from '../../db.js';
 import { HttpError, retryLater } from '../../util/errors.js';
 import { newId } from '../../util/ids.js';
 import { limitAddress } from '../../util/lockout.js';
 import { logger } from '../../util/log.js';
 import { isObject, objectOr } from '../../util/misc.js';
 import { shownName } from '../../util/shownName.js';
+import { logActivity } from '../activity.js';
 import { userCount } from '../auth.js';
 import { getBranding } from '../branding.js';
+import { notify } from '../notifications.js';
 import { getKv, serverId, setKv } from '../settings.js';
-import { serverKeys } from './computers.js';
+import { tx } from '../translate.js';
+import { computerWithKey, serverKeys } from './computers.js';
 import type { Caller } from './fromHome.js';
 import { refusedLine } from './gate.js';
 import { codeOf, isKey, JOIN_PROTOCOL, promiseOf, type Talk } from './proof.js';
-import { forgetAsker } from './searchAnswer.js';
+import { approveComputer, listWorkers } from './registry.js';
+import { askers, forgetAsker } from './searchAnswer.js';
 
 const log = logger('workers');
 
@@ -62,8 +68,12 @@ export const joinLimits = {
 export interface Waiting {
   id: string; name: string; host: string; platform: string; arch: string; version: string; publicKey: string; code: string; caller: Caller; askedAt: string; expiresAt: string;
 }
+/** A computer's line. `say` says nothing on one that isn't open any more, and `end` closes it. */
+interface AskLine { isOpen: () => boolean; say: (m: object) => void; end: (code: number, why: string) => void }
 /** A computer that has asked. `request`: once it has kept its promise, and `since` when. `finish`: the last word to it, and its line is closed. */
-interface Pairing { from: string; request: Waiting | null; since: number; finish: (last: { type: string; why?: string; retryAfter?: number }) => void }
+interface Pairing {
+  from: string; request: Waiting | null; since: number; isOpen: () => boolean; finish: (last: { type: string; why?: string; retryAfter?: number; workerId?: string; name?: string }) => void;
+}
 
 const pairings = new Set<Pairing>();
 /** The pairings that have begun within `begunMs`, whatever has become of them: from where (limitAddress) and when, the longest ago first. */
@@ -109,15 +119,59 @@ function noRoomToBegin({ address, place }: Caller): HttpError | null {
   return ms ? retryLater(429, 'Too many computers have asked to join in the last minutes.', 'too_many_begun', ms / 1000) : null;
 }
 
+/** Who has met one of these limits, by limitAddress: from where and how often, and when last. The last one is the last one here. */
+const met = new Map<string, { address: string; count: number; at: string; since: number }>();
+const MOST_MET = 10;
+function noteLimit(address: string): void {
+  const from = limitAddress(address);
+  const count = (limited().find((x) => x.from === from)?.count ?? 0) + 1;
+  met.delete(from);
+  met.set(from, { address, count, at: new Date().toISOString(), since: performance.now() });
+  if (met.size > MOST_MET) met.delete([...met.keys()][0]);
+}
+/** Those of the last minutes (`begunMs`), the last one first. */
+const limited = () => [...met].filter(([, { since }]) => performance.now() - since < joinLimits.begunMs).map(([from, { address, count, at }]) => ({ from, address, count, at })).reverse();
+
 /** Whether a computer may open a line on which to ask, before it is opened. `who` says who it is, or throws (whoAsks). Answers that, or throws. */
 export function lookBefore(who: () => Caller): Caller {
   if (userCount() === 0) throw new HttpError(403, 'This server isn\'t set up yet, so nobody could let a computer in.', 'not_set_up');
   if (!mayAsk()) throw new HttpError(403, 'New computers may not ask to join this server.', 'pairing_off');
   const caller = who();
   const full = noRoomToWait(caller) ?? noRoomToBegin(caller);
-  if (full) throw full;
+  if (full) {
+    noteLimit(caller.address);
+    throw full;
+  }
   serverKeys(); // made here when there are none: if they can't be stored, that is an ordinary answer
   return caller;
+}
+
+/* ------------------------------ who is told of it ------------------------------ */
+
+let bellAt = -Infinity;
+/** When Activity had its last line for an address (limitAddress). */
+const askLineAt = new Map<string, number>();
+
+/**
+ * Administrators have a line in the bell, without the code: that is on the page where they answer. Those that can't sign in or are only a profile have none.
+ * It is one for all requests of an hour, and Activity has one for each address. When that can't be stored the request waits all the same.
+ */
+function tell({ name, caller: { address } }: Waiting): void {
+  const now = performance.now();
+  try {
+    if (now - bellAt >= joinLimits.bellMs) {
+      for (const { id } of db.all<{ id: string }>('SELECT id FROM users WHERE is_admin = 1 AND disabled = 0 AND parent_user_id IS NULL')) {
+        notify(id, { kind: 'computer', itemId: null, title: tx('server.notif.computerAsks', { name }), body: tx('server.notif.computerAsksWhere'), link: '/admin' });
+      }
+      bellAt = now;
+    }
+    for (const [from, at] of askLineAt) if (now - at >= joinLimits.askLineMs) askLineAt.delete(from);
+    if (askLineAt.has(limitAddress(address))) return;
+    logActivity('worker.ask', `${name} asks to help convert films, from ${address}`);
+    askLineAt.set(limitAddress(address), now);
+  } catch (e) {
+    log.warn(`${name} (${address}) asks to join, and administrators could not be told of it: ${(e as Error).message}`);
+  }
 }
 
 /* ---------------------------------- one asks ---------------------------------- */
@@ -137,16 +191,16 @@ function readAsk(ask: Record<string, unknown>) {
 }
 
 /**
- * A computer that was let in (`caller`) has said `ask`. `address`: the server's end of the line (addressOf). `say` and `end` speak on that line and close it.
+ * A computer that was let in (`caller`) has said `ask`. `address`: the server's end of the line (addressOf).
  * `passedOn`: somebody in between has passed it on without a word (throughSomebody). Answers what to do when it says `open`, and when its line has ended.
  *
  * It counts as begun whatever comes of it, and there may be less room than when it was let in: others can have asked meanwhile.
  */
-export function begin(ask: unknown, caller: Caller, address: string, say: (m: object) => void, end: (code: number, why: string) => void, passedOn = false): { open(nonce: unknown): void; gone(): void } {
+export function begin(ask: unknown, caller: Caller, address: string, { isOpen, say, end }: AskLine, passedOn = false): { open(nonce: unknown): void; gone(): void } {
   let over = false;
   let expires: NodeJS.Timeout | undefined;
   const p: Pairing = {
-    from: limitAddress(caller.address), request: null, since: 0,
+    from: limitAddress(caller.address), request: null, since: 0, isOpen,
     finish: (last) => {
       if (over) return;
       say(last);
@@ -158,7 +212,9 @@ export function begin(ask: unknown, caller: Caller, address: string, say: (m: ob
     over = true;
     clearTimeout(expires);
     pairings.delete(p);
-    if (p.request) changed();
+    if (!p.request) return;
+    hasEnded(p.request.id, 'gone');
+    changed();
   };
   const close = (code: number, why: string) => {
     gone();
@@ -171,6 +227,7 @@ export function begin(ask: unknown, caller: Caller, address: string, say: (m: ob
   const notUnderstood = (why: string) => refuse(4000, 'not understood', why);
   const full = ({ code, message, retryAfter }: HttpError) => {
     refusedLine(caller.address, message);
+    noteLimit(caller.address);
     p.finish({ type: 'refused', why: code, retryAfter });
   };
 
@@ -215,7 +272,71 @@ export function begin(ask: unknown, caller: Caller, address: string, say: (m: ob
       forgetAsker(caller.address, said.about.name);
       say({ type: 'waiting', forMs: joinLimits.waitingMs });
       changed();
+      tell(p.request);
     },
     gone,
   };
+}
+
+/* --------------------------- an administrator answers --------------------------- */
+
+/** What has become of the last requests, by id: whoever still has one on his page and answers it hears that. */
+const ended = new Map<string, 'approved' | 'gone'>();
+const MOST_ENDED = 100;
+function hasEnded(id: string, how: 'approved' | 'gone'): void {
+  if (ended.has(id)) return;
+  ended.set(id, how);
+  if (ended.size > MOST_ENDED) ended.delete([...ended.keys()][0]);
+}
+
+/** The request with this id, while it can be answered. Its line has to be open: a computer that has gone would never hear that it was approved. */
+function toAnswer(id: string): Pairing & { request: Waiting } {
+  const p = whoWait().find((x) => x.request!.id === id);
+  if (p?.isOpen()) return p as Pairing & { request: Waiting };
+  if (ended.get(id) === 'approved') throw new HttpError(409, 'This computer has been approved already.', 'request_approved');
+  if (p || ended.has(id)) throw new HttpError(410, 'This computer no longer asks to join.', 'request_gone');
+  throw new HttpError(404, 'No such request', 'request_unknown');
+}
+
+/**
+ * The computers that help by the command and could be the one that asks: they say the same name and system of themselves. `same`: it is one of them for sure,
+ * for its line comes, or came last, from the very address of this request. Another address, or one that isn't known since this server has started, proves nothing.
+ */
+function byCommand({ host, platform, caller }: Waiting): { same: TranscodeWorkerInfo[]; alike: boolean } {
+  const alike = host ? listWorkers().filter((w) => w.paired === 'command' && w.platform === platform && shownName(w.host) === host) : [];
+  return { same: alike.filter((w) => w.address === caller.address), alike: alike.length > 0 };
+}
+
+/**
+ * An administrator lets the computer in. It is stored first and only then told, so what it hears is true. When it can't be stored this throws, and the request
+ * goes on waiting. The same computer started by the command is never to get films any more, for it would get twice what it can carry.
+ */
+export function approve(id: string, by: User): TranscodeWorkerInfo {
+  const p = toAnswer(id);
+  const { name, publicKey } = p.request;
+  const worker = approveComputer({ name, publicKey, approvedBy: by.id, insteadOf: byCommand(p.request).same.map((w) => w.id) });
+  hasEnded(id, 'approved');
+  p.finish({ type: 'approved', workerId: worker.id, name: worker.name });
+  return worker;
+}
+
+/** An administrator doesn't let it in. Answers its name. It can ask again. */
+export function decline(id: string): string {
+  const p = toAnswer(id);
+  p.finish({ type: 'declined' });
+  return p.request.name;
+}
+
+function forAdmins(w: Waiting): JoinRequest {
+  const { publicKey, caller, ...said } = w;
+  const { same, alike } = byCommand(w);
+  return { ...said, ...caller, before: computerWithKey(publicKey)?.name ?? null, helpsAlready: same[0]?.name ?? null, namesake: alike && !same.length };
+}
+
+/** What Admin shows of the computers that ask. */
+export function computersAsking(): ComputersAsking {
+  const requests = waiting();
+  // (One that waits can still look for servers, and would be here twice.)
+  for (const { caller, name } of requests) forgetAsker(caller.address, name);
+  return { out: APP_IS_OUT, mayAsk: mayAsk(), requests: requests.map(forAdmins), seen: askers(), limited: limited().map(({ address, count, at }) => ({ address, count, at })), download: null };
 }

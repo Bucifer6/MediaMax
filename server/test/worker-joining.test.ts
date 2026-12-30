@@ -1,23 +1,33 @@
-// A computer asks to join (/workers/pair): who may, how many at a time, and what the two say to each other until an administrator can see the request. The lines
-// are real ones, and a test plays the computer at the other end. They come from this computer; X-Forwarded-For stands for where they come from.
-import { test, after, afterEach, mock } from 'node:test';
+// A computer asks to join (/workers/pair): who may, how many at a time, what the two say to each other until an administrator can see the request, what comes of
+// his answer, and what the computer is told from then on. The lines are real ones, and a test plays the computer at the other end. They come from this
+// computer; X-Forwarded-For stands for where they come from.
+import { test, after, afterEach, mock, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
+import type { ComputersAsking, JoinRequest, TranscodeWorkerInfo, UseIt } from '@mediamax/shared';
 
 const { buildApp } = await import('../src/app.ts');
-const { createUser } = await import('../src/services/auth.ts');
-const { getBranding } = await import('../src/services/branding.ts');
+const { createApiKey, createUser, getUser, issueToken, updateMe, updateUser } = await import('../src/services/auth.ts');
+const { getBranding, updateBranding } = await import('../src/services/branding.ts');
 const { config } = await import('../src/config.ts');
-const { serverId } = await import('../src/services/settings.ts');
-const { joinLimits, onWaitingChange, setMayAsk, waiting } = await import('../src/services/workers/asking.ts');
-const { serverKeys } = await import('../src/services/workers/computers.ts');
+const { db } = await import('../src/db.ts');
+const { workerSocketTiming } = await import('../src/routes/workers.ts');
+const { listNotifications } = await import('../src/services/notifications.ts');
+const { createProfile } = await import('../src/services/profiles.ts');
+const { getKv, serverId } = await import('../src/services/settings.ts');
+const { chooseMachine } = await import('../src/services/transcoder.ts');
+const { approve, joinLimits, mayAsk, onWaitingChange, setMayAsk, waiting } = await import('../src/services/workers/asking.ts');
+const { approvedComputers, serverKeys, standing } = await import('../src/services/workers/computers.ts');
+const { setUse, useOf } = await import('../src/services/workers/helpers.ts');
 const { codeOf, newKeys, promiseOf } = await import('../src/services/workers/proof.ts');
-const { answerTo, askers } = await import('../src/services/workers/searchAnswer.ts');
+const { answerTo, askers, forgetAsker } = await import('../src/services/workers/searchAnswer.ts');
 const { questionBytes } = await import('../src/services/workers/searchFormat.ts');
+const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { until } = await import('./film-fake.ts');
-const { goBetween, lineTo, refusal, runsIn } = await import('./worker-callers.ts');
+const { FULL_HD, card, entriesOf, helper, processor, report, takesPlace, thisServer } = await import('./computers.ts');
+const { sleep, until } = await import('./film-fake.ts');
+const { goBetween, greets, lineTo, refusal, runsIn, saysHello } = await import('./worker-callers.ts');
 
 type Line = Awaited<ReturnType<typeof lineTo>>;
 
@@ -51,15 +61,16 @@ const refused = (address = HOME) => refusal(port, PAIR, from(address));
 const word = async (address = HOME) => (await refused(address))?.error ?? null;
 
 const text = (bytes: Buffer) => bytes.toString('base64url');
-/** A computer with its keys and its random number, and what it says with them. `o`: what it says otherwise. */
-function computer(o: object = {}) {
-  const { publicKey } = newKeys();
+type Keys = ReturnType<typeof newKeys>;
+/** A computer with its keys and its random number, and what it says with them. `o`: what it says otherwise; `keys`: those that it has already. */
+function computer({ keys = newKeys(), ...o }: { keys?: Keys } & Record<string, unknown> = {}) {
+  const { publicKey } = keys;
   const worker = Buffer.from(publicKey, 'base64url');
   const nonce = crypto.randomBytes(32);
   const ask = (own: number) => ({
     type: 'ask', v: 1, name: 'Garage PC', host: 'DESKTOP-7', version: '1.0.69', platform: 'win32', arch: 'x64', port: own, key: publicKey, promise: text(promiseOf(worker, nonce)), ...o,
   });
-  return { publicKey, worker, nonce, ask };
+  return { keys, publicKey, worker, nonce, ask };
 }
 
 /** It has said `ask`, and has the server's offer. */
@@ -426,4 +437,430 @@ test('lines that were let in at the same time are counted once more when they as
   assert.equal((await four[3].closed())[0], 1000);
   assert.equal((await say(early)).why, 'too_many_waiting');
   assert.equal(waiting().length, 3);
+});
+
+/* ------------------------------ an administrator answers ------------------------------ */
+
+type Headers = Record<string, string>;
+/** Those who answer, made when they are needed first: the first test wants a server without an account. */
+const makePeople = async () => {
+  const signedIn = (userId: string): Headers => ({ authorization: `Bearer ${issueToken(userId, { deviceId: `joins-${userId}` }).token}` });
+  const admin = await createUser({ username: 'joins-ana', displayName: 'Ana', password: 'pw-123456', isAdmin: true });
+  const viewer = await createUser({ username: 'joins-ben', password: 'pw-123456' });
+  return { admin, viewer, ana: signedIn(admin.id), ben: signedIn(viewer.id), key: { 'x-api-key': createApiKey(admin.id, 'ha').key } };
+};
+let made: ReturnType<typeof makePeople> | undefined;
+const people = () => (made ??= makePeople());
+
+async function call(who: Headers, method: 'GET' | 'PUT' | 'POST', way = '', payload?: object) {
+  const r = await app.inject({ method, url: `/api/v1/admin/workers/asking${way}`, headers: who, ...(payload ? { payload } : {}) });
+  return { status: r.statusCode, body: r.json() };
+}
+/** What Admin shows of those that ask. */
+const shown = async (): Promise<ComputersAsking> => {
+  const { status, body } = await call((await people()).ana, 'GET');
+  assert.equal(status, 200);
+  return body;
+};
+const requestOf = async (line: { code(): string }): Promise<JoinRequest> => (await shown()).requests.find((r) => r.code === line.code())!;
+/** Ana presses the button: the status, with the server's own word when it refuses. */
+async function presses(id: string, button: 'approve' | 'decline') {
+  const { status, body } = await call((await people()).ana, 'POST', `/${id}/${button}`);
+  return status === 200 ? '200' : `${status} ${body.error}`;
+}
+/** Ana approves the one with this code. It is there until the end of the test. */
+async function approves(t: TestContext, line: Awaited<ReturnType<typeof waits>>): Promise<TranscodeWorkerInfo> {
+  const { status, body } = await call((await people()).ana, 'POST', `/${(await requestOf(line)).id}/approve`);
+  assert.equal(status, 200, JSON.stringify(body));
+  t.after(() => void reg.deleteWorker(body.id));
+  return body;
+}
+const activity = (type: string) => db.all<{ user_name: string | null; message: string }>('SELECT * FROM activity WHERE type = ? ORDER BY id', type).map((l) => [l.user_name, l.message]);
+
+test('only an administrator sees who asks and answers, and Approve needs one who has signed in on a device', async (t) => {
+  const line = await waits();
+  const [{ id }] = waiting();
+  const { ana, ben, key } = await people();
+  const ways = [['GET', ''], ['PUT', '', { mayAsk: false }], ['POST', `/${id}/approve`], ['POST', `/${id}/decline`]] as const;
+  for (const [method, way, payload] of ways) {
+    assert.equal((await call({}, method, way, payload)).status, 401, `${method} ${way}`);
+    assert.deepEqual([(await call(ben, method, way, payload)).status, mayAsk()], [403, true], `${method} ${way}`);
+  }
+  const refusedKey = await call(key, 'POST', `/${id}/approve`);
+  assert.deepEqual([refusedKey.status, refusedKey.body.error], [403, 'api_key_not_allowed']);
+  assert.deepEqual([(await call(key, 'GET')).body.requests.map((r: JoinRequest) => r.id), line.heard, approvedComputers()], [[id], [], []], 'the request stays');
+  const { status, body } = await call(ana, 'POST', `/${id}/approve`);
+  t.after(() => void reg.deleteWorker(body.id));
+  assert.equal(status, 200);
+});
+
+test('Admin shows the request with the code that the computer shows, and where it comes from', async () => {
+  forgetAsker(HOME, 'Laptop'); // (from a test before)
+  assert.deepEqual(await shown(), { out: false, mayAsk: true, requests: [], seen: [], limited: [], download: null });
+  const line = await waits();
+  const second = await waits(OTHER, { name: 'Laptop', host: 'LAPTOP-1' });
+  const { requests } = await shown();
+  const [{ id, askedAt, expiresAt }] = waiting();
+  assert.deepEqual(requests[0], {
+    id, name: 'Garage PC', host: 'DESKTOP-7', platform: 'win32', arch: 'x64', version: '1.0.69', address: HOME, via: '127.0.0.1', place: 'home', code: line.code(), askedAt, expiresAt,
+    before: null, helpsAlready: null, namesake: false,
+  });
+  assert.deepEqual(requests.map((r) => r.code), [line.code(), second.code()], 'the oldest first');
+});
+
+test('those that only look for a server are named, but not one that waits already and goes on looking', async () => {
+  forgetAsker(HOME, 'Laptop'); // (from a test before)
+  answerTo(questionBytes({ asker: 'three', name: 'Garage PC' }), HOME);
+  answerTo(questionBytes({ asker: 'four', name: 'Attic PC' }), OTHER);
+  await waits();
+  answerTo(questionBytes({ asker: 'three', name: 'Garage PC' }), HOME);
+  answerTo(questionBytes({ asker: 'three', name: 'Garage PC' }), '192.168.7.5'); // by its other network card
+  assert.ok(askers().some((a) => a.name === 'Garage PC'), 'it has looked again');
+  const { seen } = await shown();
+  assert.deepEqual(seen.map(({ name, address }) => [name, address]), [['Attic PC', OTHER]]);
+  assert.ok(Math.abs(Date.parse(seen[0].at) - Date.now()) < MINUTE);
+});
+
+test('approved: the computer is stored first and then hears so, once, and its line ends', async (t) => {
+  const line = await waits();
+  const { id } = await requestOf(line);
+  const { admin } = await people();
+  const heard: [number, string][] = [];
+  t.after(onWaitingChange(() => heard.push([waiting().length, standing(line.pc.publicKey)])));
+  const pc = await approves(t, line);
+  assert.deepEqual([pc.name, pc.paired, pc.use, pc.state, pc.report], ['Garage PC', 'approved', 'auto', 'testing', null]);
+  assert.deepEqual([await line.closed(), line.heard], [[1000, 'approved'], [{ type: 'approved', workerId: pc.id, name: 'Garage PC' }]]);
+  assert.deepEqual([heard, waiting()], [[[0, 'known']], []]);
+  assert.deepEqual(approvedComputers().map((c) => [c.id, c.publicKey, c.approvedBy]), [[pc.id, line.pc.publicKey, admin.id]]);
+  assert.deepEqual(activity('worker.approve').at(-1), ['Ana', 'Ana approved the computer Garage PC']);
+
+  const before = activity('worker.approve').length;
+  assert.deepEqual([await presses(id, 'approve'), await presses(id, 'decline'), await presses('nobody', 'approve'), await presses('nobody', 'decline')], ['409 request_approved', '409 request_approved', '404 request_unknown', '404 request_unknown']);
+  assert.deepEqual([reg.listWorkers().length, activity('worker.approve').length], [1, before]);
+});
+
+test('declined: the computer hears so, and nothing is stored', async () => {
+  const line = await waits();
+  const { id } = await requestOf(line);
+  assert.equal(await presses(id, 'decline'), '200');
+  assert.deepEqual([await line.closed(), line.heard, waiting()], [[1000, 'declined'], [{ type: 'declined' }], []]);
+  assert.deepEqual([standing(line.pc.publicKey), reg.listWorkers()], ['unknown', []]);
+  assert.deepEqual(activity('worker.decline'), [['Ana', 'Ana declined the computer Garage PC']]);
+  assert.deepEqual([await presses(id, 'approve'), await presses(id, 'decline')], ['410 request_gone', '410 request_gone']);
+});
+
+test('a computer that is gone can\'t be approved any more, not even while its line is just being closed', async () => {
+  const line = await waits();
+  const { id } = await requestOf(line);
+  await leaves(line);
+  await until('the request to be gone', () => !waiting().length);
+  assert.deepEqual([await presses(id, 'approve'), await presses(id, 'decline')], ['410 request_gone', '410 request_gone']);
+
+  const closing = await waits();
+  const request = await requestOf(closing);
+  const [end] = [...app.websocketServer.clients];
+  end.close();
+  assert.equal(waiting().length, 1, 'its end isn\'t known yet');
+  const { admin } = await people();
+  assert.throws(() => approve(request.id, admin), { statusCode: 410, code: 'request_gone' });
+  assert.deepEqual(reg.listWorkers(), []);
+});
+
+test('two that ask by one name: the one that is meant gets in, and the other goes on waiting', async (t) => {
+  const [first, second] = [await waits(HOME, { name: 'Laptop', host: 'A' }), await waits(OTHER, { name: 'Laptop', host: 'B' })];
+  assert.equal((await approves(t, second)).name, 'Laptop');
+  assert.equal((await second.closed())[1], 'approved');
+  assert.deepEqual([standing(second.pc.publicKey), standing(first.pc.publicKey)], ['known', 'unknown']);
+  assert.deepEqual([waiting().map((w) => w.code), first.heard, first.ws.readyState], [[first.code()], [], first.ws.OPEN]);
+  assert.equal((await approves(t, first)).name, 'Laptop (2)');
+  await until('the word', () => first.heard.length > 0);
+  assert.equal(first.heard[0].name, 'Laptop (2)');
+});
+
+test('the disk is full at Approve: nobody has said yes, the request waits on, and it can be approved later', async (t) => {
+  const line = await waits();
+  const { id } = await requestOf(line);
+  db.exec("CREATE TRIGGER disk_full BEFORE INSERT ON settings WHEN NEW.key = 'approvedComputers' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  const thereIsRoom = () => db.exec('DROP TRIGGER IF EXISTS disk_full');
+  t.after(thereIsRoom);
+  assert.match(await presses(id, 'approve'), /^50/);
+  assert.deepEqual([line.heard, waiting().map((w) => w.id)], [[], [id]]);
+  thereIsRoom();
+  await approves(t, line);
+});
+
+/* ------------------------------ one that is known already ------------------------------ */
+
+test('a computer that was approved before stays the same one, with what is chosen for it, and the request says by which name it is known', async (t) => {
+  const line = await waits();
+  const pc = await approves(t, line);
+  reg.saveReport(pc.id, reg.normaliseReport(report([processor({ fullHd: 3 })]))!);
+  for (const [chosen, then] of [['busy', 'busy'], ['auto', 'auto'], ['never', 'auto']] as [UseIt, UseIt][]) {
+    setUse(pc.id, chosen);
+    const again = await waits(HOME, { keys: line.pc.keys, name: 'Workshop PC' });
+    assert.equal((await requestOf(again)).before, reg.workerName(pc.id));
+    const { id, name, use, processor: its } = await approves(t, again);
+    assert.deepEqual([id, name, use, its?.fullHd, reg.listWorkers().length], [pc.id, 'Workshop PC', then, 3, 1], chosen);
+    ahead += 10 * MINUTE;
+  }
+});
+
+/** What `helper` says of its computer (computers.ts), as the program there says it when it asks. */
+const SAME_PC = { name: 'Shed PC', host: 'pc', platform: 'linux' };
+/** Who gets the next film. */
+const nextFilm = () => chooseMachine('the next film', FULL_HD)!.chain[0].workerId;
+
+for (const [how, before, then] of [
+  ['connected', 'busy', 'busy'], ['connected', 'auto', 'auto'], ['connected', undefined, 'auto'], ['away', 'busy', 'busy'], ['connected and Never', 'never', 'auto'],
+] as [string, UseIt | undefined, UseIt][]) {
+  test(`a PC that helps already, started by command (${how}, ${before ?? 'nothing chosen'}): after Approve only the app gets films, and what was chosen counts for it`, async (t) => {
+    thisServer(t, [processor({ fullHd: 1 })]);
+    const old = helper(t, 'Shed PC', [card({ fullHd: 20 })], { use: before });
+    if (before === 'auto') assert.equal(nextFilm(), old.id);
+    if (how === 'away') old.leaves();
+    const line = await waits(HOME, SAME_PC);
+    const { helpsAlready, namesake } = await requestOf(line);
+    assert.deepEqual([helpsAlready, namesake], ['Shed PC', false]);
+    const pc = await approves(t, line);
+    assert.deepEqual([pc.name, pc.use, useOf(pc.id), useOf(old.id)], ['Shed PC (2)', then, then, 'never']);
+    assert.equal(reg.workerName(old.id), 'Shed PC');
+
+    // Both programs run there for a while.
+    if (how === 'away') old.comes();
+    reg.saveReport(pc.id, reg.normaliseReport(report([card({ fullHd: 10 })]))!);
+    const { ws } = await connects(line.pc.keys);
+    assert.equal(nextFilm(), pc.id);
+    ws.close();
+  });
+}
+
+test('the disk is full when the app takes the place of the command: neither has changed', async (t) => {
+  const old = helper(t, 'Shed PC', [processor()], { use: 'busy' });
+  const line = await waits(HOME, SAME_PC);
+  const { id } = await requestOf(line);
+  db.exec("CREATE TRIGGER disk_full BEFORE INSERT ON settings WHEN NEW.key = 'workerComputers' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  // (Dropped at once: `old` is removed after the test, and that is stored in the same place.)
+  const answer = await presses(id, 'approve').finally(() => db.exec('DROP TRIGGER disk_full'));
+  assert.match(answer, /^50/);
+  assert.deepEqual([useOf(old.id), standing(line.pc.publicKey), waiting().length], ['busy', 'unknown', 1]);
+});
+
+test('another computer of that name, or one of which nobody knows where it is, is only a namesake: it keeps what is chosen for it', async (t) => {
+  const old = helper(t, 'Shed PC', [processor()], { use: 'busy' });
+  const elsewhere = await waits(OTHER, SAME_PC);
+  const { helpsAlready, namesake } = await requestOf(elsewhere);
+  assert.deepEqual([helpsAlready, namesake], [null, true]);
+  const pc = await approves(t, elsewhere);
+  assert.deepEqual([pc.use, useOf(old.id)], ['auto', 'busy']);
+
+  // From the same address, but another system or another name there; and one that says no name.
+  for (const o of [{ platform: 'win32' }, { host: 'pc2' }, { host: '' }]) {
+    const other = await waits(HOME, { ...SAME_PC, ...o });
+    const request = await requestOf(other);
+    assert.deepEqual([request.helpsAlready, request.namesake], [null, false], JSON.stringify(o));
+    await leaves(other);
+  }
+
+  // Paired by the command, and not there since this server started: where it was isn't stored.
+  old.isRemoved();
+  const { worker: { id } } = reg.createWorker('Attic PC');
+  t.after(() => void reg.deleteWorker(id));
+  const row = getKv<{ id: string }[]>('transcodeWorkers', []);
+  const { setKv } = await import('../src/services/settings.ts');
+  setKv('transcodeWorkers', row.map((r) => (r.id === id ? { ...r, hello: { type: 'hello', version: '1.0.67', host: 'attic', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: 'http://x' } } : r)));
+  setUse(id, 'busy');
+  const request = await requestOf(await waits(HOME, { ...SAME_PC, host: 'attic' }));
+  assert.deepEqual([request.helpsAlready, request.namesake, useOf(id)], [null, true, 'busy']);
+});
+
+/* ------------------------------ who is told ------------------------------ */
+
+const HOUR = 60 * MINUTE;
+
+test('administrators have one line in the bell in an hour, which names the place and never the code, and Activity one for each address', async () => {
+  const { admin, viewer } = await people();
+  const [profile, gone] = [await createProfile(admin, admin.id, { displayName: 'Ana at work' }), await createUser({ username: 'joins-cat', password: 'pw-123456', isAdmin: true })];
+  await updateUser(gone.id, { disabled: true }, admin.id);
+  const second = await createUser({ username: 'joins-dora', password: 'pw-123456', isAdmin: true });
+  const off = { newEpisodes: false, newMovies: false, newShows: false, newMusic: false, newBooks: false, requests: false, issues: false };
+  await updateMe(second.id, { preferences: { notifications: off } });
+  ahead += HOUR;
+  const bell = (id: string) => listNotifications(getUser(id)).items.filter((n) => n.kind === 'computer');
+  const lines = () => [admin, second].map(({ id }) => bell(id).length);
+  const [[before], asked] = [lines(), activity('worker.ask').length];
+  const newLines = () => activity('worker.ask').slice(asked);
+
+  const first = await waits(HOME, { name: 'Garage\r\nPC' });
+  assert.deepEqual(lines(), [before + 1, 1]);
+  const [{ title, body, link, itemId }] = bell(admin.id);
+  assert.deepEqual([title, body, link, itemId], ['Garage PC wants to help convert films', 'Approve it in Admin → Overview, in a browser or in the newest app.', '/admin', null]);
+  assert.ok(!JSON.stringify(db.all('SELECT * FROM notifications')).includes(first.code()));
+  assert.deepEqual([profile.id, gone.id, viewer.id].map((id) => bell(id).length), [0, 0, 0]);
+  assert.deepEqual(newLines(), [[null, `Garage PC asks to help convert films, from ${HOME}`]]);
+
+  ahead += 50 * MINUTE;
+  await waits(HOME);
+  await waits(OTHER, { name: 'Laptop' });
+  assert.deepEqual([lines(), newLines().slice(1)], [[before + 1, 1], [[null, `Laptop asks to help convert films, from ${OTHER}`]]]);
+  ahead += 10 * MINUTE;
+  await waits(HOME);
+  assert.deepEqual([lines(), newLines().length], [[before + 2, 2], 3]);
+});
+
+test('that nobody can be told of a request doesn\'t end it: the log says so', async (t) => {
+  ahead += HOUR;
+  db.exec("CREATE TRIGGER no_activity BEFORE INSERT ON activity WHEN NEW.type = 'worker.ask' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  t.after(() => db.exec('DROP TRIGGER IF EXISTS no_activity'));
+  await waits();
+  assert.equal((await shown()).requests.length, 1);
+  assert.equal(recentLogLines(2000).filter((l) => l.includes('could not be told of it: ') && l.includes('disk is full')).length, 1);
+});
+
+test('who has met a limit in the last 10 minutes is named, with how often', async () => {
+  await breakOff(HOME, 5);
+  assert.deepEqual((await shown()).limited, []);
+  await tooMany(HOME, 'too_many_begun', 10);
+  await tooMany(HOME, 'too_many_begun', 10);
+  ahead += 6 * MINUTE;
+  for (let i = 0; i < 3; i++) await waits(OTHER);
+  await tooMany(OTHER, 'too_many_waiting', 10);
+  const named = async () => (await shown()).limited.map(({ address, count }) => [address, count]);
+  assert.deepEqual(await named(), [[OTHER, 1], [HOME, 2]], 'the last one first');
+  assert.ok(Math.abs(Date.parse((await shown()).limited[0].at) - Date.now()) < MINUTE);
+  ahead += 4 * MINUTE;
+  assert.deepEqual(await named(), [[OTHER, 1]]);
+  ahead += 6 * MINUTE;
+  assert.deepEqual(await named(), []);
+});
+
+test('one that is told on its open line that there are too many has met a limit too, and only the last ten are named', async () => {
+  const [one, two] = [await lineTo(port, PAIR, from(HOME)), await lineTo(port, PAIR, from(HOME))];
+  await breakOff(HOME, 4);
+  for (const line of [one, two]) {
+    line.say(computer().ask(line.own));
+    await until('an answer', () => line.heard.length > 0);
+  }
+  const named = async () => (await shown()).limited.map(({ address }) => address);
+  assert.deepEqual(await named(), [HOME]);
+  const others = Array.from({ length: 11 }, (_, i) => `192.168.3.${i}`);
+  joinLimits.begun = 0;
+  for (const address of others) assert.equal(await word(address), 'too_many_begun');
+  assert.deepEqual(await named(), others.slice(1).reverse());
+});
+
+test('whether new computers may ask is switched in Admin, and Activity says who has done it', async (t) => {
+  const { ana } = await people();
+  t.after(() => setMayAsk(true));
+  const line = await waits();
+  for (const wrong of [undefined, {}, { mayAsk: 'no' }]) assert.equal((await call(ana, 'PUT', '', wrong)).status, 400);
+  assert.equal(line.heard.length, 0);
+  const off = await call(ana, 'PUT', '', { mayAsk: false });
+  assert.deepEqual([off.status, off.body.mayAsk, off.body.requests, mayAsk()], [200, false, [], false]);
+  assert.deepEqual([await line.closed(), await word()], [[1000, 'off'], 'pairing_off']);
+  await call(ana, 'PUT', '', { mayAsk: false });
+  assert.equal((await call(ana, 'PUT', '', { mayAsk: true })).body.mayAsk, true);
+  assert.deepEqual(activity('worker.asking'), [['Ana', 'Ana no longer lets new computers ask to join'], ['Ana', 'Ana lets new computers ask to join']]);
+});
+
+test('what is chosen is stored also when it is what counts anyway: it still counts when the program can be had', async (t) => {
+  const { setKv } = await import('../src/services/settings.ts');
+  t.after(() => setMayAsk(true));
+  setKv('workerComputers', null);
+  assert.equal(mayAsk(), false);
+  await call((await people()).ana, 'PUT', '', { mayAsk: false });
+  assert.equal(getKv<{ mayAsk?: boolean }>('workerComputers', {}).mayAsk, false);
+});
+
+/* ------------------------------ what an approved computer is told ------------------------------ */
+
+/** An approved computer is there, on a line of its own. */
+async function connects(keys: Keys) {
+  const line = await lineTo(port, LINK, from(HOME));
+  const types: string[] = [];
+  line.ws.on('message', (m) => types.push(JSON.parse(String(m)).type));
+  saysHello(await greets(line, keys), keys, 'start-1');
+  await until('what it is told', () => line.abouts.length > 0);
+  return Object.assign(line, { types });
+}
+/** Approved without a request. */
+function approved(t: TestContext, name = 'Garage PC') {
+  const keys = newKeys();
+  const { id } = reg.approveComputer({ name, publicKey: keys.publicKey, approvedBy: 'admin' });
+  t.after(() => void reg.deleteWorker(id));
+  return { id, keys };
+}
+
+test('an approved computer is told its name, the server\'s and how many films it has, after the welcome and whenever that has changed', async (t) => {
+  thisServer(t, [processor()]);
+  const serverName = getBranding().serverName;
+  t.after(() => updateBranding({ serverName }));
+  const pc = approved(t);
+  reg.saveReport(pc.id, reg.normaliseReport(report([processor()]))!);
+  const line = await connects(pc.keys);
+  const told = { type: 'about', name: 'Garage PC', server: serverName, version: config.version, films: 0, othersHaveCard: false, update: null };
+  assert.deepEqual([line.types, line.abouts], [['server', 'welcome', 'about'], [told]]);
+
+  /** It is told exactly this next, within 2 s. */
+  const hears = async (what: string, news: object) => {
+    const [at, n] = [now(), line.abouts.length];
+    await until(what, () => line.abouts.length > n);
+    assert.ok(now() - at <= 2000, `${what}: after ${now() - at} ms`);
+    Object.assign(told, news);
+    assert.deepEqual(line.abouts.slice(n), [told], what);
+  };
+  const [entry] = entriesOf(reg.workerReport(pc.id)!, pc.id);
+  takesPlace(t, entry);
+  await hears('one film', { films: 1 });
+  takesPlace(t, entry);
+  await hears('two films', { films: 2 });
+  reg.renameWorker(pc.id, 'Workshop PC');
+  await hears('its new name', { name: 'Workshop PC' });
+  updateBranding({ serverName: 'Vibe upstairs' });
+  await hears('the server\'s new name', { server: 'Vibe upstairs' });
+  await sleep(1500);
+  assert.equal(line.abouts.length, 5, 'nothing while nothing is new');
+});
+
+test('whether another machine has a card that converts films is looked up once a minute', async (t) => {
+  thisServer(t, [card(), processor()], { hwAccel: 'none' });
+  const pc = approved(t);
+  reg.saveReport(pc.id, reg.normaliseReport(report([card(), processor()]))!);
+  ahead += MINUTE;
+  const line = await connects(pc.keys);
+  assert.equal(line.abouts[0].othersHaveCard, false, 'its own is no other one\'s, and the server\'s isn\'t used');
+  const other = helper(t, 'With a card', [card()], { use: 'auto' });
+  await sleep(1500);
+  assert.equal(line.abouts.length, 1, 'not yet');
+
+  /** What it hears a minute later. */
+  const then = async (what: string, has: boolean) => {
+    const n = line.abouts.length;
+    ahead += MINUTE;
+    await until(what, () => line.abouts.length > n);
+    assert.deepEqual(line.abouts.slice(n).map((a) => a.othersHaveCard), [has], what);
+  };
+  await then('a computer with a card', true);
+  setUse(other.id, 'never');
+  await then('that one is never to help', false);
+  setUse(other.id, 'auto');
+  await then('it is to help again', true);
+  other.leaves();
+  await then('it is away', false);
+  thisServer(t, [card(), processor()], { hwAccel: 'nvenc' });
+  await then('this server\'s own card', true);
+  thisServer(t, [card({ works: false, error: 'No capable devices found' }), processor()], { hwAccel: 'nvenc' });
+  await then('that one doesn\'t work', false);
+});
+
+test('a worker by command is told nothing of that', async (t) => {
+  const { keeps } = workerSocketTiming;
+  t.after(() => void (workerSocketTiming.keeps = keeps));
+  workerSocketTiming.keeps = { pingMs: 250, quietMs: 10_000 };
+  const { worker: { id }, key } = reg.createWorker('By command');
+  t.after(() => void reg.deleteWorker(id));
+  const line = await lineTo(port, '/api/v1/workers/connect', from(HOME));
+  line.say({ type: 'hello', key, version: '1.0.67', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: `http://127.0.0.1:${port}`, runs: [], port: line.own });
+  // (An approved one has been told by then: at its welcome.)
+  await until('several looks at its line', () => line.pings >= 3);
+  assert.deepEqual([line.heard.map((m) => m.type), line.abouts], [['welcome'], []]);
 });

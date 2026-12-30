@@ -35,6 +35,15 @@ export interface GuestState {
   freeMemory: number | null;
 }
 
+/**
+ * What an approved computer is told of itself and of this server, for the page there: right after the welcome, and whenever something of it is new.
+ * `name`: its own, as it is called here; `server` and `version`: the server's. `films`: how many it has to convert. `othersHaveCard`: another machine has a
+ * graphics card that converts films. `update`: the version that it is to have, and what that waits for; null: there is none for it.
+ */
+export interface About {
+  type: 'about'; name: string; server: string; version: string; films: number; othersHaveCard: boolean; update: { to: string; waits: 'films' | 'admin' | null } | null;
+}
+
 /** Server → worker. */
 export type ServerToWorker =
   /**
@@ -76,6 +85,8 @@ export type ServerToWorker =
    * reason to ask this server again at once: what it answers then is.)
    */
   | { type: 'removed' }
+  /** Only for an approved computer. */
+  | About
   | { type: 'ping' };
 
 /** What a ticket is for: a test of the network between the two, or a hardware report from a worker that has no key for that. */

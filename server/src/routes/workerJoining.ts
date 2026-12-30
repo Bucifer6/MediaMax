@@ -1,9 +1,14 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { begin, joinLimits, lookBefore } from '../services/workers/asking.js';
+import type { ComputersAsking, TranscodeWorkerInfo } from '@mediamax/shared';
+import { requireAdmin, requireAdminDevice } from '../http.js';
+import { logActivity } from '../services/activity.js';
+import { approve, begin, computersAsking, decline, joinLimits, lookBefore, mayAsk, setMayAsk } from '../services/workers/asking.js';
 import { throughSomebody, whoAsks, type Caller } from '../services/workers/fromHome.js';
 import { enter, refusedLine } from '../services/workers/gate.js';
 import { addressOf } from '../services/workers/proof.js';
+import { badRequest } from '../util/errors.js';
 import { isObject } from '../util/misc.js';
+import { withCards } from './workers.js';
 
 /** Nothing that a computer says here is longer. */
 const MOST_BYTES = 4096;
@@ -20,7 +25,7 @@ function read(raw: Buffer): { type?: unknown; port?: unknown; nonce?: unknown } 
   }
 }
 
-/** Computers ask to join: another one on the home network, by itself, whose program is Vibe Worker. */
+/** Computers ask to join: another one on the home network, by itself, whose program is Vibe Worker. And administrators answer them. */
 export default async function workerJoiningRoutes(app: FastifyInstance) {
   /** By request, who asks, and what frees the place of its line. */
   const letIn = new WeakMap<FastifyRequest, { caller: Caller; free: () => void }>();
@@ -75,7 +80,7 @@ export default async function workerJoiningRoutes(app: FastifyInstance) {
       countedTo = performance.now();
       const m = read(raw);
       if (m?.type === 'ask' && !pairing) {
-        pairing = begin(m, caller, address, say, (code, why) => socket.close(code, why), throughSomebody(req, m.port));
+        pairing = begin(m, caller, address, { isOpen, say, end: (code, why) => socket.close(code, why) }, throughSomebody(req, m.port));
       } else if (m?.type === 'open' && pairing) {
         pairing.open(m.nonce);
         if (!isOpen()) return;
@@ -87,5 +92,38 @@ export default async function workerJoiningRoutes(app: FastifyInstance) {
         socket.close(4000, 'not understood');
       }
     });
+  });
+
+  /* ---------------------------- admin side ---------------------------- */
+
+  app.get('/admin/workers/asking', async (req): Promise<ComputersAsking> => {
+    requireAdmin(req);
+    return computersAsking();
+  });
+
+  /** Whether new computers may ask to join. What is chosen is stored also when it is so already: it goes on when a later version would do otherwise by itself. */
+  app.put<{ Body: { mayAsk?: unknown } }>('/admin/workers/asking', async (req): Promise<ComputersAsking> => {
+    const { user } = requireAdmin(req);
+    const on = req.body?.mayAsk;
+    if (typeof on !== 'boolean') throw badRequest('mayAsk must be true or false');
+    const before = mayAsk();
+    setMayAsk(on);
+    if (on !== before) logActivity('worker.asking', `${user.displayName} ${on ? 'lets' : 'no longer lets'} new computers ask to join`, { userId: user.id, userName: user.displayName });
+    return computersAsking();
+  });
+
+  /** From now on the computer reads the films that it converts, so somebody has to have signed in for this: an API key isn't enough. */
+  app.post<{ Params: { id: string } }>('/admin/workers/asking/:id/approve', async (req): Promise<TranscodeWorkerInfo> => {
+    const { user } = requireAdminDevice(req);
+    const worker = approve(req.params.id, user);
+    logActivity('worker.approve', `${user.displayName} approved the computer ${worker.name}`, { userId: user.id, userName: user.displayName, severity: 'warning' });
+    return withCards(worker);
+  });
+
+  app.post<{ Params: { id: string } }>('/admin/workers/asking/:id/decline', async (req) => {
+    const { user } = requireAdmin(req);
+    const name = decline(req.params.id);
+    logActivity('worker.decline', `${user.displayName} declined the computer ${name}`, { userId: user.id, userName: user.displayName });
+    return { ok: true };
   });
 }

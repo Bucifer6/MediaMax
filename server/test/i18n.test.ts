@@ -69,6 +69,7 @@ const IN_EVERY_CATALOGUE = [
   'admin.workers.title', 'admin.workers.intro', 'admin.workers.none', 'admin.workers.add', 'admin.workers.pair', 'admin.workers.removeMessage', 'admin.targets.modeBasicHint',
   'admin.workers.use', ...['none', 'auto', 'busy', 'never'].map((use) => `admin.workers.use.${use}`), 'admin.workers.chooseFirst', 'admin.workers.listFirst', 'admin.workers.listDecides', 'admin.workers.advancedOnly',
   'admin.workers.pause', 'admin.workers.goOn', 'admin.workers.testAgain', 'admin.workers.notConnected', 'admin.workers.tooOldToPause', 'admin.workers.notPaired', 'admin.workers.noAnswer', 'admin.workers.defaultName',
+  'server.notif.computerAsks', 'server.notif.computerAsksWhere',
   ...Object.keys(en).filter((k) => k.startsWith('player.reason.')),
 ];
 test('texts that must be in every catalogue', () => {
@@ -126,6 +127,14 @@ test('a computer that gets no name is called what the field for it calls it, in 
   for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
     const [field, name] = ['admin.workers.pairName', 'admin.workers.defaultName'].map((key) => String(cat[key]));
     assert.ok(field!.toLowerCase().includes(name!.toLowerCase()), `${code}: "${name}" for "${field}"`);
+  }
+});
+
+test('the line in the bell about a computer that asks to join names the page where it is approved as each language calls it', () => {
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    assert.ok(String(cat['server.notif.computerAsks']).includes('{name}'), code);
+    const where = String(cat['server.notif.computerAsksWhere']);
+    assert.ok(where.includes(`${cat['nav.admin'] as string} → ${cat['admin.overview.overview'] as string}`), `${code}: ${where}`);
   }
 });
 

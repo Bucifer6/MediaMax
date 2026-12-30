@@ -15,7 +15,7 @@ const { db } = await import('../src/db.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { serverId } = await import('../src/services/settings.ts');
 const { serverKeys, standing } = await import('../src/services/workers/computers.ts');
-const { newKeys, proves, serverSays, signed, workerSays } = await import('../src/services/workers/proof.ts');
+const { newKeys } = await import('../src/services/workers/proof.ts');
 const { WORKER_API } = await import('../src/services/workers/protocol.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { takeTicket } = await import('../src/services/workers/tickets.ts');
@@ -23,9 +23,8 @@ const { recentLogLines } = await import('../src/util/log.ts');
 const { cleanup, inLibrary, sourceFile } = await import('./film-jobs.ts');
 const { removeAll, sleep, until } = await import('./film-fake.ts');
 const { processor, report } = await import('./computers.ts');
-const { goBetween, lineTo, refusal, runsIn } = await import('./worker-callers.ts');
+const { goBetween, greets, lineTo, refusal, runsIn, saysHello: hello } = await import('./worker-callers.ts');
 
-type Talk = Parameters<typeof workerSays>[0];
 type Keys = ReturnType<typeof newKeys>;
 
 const [HOME, OTHER] = ['192.168.1.5', '192.168.1.6'];
@@ -62,24 +61,12 @@ async function refusedAt(way: string, headers: Record<string, string>) {
 const nonce = () => crypto.randomBytes(32);
 /** It says who it is and hears what it is to the server, which has proved itself with that. */
 async function greeted(keys: Keys, o: From = {}) {
-  const line = await open(o);
-  const mine = nonce();
-  line.say({ type: 'link', v: 1, key: keys.publicKey, nonce: mine.toString('base64url') });
-  await until('the server to say who it is', () => line.heard.length > 0);
-  const [said] = line.heard.splice(0);
-  const bytes = (text: string) => Buffer.from(text, 'base64url');
-  const talk: Talk = { serverId: said.id, server: bytes(said.key), worker: bytes(keys.publicKey), workerNonce: mine, serverNonce: bytes(said.nonce), address: said.address };
-  assert.deepEqual([said.type, said.v, said.id, said.key, said.nonce.length], ['server', 1, serverId(), serverKeys().publicKey, 43]);
-  assert.ok(proves(serverSays(talk, said.state), talk.server, said.proof), 'the server has signed all that');
-  return Object.assign(line, { talk, state: said.state as string });
+  const g = await greets(await open(o), keys);
+  const { type, v, id, key, nonce: its } = g.said;
+  assert.deepEqual([type, v, id, key, its.length], ['server', 1, serverId(), serverKeys().publicKey, 43]);
+  return g;
 }
 type Greeted = Awaited<ReturnType<typeof greeted>>;
-/** Its hello. `signs`: what it signs instead of what is true; `key`: with whose key. `more`: what it says besides the usual, or without it. */
-function hello(g: Greeted, keys: Keys, startId: string, more: object = {}, signs: { startId?: string; key?: Keys } & Partial<Talk> = {}) {
-  const { startId: signedStart = startId, key = keys, ...talk } = signs;
-  const proof = signed(workerSays({ ...g.talk, ...talk }, signedStart), key.privateKey);
-  g.say({ type: 'hello', proof, version: '1.0.69', host: 'garage', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: server, runs: [], startId, oneAddress: true, port: g.own, ...more });
-}
 
 let computers = 0;
 /** A computer that has been approved. */

@@ -6382,6 +6382,8 @@ export const en = {
   'server.notif.issue.reopened': 'Issue reopened: {title}',
   'server.notif.issue.resolvedBy': 'Resolved by {user}',
   'server.notif.issue.reopenedBy': 'Reopened by {user}',
+  'server.notif.computerAsks': '{name} wants to help convert films',
+  'server.notif.computerAsksWhere': 'Approve it in Admin → Overview, in a browser or in the newest app.',
 
   'server.ai.model.tiny': 'Fastest, rough: names and quiet speech suffer. About 20-40x faster than real time on a modern 6-core CPU.',
   'server.ai.model.base': 'Good balance for a CPU: about 10-20x real time (a 2-hour film in ~6-12 min).',

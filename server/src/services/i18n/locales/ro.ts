@@ -6236,6 +6236,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'server.notif.issue.reopened': 'Problemă redeschisă: {title}',
   'server.notif.issue.resolvedBy': 'Rezolvată de {user}',
   'server.notif.issue.reopenedBy': 'Redeschisă de {user}',
+  'server.notif.computerAsks': '{name} vrea să ajute la convertirea filmelor',
+  'server.notif.computerAsksWhere': 'Aprobă-l în Administrare → Prezentare generală, într-un browser sau în cea mai nouă aplicație.',
   'server.ai.model.tiny': 'Cel mai rapid, aproximativ: numele și vorbirea încetă au de suferit. Cam de 20-40 de ori mai rapid decât timpul real pe un procesor modern cu 6 nuclee.',
   'server.ai.model.base': 'Echilibru bun pentru procesor: cam de 10-20 de ori timpul real (un film de 2 ore în ~6-12 min).',
   'server.ai.model.small': 'Precizie vizibil mai bună: cam de 3-6 ori timpul real (un film de 2 ore în ~20-40 min).',

@@ -6063,6 +6063,8 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'server.notif.issue.reopened': 'Problème rouvert : {title}',
   'server.notif.issue.resolvedBy': 'Résolu par {user}',
   'server.notif.issue.reopenedBy': 'Rouvert par {user}',
+  'server.notif.computerAsks': '{name} veut aider à convertir des films',
+  'server.notif.computerAsksWhere': 'Approuvez-le dans Administration → Vue d’ensemble, dans un navigateur ou dans l’app la plus récente.',
 
   'server.ai.model.tiny': 'Le plus rapide, approximatif : les noms et les paroles à voix basse en pâtissent. Environ 20 à 40 fois plus rapide que le temps réel sur un processeur moderne à 6 cœurs.',
   'server.ai.model.base': 'Bon compromis pour un processeur : environ 10 à 20 fois le temps réel (un film de 2 heures en ~6-12 min).',

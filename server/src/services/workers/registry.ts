@@ -230,17 +230,21 @@ function freeName(wanted: string, id?: string): string {
 /**
  * An administrator has approved the computer with this key (proof.ts). One that is known already stays the same computer under its new name. It is to help from
  * now on, whatever was chosen before, but for "only when the server is busy". When it can't be stored this throws, and nothing has changed.
+ * `insteadOf`: the entries by which the same computer has helped so far. They are never to help any more, or it would get twice the films that it can
+ * carry, and a new one goes by what was chosen for them.
  */
-export function approveComputer({ name, publicKey, approvedBy }: { name: string; publicKey: string; approvedBy: string }): TranscodeWorkerInfo {
+export function approveComputer({ name, publicKey, approvedBy, insteadOf = [] }: { name: string; publicKey: string; approvedBy: string; insteadOf?: string[] }): TranscodeWorkerInfo {
   const before = approvedComputers();
   const known = before.find((r) => r.publicKey === publicKey);
   const r: ApprovedComputer = {
     ...(known ?? { id: newId(), publicKey, createdAt: new Date().toISOString(), lastSeenAt: null, hello: null, report: null, offered: [] }),
     name: freeName(name, known?.id), approvedBy,
   };
+  const use = (known ? [known.id] : insteadOf).some((id) => useOf(id) === 'busy') ? 'busy' : 'auto';
   db.tx(() => {
     saveApproved(known ? before.map((x) => (x === known ? r : x)) : [...before, r]);
-    if (useOf(r.id) !== 'busy') storeUse(r.id, 'auto');
+    storeUse(r.id, use);
+    for (const id of insteadOf) storeUse(id, 'never');
   });
   lookForChanges();
   return info(r);

@@ -6042,6 +6042,8 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'server.notif.issue.reopened': 'Problema riaperto: {title}',
   'server.notif.issue.resolvedBy': 'Risolto da {user}',
   'server.notif.issue.reopenedBy': 'Riaperto da {user}',
+  'server.notif.computerAsks': '{name} vuole aiutare a convertire film',
+  'server.notif.computerAsksWhere': 'Approvalo in Amministrazione → Panoramica, in un browser o nell’app più recente.',
 
   'server.ai.model.tiny': 'Il più veloce, approssimativo: nomi e parlato a bassa voce ne risentono. Circa 20-40 volte più veloce del tempo reale su una CPU moderna a 6 core.',
   'server.ai.model.base': 'Buon compromesso per una CPU: circa 10-20 volte il tempo reale (un film di 2 ore in ~6-12 min).',

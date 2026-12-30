@@ -2165,6 +2165,50 @@ export interface CreatedTranscodeWorker {
   key: string;
 }
 
+/** A computer on the home network that asks to join, and waits for an administrator. */
+export interface JoinRequest {
+  /** Of the request, not of the computer. */
+  id: string;
+  name: string;
+  /** What its system calls it. '' when it hasn't said that. */
+  host: string;
+  platform: string;
+  arch: string;
+  /** The version of its program. */
+  version: string;
+  address: string;
+  /** The proxy that has passed it on, and is believed. */
+  via: string | null;
+  /** `unknown`: the server runs in a container, and doesn't see for sure where somebody comes from. */
+  place: 'home' | 'unknown';
+  /** The six digits that the computer shows as well. */
+  code: string;
+  askedAt: string;
+  expiresAt: string;
+  /** Its name here when it was approved before. */
+  before: string | null;
+  /** The name by which this same computer is known already, started by the command. Approve sets that entry to *Never*, and what was chosen for it counts for the new one. */
+  helpsAlready: string | null;
+  /** A computer that is started by the command says the same of its system, but isn't known to be this one. Approve changes nothing there. */
+  namesake: boolean;
+}
+
+/** GET /admin/workers/asking: new computers that want to help convert films. */
+export interface ComputersAsking {
+  /** Vibe Worker, the program that asks, can be had. */
+  out: boolean;
+  /** New computers may ask to join. */
+  mayAsk: boolean;
+  /** The oldest first. */
+  requests: JoinRequest[];
+  /** Those that look for a server and haven't asked yet, the one that was heard last first. */
+  seen: { name: string; address: string; at: string }[];
+  /** Who has asked too often in the last 10 minutes: how many times, and when last. The last one first. */
+  limited: { address: string; count: number; at: string }[];
+  /** Where Vibe Worker can be had. null: not known. */
+  download: { version: string; url: string } | null;
+}
+
 /** What a transcode is for (TranscodeTarget conditions). */
 export type TranscodeOperation = 'playback' | 'live';
 /** Encoder tuning of a transcoding entry: `default` keeps the built-in settings, `lowLatency` suits Live TV. */
@@ -3854,7 +3898,7 @@ export interface CalendarResponse {
   entries: CalendarEntry[];
 }
 
-export type NotificationKind = 'new-episode' | 'new-movie' | 'new-show' | 'new-album' | 'new-book' | 'request' | 'issue';
+export type NotificationKind = 'new-episode' | 'new-movie' | 'new-show' | 'new-album' | 'new-book' | 'request' | 'issue' | 'computer';
 
 /**
  * What a person chooses to hear about (Settings → Notifications). New episodes are of shows they watch or have on
@@ -3865,8 +3909,8 @@ export type NotificationPrefs = Record<NotificationTopic, boolean>;
 export const NOTIFICATION_TOPICS: readonly NotificationTopic[] = ['newEpisodes', 'newMovies', 'newShows', 'newMusic', 'newBooks', 'requests', 'issues'];
 /** On unless turned off: new episodes, movies and series, requests and issues; new music and books are opt-in. */
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = { newEpisodes: true, newMovies: true, newShows: true, newMusic: false, newBooks: false, requests: true, issues: true };
-/** The topic a notification belongs to. */
-export const NOTIFICATION_TOPIC: Record<NotificationKind, NotificationTopic> = {
+/** The topic a notification belongs to. None: it can't be switched off (that a computer asks to join: an administrator lets it read films). */
+export const NOTIFICATION_TOPIC: Partial<Record<NotificationKind, NotificationTopic>> = {
   'new-episode': 'newEpisodes', 'new-movie': 'newMovies', 'new-show': 'newShows', 'new-album': 'newMusic', 'new-book': 'newBooks', request: 'requests', issue: 'issues',
 };
 
