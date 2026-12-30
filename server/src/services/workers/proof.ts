@@ -80,7 +80,8 @@ export function proves(bytes: Buffer, publicKey: Buffer, signature: unknown): bo
 
 /**
  * One end of a line, as both sides write it: 192.168.1.20:8484, [fe80::1]:8484. An IPv4 address never in the form of an IPv6 one, and no zone, which is each
- * computer's own name for its network card. '': not known, as of a line that is closed already.
+ * computer's own name for its network card. '' when the address or the port isn't known, as of a line that is closed already. Two of those are the same text, but
+ * nothing says that they are the same end: whoever compares two addresses looks first whether there is one at all.
  */
 export function addressOf(ip: string | undefined, port: number | undefined): string {
   if (!ip || !port) return '';

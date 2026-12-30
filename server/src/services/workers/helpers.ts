@@ -26,11 +26,19 @@ export function useOf(id: string): UseIt | null {
   return isUse(use) ? use : null;
 }
 
+/** Only the row, for who stores more than this in one go and calls lookForChanges once all of it is there. null: nothing is chosen for it any more. */
+export function storeUse(id: string, use: UseIt | null): void {
+  const choices = stored();
+  if (!use && !choices[id]) return;
+  if (use) choices[id] = { ...choices[id], use };
+  else delete choices[id];
+  storeInRow({ choices });
+}
+
 /** false: no such computer. */
 export function setUse(id: string, use: UseIt): boolean {
   if (!workerPaired(id)) return false;
-  const choices = stored();
-  storeInRow({ choices: { ...choices, [id]: { ...choices[id], use } } });
+  storeUse(id, use);
   lookForChanges();
   return true;
 }
@@ -62,12 +70,10 @@ export function noteLoss(id: string): void {
   losses.set(id, { at, often });
 }
 
-/** A computer was removed: what was chosen for it goes, and so do its losses. (registry.ts tells of the change.) */
-export function forgetHelper(id: string): void {
+/** A computer was removed. (registry.ts, which has also taken away what was chosen for it, tells of the change.) */
+export function forgetLosses(id: string): void {
   clearTimeout(losses.get(id)?.often);
   losses.delete(id);
-  const { [id]: choice, ...choices } = stored();
-  if (choice) storeInRow({ choices });
 }
 
 /* ------------------------------ how it is now ----------------------------- */
@@ -143,7 +149,7 @@ export function onHelperChange(fn: () => void): () => void {
 }
 
 /** What goes wrong when one of them hears it is its own affair: the others hear it as well. */
-function lookForChanges(): void {
+export function lookForChanges(): void {
   if (told === null) return;
   const now = known();
   if (now === told) return;

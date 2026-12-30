@@ -32,14 +32,16 @@ import { forgetFigures } from '../deviceSpeed.js';
 import { filmsAt, methodDeviceKey, untilTested } from '../gpuSelect.js';
 import { speedMemory } from '../keepUp.js';
 import { getKv, setKv } from '../settings.js';
+import { db } from '../../db.js';
 import { HttpError } from '../../util/errors.js';
 import { objectOr } from '../../util/misc.js';
 import { noRoom } from '../../util/freeSpace.js';
 import { newId } from '../../util/ids.js';
 import { logger } from '../../util/log.js';
 import { isLocalAddress, plainAddress } from '../../util/net.js';
+import { shownName } from '../../util/shownName.js';
 import { approvedComputers, saveApproved, type ApprovedComputer } from './computers.js';
-import { forgetHelper, helperNow, noteLoss, setUse, speaksAgainst, useOf } from './helpers.js';
+import { forgetLosses, helperNow, lookForChanges, noteLoss, speaksAgainst, storeUse, useOf } from './helpers.js';
 import { forgetLine, forgetSource, lineIsGone, lineIsNeeded, lineIsNew, lineMbps, lineTested, waitsForLine, type HelperLine } from './line.js';
 import { rewriteArgsForWorker, type GuestState, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
 import { endTickets, giveTicket } from './tickets.js';
@@ -203,10 +205,13 @@ export const requestSpeedTest = (id: string, devices: string[]): void => readyCo
 /** The runs that a worker has now. */
 export const runsAt = (id: string): RemoteProcess[] => [...remoteJobs.values()].filter((run) => run.workerId === id && !run.exited);
 
+/** The name of a computer as it is stored, whoever has thought of it. */
+const nameFrom = (wanted: string, most?: number): string => shownName(wanted, most) || 'Worker';
+
 /** Pair a new worker: returns its key (shown once). */
 export function createWorker(name: string): { worker: TranscodeWorkerInfo; key: string } {
   const key = `vw_${crypto.randomBytes(24).toString('base64url')}`;
-  const r: WorkerRecord = { id: newId(), name: name.trim().slice(0, 60) || 'Worker', keyHash: hashKey(key), createdAt: new Date().toISOString(), lastSeenAt: null, hello: null, report: null };
+  const r: WorkerRecord = { id: newId(), name: nameFrom(name), keyHash: hashKey(key), createdAt: new Date().toISOString(), lastSeenAt: null, hello: null, report: null };
   save([...byCommand(), r]);
   return { worker: info(r), key };
 }
@@ -214,11 +219,9 @@ export function createWorker(name: string): { worker: TranscodeWorkerInfo; key: 
 /** This name, or with a number behind it when another computer than this one has it: two of the same name could only be told apart by trying. */
 function freeName(wanted: string, id?: string): string {
   const others = new Set(records().filter((r) => r.id !== id).map((r) => r.name.toLowerCase()));
-  // (By characters: one can take several places in a text, and half of it is none.)
-  const characters = [...(wanted.trim() || 'Worker')];
   for (let n = 1; ; n++) {
     const number = n === 1 ? '' : ` (${n})`;
-    const name = characters.slice(0, 60 - number.length).join('').trimEnd() + number;
+    const name = nameFrom(wanted, 60 - number.length) + number;
     if (!others.has(name.toLowerCase())) return name;
   }
 }
@@ -234,13 +237,16 @@ export function approveComputer({ name, publicKey, approvedBy }: { name: string;
     ...(known ?? { id: newId(), publicKey, createdAt: new Date().toISOString(), lastSeenAt: null, hello: null, report: null, offered: [] }),
     name: freeName(name, known?.id), approvedBy,
   };
-  saveApproved(known ? before.map((x) => (x === known ? r : x)) : [...before, r]);
-  if (useOf(r.id) !== 'busy') setUse(r.id, 'auto');
+  db.tx(() => {
+    saveApproved(known ? before.map((x) => (x === known ? r : x)) : [...before, r]);
+    if (useOf(r.id) !== 'busy') storeUse(r.id, 'auto');
+  });
+  lookForChanges();
   return info(r);
 }
 
 export function renameWorker(id: string, name: string): TranscodeWorkerInfo | null {
-  update(id, { name: name.trim().slice(0, 60) || 'Worker' });
+  update(id, { name: nameFrom(name) });
   const r = records().find((x) => x.id === id);
   return r ? info(r) : null;
 }
@@ -266,15 +272,18 @@ export const workerPaired = (id: string): boolean => records().some((r) => r.id 
 /**
  * Forget a worker, at once and whatever it does: its key stops working, its connection is cut, its runs end, and their
  * addresses give and take nothing more. When its films look for their next machine it is already gone. (Of an approved one it stays known for a while
- * that it was removed: computers.ts.)
+ * that it was removed: computers.ts.) When that can't be stored this throws, and nothing has changed: it goes on helping, and can be removed later.
  */
 export function deleteWorker(id: string): boolean {
   const worker = records().find((r) => r.id === id);
   if (!worker) return false;
-  if (isApproved(worker)) saveApproved(approvedComputers().filter((r) => r.id !== id), worker);
-  else save(byCommand().filter((r) => r.id !== id));
+  db.tx(() => {
+    if (isApproved(worker)) saveApproved(approvedComputers().filter((r) => r.id !== id), worker);
+    else save(byCommand().filter((r) => r.id !== id));
+    storeUse(id, null);
+  });
   forgetCards(`worker:${id}:`);
-  forgetHelper(id);
+  forgetLosses(id);
   const c = connections.get(id);
   connections.delete(id);
   lineAddresses.delete(id);

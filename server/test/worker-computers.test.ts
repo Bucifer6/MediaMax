@@ -9,13 +9,14 @@ const { db } = await import('../src/db.ts');
 const { createApiKey, createUser, issueToken } = await import('../src/services/auth.ts');
 const { getKv, kvVersion, setKv } = await import('../src/services/settings.ts');
 const computers = await import('../src/services/workers/computers.ts');
-const { helpers, setUse, useOf } = await import('../src/services/workers/helpers.ts');
+const { helpers, lossLimits, noteLoss, onHelperChange, setUse, useOf } = await import('../src/services/workers/helpers.ts');
 const { newKeys, proves, signed } = await import('../src/services/workers/proof.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { readZip } = await import('../src/util/zip.ts');
 const { card, processor, report } = await import('./computers.ts');
 
 const app = await buildApp();
+const { tx } = db;
 after(() => app.close());
 
 const [BY_COMMAND, APPROVED] = ['transcodeWorkers', 'approvedComputers'];
@@ -162,6 +163,46 @@ test('whoever approves a computer expects help from it: Automatically, also afte
   }
 });
 
+test('that a computer is to help is told once it is stored for good', (t) => {
+  const publicKey = newKey();
+  const { id } = forNow(t, approve('Garage PC', publicKey));
+  setUse(id, 'never');
+  const told: unknown[] = [];
+  t.after(onHelperChange(() => void told.push(useOf(id))));
+  const thereIsRoom = fullDisk(t, 'workerComputers');
+  assert.throws(() => approve('Garage PC', publicKey), /disk is full/);
+  assert.deepEqual(told, []);
+  thereIsRoom();
+  t.mock.method(db, 'tx', function (this: typeof db, fn: () => unknown) {
+    const answer = Reflect.apply(tx, this, [fn]);
+    told.push('stored');
+    return answer;
+  });
+  approve('Garage PC', publicKey);
+  assert.deepEqual(told, ['stored', 'auto']);
+});
+
+test('a name is made the same way wherever a computer gets one', (t) => {
+  const publicKey = newKey();
+  const { id } = forNow(t, approve('Garage PC', publicKey));
+  const given = {
+    pair: (name: string) => forNow(t, reg.createWorker(name).worker).name,
+    rename: (name: string) => reg.renameWorker(id, name)!.name,
+    approve: (name: string) => approve(name, publicKey).name,
+  };
+  const film = '\u{1F3AC}';
+  const names = { '  Shed \t PC\n': 'Shed PC', [`${'x'.repeat(59)}${film}y`]: `${'x'.repeat(59)}${film}`, '\u202eCP dehS\u202c': 'CP dehS', ' \u200b ': 'Worker', '': 'Worker' };
+  for (const [name, shown] of Object.entries(names)) {
+    // (Approve first: it puts a number behind a name that another one has.)
+    for (const way of ['approve', 'rename', 'pair'] as const) assert.equal(given[way](name), shown, `${way}: ${JSON.stringify(name)}`);
+    for (const w of reg.listWorkers()) if (w.id !== id) reg.deleteWorker(w.id);
+  }
+  // With a number behind it a picture isn't cut in half either.
+  const family = '\u{1F468}\u200d\u{1F469}';
+  const long = `${'x'.repeat(54)}${family}yyy`;
+  assert.deepEqual([forNow(t, approve(long)).name, forNow(t, approve(long)).name], [long, `${'x'.repeat(54)}\u{1F468} (2)`]);
+});
+
 test('no two computers have one name: the next one gets a number, 60 characters at most in all', (t) => {
   const named = (name: string, publicKey?: string) => forNow(t, approve(name, publicKey)).name;
   const mine = newKey();
@@ -177,7 +218,7 @@ test('no two computers have one name: the next one gets a number, 60 characters 
   assert.deepEqual([named('  '), named('')], ['Worker', 'Worker (2)']);
 });
 
-test('the disk is full: Approve and Remove say so, and nothing has changed', (t) => {
+for (const full of [APPROVED, 'workerComputers']) test(`the disk is full at the row ${full}: Approve and Remove say so, and nothing has changed`, (t) => {
   const [known, removed, unknown] = [newKey(), newKey(), newKey()];
   const { id } = forNow(t, approve('Garage PC', known));
   setUse(id, 'never');
@@ -186,7 +227,7 @@ test('the disk is full: Approve and Remove say so, and nothing has changed', (t)
   const before = now();
   assert.deepEqual(before.standing, ['known', 'removed', 'unknown']);
 
-  const thereIsRoom = fullDisk(t, APPROVED);
+  const thereIsRoom = fullDisk(t, full);
   for (const key of [known, removed, unknown]) assert.throws(() => approve('Shed PC', key), /disk is full/);
   assert.throws(() => reg.deleteWorker(id), /disk is full/);
   assert.deepEqual(now(), before);
@@ -195,6 +236,32 @@ test('the disk is full: Approve and Remove say so, and nothing has changed', (t)
 });
 
 /* --------------------------------- Remove --------------------------------- */
+
+for (const kind of KINDS) test(`the disk is full while a computer is removed that is there (${kind}): it stays as it was, line and all, and can be removed later`, (t) => {
+  const { id } = pair(t, kind, 'Sold PC');
+  const heard: string[] = [];
+  reg.attach(id, { type: 'hello', version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: 'http://127.0.0.1:1' }, (m) => void heard.push(m.type), () => void heard.push('cut'), '192.168.1.5');
+  setUse(id, 'auto');
+  const { times } = lossLimits;
+  t.after(() => void (lossLimits.times = times));
+  lossLimits.times = 1;
+  noteLoss(id);
+  heard.length = 0;
+  const told: boolean[] = [];
+  t.after(reg.onWorkerChange(() => void told.push(reg.workerPaired(id))));
+  const now = () => ({ ...infoOf(id), lastSeenAt: null });
+  const before = now();
+  assert.deepEqual([before.online, before.last, helpers()], [true, 'lostOften', [id]]);
+
+  for (const row of [rowOf[kind], 'workerComputers']) {
+    const thereIsRoom = fullDisk(t, row);
+    assert.throws(() => reg.deleteWorker(id), /disk is full/, row);
+    assert.deepEqual([now(), helpers(), heard, told], [before, [id], [], []], row);
+    thereIsRoom();
+  }
+  assert.equal(reg.deleteWorker(id), true);
+  assert.deepEqual([reg.workerPaired(id), useOf(id), helpers(), heard.at(-1), told], [false, null, [], 'cut', [false]]);
+});
 
 test('an approved computer hears that it was removed before its line is cut', (t) => {
   const happens = Object.fromEntries(KINDS.map((kind) => {
@@ -241,7 +308,13 @@ test('what a later version keeps beside the computers stays, and a damaged row c
   setKv(APPROVED, { ...getKv<object>(APPROVED, {}), later: { a: 1 } });
   reg.renameWorker(id, 'Shed PC');
   assert.deepEqual(getKv<{ later: object }>(APPROVED, null!).later, { a: 1 });
-  for (const damaged of [null, 5, 'text', [], { computers: {}, removed: 'none' }]) {
+  const [good, key] = [computers.approvedComputers()[0], newKey()];
+  const odd = [null, 'x', 5, [], {}, { ...good, id: undefined }, { ...good, id: 5 }, { ...good, name: null }, { ...good, publicKey: undefined }, { ...good, publicKey: 'x' }];
+  setKv(APPROVED, { computers: [...odd, good], removed: [null, 'x', {}, { publicKey: 5 }, { publicKey: key, name: 'Sold PC', at: '2026-12-30T05:00:00.000Z' }] });
+  assert.deepEqual([computers.approvedComputers(), reg.workerIds(), reg.workerName(id)], [[good], [id], 'Shed PC'], 'a computer beside entries that are none');
+  assert.deepEqual([good.publicKey, key, newKey()].map(computers.standing), ['known', 'removed', 'unknown']);
+  assert.equal(forNow(t, approve('Shed PC')).name, 'Shed PC (2)');
+  for (const damaged of [{ computers: odd, removed: odd }, null, 5, 'text', [], { computers: {}, removed: 'none' }]) {
     setKv(APPROVED, damaged);
     assert.deepEqual([computers.approvedComputers(), computers.standing(newKey()), reg.workerPaired(id)], [[], 'unknown', false], JSON.stringify(damaged));
   }

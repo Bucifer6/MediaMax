@@ -5,7 +5,7 @@
  * They have a row of their own. In the other one, `transcodeWorkers`, every record has the hash of a command's key, and older versions of this server fail on
  * one that hasn't. Nor do they lie with what is chosen for them (helpers.ts): that is read at every start of a film, and these hold whole hardware reports.
  */
-import { objectOr } from '../../util/misc.js';
+import { isObject, objectOr } from '../../util/misc.js';
 import { getKv, setKv } from '../settings.js';
 import { isKey, newKeys } from './proof.js';
 import type { WorkerRecord } from './registry.js';
@@ -21,11 +21,16 @@ export type ApprovedComputer = Omit<WorkerRecord, 'keyHash'> & { publicKey: stri
 const MOST_REMOVED = 50;
 interface Removed { publicKey: string; name: string; at: string }
 
-const listOr = <T>(v: unknown): T[] => (Array.isArray(v) ? v : []);
-/** Always in this shape, whatever a damaged row has instead. (A later version can have stored more there, and it stays.) */
+/** The entries of a stored list that have a key by which a computer is known, and a text in each of these members. */
+const entriesOf = <T extends { publicKey: string }>(list: unknown, ...texts: (keyof T)[]): T[] =>
+  (Array.isArray(list) ? list : []).filter((x): x is T => isObject(x) && isKey((x as Partial<T>).publicKey) && texts.every((name) => typeof (x as Partial<T>)[name] === 'string'));
+/**
+ * Always two lists, whatever a damaged row has instead, and each computer in them has its key, an id and a name (one that was removed: its key), for the registry
+ * relies on those. Everything else in an entry is as it was stored. (A later version can have stored more there, and it stays.)
+ */
 const stored = (): { format: 1; computers: ApprovedComputer[]; removed: Removed[] } => {
   const row: { computers?: unknown; removed?: unknown } = objectOr(getKv<unknown>(KV, null));
-  return { ...row, format: 1, computers: listOr(row.computers), removed: listOr(row.removed) };
+  return { ...row, format: 1, computers: entriesOf<ApprovedComputer>(row.computers, 'id', 'name'), removed: entriesOf<Removed>(row.removed) };
 };
 
 export const approvedComputers = (): ApprovedComputer[] => stored().computers;
