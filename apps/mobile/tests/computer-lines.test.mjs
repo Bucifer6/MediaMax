@@ -11,9 +11,10 @@ import { ApiError, MediaMaxClient, isNetworkError } from '../src/api/client.ts';
 import { syncLocale, t as tr } from '../src/i18n/index.ts';
 import { formatDate, formatTime } from '../src/utils/format.ts';
 
-// api/admin.ts reaches the session, which needs React Native. Nothing here asks it for one.
-const mod = (src) => `data:text/javascript,${encodeURIComponent(src)}`;
-register(mod(`export const resolve = (s, c, next) => (s === '@/state/session' ? { url: ${JSON.stringify(mod('export const useApi = () => null;'))}, shortCircuit: true } : next(s, c));`));
+// api/admin.ts reaches the session, which needs React Native. Nothing here asks it for one, so an empty module stands in for it.
+const HOOK = `export const resolve = (s, c, next) =>
+  s === '@/state/session' ? { url: 'data:text/javascript,export const useApi = () => null;', shortCircuit: true } : next(s, c);`;
+register(`data:text/javascript,${encodeURIComponent(HOOK)}`);
 const { adminApi } = await import('../src/api/admin.ts');
 const admin = adminApi(new MediaMaxClient({ baseUrl: 'http://server.test', token: 't', device: { deviceId: 'd', deviceName: 'Test', platform: 'android', appVersion: '1' } }));
 
