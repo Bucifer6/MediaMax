@@ -409,6 +409,30 @@ test('a test in a folder of its own runs the same converter, also when that is g
   assert.deepEqual([r.ended, r.stderr.includes('bad option: -hide_banner')], ['failed', true], r.stderr);
 });
 
+test('an empty picture, as a power cut can leave one, is made anew, and a good one isn\'t; it is on the disk before it gets its name', async (t) => {
+  small('fullHd');
+  const done: string[] = [];
+  const { open, rename } = fs.promises;
+  t.mock.method(fs.promises, 'open', async (...args: Parameters<typeof open>) => {
+    const f = await open(...args);
+    const sync = f.sync.bind(f);
+    f.sync = () => {
+      done.push(`flushed ${path.basename(String(args[0]))}`);
+      return sync();
+    };
+    return f;
+  });
+  t.mock.method(fs.promises, 'rename', (from: string, to: string) => {
+    done.push(`named ${path.basename(to)}`);
+    return rename(from, to);
+  });
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 'speed-fullhd-1.mp4'), '');
+  for (let n = 0; n < 2; n++) assert.ok(await speedPicture('fullHd'));
+  assert.deepEqual(done, ['flushed speed-fullhd-1.tmp.mp4', 'named speed-fullhd-1.mp4']);
+  assert.equal(Number(probe('speed-fullhd-1.mp4').nb_read_packets), 48);
+});
+
 test('a finished picture that something still holds gets its name a little later; when it can\'t have it, nothing of it is left and the error is handed on', async (t) => {
   small('fullHd');
   /** What the next tries to rename it end with. */

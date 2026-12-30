@@ -138,11 +138,18 @@ export const speedPictures = {
   },
 };
 
+/** It is on the disk before it gets its name: what has that is used from now on, and if a computer goes down at full load, it is in the test that comes next. */
+async function intoPlace(half: fs.PathLike, picture: fs.PathLike): Promise<void> {
+  const file = await fs.promises.open(half, 'r+');
+  await file.sync().finally(() => file.close());
+  await fs.promises.rename(half, picture);
+}
+
 /**
  * The picture for a test, made once on this computer: a list for ffmpeg's `concat` reader. null: ffmpeg couldn't make it. As a rule this
  * one never can, but a full disk, too much time and a program that can't be ended give null as well; the log says which it was. It rejects
  * when the making was broken off (`AbortError`), and with the system's error when its list can't be written or the finished picture not
- * renamed: neither says anything about this ffmpeg.
+ * flushed to the disk or renamed: that says nothing about this ffmpeg.
  *
  * Only one may ask for a picture at a time: until it is there, a second one would write into the same half-made file.
  *
@@ -156,10 +163,11 @@ export async function speedPicture(kind: 'fullHd' | 'hdr4k', o: Options = {}): P
   fs.mkdirSync(dir, { recursive: true });
   // (A plain name beside the list: nothing to quote, and ffmpeg takes it without being told that it is safe.)
   fs.writeFileSync(list, `file '${name}.mp4'\n`.repeat(TIMES));
-  if (fs.existsSync(picture)) return list;
+  // (An empty one is none: a power cut can leave it like that where a system names a file before its content is on the disk.)
+  if (fs.statSync(picture, { throwIfNoEntry: false })?.size) return list;
   try {
     const r = await convert(['-nostdin', '-loglevel', 'error', '-y', ...make, '-frames:v', String(FRAMES), half], MAKE_MS, o);
-    if (r.status === 0) await renameWithRetry(half, picture);
+    if (r.status === 0) await renameWithRetry(half, picture, { rename: intoPlace });
     // (Also when a conversion has begun while it waited for its name: the picture is there then, but no test may follow now.)
     if (r.stopped()) throw new DOMException(`The making of the picture ${name} was broken off`, 'AbortError');
     if (r.status === 0) return list;
