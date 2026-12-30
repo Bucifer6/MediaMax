@@ -19,6 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { Conversions, keptToLimit } from './lib/evening.mjs';
 import { h264, makeOnce, run, sameFilm, surround } from './lib/films.mjs';
 import { GoBetween } from './lib/goBetween.mjs';
 import { errorsOf, FilmServer, Player } from './lib/player.mjs';
@@ -177,13 +178,7 @@ class Worker extends Computer {
 
 /** The server, and which computer has each conversion, by its log. */
 class Server extends FilmServer {
-  /**
-   * Each time that a computer was chosen for a conversion: { id, from, to, here }. `from`: the one that had it until then (null: it is a new film's), `here`: how
-   * many others this server was converting then.
-   */
-  choices = [];
-  /** By a conversion's id: the name of the computer that has it now. */
-  places = new Map();
+  conversions = new Conversions({ computerOf, here: HERE, converters: () => convertersOf(this.program) });
 
   static async start() {
     const it = new Server();
@@ -198,13 +193,7 @@ class Server extends FilmServer {
   note(line) {
     super.note(line);
     here?.said.push(line);
-    const [, id, device] = line.match(/Conversion (\S+): goes to (.*)/) ?? [];
-    if (!id) return;
-    // (A worker's devices have its name in front, this server's have none.)
-    const to = [garage, attic].find((worker) => device.startsWith(`${worker?.name} `))?.name ?? here.name;
-    const others = convertersOf(this.program).filter((command) => !command.includes(`/${id}/`)).length;
-    this.choices.push({ id, from: this.places.get(id) ?? null, to, here: others });
-    this.places.set(id, to);
+    this.conversions.note(line);
   }
 
   /** Films go to this computer alone. */
@@ -240,6 +229,10 @@ function connectionsOf(pid) {
     .filter((f) => f[3] !== LISTENS && its.has(f[9])).map((f) => ({ own: port(f[1]), other: port(f[2]) }));
 }
 
+const HERE = 'this server';
+/** Whose a device is, by its name in the log: a worker's have its name in front, this server's have none. */
+const computerOf = (device) => [garage, attic].find((worker) => device.startsWith(`${worker?.name} `))?.name ?? HERE;
+
 let server;
 let line;
 /** This server, Garage PC and Attic PC, as computers that convert. */
@@ -251,7 +244,7 @@ let computers = [];
 /** Starts all three. Comes when each has measured how fast it is, and the lines to the two workers are known. */
 async function startAll(films) {
   server = await Server.start();
-  here = new Computer('this server', null);
+  here = new Computer(HERE, null);
   here.program = server.program;
   await server.setUp('Evening');
   await server.everybody();
@@ -334,6 +327,7 @@ async function firstFilms() {
   await until(() => computers.every(shown), 200, 'three films that correct the figures');
   for (const c of computers) say(`${c.name}: ${shown(c).text.replace(/^.*A film/, 'a film')}`);
   await Promise.all(theirs.map((p) => p.close()));
+  server.conversions.end();
 }
 
 /**
@@ -356,7 +350,7 @@ async function lastFilms() {
 }
 
 const watching = () => viewers.filter((v) => !v.closed);
-const placeOf = (v) => server.places.get(v.conversion);
+const placeOf = (v) => server.conversions.places.get(v.conversion);
 const watchingAt = ({ name }) => watching().filter((v) => placeOf(v) === name);
 /** For what may take too long: then it is as it is. */
 const unlessHalted = (e) => {
@@ -367,9 +361,9 @@ async function comes() {
   const n = viewers.length;
   const v = newPlayer(`viewer ${n + 1}`, n % AT_ONCE);
   viewers.push(v);
-  const before = server.choices.length;
+  const before = server.conversions.choices.length;
   await v.play(EVENING_FILMS[n]);
-  v.conversion = (await until(() => server.choices.slice(before).find((c) => !c.from), 10, 'who gets the film')).id;
+  v.conversion = (await until(() => server.conversions.choices.slice(before).find((c) => !c.from), 10, 'who gets the film')).id;
   await v.goingOn(60);
   say(`${v.name} comes: a picture after ${v.firstS()} s, from ${placeOf(v)}; ${watching().length} watch`);
 }
@@ -378,6 +372,7 @@ async function comes() {
 async function changes() {
   const [v] = watching();
   await v.close();
+  server.conversions.end(v.conversion);
   say(`${v.name} goes`);
   await comes();
 }
@@ -394,10 +389,10 @@ async function skips(v) {
 async function garageIs(what, happens) {
   await until(() => watchingAt(garage).length, 5, `a film at ${garage.name}`);
   say(`${garage.name} is ${what}`);
-  const before = server.choices.length;
+  const before = server.conversions.choices.length;
   await happens();
   await until(() => !watchingAt(garage).length, 30, 'gone').catch(unlessHalted);
-  const [left, stayed] = [server.choices.slice(before).filter(({ from, to }) => from === garage.name && to !== from).length, watchingAt(garage).length];
+  const [left, stayed] = [server.conversions.choices.slice(before).filter(({ from, to }) => from === garage.name && to !== from).length, watchingAt(garage).length];
   say(`Films that have left it: ${left}, that are still there: ${stayed}`);
   return { left, stayed };
 }
@@ -458,11 +453,8 @@ function judgeEvening(choices, most) {
   judge('skips', skipped.length > 0 && skipped.every(({ s, answered }) => answered && s <= skipWithinS), { longestS: Math.max(...skipped.map(({ s }) => s)), longestStartS, all: skipped });
   judge('moves', Object.values(moved).every(({ left }) => left > 0), moved);
 
-  const full = choices.filter((c) => c.here >= AT_ONCE_HERE);
-  const above = full.filter((c) => c.to === here.name);
-  const [newAbove, playingAbove] = [above.filter((c) => !c.from).length, above.filter((c) => c.from).length];
-  const foundItFull = full.filter((c) => !c.from).length;
-  judge('serverLimit', !newAbove && foundItFull > 0 && (most <= AT_ONCE_HERE || playingAbove > 0), { most, newAbove, playingAbove, foundItFull });
+  const { ok, ...measured } = keptToLimit(choices, HERE, most, AT_ONCE_HERE);
+  judge('serverLimit', ok, measured);
 
   const lineIs = lineFigure(attic);
   judge('slowLine', lineIs < lineWas, { beforeMbps: lineWas, afterMbps: lineIs });
@@ -522,7 +514,7 @@ async function main() {
     const memoryWas = await restingMemory(5);
 
     say(`${passed()} s: the evening begins`);
-    const first = server.choices.length;
+    const first = server.conversions.choices.length;
     let most = 0;
     const counting = setInterval(() => (most = Math.max(most, convertersOf(server.program).length)), 200);
     try {
@@ -531,7 +523,7 @@ async function main() {
       clearInterval(counting);
       await Promise.all(viewers.map((v) => v.close()));
     }
-    judgeEvening(server.choices.slice(first), most);
+    judgeEvening(server.conversions.choices.slice(first), most);
 
     say(`${passed()} s: one film alone on each computer again`);
     const figures = await lastFilms();
@@ -556,7 +548,7 @@ async function main() {
   const ok = !failed && Object.values(criteria).every((c) => c.ok);
   if (!ok) process.exitCode = 1;
   const all = Object.fromEntries(Object.entries(criteria).map(([name, c]) => [name, { ok: false, measured: 'not judged', ...c }]));
-  const seen = viewers.map((v) => ({ viewer: v.name, startS: v.firstS(), from: server.choices.filter((c) => c.id === v.conversion).map((c) => c.to) }));
+  const seen = viewers.map((v) => ({ viewer: v.name, startS: v.firstS(), from: server.conversions.choices.filter((c) => c.id === v.conversion).map((c) => c.to) }));
   console.log(JSON.stringify({ ok, ...(failed ? { failed } : {}), tookS: passed(), criteria: all, viewers: seen }));
 }
 

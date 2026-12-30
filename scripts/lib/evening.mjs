@@ -1,0 +1,65 @@
+/**
+ * What sharing-evening.mjs goes by when it judges an evening: apart from the script, so that it can be asked about evenings that never were
+ * (server/test/sharing-evening.test.ts).
+ */
+
+/* ----------------------------- who converts what ----------------------------- */
+
+/** Which computer has each conversion, line by line from the server's log. */
+export class Conversions {
+  /**
+   * Each time that a computer was chosen for one: { id, from, to, here }. `from`: the one that had it until then (null: it is a new film's), `here`: how
+   * many others the server was converting then.
+   */
+  choices = [];
+  /** By a conversion's id: the computer that has it now, or had it last. */
+  places = new Map();
+  /** Those that take no place now, by the server's word: all of the film is made. With its next run one takes a place again. */
+  made = new Set();
+  /** Those that nobody watches any more. */
+  over = new Set();
+
+  /** `computerOf`: whose a device is, by its name in the log. `here`: the server's own name. `converters`: the commands of those that it has at work now. */
+  constructor({ computerOf, here, converters }) {
+    Object.assign(this, { computerOf, here, converters });
+  }
+
+  /** A line that the server has written. */
+  note(line) {
+    const [, id, what] = line.match(/Conversion (\S+): (.*)/) ?? [];
+    if (!id) return;
+    if (what.startsWith('no longer counts as at work')) this.made.add(id);
+    else if (/^(goes to|run from part) /.test(what)) this.made.delete(id);
+    if (!what.startsWith('goes to ')) return;
+    const to = this.computerOf(what.slice('goes to '.length));
+    this.choices.push({ id, from: this.places.get(id) ?? null, to, here: this.othersHere(id) });
+    this.places.set(id, to);
+  }
+
+  /**
+   * How many conversions besides this one the server has: those whose place is there, for the converter of one that has just come isn't there yet, and each
+   * converter of which its log has said nothing.
+   */
+  othersHere(id) {
+    const placed = [...this.places].filter(([it, computer]) => computer === this.here && it !== id && !this.made.has(it) && !this.over.has(it));
+    const known = [id, ...this.places.keys()];
+    return placed.length + this.converters().filter((command) => !known.some((it) => command.includes(`/${it}/`))).length;
+  }
+
+  /** Nobody watches these any more (without `ids`: all that there are). */
+  end(...ids) {
+    for (const id of ids.length ? ids : this.places.keys()) this.over.add(id);
+  }
+}
+
+/**
+ * Whether the server (`here`) has kept to its limit: so many conversions `atOnce`, and one more for each film that was playing and has come on top of that.
+ * `most`: so many it had at once, by the converters that were there. A new film has to have found it full, else the evening has shown nothing of this.
+ */
+export function keptToLimit(choices, here, most, atOnce) {
+  const full = choices.filter((c) => c.here >= atOnce);
+  const above = full.filter((c) => c.to === here);
+  const [newAbove, playingAbove] = [above.filter((c) => !c.from).length, above.filter((c) => c.from && c.from !== here).length];
+  const foundItFull = full.filter((c) => !c.from).length;
+  return { ok: !newAbove && foundItFull > 0 && most <= atOnce + playingAbove, most, newAbove, playingAbove, foundItFull };
+}
