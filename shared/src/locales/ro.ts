@@ -1378,6 +1378,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.workers.chooseFirst': 'Acest calculator primește filme după ce alegi Automat.',
   'admin.workers.listFirst': 'Acest calculator primește filme după ce unul dintre dispozitivele lui este în lista de mai sus.',
   'admin.workers.listDecides': 'Lista ta decide ce filme primește. Alegerea aceasta contează doar când Echilibrarea încărcării este pe Automat.',
+  'admin.workers.advancedOnly': 'Acest server folosește alte calculatoare doar în modul Avansat. Actualizează-l ca să le folosești aici.',
   'admin.workers.pause': 'Pune în pauză',
   'admin.workers.goOn': 'Continuă',
   'admin.workers.testAgain': 'Testează din nou hardware-ul',

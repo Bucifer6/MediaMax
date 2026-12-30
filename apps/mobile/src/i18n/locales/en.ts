@@ -1389,6 +1389,7 @@ export const en = {
   'admin.workers.chooseFirst': 'This computer gets films once you choose Automatically.',
   'admin.workers.listFirst': 'This computer gets films once one of its devices is in the list above.',
   'admin.workers.listDecides': 'Your list decides which films it gets. This choice counts only when Load balancing is set to Automatic.',
+  'admin.workers.advancedOnly': 'This server uses other computers only in Advanced mode. Update it to use them here.',
   'admin.workers.pause': 'Pause',
   'admin.workers.goOn': 'Go on',
   'admin.workers.testAgain': 'Test hardware again',

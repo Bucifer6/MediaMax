@@ -129,22 +129,22 @@ test('an older server says only whether a computer is connected; and a state tha
   assert.deepEqual(['asleep', 'away'].map((state) => reads({ online: false, state })), [['offline'], ['offline']], 'nobody knows since when');
 });
 
-test('what is missing before a computer gets films: in Basic mode a choice, in Advanced mode an entry of the list that is on', () => {
+test('what is missing before a computer gets films: in Basic mode a choice, or a newer server, in Advanced mode an entry of the list that is on', () => {
   const [garage, attic] = [{ workerId: 'garage', enabled: true }, { workerId: 'attic', enabled: true }];
   const here = { workerId: null, enabled: true };
   const asks = (use: string | null | undefined, transcoding: Parameters<typeof waitsFor>[1]) => waitsFor({ id: 'garage', use }, transcoding);
-  const [choose, list] = ['admin.workers.chooseFirst', 'admin.workers.listFirst'];
+  const [choose, list, newer] = ['admin.workers.chooseFirst', 'admin.workers.listFirst', 'admin.workers.advancedOnly'];
   // (Settings that were never saved with a mode are Basic. An entry of the list counts for nothing there.)
   for (const basic of [{}, { mode: 'basic' }, { mode: 'basic', targets: [garage] }]) {
     assert.deepEqual([null, 'auto', 'busy', 'never'].map((use) => asks(use, basic)), [choose, null, null, null]);
-    assert.equal(asks(undefined, basic), null, 'an older server says nothing of a choice');
+    assert.equal(asks(undefined, basic), newer, 'an older server knows no choice, and in Basic mode it uses no other computers');
   }
   const inAdvanced = (use: string | null | undefined) =>
     [undefined, [], [here, attic], [{ ...garage, enabled: false }], [here, garage], [{ ...garage, enabled: false }, garage]].map((targets) => asks(use, { mode: 'advanced', targets }));
   for (const use of [null, 'auto', 'busy', undefined]) assert.deepEqual(inAdvanced(use), [list, list, list, list, null, null], `use: ${use}`);
   // With an entry it would get no films either.
   assert.deepEqual(inAdvanced('never'), Array(6).fill(null));
-  for (const [language, texts] of Object.entries(CATALOGUES)) for (const key of [choose, list]) assert.ok(key in texts, `${language}: ${key}`);
+  for (const [language, texts] of Object.entries(CATALOGUES)) for (const key of [choose, list, newer]) assert.ok(key in texts, `${language}: ${key}`);
 });
 
 test('"Only when the server is busy" says that it doesn\'t count while a list decides, and nothing else says so', () => {

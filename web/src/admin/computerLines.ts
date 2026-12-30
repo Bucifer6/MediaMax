@@ -79,12 +79,12 @@ function cardLine({ name, works, fullHd, fourKHdr, error }: NonNullable<Computer
 
 /**
  * What is missing before a computer gets films at all: in Basic mode a choice when it is to help, in Advanced mode an entry of the list that is on it
- * and switched on. null: nothing is, or somebody has chosen that it is never to help: then it gets none, whatever is in the list. (An older server says
- * nothing of a choice.)
+ * and switched on. null: nothing is, or somebody has chosen that it is never to help: then it gets none, whatever is in the list. An older server says
+ * nothing of a choice (`use` is missing), and in Basic mode it uses no other computers: the phone app can meet one, for a store updates it first.
  */
 export function waitsFor({ id, use }: { id: string; use?: string | null }, { mode, targets = [] }: { mode?: string; targets?: { workerId?: string | null; enabled: boolean }[] }): string | null {
   if (use === 'never') return null;
-  if (mode !== 'advanced') return use === null ? 'admin.workers.chooseFirst' : null;
+  if (mode !== 'advanced') return use === undefined ? 'admin.workers.advancedOnly' : use === null ? 'admin.workers.chooseFirst' : null;
   return targets.some((x) => x.enabled && x.workerId === id) ? null : 'admin.workers.listFirst';
 }
 

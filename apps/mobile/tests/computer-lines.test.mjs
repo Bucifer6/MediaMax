@@ -93,10 +93,11 @@ test('what can be chosen for a computer, and what each choice sends', () => {
 });
 
 test('a server of 1.0.64 says only whether a computer is connected, and nothing can be sent that it would take for a new name', () => {
-  for (const transcoding of [BASIC, { mode: 'advanced', targets: [{ workerId: 'garage', enabled: true }] }]) {
+  const newer = 'This server uses other computers only in Advanced mode. Update it to use them here.';
+  for (const [transcoding, hint] of [[BASIC, newer], [{ mode: 'advanced', targets: [{ workerId: 'garage', enabled: true }] }, null]]) {
     for (const [online, line] of [[true, { text: 'Connected', tone: 'ok' }], [false, { text: 'offline', tone: undefined }]]) {
       const older = aboutComputer({ ...OLDER, online }, transcoding);
-      assert.deepEqual([older.lines, older.hint, sends(older)], [[line], null, []]);
+      assert.deepEqual([older.lines, older.hint, sends(older)], [[line], hint, []]);
     }
   }
   assert.equal(aboutComputer(OLDER, { mode: 'advanced', targets: [] }).hint, 'This computer gets films once one of its devices is in the list above.');
