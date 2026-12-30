@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Conversions, keptToLimit, lineFigures, noticedSlower } from '../../scripts/lib/evening.mjs';
+import { Conversions, figuresHold, keptToLimit, lineFigures, nothingLeft, noticedSlower } from '../../scripts/lib/evening.mjs';
 
 /* What scripts/sharing-evening.mjs judges by. The evening itself takes six minutes and a quiet machine, so it isn't part of the tests; here its judge gets
    evenings that never were, and lines and figures of some that were. */
@@ -117,4 +117,29 @@ test('a figure that goes up and down by itself is no slower line, whenever it is
 test('the figure of a line by the server\'s log: the lower one of its test, and what films show; other lines don\'t count', () => {
   const log = [TESTED, { text: 'workers: The line to worker Garage PC: 3286.8 Mbit/s there, 3987.8 back' }, said(15), { text: 'transcoder: Conversion a: run from part 0 (first)' }];
   assert.deepEqual(lineFigures(log, 'Attic PC'), [{ mbps: 16, byFilms: false }, { mbps: 15, byFilms: true }]);
+});
+
+/** The last films of an evening, each at the computer that was asked for it. */
+const lastFilms = () => [HERE, 'Garage PC', 'Attic PC'].map((computer) => ({ asked: computer, device: computer, figure: 5, toSpare: computer === 'Attic PC' ? 3 : 5, shown: 5, times: 1 }));
+const hold = (changed: number, by: object) => figuresHold(lastFilms().map((film, i) => (i === changed ? { ...film, ...by } : film)), 0.25, 'Attic PC');
+
+test('the figures hold only when each film was made by the computer that was asked for it', () => {
+  assert.equal(hold(1, {}), true);
+  assert.equal(hold(1, { device: 'Attic PC' }), false);
+  assert.equal(hold(2, { device: HERE }), false);
+});
+
+test('each film is near its computer\'s figure, and but for the one behind the slow line near what that had to spare', () => {
+  for (const [changed, by, holds] of [[0, { shown: 6.25, times: 1.25 }, true], [0, { shown: 6.4, times: 1.28 }, false], [2, { shown: 3.5, times: 0.7 }, false], [1, { toSpare: 3 }, false]] as const) {
+    assert.equal(hold(changed, by), holds, JSON.stringify(by));
+  }
+});
+
+test('nothing is left when no computer has a converter or a file, and each one connection', () => {
+  const each = (n: number) => Object.fromEntries([HERE, 'Garage PC', 'Attic PC'].map((name) => [name, n]));
+  const left = (more: object = {}) => ({ converters: each(0), files: each(0), connections: each(1), ...more });
+  assert.equal(nothingLeft(left()), true);
+  assert.equal(nothingLeft(left({ files: { ...each(0), 'Attic PC': 1 } })), false);
+  assert.equal(nothingLeft(left({ converters: { ...each(0), [HERE]: 1 } })), false);
+  for (const n of [0, 2]) assert.equal(nothingLeft(left({ connections: { ...each(1), 'Garage PC': n } })), false);
 });

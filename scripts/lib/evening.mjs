@@ -2,6 +2,7 @@
  * What sharing-evening.mjs goes by when it judges an evening: apart from the script, so that it can be asked about evenings that never were
  * (server/test/sharing-evening.test.ts).
  */
+import { round } from './programs.mjs';
 
 /* ----------------------------- who converts what ----------------------------- */
 
@@ -82,3 +83,19 @@ export function noticedSlower(before, is, part) {
   const was = Math.min(...(shown.length ? shown : before).map(({ mbps }) => mbps));
   return { ok: is <= part * was, beforeMbps: was, afterMbps: is };
 }
+
+/* ----------------------------------- the end ----------------------------------- */
+
+/**
+ * Whether the last films have shown what the figures say. Each was made by the computer that was `asked` for it (`device`: whose it was, by the log), and no more
+ * than `within` off that one's figure (`times`), nor off what it had `toSpare`: the same number but at `slowLine`, which gets its films by what its line carries.
+ */
+export function figuresHold(films, within, slowLine) {
+  const near = (times) => Math.abs(times - 1) <= within;
+  return films.every(({ asked, device, toSpare, shown, times }) => device === asked && near(times) && (asked === slowLine || near(round(shown / toSpare, 2))));
+}
+
+/** Whether nothing of the films is left: no converter and no file at any computer, and one connection of each. */
+export const nothingLeft = ({ converters, files, connections }) => (
+  [converters, files].every((its) => Object.values(its).every((n) => !n)) && Object.values(connections).every((n) => n === 1)
+);

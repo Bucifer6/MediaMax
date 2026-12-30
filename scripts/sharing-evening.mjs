@@ -19,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { Conversions, keptToLimit, lineFigures, noticedSlower } from './lib/evening.mjs';
+import { Conversions, figuresHold, keptToLimit, lineFigures, nothingLeft, noticedSlower } from './lib/evening.mjs';
 import { h264, makeOnce, run, sameFilm, surround } from './lib/films.mjs';
 import { GoBetween } from './lib/goBetween.mjs';
 import { errorsOf, FilmServer, Player } from './lib/player.mjs';
@@ -81,7 +81,7 @@ const criteria = {
   moves: { limit: 'at least one film left Garage PC when it was shut down, and one when it was paused' },
   serverLimit: { limit: `${AT_ONCE_HERE} at once on this server, above that only films that were playing; and a new film that found it full` },
   slowLine: { limit: `the line to Attic PC counts for at most ${SLOWER_LINE} times the lowest figure that films had shown of it before` },
-  figures: { limit: `each film alone ${1 - FIGURES_WITHIN} to ${1 + FIGURES_WITHIN} times its computer's figure` },
+  figures: { limit: `each film alone at the computer that was asked for it (device), and ${1 - FIGURES_WITHIN} to ${1 + FIGURES_WITHIN} times that one's figure` },
   leftOver: { limit: `nothing within ${GONE_WITHIN_S} s, but for one connection of each worker` },
   memory: { limit: `at most ${MORE_MEMORY_MB} MB more than after the first films` },
   time: { limit: `under ${WHOLE_EVENING_S} s` },
@@ -332,8 +332,9 @@ async function firstFilms() {
 }
 
 /**
- * The same again, to the end of the films: how fast each was made (`shown`), against the figure that its computer has after the evening. `toSpare`: what the
- * server went by when it gave the film there. (Attic PC has less of that than its figure: the line still counts as slow as it was, until films wait for it again.)
+ * The same again, to the end of the films: how fast each was made (`shown`), and by whom (`device`), against the figure that the computer that was `asked` for it
+ * has after the evening. `toSpare`: what the server went by when it gave the film there. (Attic PC has less of that than its figure: the line still counts as
+ * slow as it was, until films wait for it again.)
  */
 async function lastFilms() {
   // (Else it is the line that says how fast the film is made there, and not the computer.)
@@ -342,7 +343,7 @@ async function lastFilms() {
   const begun = (computer, p, since) => {
     const figure = Number(shownBy(computer).at(-1).text.match(/([\d.]+)x counts now/)[1]);
     made.push(server.madeInOneGo(since, p.info, `the last film of ${computer.name}`, 120)
-      .then(({ figure: toSpare, shown }) => ({ device: computer.name, figure, toSpare, shown, times: round(shown / figure, 2) })));
+      .then(({ device, figure: toSpare, shown }) => ({ asked: computer.name, device: computerOf(device), figure, toSpare, shown, times: round(shown / figure, 2) })));
   };
   const theirs = await onePerComputer(LAST_FILMS, begun);
   const figures = await Promise.all(made);
@@ -462,11 +463,11 @@ function judgeEvening(choices, most) {
 function leftOver() {
   const [mine, its] = [connectionsOf(process.pid), connectionsOf(server.program.child.pid)];
   const own = new Set(mine.filter((c) => c.other === server.port).map((c) => c.own));
-  /** (The folder in which its converters work.) */
-  const filesOf = ({ folder }) => fs.readdirSync(path.join(folder, 'worker-jobs')).length;
+  const ofEach = (count) => Object.fromEntries(computers.map((c) => [c.name, count(c)]));
   return {
-    converters: Object.fromEntries(computers.map((c) => [c.name, convertersOf(c.program).length])),
-    files: server.folders().length + filesOf(garage) + filesOf(attic),
+    converters: ofEach((c) => convertersOf(c.program).length),
+    // (A worker's converters work in this folder of its own.)
+    files: ofEach((c) => (c === here ? server.folders() : fs.readdirSync(path.join(c.folder, 'worker-jobs'))).length),
     // (This script asks the server things, and keeps those connections a while. The go-between's to the server count as the line.)
     connections: {
       ...Object.fromEntries([garage, attic].map((w) => [w.name, connectionsOf(w.program.child.pid).length])),
@@ -474,7 +475,6 @@ function leftOver() {
     },
   };
 }
-const nothingLeft = ({ converters, files, connections }) => !files && Object.values(converters).every((n) => !n) && Object.values(connections).every((n) => n === 1);
 
 const memoryNow = () => Object.fromEntries(computers.map((c) => [c.name, Math.round(c.memory())]));
 
@@ -525,10 +525,7 @@ async function main() {
 
     say(`${passed()} s: one film alone on each computer again`);
     const figures = await lastFilms();
-    // (The other two get their films by that figure as well, for no line is in their way.)
-    const near = (times) => Math.abs(times - 1) <= FIGURES_WITHIN;
-    const isRight = ({ device, toSpare, shown, times }) => near(times) && (device === attic.name || near(round(shown / toSpare, 2)));
-    judge('figures', figures.length === computers.length && figures.every(isRight), figures);
+    judge('figures', figures.length === computers.length && figuresHold(figures, FIGURES_WITHIN, attic.name), figures);
 
     await until(() => nothingLeft(leftOver()), GONE_WITHIN_S, 'gone').catch(() => {});
     const left = leftOver();
