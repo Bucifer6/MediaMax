@@ -1,8 +1,10 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type { Socket } from 'node:net';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { WebSocket } from 'ws';
 import type { CreatedTranscodeWorker, HwDetectReport, TranscodeWorkerInfo, UseIt } from '@mediamax/shared';
 import { requireAdmin, requireAdminDevice } from '../http.js';
 import { HttpError, badRequest, notFound, unauthorized } from '../util/errors.js';
@@ -12,15 +14,19 @@ import { cardsAsideInfo, cardsOf, deviceAside, isAside } from '../services/cards
 import { knownSpeed } from '../services/deviceSpeed.js';
 import { devicesOf, makerOf, methodDeviceKey, methodFor, resolveTarget, untested, type ResolvedTarget } from '../services/gpuSelect.js';
 import { mayHelp } from '../services/placing.js';
-import { getSettings } from '../services/settings.js';
+import { getSettings, serverId } from '../services/settings.js';
 import { anotherCardFor, filmWork, workerEncoderWorks } from '../services/transcoder.js';
-import { enter } from '../services/workers/gate.js';
+import { computerWithKey, serverKeys, standing } from '../services/workers/computers.js';
+import { throughSomebody, whoAsks } from '../services/workers/fromHome.js';
+import { enter, refusedLine } from '../services/workers/gate.js';
 import { isUse, setUse } from '../services/workers/helpers.js';
 import { arrives, filmGoesOut, lineTiming, pieceComesIn, serveTest, testBytes } from '../services/workers/line.js';
 import {
-  attach, createWorker, deleteWorker, detach, jobAccess, lineComesFrom, listWorkers, normaliseReport, onWorkerMessage, pauseWorker, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerName, workerOnline, workerPaired, workerReport, type RemoteProcess, type Upload,
+  attach, createWorker, deleteWorker, detach, isTaken, jobAccess, lineComesFrom, listWorkers, normaliseReport, onWorkerMessage, pauseWorker, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerName, workerOnline, workerPaired, workerReport, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
-import { OUTPUT_FILE, uploadLimit, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
+import { JOIN_PROTOCOL, addressOf, isKey, proves, serverSays, signed, workerSays, type Talk } from '../services/workers/proof.js';
+import { OUTPUT_FILE, uploadLimit, type Hello, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
+import { takeTicket } from '../services/workers/tickets.js';
 import { noRoom } from '../util/freeSpace.js';
 import { logger } from '../util/log.js';
 import { trimTrailingSlashes } from '../util/misc.js';
@@ -42,7 +48,7 @@ const MIME: Record<string, string> = { '.mkv': 'video/x-matroska', '.mp4': 'vide
 
 /**
  * Remote transcoding workers: the worker program's socket, report upload, media download and stream upload (all by the
- * worker's pairing key or a per-job token, never a user session), and the admin API to pair and manage workers.
+ * worker's pairing key, its proof, a ticket or a per-job token, never a user session), and the admin API to pair and manage workers.
  */
 export default async function workerRoutes(app: FastifyInstance) {
   // Uploaded segments arrive as raw bodies (ffmpeg's HTTP PUT): hand the stream to the route instead of buffering it.
@@ -53,22 +59,22 @@ export default async function workerRoutes(app: FastifyInstance) {
   /** By request, what frees the place of a line that hasn't said yet who it is. */
   const places = new WeakMap<FastifyRequest, () => void>();
   /**
-   * The worker's socket. It authenticates with its pairing key in its first message (hello), not in the URL, so the key
-   * never lands in proxy access logs; \`?key=\` is still accepted from 0.9.0/0.9.1 workers. Only so many may be open without
-   * a hello (gate.ts), each for 10 s. A worker that sends nothing (not even the pong to our ping) for 60 s is dropped, which hands
-   * its running jobs to the next entry. One that keeps its runs is dropped after 10 s, and its films are away then (registry.ts).
+   * A worker's socket, whichever way it gets in: `whose` answers the id of the computer that says this hello, or closes the line and answers null. `before` hears
+   * all that comes before the hello (null: it couldn't be read).
+   * Only so many may be open without a hello (gate.ts), each for 10 s. A worker that sends nothing (not even the pong to our ping) for 60 s is dropped, which
+   * hands its running jobs to the next entry. One that keeps its runs is dropped after 10 s, and its films are away then (registry.ts).
    * After a goodbye the line has that time left to close, whatever still comes on it.
    */
-  app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true, preValidation: async (req) => void places.set(req, enter(req, req.ip)) }, (socket, req) => {
+  const serve = (socket: WebSocket, req: FastifyRequest, whose: (hello: Hello) => string | null, before: (m: WorkerToServer | null) => void = () => {}) => {
     // (Asked at once: a line that is closed before anybody has asked has no address any more. Later the socket still knows it.)
     const { ip, socket: { localAddress, remotePort } } = req;
-    let w = req.query.key ? workerForKey(req.query.key) : null;
+    /** The computer, once it has been let in. */
+    let id: string | null = null;
     /** It has said goodbye: it is told and asked nothing more, and what it still says doesn't keep the line open. */
     let leaving = false;
     const send = (m: ServerToWorker) => {
       if (!leaving && socket.readyState === 1) socket.send(JSON.stringify(m));
     };
-    let attached = false;
     /** How long it has said nothing; before its hello, how long it has been open, whatever else it sent. */
     let silentMs = 0;
     let countedTo = performance.now();
@@ -88,66 +94,134 @@ export default async function workerRoutes(app: FastifyInstance) {
         // No hello in all that time, or not a word: not a worker, or a dead or half-open connection.
         if (silentMs > quietMs) return socket.terminate();
         // Asked anew each time: somebody can have changed which proxies are believed (Admin → Network).
-        if (attached && w) lineComesFrom(w.id, send, req.ip);
+        if (id) lineComesFrom(id, send, req.ip);
         // (Before its hello it is asked nothing.)
-        if (attached && ++n % LOOKS_PER_PING === 0) send({ type: 'ping' });
+        if (id && ++n % LOOKS_PER_PING === 0) send({ type: 'ping' });
       }, lookMs);
     };
     watch(workerSocketTiming.identifyMs, HELLO_LOOK_MS);
     socket.on('close', () => {
       clearInterval(looks);
-      if (attached && w) detach(w.id, send);
+      if (id) detach(id, send);
     });
-    // (Only now: it has a place until it has closed, and need not answer. So it is looked at like the others.)
-    if (req.query.key && !w) {
-      socket.close(4001, 'unknown worker key');
-      return;
-    }
     socket.on('message', (raw: Buffer) => {
-      if (attached && !leaving) heard();
-      let m: WorkerToServer;
+      // (It has been refused, and what it said after that still comes.)
+      if (!id && socket.readyState !== 1) return;
+      if (id && !leaving) heard();
+      let m: WorkerToServer | null = null;
       try {
         m = JSON.parse(String(raw));
-      } catch {
-        return;
-      }
+      } catch {}
       if (m?.type === 'hello') {
-        w ??= workerForKey(typeof m.key === 'string' ? m.key : null);
-        if (!w || !workerPaired(w.id)) {
-          socket.close(4001, 'unknown worker key');
-          return;
-        }
+        const computer = whose(m);
+        if (!computer) return;
         if (typeof m.serverUrl !== 'string' || !/^https?:\/\/\S+$/i.test(m.serverUrl)) {
           socket.close(4002, 'hello needs the server URL');
           return;
         }
-        const { key: _key, ...hello } = m;
+        const { key: _key, proof: _proof, ...hello } = m;
         // Some proxies are told to name whom they stand for with each request, but not for WebSockets. Such a line has the proxy's address, and the port isn't
         // the worker's. (One that says no port counts as connected without a proxy, and so does a worker on the proxy's own computer that is.)
         const silentProxy = req.headers['x-forwarded-for'] === undefined && typeof m.port === 'number' && m.port !== remotePort;
-        const keepsRuns = attach(w.id, { ...hello, host: typeof m.host === 'string' ? m.host.slice(0, 120) : '', serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')), ip, localAddress, silentProxy);
-        attached = true;
+        const keepsRuns = attach(computer, { ...hello, host: typeof m.host === 'string' ? m.host.slice(0, 120) : '', serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')), ip, localAddress, silentProxy);
+        id = computer;
         places.get(req)?.();
         heard();
         const { pingMs, quietMs } = keepsRuns ? workerSocketTiming.keeps : workerSocketTiming;
         watch(quietMs, pingMs / LOOKS_PER_PING);
         return;
       }
-      if (attached && w && m && typeof m.type === 'string') {
+      if (!id) before(m);
+      else if (m && typeof m.type === 'string') {
         if (m.type === 'goodbye') leaving = true;
-        onWorkerMessage(w.id, m, send);
+        onWorkerMessage(id, m, send);
       }
+    });
+  };
+
+  /**
+   * The line of a worker by command. It authenticates with its pairing key in its first message (hello), not in the URL, so the key
+   * never lands in proxy access logs; `?key=` is still accepted from 0.9.0/0.9.1 workers.
+   */
+  app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true, preValidation: async (req) => void places.set(req, enter(req, req.ip)) }, (socket, req) => {
+    let w = req.query.key ? workerForKey(req.query.key) : null;
+    const unknown = () => {
+      socket.close(4001, 'unknown worker key');
+      return null;
+    };
+    serve(socket, req, ({ key }) => {
+      w ??= workerForKey(typeof key === 'string' ? key : null);
+      return w && workerPaired(w.id) ? w.id : unknown();
+    });
+    // (Only now: it has a place until it has closed, and need not answer. So it is looked at like the others.)
+    if (req.query.key && !w) unknown();
+  });
+
+  /** An approved computer knocks: from the home network, and by itself. Answers its address. */
+  const approvedKnocks = (req: FastifyRequest): string => {
+    try {
+      return whoAsks(req).address;
+    } catch (e) {
+      refusedLine(req.ip, (e as Error).message);
+      throw e;
+    }
+  };
+  /**
+   * The line of a computer that an administrator has approved. No key goes over it: it says who it is (`link`), the server proves itself first and says what that
+   * computer is to it, and the computer's hello has its own proof (proof.ts). Close codes: 4000 not understood, or not proven; 4001 not known, or removed; 4009
+   * another start of it is there; 4010 somebody has passed the line on; 4011 it speaks another version. From the hello on it is the same line as the other one.
+   */
+  app.get('/workers/link', { websocket: true, preValidation: async (req) => void places.set(req, enter(req, approvedKnocks(req))) }, (socket, req) => {
+    // (Asked at once, as in `serve`.)
+    const { ip, socket: { localAddress, localPort } } = req;
+    const keys = serverKeys();
+    /** What the two have said to each other, with the computer's key as it was sent. */
+    let said: { talk: Talk; key: string } | null = null;
+    const refuse = (code: number, reason: string, why: string): null => {
+      refusedLine(ip, why);
+      socket.close(code, reason);
+      return null;
+    };
+    const notUnderstood = (why: string) => refuse(4000, 'not understood', why);
+    const notKnown = (state: string) => refuse(4001, state, state === 'removed' ? 'it has been removed' : 'this server doesn\'t know it');
+
+    serve(socket, req, (hello) => {
+      if (!said) return notUnderstood('it said hello before it said who it is');
+      const { talk, key } = said;
+      const computer = computerWithKey(key);
+      if (!computer) return notKnown(standing(key));
+      const startId = typeof hello.startId === 'string' ? hello.startId : '';
+      if (!proves(workerSays(talk, startId), talk.worker, hello.proof)) return notUnderstood('it could not prove who it is');
+      if (!startId || hello.oneAddress !== true) return notUnderstood('its hello lacks something');
+      if (isTaken(computer.id, startId)) return refuse(4009, 'taken', `${computer.name} is connected already, by another start of its program or from a copy of it`);
+      if (throughSomebody(req, hello.port)) return refuse(4010, 'proxied', 'its line comes through another computer or a proxy that doesn\'t say so');
+      return computer.id;
+    }, (m) => {
+      if (said || m?.type !== 'link' || typeof m.v !== 'number') return notUnderstood('it said something else than who it is');
+      if (m.v !== JOIN_PROTOCOL) return refuse(4011, 'another version', 'it speaks another version of this');
+      const address = addressOf(localAddress, localPort);
+      // (A line that is closed already has no address. An unknown one proves nothing.)
+      if (!isKey(m.key) || !isKey(m.nonce) || !address) return notUnderstood('it said something else than who it is');
+      const bytes = (text: string) => Buffer.from(text, 'base64url');
+      const talk: Talk = { serverId: serverId(), server: bytes(keys.publicKey), worker: bytes(m.key), workerNonce: bytes(m.nonce), serverNonce: crypto.randomBytes(32), address };
+      said = { talk, key: m.key };
+      const state = standing(m.key);
+      const answer: ServerToWorker = {
+        type: 'server', v: JOIN_PROTOCOL, id: talk.serverId, key: keys.publicKey, nonce: talk.serverNonce.toString('base64url'), address, state, proof: signed(serverSays(talk, state), keys.privateKey),
+      };
+      socket.send(JSON.stringify(answer));
+      if (state !== 'known') notKnown(state);
     });
   });
 
-  /** The worker's Detect hardware report (too large for the socket). */
+  /** The worker's Detect hardware report (too large for the socket). An approved computer sends it with a ticket, one by command with its key. */
   app.post<{ Body: { report?: HwDetectReport } }>('/workers/report', async (req) => {
-    const key = req.headers['x-worker-key'];
-    const w = workerForKey(typeof key === 'string' ? key : null);
-    if (!w) throw unauthorized();
+    const { 'x-worker-ticket': ticket, 'x-worker-key': key } = req.headers;
+    const id = takeTicket(ticket, 'report', req.ip, req.socket.remoteAddress) ?? workerForKey(typeof key === 'string' ? key : null)?.id;
+    if (!id) throw unauthorized();
     const report = normaliseReport(req.body?.report);
     if (!report) throw badRequest('report expected');
-    saveReport(w.id, report);
+    saveReport(id, report);
     return { ok: true };
   });
 

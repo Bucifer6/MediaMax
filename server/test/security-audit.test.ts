@@ -67,8 +67,8 @@ const PUBLIC = new Set([
   'POST /api/v1/arr/webhook/:token', // the random token in the path is the secret
   'GET /api/v1/renderers/stream/:key/:file', // HMAC-signed, expiring, LAN only
   'GET /api/v1/stems/ort/:file', // public onnxruntime-web files
-  // Remote transcoding workers: the socket checks the worker's pairing key; media and uploads need a live job's random token
-  'GET /api/v1/workers/connect', 'GET /api/v1/workers/media/:token',
+  // Remote transcoding workers: the socket checks the worker's pairing key, or its proof (worker-link.test.ts); media and uploads need a live job's random token
+  'GET /api/v1/workers/connect', 'GET /api/v1/workers/link', 'GET /api/v1/workers/media/:token',
   'GET /api/v1/internal/remote-media/:mediaId', // loopback peers with a per-process HMAC only (untrusted-media.test.ts)
   'PUT /api/v1/workers/out/:token/:file', 'POST /api/v1/workers/out/:token/:file', 'DELETE /api/v1/workers/out/:token/:file',
   // plugin namespace: each plugin route declares public/user/admin, enforced by the dispatcher
@@ -110,7 +110,7 @@ test('remote worker endpoints refuse unknown keys and job tokens', async () => {
   }
   assert.equal((await call('POST', '/api/v1/workers/report', { 'x-worker-key': 'vw_wrong' })).statusCode, 401);
   // Without the WebSocket upgrade the socket route is not served at all.
-  assert.notEqual((await call('GET', '/api/v1/workers/connect?key=vw_wrong')).statusCode, 200);
+  for (const way of ['connect?key=vw_wrong', 'link']) assert.notEqual((await call('GET', `/api/v1/workers/${way}`)).statusCode, 200, way);
 });
 
 test('whether a computer is to help convert is chosen by an admin alone', async () => {

@@ -69,15 +69,16 @@ for (const kind of KINDS) test(`every function of the registry that takes the id
   assert.deepEqual([its.workerPaired(id), its.workerName(id), its.workerOnline(id), its.workerReport(id), its.workerFfmpegVersion(id), its.workerGuest(id)], [true, 'Garage PC', false, null, null, null]);
   assert.deepEqual([its.workerOneAddress(id), its.fromItsLine(id, ELSEWHERE), its.workerPauses(id), its.storedLine(id), its.runsAt(id)], [false, true, true, undefined, []]);
   assert.deepEqual([its.pauseWorker(id, true), its.requestDetection(id), await its.requestCardTest(id, { hwAccel: 'nvenc', deviceKey: 'pci:1' })], [false, false, 'unreachable']);
-  assert.deepEqual([infoOf(id).paired, infoOf(id).address, infoOf(id).lastSeenAt], [kind, null, null]);
+  assert.deepEqual([infoOf(id).paired, infoOf(id).address, infoOf(id).lastSeenAt, its.isTaken(id, 'start-1')], [kind, null, null, false]);
 
   // Its line is there.
   const guest = { paused: false, battery: false, inUse: false, onlyWhenUnused: false, fullScreen: false, free: 0.5, freeMemory: 8e9 };
   its.attach(id, {
-    type: 'hello', version: '1.0.50', host: 'garage', platform: 'win32', arch: 'x64', ffmpegVersion: 'ffmpeg version 8.1.3', serverUrl: 'http://192.168.1.20:8484', cardTests: true, guest, oneAddress: true,
+    type: 'hello', version: '1.0.50', host: 'garage', platform: 'win32', arch: 'x64', ffmpegVersion: 'ffmpeg version 8.1.3', serverUrl: 'http://192.168.1.20:8484', cardTests: true, guest, oneAddress: true, startId: 'start-1',
   }, send, () => {}, `::ffff:${HERE}`);
   assert.deepEqual(hears.splice(0), [{ type: 'welcome', workerId: id, name: 'Garage PC', partReports: true }]);
   assert.deepEqual([its.workerOnline(id), its.workerFfmpegVersion(id), its.workerGuest(id), its.workerOneAddress(id), its.workerPauses(id)], [true, 'ffmpeg version 8.1.3', guest, true, false]);
+  assert.deepEqual([its.isTaken(id, 'start-1'), its.isTaken(id, 'start-2')], [false, true]);
   assert.deepEqual([its.fromItsLine(id, HERE), its.fromItsLine(id, ELSEWHERE), infoOf(id).address], [true, false, HERE]);
   its.lineComesFrom(id, send, ELSEWHERE);
   assert.deepEqual([its.fromItsLine(id, HERE), its.fromItsLine(id, ELSEWHERE), infoOf(id).address], [false, true, ELSEWHERE]);

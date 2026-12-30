@@ -6,7 +6,8 @@
  *
  * A worker by command is created in the admin UI, which shows its pairing key once (only a SHA-256 of it is stored). The worker
  * program connects to /api/v1/workers/connect with the key and says hello (version, platform, ffmpeg, the URL it uses for
- * this server); it posts its Detect hardware report to /api/v1/workers/report. A TranscodeJob on a worker entry calls
+ * this server); it posts its Detect hardware report to /api/v1/workers/report. (An approved computer connects to /api/v1/workers/link, where both sides prove
+ * who they are before the hello, and its report comes with a ticket.) A TranscodeJob on a worker entry calls
  * startRemoteJob(): the command is rewritten to HTTP input/output (protocol.ts) with a per-job token, and a
  * RemoteProcess stands in for the ffmpeg child process (stderr, exit, kill/SIGSTOP/SIGCONT relayed to the worker).
  *
@@ -27,6 +28,7 @@ import { EventEmitter } from 'node:events';
 import type { Readable } from 'node:stream';
 import { isDeepStrictEqual } from 'node:util';
 import type { HwAccel, HwDetectReport, HwMethodResult, HwSpeed, SpeedFigure, TranscodeWorkerInfo } from '@mediamax/shared';
+import { logActivity } from '../activity.js';
 import { cardTester, forgetCards, reportArrived, startedOn, type CardRecord, type CardTest } from '../cardsAside.js';
 import { forgetFigures } from '../deviceSpeed.js';
 import { filmsAt, methodDeviceKey, untilTested } from '../gpuSelect.js';
@@ -321,6 +323,20 @@ export function workerForKey(key: string | null | undefined): WorkerRecord | nul
   }) ?? null;
 }
 
+/**
+ * An approved computer leaves for good. It is forgotten as if an administrator had removed it, and Activity says that it went by itself. When that can't be
+ * stored it stays, and so does its line.
+ */
+function leavesForGood(id: string): void {
+  const name = workerName(id);
+  try {
+    deleteWorker(id);
+    logActivity('worker.leave', `${name} has left`);
+  } catch (e) {
+    log.warn(`Worker ${name} wants to leave, and that could not be stored: ${(e as Error).message}`);
+  }
+}
+
 /* ----------------------------- connections ---------------------------- */
 
 const watchers = new Set<() => void>();
@@ -420,6 +436,15 @@ function lineGone(id: string, goodbye?: Goodbye): void {
 }
 
 /**
+ * Whether another start of this computer's program has its line, and hasn't said goodbye: two computers can have the same key when one is a copy of the other.
+ * Asked before `attach`, which closes the present line.
+ */
+export function isTaken(id: string, startId: string): boolean {
+  const c = connections.get(id);
+  return !!c && !c.leaving && c.hello.startId !== startId;
+}
+
+/**
  * A worker said hello on its socket: it can take jobs now. Replaces an older connection of the same worker, which may not have
  * closed here yet (its close is ignored then, see detach). Says welcome, and what becomes of the runs that the worker still has:
  * that must be the first word on the new line, so the runs hear of it only after that. Answers whether it keeps its runs.
@@ -496,7 +521,10 @@ export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection
     const guest = guestOf(m.guest);
     if (guest) hearsOfGuest(id, c, guest);
   }
-  if (m.type === 'ticket' && m.for === 'network' && c && !c.leaving) c.send({ type: 'ticket', for: m.for, ticket: giveTicket(id, m.for) });
+  /** (A worker by command has its key for a report.) */
+  const approved = () => approvedComputers().some((r) => r.id === id);
+  if (m.type === 'ticket' && c && !c.leaving && (m.for === 'network' || (m.for === 'report' && approved()))) c.send({ type: 'ticket', for: m.for, ticket: giveTicket(id, m.for) });
+  if (m.type === 'leaves' && c && approved()) leavesForGood(id);
   if (m.type === 'line.tested' && c) lineTested(id, m);
   if (m.type === 'goodbye' && c && !c.leaving) {
     c.leaving = true;

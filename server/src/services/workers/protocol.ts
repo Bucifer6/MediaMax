@@ -38,7 +38,13 @@ export interface GuestState {
 /** Server → worker. */
 export type ServerToWorker =
   /**
-   * The first message on every line. `partReports`: this server takes reports from the middle of a hardware test. Older ones
+   * The answer to `link`, on the line of an approved computer (proof.ts). `address`: where the worker has reached this server (addressOf). `state`: what the
+   * worker's key is to it. `proof`: the server has signed all that the two have said, and this with it (serverSays). After any other state than `known` the
+   * line ends.
+   */
+  | { type: 'server'; v: number; id: string; key: string; nonce: string; address: string; state: 'known' | 'unknown' | 'removed'; proof: string }
+  /**
+   * The answer to the hello on every line. `partReports`: this server takes reports from the middle of a hardware test. Older ones
    * don't say, and don't. `runs`: an answer for each run that the hello has named, so an empty list for an empty one. Missing: an
    * older server, for which every run ends with the line, or a hello without `runs`, or with a list that isn't taken (WorkerToServer).
    */
@@ -77,7 +83,11 @@ export type TicketFor = 'network' | 'report';
 
 /** Worker → server. The detect report is large, so it goes by HTTP POST (/workers/report), not over the socket. */
 export type WorkerToServer =
+  /** The first word of an approved computer (WORKER_API.link), before its hello: its public key and a new random number (proof.ts). */
+  | { type: 'link'; v: number; key: string; nonce: string }
   /**
+   * `key`: of a worker by command. `proof`: of an approved computer instead, which has signed what the two have said, and its `startId` (workerSays). That one
+   * has to say `startId`, `oneAddress` and `port`.
    * `runs`: this worker's runs go on while its line is gone, and these (their `jobId`) it still has, also those whose converter has
    * ended meanwhile. Missing: an older worker, whose runs all end with the line.
    * `startId`: another one at each start of the program, the same when it only connects again. `cardTests`: it can test a single card.
@@ -88,7 +98,7 @@ export type WorkerToServer =
    * (registry.ts jobAccess). To any other one it says "not now", so that a run gets over those seconds.
    * `port`: the one that this line has at its computer. When the server sees another one, somebody stands between them (routes/workers.ts).
    */
-  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: true; port?: number }
+  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: true; port?: number; proof?: string }
   | { type: 'job.started'; jobId: string }
   /**
    * What its converter says. After `keep` and `pause` its last words come once more, since nobody knows what of them has arrived: always
@@ -111,6 +121,8 @@ export type WorkerToServer =
    * down, or the worker is updated or stopped. Missing: an older worker.
    */
   | { type: 'goodbye'; why?: 'sleep' | 'shutdown' | 'update' | 'stop' }
+  /** An approved computer leaves for good: the server forgets it, as if an administrator had removed it. */
+  | { type: 'leaves' }
   | { type: 'detecting'; running: boolean }
   /** What has come of the test of one card. 'busy': it couldn't be tried just now. */
   | { type: 'card.tested'; card: NamedCard; result: 'works' | 'fails' | 'busy'; error: string | null }
@@ -130,7 +142,9 @@ export type Hello = Extract<WorkerToServer, { type: 'hello' }>;
 
 /** API paths under the server's base URL. */
 export const WORKER_API = {
+  /** The line of a worker that was paired by the command, and that of an approved computer. */
   connect: '/api/v1/workers/connect',
+  link: '/api/v1/workers/link',
   report: '/api/v1/workers/report',
   media: (token: string) => `/api/v1/workers/media/${token}`,
   out: (token: string) => `/api/v1/workers/out/${token}`,

@@ -105,7 +105,7 @@ test('a ticket is good once, for what it was given for, and from the address of 
   const { id } = await computer(HOME);
   const ticket = giveTicket(id, 'network');
   for (const odd of [undefined, null, 5, '', [ticket], `${ticket}x`, ticket.slice(1)]) assert.equal(takeTicket(odd, 'network', HOME), null, JSON.stringify(odd));
-  assert.equal(takeTicket(ticket, 'report' as 'network', HOME), null, 'for something else');
+  assert.equal(takeTicket(ticket, 'report', HOME), null, 'for something else');
   assert.equal(takeTicket(ticket, 'network', OTHER), null, 'from another address');
   // (What somebody else has tried with it takes nothing from its computer.)
   assert.equal(takeTicket(ticket, 'network', `::ffff:${HOME}`), id);
