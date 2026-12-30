@@ -91,16 +91,18 @@ test("control: the server's own program does go there", async () => {
   await goesThere('index.ts', ['worker', '--data', folder], {});
 });
 
-test("a worker by command keeps its log in its own folder, also when the server's is set for the whole computer", async () => {
+test("a worker by command keeps log, database and films in its own folder, also when the server's places are set for the whole computer", async () => {
   const home = newHome();
   const file = path.join(home.home, 'vibe.cjs');
   await bundle(file, { entry: entryOf('index.ts'), version: VERSION });
   for (const prefix of ['VIBE', 'KINORA', 'MEDIAMAX']) {
     const [its, servers] = ['its own', "the server's logs"].map((name) => path.join(home.home, `${prefix} ${name}`));
     // (Without a server's address it ends again at once.)
-    const worker = start(home, ['worker', '--data', its], { file, env: { [`${prefix}_LOG_DIR`]: servers } });
+    const places = { [`${prefix}_LOG_DIR`]: servers, [`${prefix}_DB`]: path.join(servers, DB_FILE), [`${prefix}_TRANSCODE_DIR`]: path.join(servers, 'films') };
+    const worker = start(home, ['worker', '--data', its], { file, env: places });
     await worker.exitCode();
-    assert.deepEqual([fs.existsSync(path.join(its, 'logs')), fs.existsSync(servers)], [true, false], `${prefix}: ${worker.said()}`);
+    const own = ['logs', DB_FILE, 'transcodes'].map((name) => fs.existsSync(path.join(its, name)));
+    assert.deepEqual([own, fs.existsSync(servers)], [[true, true, true], false], `${prefix}: ${worker.said()}`);
   }
 });
 

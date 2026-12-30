@@ -198,7 +198,7 @@ test('a second press while the first pairing still runs, and that one can\'t be 
   await pc.hears('brokenOff');
   assert.deepEqual(pc.states(), ['asking', 'waiting', 'asking', 'brokenOff']);
   await until('both requests to be gone', () => !waiting().length);
-  assert.match(pc.log(), /database or disk is full/);
+  assert.match(pc.log(), /can't be taken off what is stored: database or disk is full/);
   // As soon as there is room again, so is a code.
   await pc.stored({ fullDisk: false });
   pc.asksAgain(at(port));
