@@ -156,6 +156,8 @@ export const WORKER_API = {
   /** The line of a worker that was paired by the command, and that of an approved computer. */
   connect: '/api/v1/workers/connect',
   link: '/api/v1/workers/link',
+  /** Where a computer asks to join (routes/workerJoining.ts). */
+  pair: '/api/v1/workers/pair',
   report: '/api/v1/workers/report',
   media: (token: string) => `/api/v1/workers/media/${token}`,
   out: (token: string) => `/api/v1/workers/out/${token}`,

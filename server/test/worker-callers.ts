@@ -25,22 +25,38 @@ const servers: net.Server[] = [];
 after(() => {
   for (const s of servers) s.close();
 });
-/** A go-between on this computer to the server at `port`, with a port of its own. `names`: it says for whom it stands. Answers its port. */
-export async function goBetween(port: number, names?: string): Promise<number> {
+/**
+ * A go-between on this computer to the server at `port`, with a port of its own. `header`: it adds this one to what the computer asks for. `holds`: of what the computer sends it
+ * passes on so many pieces, the first being that request, and all the rest once it is told to go on (`goesOn`).
+ */
+export async function between(port: number, { header, holds = Infinity }: { header?: string; holds?: number } = {}): Promise<{ port: number; goesOn: () => void }> {
+  const held = new Set<() => void>();
   const server = net.createServer((client) => {
     const line = net.connect(port, '127.0.0.1');
-    client.once('data', (head) => {
-      line.write(names ? head.toString('latin1').replace('\r\n', `\r\nX-Forwarded-For: ${names}\r\n`) : head, 'latin1');
-      client.pipe(line);
-    });
+    let pieces = 0;
+    const pass = (piece: Buffer) => {
+      line.write(pieces === 0 && header ? piece.toString('latin1').replace('\r\n', `\r\n${header}\r\n`) : piece, 'latin1');
+      if (++pieces < holds) return void client.once('data', pass);
+      client.pause();
+      held.add(() => client.pipe(line));
+    };
+    client.once('data', pass);
     line.pipe(client);
     for (const [one, other] of [[client, line], [line, client]]) one.on('error', () => {}).on('close', () => other.destroy());
   });
   servers.push(server);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return (server.address() as AddressInfo).port;
+  return {
+    port: (server.address() as AddressInfo).port,
+    goesOn: () => {
+      for (const go of held) go();
+      held.clear();
+    },
+  };
 }
+/** One that only passes everything on. `names`: it says for whom it stands. Answers its port. */
+export const goBetween = async (port: number, names?: string): Promise<number> => (await between(port, { header: names && `X-Forwarded-For: ${names}` })).port;
 
 /* --------------------------- the computer's end of a line --------------------------- */
 
