@@ -952,7 +952,7 @@ test('a speed test that fails says so once, and isn\'t tried again until its dev
   let fails = true;
   const lines = speedLines().length;
   const { tried } = measuring(t, { run: (what) => (fails && what === '4K on 0' ? refusedRun() : undefined) });
-  await until('both tests', () => tried.length === 2);
+  await until('both tests', () => tried.length === 2 && !speedTestRunning());
   await sleep(LOOKS_MS);
   assert.deepEqual([tried, method('nvenc')!.speed, method('nvenc')!.works], [['on 0', '4K on 0'], { fullHd: figure(2), hdr4k: null }, true]);
   const said = speedLines().slice(lines);

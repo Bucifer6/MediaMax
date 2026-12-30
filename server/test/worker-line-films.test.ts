@@ -40,19 +40,24 @@ function largeFilm(): string {
   fs.truncateSync(file, 200 * 1024 ** 2);
   return file;
 }
-/** The disk of this server gives a film as fast, for whoever asks it (readTest.ts). Answers how often it was asked. */
+/**
+ * The disk of this server gives a film as fast, for whoever asks it (readTest.ts), by a clock of its own: timers come late on a busy computer, and on Windows only about
+ * every 16 ms. Answers how often it was asked.
+ */
 function diskOf(mbPerSec: number) {
   const usual = { ...disk };
   cleanup.push(() => void Object.assign(disk, usual));
-  let asked = 0;
+  let [asked, clock] = [0, 0];
   Object.assign(disk, {
-    ms: 300,
+    ms: 300, now: () => clock,
     open: async () => {
       asked++;
       return {
         stat: async () => ({ size: 400 * 1024 ** 2 }), close: async () => {},
         read: async (_into: Uint8Array, _offset: number, length: number) => {
-          await sleep((length / 1e6 / mbPerSec) * 1000);
+          const ms = (length / 1e6 / mbPerSec) * 1000;
+          clock += ms;
+          await sleep(ms);
           return { bytesRead: length };
         },
       };

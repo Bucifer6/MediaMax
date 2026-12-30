@@ -180,7 +180,7 @@ test('a reader that takes nothing doesn\'t keep the others from their test for e
   const silent = http.request(server + LINE, { method: 'PUT', agent: false, headers: { 'x-worker-ticket': giveTicket(pc.id, 'network'), 'content-type': 'application/octet-stream' } });
   silent.on('error', () => {}).flushHeaders();
   cleanup.push(() => void silent.destroy());
-  await sleep(100);
+  await until('the upload to be there', () => requests.at(-1)!.method === 'PUT');
   assert.equal(await next(), 503);
   await sleep(1000);
   assert.equal(await next(), 200);
