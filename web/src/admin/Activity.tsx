@@ -24,7 +24,8 @@ function DiagnosticsButton() {
     setBusy(true);
     try {
       await downloadDiagnostics();
-      toast.success(tr('admin.activity.diagnosticsDownloadedPasswordsKeys'));
+      // (Three sentences, and the last one asks for something: longer than the usual 3.5 s.)
+      toast.show(tr('admin.activity.diagnosticsDownloadedPasswordsKeys'), 'success', 10_000);
     } catch (e) {
       toast.error(e);
     } finally {
