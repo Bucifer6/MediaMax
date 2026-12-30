@@ -587,11 +587,6 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
         tries = 0;
         judge(answers);
         partReports = m.partReports === true;
-        const cached = getDetectReport(false);
-        // An older server would take a card that waits for its turn for a broken one: it gets the report of a whole test only.
-        if (cached && (partReports || !(detecting || cached.part))) void postReport(cached);
-        // (A test that is running sends its report when it is over.)
-        else if (!detecting) void detect(false);
         if (!endWatch) {
           const ends = [watchHardware({ firstMs: 0, restMs: LOOK_MS }), measureSpeeds({ idle: () => idle() && !lineTest && !guest.paused, wanted: () => true, below: true })];
           endWatch = () => ends.forEach((end) => end());
@@ -599,6 +594,13 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
         link = { state: 'connected' };
         o.tried?.(at, 'in');
         changed();
+        // (Whoever has heard that can have stopped it. The test comes last, for it tells of a change as well, as soon as it begins.)
+        if (stopped) break;
+        const cached = getDetectReport(false);
+        // An older server would take a card that waits for its turn for a broken one: it gets the report of a whole test only.
+        if (cached && (partReports || !(detecting || cached.part))) void postReport(cached);
+        // (A test that is running sends its report when it is over.)
+        else if (!detecting) void detect(false);
         break;
       }
       case 'ping': send({ type: 'pong' }); break;

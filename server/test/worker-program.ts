@@ -45,9 +45,9 @@ type SaysOfItself = Pick<WorkerProgram, 'link' | 'lostMs' | 'runs' | 'testing' |
  * How such a program is let in. `waits`: between its "knock" and its hello it waits for a word of the server. `refuses`: at which tries, from 0, it doesn't
  * believe the server; `codes`: which close codes and HTTP answers mean that the server doesn't let it in (both as NotLetIn has it). `finds`: it knows itself where
  * the server's name leads. `says`: laid over its hello. `tickets`: its hardware report needs one. `takesMs`: so long it takes by itself between its "knock" and its hello.
- * `atChange`: what the program is told from within "changed", once: when its last run is gone, or when it is paused.
+ * `atChange`: what the program is told from within "changed", once: when its last run is gone, when it is paused, when it is let in, or when its hardware is being tested.
  */
-interface WayInHere { waits?: true; refuses?: Record<number, [why: WhyNot, againMs: number | null, says?: string]>; codes?: Record<number, [why: WhyNot, againMs: number | null]>; finds?: true; says?: object; tickets?: true; takesMs?: number; atChange?: { noRun?: 'stop' | 'tryNow'; paused?: 'stop' } }
+interface WayInHere { waits?: true; refuses?: Record<number, [why: WhyNot, againMs: number | null, says?: string]>; codes?: Record<number, [why: WhyNot, againMs: number | null]>; finds?: true; says?: object; tickets?: true; takesMs?: number; atChange?: { noRun?: 'stop' | 'tryNow'; paused?: 'stop'; connected?: 'stop'; testing?: 'stop' } }
 /** What the server says to an upload. */
 interface Refusal { status: number; error: string; message: string }
 
@@ -189,7 +189,8 @@ const WORKER = `
   const atChange = () => {
     if (!own || told) return;
     hadRuns ||= own.runs.length > 0;
-    const does = hadRuns && !own.runs.length ? o.way.atChange?.noRun : own.guest.paused ? o.way.atChange?.paused : undefined;
+    const now = { noRun: hadRuns && !own.runs.length, paused: own.guest.paused, connected: own.link.state === 'connected', testing: own.testing };
+    const does = Object.entries(o.way.atChange ?? {}).find(([when]) => now[when])?.[1];
     told = !!does;
     if (does === 'stop') void stopOwn();
     if (does === 'tryNow') own.tryNow();

@@ -1275,6 +1275,16 @@ test('whoever hears of a change can stop the program from there, or have it try 
   assert.deepEqual([paused.own.tried, /Paired with|Detecting transcoding hardware/.test(paused.said())], [[], false]);
 });
 
+for (const when of ['connected', 'testing'] as const) {
+  test(`a program without a hardware report is stopped by whoever hears that it is ${when === 'connected' ? 'let in' : 'being tested'}: nothing begins any more that would go on without it`, async () => {
+    const w = await told({ atChange: { [when]: 'stop' } }, { report: undefined, ffmpeg: process.execPath, cards: [], onWord: (link, m) => m.type === 'hello' && letIn(link) });
+    await nothingLeft(w);
+    assert.deepEqual([w.own.tried.map(([, how]) => how), /Detecting transcoding hardware/.test(w.said())], [['in'], when === 'testing']);
+    // The word that a test has begun comes when it is also known that the server has let it in.
+    assert.deepEqual(w.own.changed.filter(({ testing, link }) => testing && link.state === 'connecting'), []);
+  });
+}
+
 test('what such a program says of itself: its runs, its tests, its line; and what it doesn\'t know itself it passes on once it is let in', async () => {
   const figures = (link: Link, m: Link['heard'][number]) => m.type === 'ticket' && say(link, { type: 'ticket', for: m.for, ticket: 'T' });
   const w = await told({}, { fake: WORKS, lineTest: { ms: 200 }, onWord: figures, onLine: (req, res) => {
