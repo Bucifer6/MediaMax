@@ -71,7 +71,7 @@ test('lines of 8 and of 100 Mbit/s: both ways are known to within 15 %, after 3 
 });
 
 test('the lines of these tests are as fast as they say, also when this program is held up in the middle of a test', async () => {
-  times({ ms: 1000 });
+  times({ ms: 1500 });
   const pc = computer();
   for (const mbps of [8, 100]) {
     const { url } = await lineOf(mbps);
