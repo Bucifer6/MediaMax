@@ -91,6 +91,19 @@ test("control: the server's own program does go there", async () => {
   await goesThere('index.ts', ['worker', '--data', folder], {});
 });
 
+test("a worker by command keeps its log in its own folder, also when the server's is set for the whole computer", async () => {
+  const home = newHome();
+  const file = path.join(home.home, 'vibe.cjs');
+  await bundle(file, { entry: entryOf('index.ts'), version: VERSION });
+  for (const prefix of ['VIBE', 'KINORA', 'MEDIAMAX']) {
+    const [its, servers] = ['its own', "the server's logs"].map((name) => path.join(home.home, `${prefix} ${name}`));
+    // (Without a server's address it ends again at once.)
+    const worker = start(home, ['worker', '--data', its], { file, env: { [`${prefix}_LOG_DIR`]: servers } });
+    await worker.exitCode();
+    assert.deepEqual([fs.existsSync(path.join(its, 'logs')), fs.existsSync(servers)], [true, false], `${prefix}: ${worker.said()}`);
+  }
+});
+
 test('it says how it runs, and more of itself when test.json asks for that', async () => {
   const home = newHome();
   fs.writeFileSync(path.join(home.settings, 'test.json'), 'null');
@@ -105,6 +118,34 @@ test('it says how it runs, and more of itself when test.json asks for that', asy
   await tray.isUp();
   assert.match(tray.said(), /in the tray/);
   await tray.kill();
+});
+
+test('a test.json that it cannot read is said, and one of PowerShell is read', async () => {
+  const home = newHome();
+  const file = path.join(home.settings, 'test.json');
+  // (Its -Encoding utf8 puts a byte order mark first.)
+  fs.writeFileSync(file, '\uFEFF{ "debug": true }');
+  const marked = start(home);
+  await marked.isUp();
+  assert.match(marked.said(), /\[DEBUG\]/);
+  assert.ok(!marked.said().includes('test.json'), marked.said());
+  await marked.kill();
+  const says = async (what: string) => {
+    const worker = start(home);
+    await worker.isUp();
+    assert.ok(worker.said().includes(file), `${what}: ${worker.said()}`);
+    await worker.kill();
+  };
+  fs.writeFileSync(file, '{ "debug": true ');
+  await says('one that ends in the middle');
+  fs.rmSync(file);
+  fs.mkdirSync(file);
+  await says('a folder in its place');
+  fs.rmdirSync(file);
+  const none = start(home);
+  await none.isUp();
+  assert.ok(!none.said().includes('test.json'), 'that there is none is as it should be');
+  await none.kill();
 });
 
 test("a folder with a server's database is refused", async () => {

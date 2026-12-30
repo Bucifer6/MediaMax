@@ -87,10 +87,10 @@ export function start({ home }: Home, args: string[] = [], { env = {}, first, fi
     said: () => said,
     /** Its exit code, once it is over by itself and has said everything. */
     exitCode: async () => {
-      await until(`the program is over: ${said}`, () => !running.has(one), 30_000);
+      await until(() => `the program is over: ${said}`, () => !running.has(one), 30_000);
       return ended;
     },
-    isUp: () => until(`the program is up, and says so: ${said}`, () => said.includes(IS_UP), 30_000),
+    isUp: () => until(() => `the program is up, and says so: ${said}`, () => said.includes(IS_UP), 30_000),
     /** Ends it hard. */
     kill: async () => {
       p.kill('SIGKILL');

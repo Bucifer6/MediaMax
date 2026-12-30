@@ -26,8 +26,10 @@ if (WORKER_MODE) {
     process.env[`${p}NO_HWDETECT`] = '1';
     delete process.env[`${p}DB`];
     delete process.env[`${p}TRANSCODE_DIR`];
+    delete process.env[`${p}LOG_DIR`];
   }
   delete process.env.KINORA_DATA;
+  delete process.env.KINORA_LOG_DIR;
   const ffmpeg = workerOption('ffmpeg');
   if (ffmpeg) for (const p of ['VIBE_', 'MEDIAMAX_']) process.env[`${p}FFMPEG`] = ffmpeg;
 }

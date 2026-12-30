@@ -9,6 +9,15 @@ import path from 'node:path';
 
 const windows = process.platform === 'win32';
 
+/** There is no log yet. */
+function complain(what: string): void {
+  try {
+    fs.writeSync(2, `${what}\n`); // (On Windows process.stderr could still be writing when the program ends.)
+  } catch {
+    /* nobody reads it */
+  }
+}
+
 /* ------------------------------ how it was started ------------------------------ */
 
 const said = process.argv.slice(2);
@@ -49,11 +58,15 @@ export const folders = {
 
 /** For tests, out of test.json among its settings, where only administrators write. `thisComputer`: it may join a server on the same PC. `debug`: its log says more. */
 export const trial: { thisComputer?: true; debug?: true } = (() => {
+  const file = path.join(folders.settings, 'test.json');
   try {
-    const its = JSON.parse(fs.readFileSync(path.join(folders.settings, 'test.json'), 'utf8')) as Record<string, unknown> | null;
+    // (PowerShell 5.1 begins a file in UTF-8 with a byte order mark.)
+    const its = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) as Record<string, unknown> | null;
     return { ...(its?.thisComputer === true && { thisComputer: true }), ...(its?.debug === true && { debug: true }) };
-  } catch {
-    return {}; // as nearly everywhere: there is none
+  } catch (e) {
+    // (Nearly everywhere there is none.)
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') complain(`Vibe Worker can't read ${file}, and goes on without it: ${(e as Error).message}`);
+    return {};
   }
 })();
 
@@ -71,11 +84,7 @@ Object.assign(process.env, {
 /* ------------------------------ where it doesn't run ----------------------------- */
 
 function refuse(why: string): never {
-  try {
-    fs.writeSync(2, `${why}\n`); // (On Windows process.stderr could still be writing when the program ends.)
-  } catch {
-    /* nobody reads it */
-  }
+  complain(why);
   process.exit(4);
 }
 

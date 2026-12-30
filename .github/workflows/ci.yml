@@ -274,7 +274,7 @@ jobs:
       - run: node scripts/fetch-ffmpeg.mjs --target linux-x64 --out build/ffmpeg
       - run: node scripts/package-worker.mjs --target linux-x64 --version 9.9.9 --ffmpeg-dir build/ffmpeg
       # The program for another PC (Linux only for this test), beside a server and after it: told of the server's folder and port in every way there is, it leaves both
-      # alone. The server's own open files and port are looked at in the same way, so that the look itself is known to work.
+      # alone. The server's own open files and ports are looked at in the same way, so that the look itself is known to work.
       - name: Vibe Worker beside the server
         run: |
           app=$(echo "$RUNNER_TEMP"/smoke/vibe-*-linux-x64)
@@ -291,7 +291,7 @@ jobs:
           }
           fails() { echo "::error::$1"; cat "$log"; exit 1; }
           files_in_data() { sudo ls -l "/proc/$1/fd" | grep -F "$data/"; }
-          ports() { sudo ss -ltnpH | grep -F "pid=$1,"; }
+          ports() { sudo ss -lntupH | grep -F "pid=$1,"; }
           MEDIAMAX_DATA="$data" VIBE_PORT=18484 "$app/vibe" &
           server=$!
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:18484/api/v1/system/info && break; sleep 1; done
@@ -299,7 +299,10 @@ jobs:
           running=$!
           is_up
           files_in_data "$server" > /dev/null || fails "The server's open files are not seen."
-          ports "$server" || fails "The server's port is not seen."
+          ports "$server" | grep -E '^tcp .*:18484 ' || fails "The server's port is not seen."
+          # (On UDP 8484 it answers computers that look for it, whatever its own port is. That one opens a moment later.)
+          for i in $(seq 1 10); do ports "$server" | grep -E '^udp .*:8484 ' && break; sleep 1; done
+          ports "$server" | grep -E '^udp .*:8484 ' > /dev/null || fails "The port of the server's search is not seen."
           ! files_in_data "$running" || fails "It has files of the server open."
           ! ports "$running" || fails "It listens at a port."
           curl -sf http://127.0.0.1:18484/api/v1/system/info | grep -q setupRequired
