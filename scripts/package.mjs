@@ -26,39 +26,13 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
 import zlib from 'node:zlib';
+import { bundle, hostTarget, makeProgram, parseArgs, root, run } from './lib/sea.mjs';
 
-const require = createRequire(import.meta.url);
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SEA_FUSE = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2';
 const TARGETS = { 'windows-x64': ['win32', 'x64'], 'linux-x64': ['linux', 'x64'], 'linux-arm64': ['linux', 'arm64'], 'macos-arm64': ['darwin', 'arm64'], 'macos-x64': ['darwin', 'x64'] };
-
-function parseArgs(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (!a.startsWith('--')) throw new Error(`Unexpected argument ${a}`);
-    const [k, v] = a.includes('=') ? a.slice(2).split(/=(.*)/s) : [a.slice(2), argv[++i]];
-    if (v === undefined) throw new Error(`Missing value for --${k}`);
-    out[k] = v;
-  }
-  return out;
-}
-
-function hostTarget() {
-  const os = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : process.platform;
-  return `${os}-${process.arch}`;
-}
 
 function log(msg) {
   process.stdout.write(`[package] ${msg}\n`);
-}
-
-function run(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { stdio: 'inherit', ...opts });
-  if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed (${r.error?.message ?? `exit ${r.status}`})`);
 }
 
 function copyDir(src, dest) {
@@ -131,64 +105,8 @@ function writeZip(zipPath, dir) {
   fs.writeFileSync(zipPath, Buffer.concat([...chunks, cenBuf, end]));
 }
 
-/**
- * Removes the Authenticode signature from a PE file (what `signtool remove /s` does). node.exe is signed by
- * the Node.js project; injecting the app would leave a broken signature, which Windows treats worse than
- * none. The certificate table is always the last thing in the file, so drop it and clear its directory entry.
- */
-function stripAuthenticode(file) {
-  const buf = fs.readFileSync(file);
-  const pe = buf.readUInt32LE(0x3c);
-  if (buf.toString('latin1', pe, pe + 4) !== 'PE\0\0') throw new Error(`${file} is not a PE file`);
-  const opt = pe + 24;
-  const magic = buf.readUInt16LE(opt);
-  const dirs = opt + (magic === 0x20b ? 112 : 96); // PE32+ : PE32
-  const entry = dirs + 4 * 8; // IMAGE_DIRECTORY_ENTRY_SECURITY
-  const offset = buf.readUInt32LE(entry);
-  const size = buf.readUInt32LE(entry + 4);
-  if (!offset || !size) return false;
-  if (offset + size !== buf.length) throw new Error('Unexpected PE layout: the signature is not at the end of the file');
-  buf.writeUInt32LE(0, entry);
-  buf.writeUInt32LE(0, entry + 4);
-  buf.writeUInt32LE(0, opt + 64); // header checksum: optional for user-mode programs
-  fs.writeFileSync(file, buf.subarray(0, offset));
-  return true;
-}
-
 function sha256(file) {
   return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-}
-
-async function bundle(outFile) {
-  const esbuild = await import('esbuild');
-  const shared = path.join(root, 'shared', 'dist', 'types.js');
-  if (!fs.existsSync(shared)) throw new Error('shared/dist is missing: run `npm run build` first');
-  const result = await esbuild.build({
-    // sea-entry.ts starts the server, or a helper process when started with --vibe-child= (childMode.ts).
-    entryPoints: [path.join(root, 'server', 'src', 'sea-entry.ts')],
-    outfile: outFile,
-    bundle: true,
-    platform: 'node',
-    target: 'node22',
-    // Node 22 single executables run a CommonJS main script.
-    format: 'cjs',
-    // import.meta.url has no CJS equivalent; config.ts only uses it outside the executable, but it must resolve.
-    define: { 'import.meta.url': '__mediamax_import_meta_url' },
-    banner: {
-      js: [
-        "var __mediamax_import_meta_url = require('node:url').pathToFileURL(typeof __filename === 'string' ? __filename : process.execPath).href;",
-        // Same effect as `--disable-warning=ExperimentalWarning` in `npm start` (node:sqlite is still flagged experimental).
-        "{ const emit = process.emitWarning; process.emitWarning = function (w, o, ...rest) { const type = typeof o === 'string' ? o : o && o.type; if (type === 'ExperimentalWarning' || (w && w.name === 'ExperimentalWarning')) return; return emit.call(this, w, o, ...rest); }; }",
-      ].join('\n'),
-    },
-    // ws' optional native speed-ups: loaded in try/catch, absent at runtime.
-    external: ['bufferutil', 'utf-8-validate'],
-    legalComments: 'eof',
-    logLevel: 'warning',
-    metafile: true,
-  });
-  const kb = Math.round(fs.statSync(outFile).size / 1024);
-  log(`bundled server -> ${path.relative(root, outFile)} (${kb} KB, ${Object.keys(result.metafile.inputs).length} modules)`);
 }
 
 async function main() {
@@ -213,37 +131,21 @@ async function main() {
 
   // 1. One CommonJS file with every dependency.
   const bundleFile = path.join(work, 'kinora.cjs');
-  await bundle(bundleFile);
+  // sea-entry.ts starts the server, or a helper process when started with --vibe-child= (childMode.ts).
+  const modules = await bundle(bundleFile, { entry: path.join(root, 'server', 'src', 'sea-entry.ts'), version });
+  log(`bundled server -> ${path.relative(root, bundleFile)} (${Math.round(fs.statSync(bundleFile).size / 1024)} KB, ${modules.length} modules)`);
 
-  // 2. SEA preparation blob. It must be generated by the same Node version as the binary it goes into;
-  //    the version check below catches a mismatched --node.
-  const blob = path.join(work, 'sea-prep.blob');
-  const seaConfig = path.join(work, 'sea-config.json');
-  fs.writeFileSync(seaConfig, JSON.stringify({ main: bundleFile, output: blob, disableExperimentalSEAWarning: true, useSnapshot: false, useCodeCache: false }, null, 2));
+  // 2. The program: a copy of Node with that file in it. The check catches a --node of another version, which could not read it.
   if (args.node && target === hostTarget()) {
     const v = spawnSync(nodeBin, ['--version'], { encoding: 'utf8' }).stdout.trim();
     if (v !== process.version) throw new Error(`--node is ${v} but this script runs on ${process.version}; they must match`);
   }
-  run(process.execPath, ['--experimental-sea-config', seaConfig], { cwd: work });
-
-  // 3. Copy the Node binary and inject the blob.
   const stageName = `vibe-${version}-${target}`;
   const stage = path.join(work, stageName);
   fs.mkdirSync(stage, { recursive: true });
-  const exeName = isWin ? 'vibe.exe' : 'vibe';
-  const exePath = path.join(stage, exeName);
-  fs.copyFileSync(nodeBin, exePath);
-  fs.chmodSync(exePath, 0o755);
-  if (isWin && stripAuthenticode(exePath)) log('removed the Node.js signature from the copy (the result is unsigned)');
-  // macOS: Node's own signature must go before the blob is injected, and the result needs a signature again (an
-  // ad-hoc one here) or Apple Silicon refuses to run it. Notarised Developer ID signing can replace this later.
-  if (isMac) run('codesign', ['--remove-signature', exePath]);
-  const { inject } = require('postject');
-  await inject(exePath, 'NODE_SEA_BLOB', fs.readFileSync(blob), { sentinelFuse: SEA_FUSE, ...(isMac ? { machoSegmentName: 'NODE_SEA' } : {}) });
-  if (isMac) run('codesign', ['--sign', '-', '--force', exePath]);
-  log(`built ${exeName} (${Math.round(fs.statSync(exePath).size / 1048576)} MB, from Node ${process.version})`);
+  await makeProgram(path.join(stage, isWin ? 'vibe.exe' : 'vibe'), { main: bundleFile, nodeBin, platform, work, log });
 
-  // 4. Web app, ffmpeg, helpers, docs.
+  // 3. Web app, ffmpeg, helpers, docs.
   copyDir(webDist, path.join(stage, 'web'));
   // Help Centre articles (read from disk at startup, like the web app; config.helpDir = help/ next to the binary).
   copyDir(path.join(root, 'server', 'help'), path.join(stage, 'help'));
@@ -274,7 +176,7 @@ async function main() {
   }
   fs.copyFileSync(path.join(root, 'LICENSE'), path.join(stage, isWin ? 'LICENSE.txt' : 'LICENSE'));
 
-  // 5. Archive + checksum.
+  // 4. Archive + checksum.
   fs.mkdirSync(outDir, { recursive: true });
   const archive = path.join(outDir, isWin ? `${stageName}.zip` : `${stageName}.tar.gz`);
   fs.rmSync(archive, { force: true });

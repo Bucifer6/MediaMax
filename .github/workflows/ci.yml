@@ -126,7 +126,7 @@ jobs:
           TMP: ${{ runner.temp }}
         run: |
           node --disable-warning=ExperimentalWarning --import tsx --import ./test/setup.ts --test --test-concurrency=2 --test-shard=${{ matrix.part }}/2 --test-reporter=tap \
-            test/{pause-control,pause-keys,film-form,film-runs,film-job,film-headers,film-header-per-part,player-headers,film-job-failures,film-requests,film-in-hand,film-away,film-away-job,film-start-again,film-cut-short,film-disk-full,film-source-lost,room,room-jobs,room-converter,keep-up,keep-up-job,keep-up-auto,keep-up-memory,read-test,remote-workers,worker-socket,worker-reconnect,worker-relay,worker-helpers,worker-tickets,worker-gate,worker-link,worker-joining,worker-app-line,worker-between,worker-proof,worker-computers,worker-entries,worker-search,worker-search-client,worker-follow,worker-line,worker-line-films,hwdetect-tools,hardware-test,gpu-select,share,share-jobs,placing,conversion-limit,instant-play,device-speed,device-speed-films,device-work,speed-test,diagnostics,cards-aside}.test.ts \
+            test/{pause-control,pause-keys,film-form,film-runs,film-job,film-headers,film-header-per-part,player-headers,film-job-failures,film-requests,film-in-hand,film-away,film-away-job,film-start-again,film-cut-short,film-disk-full,film-source-lost,room,room-jobs,room-converter,keep-up,keep-up-job,keep-up-auto,keep-up-memory,read-test,remote-workers,worker-socket,worker-reconnect,worker-relay,worker-helpers,worker-tickets,worker-gate,worker-link,worker-joining,worker-app-line,worker-between,worker-proof,worker-computers,worker-entries,worker-search,worker-search-client,worker-follow,worker-line,worker-line-films,packaged-worker,hwdetect-tools,hardware-test,gpu-select,share,share-jobs,placing,conversion-limit,instant-play,device-speed,device-speed-films,device-work,speed-test,diagnostics,cards-aside}.test.ts \
             | tee "$RUNNER_TEMP/film-tests.txt"
           if ! grep -Eq '^# skipped 0\s*$' "$RUNNER_TEMP/film-tests.txt"; then
             echo "::error::Tests were skipped on Windows."
@@ -246,9 +246,12 @@ jobs:
       # deploy/install.sh with a stand-in for docker: each proxy kind, then --upgrade (root, like the installer).
       - run: sudo bash scripts/test-install.sh
 
+  # The token is for the GitHub API's rate limit (fetch-ffmpeg.mjs).
   standalone:
     name: Standalone binary (linux-x64)
     runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -268,6 +271,52 @@ jobs:
           curl -sf http://127.0.0.1:8484/api/v1/system/info | grep -q setupRequired
           curl -sf http://127.0.0.1:8484/ | grep -qi '<div id="root"'
           kill $pid
+      - run: node scripts/fetch-ffmpeg.mjs --target linux-x64 --out build/ffmpeg
+      - run: node scripts/package-worker.mjs --target linux-x64 --version 9.9.9 --ffmpeg-dir build/ffmpeg
+      # The program for another PC (Linux only for this test), beside a server and after it: told of the server's folder and port in every way there is, it leaves both
+      # alone. The server's own open files and port are looked at in the same way, so that the look itself is known to work.
+      - name: Vibe Worker beside the server
+        run: |
+          app=$(echo "$RUNNER_TEMP"/smoke/vibe-*-linux-x64)
+          data="$RUNNER_TEMP/server-data"
+          log="$RUNNER_TEMP/worker.log"
+          # (The process that calls this becomes the program, which is told another name of itself, too.)
+          worker() {
+            export HOME="$RUNNER_TEMP/worker-home" VIBE_DATA="$data" VIBE_DB="$data/vibe.db" VIBE_PORT=18484 PORT=18484 NODE_OPTIONS="--require /nowhere.js"
+            exec -a worker release/.worker-app-linux-x64/vibe-worker worker --server http://127.0.0.1:18484 --key vw_x --data "$data" > "$log" 2>&1
+          }
+          is_up() {
+            for i in $(seq 1 30); do grep -q 'Vibe Worker 9\.9\.9' "$log" && return; sleep 1; done
+            fails "It is not up."
+          }
+          fails() { echo "::error::$1"; cat "$log"; exit 1; }
+          files_in_data() { sudo ls -l "/proc/$1/fd" | grep -F "$data/"; }
+          ports() { sudo ss -ltnpH | grep -F "pid=$1,"; }
+          MEDIAMAX_DATA="$data" VIBE_PORT=18484 "$app/vibe" &
+          server=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:18484/api/v1/system/info && break; sleep 1; done
+          worker &
+          running=$!
+          is_up
+          files_in_data "$server" > /dev/null || fails "The server's open files are not seen."
+          ports "$server" || fails "The server's port is not seen."
+          ! files_in_data "$running" || fails "It has files of the server open."
+          ! ports "$running" || fails "It listens at a port."
+          curl -sf http://127.0.0.1:18484/api/v1/system/info | grep -q setupRequired
+          code=0; (worker) || code=$?
+          test "$code" = 5 || fails "A second one ended with $code."
+          kill "$running" "$server"
+          wait
+          hashes() { (cd "$data" && find . | sort && find . -type f -exec sha256sum {} + | sort); }
+          hashes > "$RUNNER_TEMP/before"
+          worker &
+          running=$!
+          is_up
+          ! curl -s http://127.0.0.1:18484/ || fails "It serves in the server's place."
+          hashes | diff "$RUNNER_TEMP/before" - || fails "The server's folder is another one now."
+          ! grep ExperimentalWarning "$log" || fails "A warning that nobody can use."
+          test -f "$RUNNER_TEMP/worker-home/.vibe-worker-app/Vibe Worker/worker.db"
+          kill "$running"
 
   standalone-macos:
     name: Standalone binary (macos-arm64)

@@ -158,9 +158,10 @@ async function main() {
     fs.writeFileSync(path.join(out, 'FFMPEG-LICENSE.txt'), license);
     const nl = ext ? '\r\n' : '\n';
     fs.writeFileSync(path.join(out, 'FFMPEG-SOURCE.txt'), [
-      'The ffmpeg and ffprobe programs in this folder are builds of jellyfin-ffmpeg, FFmpeg (https://ffmpeg.org) with',
-      'patches by the Jellyfin project, built for Vibe without libfdk-aac (see VIBE.md in the source), licensed under',
-      'the GNU GPL version 3 (see FFMPEG-LICENSE.txt).',
+      // (The file also comes with Vibe Worker, which has no ffprobe.)
+      'The ffmpeg program in this folder, and ffprobe where it is there too, come from a build of jellyfin-ffmpeg: FFmpeg',
+      '(https://ffmpeg.org) with patches by the Jellyfin project, built for Vibe without libfdk-aac (see VIBE.md in the',
+      'source), licensed under the GNU GPL version 3 (see FFMPEG-LICENSE.txt).',
       'Vibe runs them as separate programs.',
       '',
       `Build:     ${name}`,
