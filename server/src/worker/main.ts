@@ -119,7 +119,7 @@ export interface WorkerProgram {
   readonly testing: boolean;
   /** What the last test of its line has shown, in Mbit/s. */
   readonly line: { down: number | null; up: number | null } | null;
-  /** Only while it is connected. */
+  /** Only while it is connected. After `leaves` this program ends with that line, however it ends: nobody is asked again. */
   say(m: WorkerToServer): void;
   /** Try to connect now, whatever it waits for. */
   tryNow(): void;
@@ -296,6 +296,8 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   /** The one to go out next. Only the newest: it has all that is in those before it. */
   let waiting: HwDetectReport | null = null;
   let stopped = false;
+  /** It has said that it leaves its server for good. */
+  let leaves = false;
 
   const send = (m: WorkerToServer) => {
     if (greeted && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
@@ -740,6 +742,11 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       posting = waiting = partReports = null;
       // (What it still has to send may get there all the same.)
       if (stopped) return;
+      // (The server ends the line of a computer that it has forgotten, and says `removed` as it does when an administrator has removed one.)
+      if (leaves) {
+        if (o.way.proven) relay.askNobody();
+        return void stop();
+      }
       const refused = unbelieved ?? o.way.refusal(ended);
       // (Nobody comes back for them, or whoever is at their server's address now isn't believed, and they would go on asking there. On a proven way
       // they ask nobody meanwhile.)
@@ -912,6 +919,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     changed();
   };
   let leaving: Promise<void> | null = null;
+  const stop: WorkerProgram['stop'] = (why = 'stop') => (leaving ??= leave(why));
 
   log.info(`Vibe transcoding worker ${config.version} on ${os.hostname()} (ffmpeg: ${config.ffmpeg}, data: ${config.dataDir})`);
   try {
@@ -940,7 +948,9 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       return line;
     },
     say: (m) => {
-      if (link.state === 'connected') send(m);
+      if (link.state !== 'connected') return;
+      if (m.type === 'leaves') leaves = true;
+      send(m);
     },
     tryNow: () => {
       // (A line that is open has a server that answers, or is given up soon.)
@@ -951,7 +961,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       clearTimeout(reconnect);
       tryAgain();
     },
-    stop: (why = 'stop') => (leaving ??= leave(why)),
+    stop,
   };
 }
 

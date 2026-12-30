@@ -69,7 +69,7 @@ export const provenWay = (server: () => PairedServer | null): WayIn => ({
 export async function leaveForGood(p: WorkerProgram): Promise<void> {
   if (p.link.state === 'connected') {
     p.say({ type: 'leaves' });
-    // (The server ends the line once it has forgotten this computer.)
+    // (The server ends the line once it has forgotten this computer, and the program ends with it.)
     for (const begun = performance.now(); p.link.state === 'connected' && performance.now() - begun < linkTiming.leavesMs; ) await new Promise((r) => setTimeout(r, 20));
   }
   await p.stop();

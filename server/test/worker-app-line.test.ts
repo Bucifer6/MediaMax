@@ -956,11 +956,19 @@ test('it leaves its server for good: that has forgotten it, and it has forgotten
       await there.closes();
       await pc.is('lost');
     }
+    // (As in ordinary use: the end of a line that is older than a second is followed by a new try at once.)
+    await sleep(1200);
+    there.asked.length = 0;
     const begun = Date.now();
     const stored = await pc.stored({ leaves: true });
     assert.ok(Date.now() - begun < 4000, `after ${Date.now() - begun} ms`);
     await pc.is('left');
     assert.deepEqual([stored.key, stored.paired, stored.asked, !!computerWithKey(key)], [key, null, null, !isThere]);
+    // Nobody is told that an administrator has removed it.
+    await sleep(300);
+    assert.deepEqual(there.asked.filter(({ kind }) => kind === 'link'), [], 'it doesn\'t ask there again');
+    assert.ok(!pc.links.some(({ state }) => state === 'refused'), JSON.stringify(pc.links));
+    assert.doesNotMatch(pc.log(), /not let in/);
   }
 });
 
