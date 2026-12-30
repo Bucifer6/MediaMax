@@ -205,8 +205,8 @@ line, and names no film and no viewer there.
   begins ends the test at once. After that films correct the figure while one of them waits for the network. This server's own
   line is as fast as its network card says. A line that hasn't been measured is left out.
 - **Nobody is left out for good.** When a figure alone has kept a kind of film from a device for a week, what films have shown of it
-  goes, with the faster setting too. That holds for this server's own devices as well: half a minute in which something else ran here
-  gives films to a slower computer for a week at most. A helper's device is measured again then. This server's test stands: it is made
+  goes, with the faster setting too: at the next such film that begins while the device has nothing to do. That holds for this server's
+  own devices as well: half a minute in which something else ran here gives films to a slower computer for about a week, not for good. A helper's device is measured again then. This server's test stands: it is made
   again by itself when other programs have disturbed it, and with every hardware test of the whole computer. A line is tested again after a day. A size
   that films needed on a device holds for a week as well: then the next one that goes there begins in its full size.
 
@@ -382,8 +382,8 @@ Where the rule decides, "the next entry" is whoever has most to spare at that mo
   worker is gone*). It moves from the next segment, however far it got, and the dashboard reason reads
   *"Garage PC · RTX 4070: the worker disconnected; continued on this server's CPU"*. Any other job continues on the next entry at once.
 - **Command fails on the worker**: the same steps as on a GPU of this server (tone-mapping curve, subtitles, tone-mapping
-  and decoding on the CPU, then H.264 with the GPU's decoder again), then the next entry. A CPU has only the first of them. After a
-  card a film goes to that worker's processor before any other processor. A conversion that fails after more than 10 s of work is
+  and decoding on the CPU, then H.264 with the GPU's decoder again), then the next entry. A CPU has only the first of them. With a
+  list, after a card a film goes to that worker's processor before any other processor. A conversion that fails after more than 10 s of work is
   tried again on the same card first, but only once in each film.
 - **Conversion stuck on the worker** (nothing at all arrives from it for 20 s, or 40 s at its start): it is started again once. When
   that one gets stuck too, the film goes to the next entry at once. When the film's file can't be read fast enough just then, it is
@@ -477,6 +477,7 @@ For 1.0.64, on one computer with 4 processor threads and no GPU, with the FFmpeg
   and then 114 to 116 MB.
 - **HTTPS** with a certificate of an authority of our own (`NODE_EXTRA_CA_CERTS`): a film comes through; a certificate for another
   name, or of an unknown authority, is refused. The same with the packaged program for Linux.
-- **What it can't do**: a worker that gets a film more slowly than it plays (0.65 times) leaves the picture standing for about 2 s
-  after every 4 s. Auto then goes down in size, as it does on a slow connection of its own. That doesn't help, because the worker
-  needs the same film for a smaller picture, and cost one stop of 37 s here, after which about 4 s of the film were missing.
+- **What it couldn't do in 1.0.64**: a worker that got a film more slowly than it plays (0.65 times) left the picture standing for
+  about 2 s after every 4 s. Auto then went down in size, as it does on a slow connection of its own. That didn't help, because the
+  worker needs the same film for a smaller picture, and cost one stop of 37 s here, after which about 4 s of the film were missing.
+  Since 1.0.67 such a film goes to another machine when one takes it (see *When a worker is too slow*).
