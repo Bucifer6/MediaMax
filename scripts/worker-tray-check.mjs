@@ -291,7 +291,7 @@ async function tryWatch(who, start, folder, { session, person, sleepAfterS }) {
     return 'none was said';
   });
   const [all, own] = JSON.parse(powershell(`$p = Get-Process -Id ${w.copy}; ConvertTo-Json @($p.WorkingSet64, $p.PrivateMemorySize64)`));
-  tell('INFO', `${who}, memory`, `${(all / 1048576).toFixed(1)} MB in use, ${(own / 1048576).toFixed(1)} MB of them or swapped out its own`);
+  tell('INFO', `${who}, memory`, `${(all / 1048576).toFixed(1)} MB in use, ${(own / 1048576).toFixed(1)} MB of its own`);
 
   await check(`${who}, the worker is ended hard`, async () => {
     sayTo(w, 'awake 1');
