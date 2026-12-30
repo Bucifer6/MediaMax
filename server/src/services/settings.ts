@@ -321,8 +321,13 @@ export function onTranscodingChange(fn: () => void): void {
   transcodingListeners.push(fn);
 }
 
-/** The number of an Advanced list, or that with which an entry came. 0: none. */
+/** The number of an Advanced list. 0: none. */
 const revOf = (v: unknown): number => (Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : 0);
+/**
+ * The number with which this server has put an entry on the list by itself. 0: somebody has made it, or has given it to another computer than the one that it came
+ * in for (this one counts as another, too): then it is his own.
+ */
+const addedAt = (x: Partial<TranscodeTarget> | null | undefined): number => (x?.workerId && x.workerId === x.addedFor ? revOf(x.added) : 0);
 
 /**
  * This server itself changes the list of Advanced mode: devices of a computer come in, or go with it. Nobody has set anything else for those that were there, so
@@ -334,7 +339,7 @@ export function changeTargets(change: (list: TranscodeTarget[]) => TranscodeTarg
   const before = cur.transcoding.targets ?? [];
   const targetsRev = revOf(cur.transcoding.targetsRev) + 1;
   const there = new Set(before.map((x) => x.id));
-  const targets = normaliseTargets(change(before)).map((x) => (there.has(x.id) ? x : { ...x, added: targetsRev }));
+  const targets = normaliseTargets(change(before)).map((x) => (there.has(x.id) ? x : { ...x, added: targetsRev, addedFor: x.workerId ?? undefined }));
   if (isDeepStrictEqual(targets, before)) return;
   setKv('server', { ...cur, transcoding: { ...cur.transcoding, targets, targetsRev } });
   // (Read again when it is needed next: whoever stores this together with something else can still fail, and then the list is as before.)
@@ -343,8 +348,8 @@ export function changeTargets(change: (list: TranscodeTarget[]) => TranscodeTarg
 
 /**
  * The list that a page has sent, with its number: what has come in since that number is at its end. And what this server had put on the list stays out when it
- * is no longer there: its computer was removed, or somebody has taken it out on another page. (Only this server gives `added`, so entries that somebody has made
- * always count.) Without a number, as older phone apps send it, it counts as it is. The number that is stored is this server's own, whatever a page says.
+ * is no longer there: its computer was removed, or somebody has taken it out on another page. (Entries that somebody has made, or has given to another computer,
+ * always count: addedAt.) Without a number, as older phone apps send it, it counts as it is. The number that is stored is this server's own, whatever a page says.
  */
 function listFrom(sent: Partial<ServerSettings['transcoding']> | undefined, stored: ServerSettings['transcoding']): Pick<ServerSettings['transcoding'], 'targets' | 'targetsRev'> {
   const targetsRev = revOf(stored.targetsRev);
@@ -354,7 +359,7 @@ function listFrom(sent: Partial<ServerSettings['transcoding']> | undefined, stor
   const its = new Set(targets.map((x) => x?.id));
   const now = stored.targets ?? [];
   const there = new Set(now.map((x) => x.id));
-  return { targets: [...targets.filter((x) => !revOf(x?.added) || there.has(x.id)), ...now.filter((x) => revOf(x.added) > known && !its.has(x.id))], targetsRev };
+  return { targets: [...targets.filter((x) => !addedAt(x) || there.has(x.id)), ...now.filter((x) => addedAt(x) > known && !its.has(x.id))], targetsRev };
 }
 
 const cutListeners: ((cut: TranscodeTarget[], list: TranscodeTarget[]) => void)[] = [];
@@ -473,7 +478,7 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   normaliseNumbers(next);
   const targets = next.transcoding.targets ?? [];
   const noRoom = new Set((Array.isArray(list.targets) ? list.targets : []).slice(MOST_TARGETS).map((x) => x?.id));
-  const cut = (cur.transcoding.targets ?? []).filter((x) => revOf(x.added) && noRoom.has(x.id) && !targets.some((y) => y.id === x.id));
+  const cut = (cur.transcoding.targets ?? []).filter((x) => addedAt(x) && noRoom.has(x.id) && !targets.some((y) => y.id === x.id));
   db.tx(() => {
     setKv('server', next);
     if (cut.length) for (const hears of cutListeners) hears(cut, targets);
@@ -652,8 +657,8 @@ export function normaliseTargets(list: unknown): TranscodeTarget[] {
     t.onFailure = x.onFailure === 'stop' ? 'stop' : 'next';
     const cond = normaliseConditions(x.conditions);
     if (cond) t.conditions = cond;
-    const added = revOf(x.added);
-    if (added) t.added = added;
+    const added = addedAt(x);
+    if (added) Object.assign(t, { added, addedFor: worker });
     out.push(t);
   }
   return out;

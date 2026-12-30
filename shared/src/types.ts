@@ -2264,6 +2264,8 @@ export interface TranscodeTarget {
   conditions?: TranscodeTargetConditions;
   /** The server has put it on the list by itself, and that was the number of the list then (`targetsRev`). */
   added?: number;
+  /** And that was the worker for whose device it did. Once the entry is for another one it is somebody's own: the server drops both. */
+  addedFor?: string;
 }
 
 export interface ServerSettings {

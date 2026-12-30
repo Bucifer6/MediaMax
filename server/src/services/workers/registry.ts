@@ -648,7 +648,7 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
       { features: { openclBt2390: feats.openclBt2390 === true, subtitlesAlpha: feats.subtitlesAlpha === true } }),
     devices: [], ...(r.runsIn === 'background' || r.runsIn === 'desktop' ? { runsIn: r.runsIn } : {}), methods,
     recommendation: { id: str(rec.id) ?? 'none', hwAccel: HW.includes(rec.hwAccel as string) ? (rec.hwAccel as HwDetectReport['recommendation']['hwAccel']) : 'none', device: str(rec.device), gpuIndex: Number.isInteger(rec.gpuIndex) ? (rec.gpuIndex as number) : null, reason: str(rec.reason) ?? '' },
-    ...(r.incomplete === true ? { incomplete: true } : {}),
+    ...(r.incomplete === true ? { incomplete: true } : {}), ...(r.part === true ? { part: true } : {}),
   };
 }
 

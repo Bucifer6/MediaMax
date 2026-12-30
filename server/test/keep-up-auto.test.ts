@@ -315,6 +315,19 @@ test('the same with a size that began only after the device had come in', async 
   assert.deepEqual([known(), said(left, LEARNED).length, said(left, /not passed on to the next films/).length], [{ faster: false, height: 480 }, 1, 0]);
 });
 
+test('a computer\'s device has come in, and the smaller size has plenty to spare: the next films may begin larger again', async () => {
+  sharedDisk();
+  const it = auto();
+  await it.gets(0, 3, 0.9);
+  deviceComesIn();
+  await it.gets(1, 1, 3);
+  await answered();
+  assert.deepEqual(known(), ON_720);
+  // (A run's first part isn't measured.)
+  await it.gets(1, PLENTY_S / 4 + 1, 3);
+  assert.deepEqual([known(), said(it.job(), /plenty to spare/).length], [{ faster: false, height: 1080 }, 1]);
+});
+
 test('on a worker that doesn\'t say what it waits for nothing is learned, since the connection to it can be slow', async () => {
   const files = sharedDisk();
   standIns();

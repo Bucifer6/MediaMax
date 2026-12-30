@@ -156,6 +156,42 @@ test('only a device that has passed comes in, and one card is one entry, however
   assert.deepEqual(list().map((x) => x.deviceKey), ['pci:2', 'pci:1', 'pci:3', 'cpu']);
 });
 
+/** It hasn't had its turn yet in the test that is running. */
+const toCome = (m: HwMethodResult): HwMethodResult => {
+  const no = { works: false, error: 'not tested', fps: null, skipped: true };
+  return { ...m, works: false, error: 'not tested', incomplete: true, encode: { h264: { ...no, encoder: null }, hevc: { ...no, encoder: null }, av1: { ...no, encoder: null } } };
+};
+const MIDDLE = { incomplete: true, part: true };
+
+test('in the middle of a test a card waits for its better methods, and nothing else does: it comes in with the best one that works', async () => {
+  advanced();
+  const [garage, shed] = [approve('Garage PC'), approve('Shed PC')];
+  const [vaapi, qsv, other] = [card({ hw: 'vaapi' }), card({ hw: 'qsv' }), card({ key: 'pci:2', gpuIndex: 1 })];
+  const fails: HwMethodResult = { ...qsv, works: false, encode: { ...qsv.encode, h264: { ...qsv.encode.h264, works: false, error: 'it failed' } } };
+  for (const id of [garage, shed]) await reports(id, [processor(), vaapi, toCome(qsv), other], MIDDLE);
+  assert.deepEqual([short(), offered(garage).sort()], [['mine-1', 'mine-2', 'nvenc of Garage PC', 'none of Garage PC', 'nvenc of Shed PC', 'none of Shed PC'], ['cpu', 'pci:2']]);
+  assert.deepEqual([offerAll(), offerDevices(garage)], [0, 0], 'nor at another occasion');
+  // Its better one has been tested, and the test goes on.
+  await reports(garage, [processor(), vaapi, qsv, toCome(other)], MIDDLE);
+  await reports(shed, [processor(), vaapi, fails, toCome(other)], MIDDLE);
+  assert.deepEqual(short().slice(2), ['nvenc of Garage PC', 'qsv of Garage PC', 'none of Garage PC', 'nvenc of Shed PC', 'vaapi of Shed PC', 'none of Shed PC']);
+  const before = list();
+  for (const id of [garage, shed]) await reports(id, [processor(), vaapi, qsv, other]);
+  assert.deepEqual(list(), before, 'what is on the list stays as it is');
+});
+
+test('a card doesn\'t wait for a method that isn\'t tested any more: the test is over, or the computer says nothing of one', async () => {
+  advanced();
+  const methods = [processor(), card({ hw: 'vaapi' }), toCome(card({ hw: 'qsv' }))];
+  const [garage, shed] = [approve('Garage PC'), approve('Shed PC')];
+  await reports(garage, methods, MIDDLE);
+  assert.deepEqual(short().slice(2), ['none of Garage PC']);
+  // (Its card has hung, for example.)
+  await reports(garage, methods, { incomplete: true });
+  await reports(shed, methods);
+  assert.deepEqual(short().slice(2), ['vaapi of Garage PC', 'none of Garage PC', 'vaapi of Shed PC', 'none of Shed PC']);
+});
+
 test('a device that has an entry already gets no second one, and when that is taken out it stays out', async () => {
   advanced();
   const id = approve('Garage PC');
@@ -303,6 +339,37 @@ test('a page that was opened before a computer was removed saves its list: that 
   const now = await saves({ targets: [...theirs.toReversed(), mine2, mine1, ...made], targetsRev });
   assert.deepEqual(now.targets!.map((x) => x.id), [theirs[2].id, 'mine-2', 'mine-1', 'new-1', 'new-2', 'new-3']);
   assert.equal(now.targets![0].workerId, shed);
+});
+
+test('an entry that came in by itself and was given to another device on an open page is the person\'s own: it stays when its old computer is removed before the save', async () => {
+  advanced();
+  const [garage, shed] = [approve('Garage PC'), approve('Shed PC')];
+  await reports(garage, [processor(), card(), card({ key: 'pci:2', gpuIndex: 1 })]);
+  await reports(shed, [processor()]);
+  const [mine1, mine2, toHere, toShed, asItWas, its] = structuredClone(list());
+  const targetsRev = rev();
+  // On another page the entry of Shed PC is taken out, and that computer stays.
+  await saves({ targets: list().slice(0, 5), targetsRev });
+  reg.deleteWorker(garage);
+  assert.deepEqual(short(), ['mine-1', 'mine-2']);
+  const here = { ...toHere, hwAccel: 'none' as const, deviceKey: 'cpu', workerId: null, name: 'Now here' };
+  const now = await saves({ targets: [mine1, mine2, here, { ...toShed, workerId: shed }, asItWas, its], targetsRev });
+  assert.deepEqual(now.targets!.map((x) => [x.id, x.workerId, x.name]), [['mine-1', undefined, undefined], ['mine-2', undefined, 'Mine'], [toHere.id, undefined, 'Now here'], [toShed.id, shed, undefined]]);
+  assert.deepEqual(now.targets!.map((x) => x.added), [undefined, undefined, undefined, undefined]);
+});
+
+test('an entry that came in by itself was given to another computer: it is the person\'s own from then on, also in a list that comes without a number', async () => {
+  for (const numbered of [true, false]) {
+    advanced();
+    const [garage, shed] = [approve('Garage PC'), approve('Shed PC')];
+    await reports(garage, [processor(), card()]);
+    const targets = list().map((x) => (x.hwAccel === 'nvenc' && x.workerId ? { ...x, workerId: shed } : x));
+    const now = await saves({ targets, ...(numbered ? { targetsRev: rev() } : {}) });
+    assert.deepEqual([short(now.targets).slice(2), now.targets!.map((x) => !!x.added)], [['nvenc of Shed PC', 'none of Garage PC'], [false, false, false, true]]);
+    reg.deleteWorker(garage);
+    assert.deepEqual(short(), ['mine-1', 'mine-2', 'nvenc of Shed PC']);
+    reg.deleteWorker(shed);
+  }
 });
 
 test('a page hears the number of the list from the beginning, also before anything has come in', async () => {

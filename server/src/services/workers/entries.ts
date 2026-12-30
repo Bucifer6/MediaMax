@@ -2,12 +2,13 @@
  * The devices of an approved computer on the list of Advanced mode: each that has passed its test comes in by itself, once. Whoever takes it out there doesn't
  * get it again, for its key is kept with the computer (ApprovedComputer.offered). A computer that was paired by the command gets no entries: those are made by hand.
  */
-import type { TranscodeTarget } from '@mediamax/shared';
+import type { HwDetectReport, HwMethodResult, TranscodeTarget } from '@mediamax/shared';
 import { db } from '../../db.js';
 import { newId } from '../../util/ids.js';
 import { logger } from '../../util/log.js';
 import { cardsOf, deviceAside } from '../cardsAside.js';
-import { devicesOf, resolveTarget } from '../gpuSelect.js';
+import { devicesOf, methodDeviceKey, resolveTarget, untested } from '../gpuSelect.js';
+import { PRIORITY } from '../hwaccel.js';
 import { changeTargets, getSettings, MOST_TARGETS, onTargetsCut } from '../settings.js';
 import { approvedComputers, saveApproved } from './computers.js';
 import { workerName, workerReport } from './registry.js';
@@ -19,6 +20,13 @@ function withDevice(list: TranscodeTarget[], device: TranscodeTarget): Transcode
   const processor = device.hwAccel === 'none' ? -1 : list.findIndex((x) => x.workerId === device.workerId && x.hwAccel === 'none');
   return processor < 0 ? [...list, device] : list.toSpliced(processor, 0, device);
 }
+
+/**
+ * That computer is still testing, and hasn't come to a method that would be better for this card. An entry keeps the method with which it came in, so the card waits
+ * for that one: until it has been tested, or the test is over. (One that was broken off is made again there by itself.)
+ */
+const betterToCome = ({ part, methods, platform }: HwDetectReport, method: HwMethodResult): boolean =>
+  !!part && methods.some((m) => untested(m) && PRIORITY[m.hwAccel] < PRIORITY[method.hwAccel] && methodDeviceKey(m, platform) === methodDeviceKey(method, platform));
 
 /** How `offered` names the device of an entry for this computer: by its key there. */
 function keysOn(workerId: string): (x: TranscodeTarget) => string {
@@ -63,7 +71,7 @@ function addNew(workerId: string): number {
   const known = new Set([...before, ...list.filter((x) => x.workerId === workerId).map(keyOf)]);
   const missing = devicesOf(report, workerId).filter((x) => {
     const device = resolved(x);
-    return !!device.method?.works && !deviceAside(device) && !known.has(keyOf(x));
+    return !!device.method?.works && !betterToCome(report, device.method) && !deviceAside(device) && !known.has(keyOf(x));
   });
   // Cards first: also when there isn't room for all.
   missing.sort((a, b) => Number(a.hwAccel === 'none') - Number(b.hwAccel === 'none'));
