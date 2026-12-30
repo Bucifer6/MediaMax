@@ -10,7 +10,7 @@ const { db } = await import('../src/db.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
 const { forgetCards, setAside } = await import('../src/services/cardsAside.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
-const { changeTargets, getKv, getSettings, onTranscodingChange, transcodingUnchanged, updateSettings } = await import('../src/services/settings.ts');
+const { changeTargets, getKv, getSettings, onTranscodingChange, transcodingChanges, transcodingUnchanged, updateSettings } = await import('../src/services/settings.ts');
 await import('../src/services/transcoder.ts'); // (it forgets the speeds when the settings change)
 const { approvedComputers } = await import('../src/services/workers/computers.ts');
 const { offerAll, offerDevices } = await import('../src/services/workers/entries.ts');
@@ -185,6 +185,58 @@ test('the list holds 32 entries: what has no room stays outside, the log says so
   assert.deepEqual([short().slice(-2), offered(id).sort(), full()], [['nvenc of Garage PC', 'none of Garage PC'], ['cpu', 'pci:1'], 2]);
 });
 
+test('a page of before saves so many entries that new ones have no room: the log says so, and they come in once there is room; one that was taken out doesn\'t', async () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i): TranscodeTarget => ({ id: `mine-${i}`, enabled: true, hwAccel: 'none' }));
+  const lines = () => recentLogLines(2000).filter((l) => l.includes('Attic PC') && l.includes('has room for 32 entries')).map((l) => /(\d+) of the devices/.exec(l)?.[1]);
+  advanced(many(29));
+  const page = { targets: many(29), targetsRev: rev() };
+  const id = approve('Attic PC');
+  const methods = [processor(), card(), card({ key: 'pci:2', gpuIndex: 1 })];
+  await reports(id, methods);
+  await saves({ targets: list().filter((x) => x.deviceKey !== 'pci:2'), targetsRev: rev() });
+  assert.deepEqual([list().length, offered(id).sort(), lines()], [31, ['cpu', 'pci:1', 'pci:2'], []]);
+
+  // Room for one of the two, and then for none.
+  assert.deepEqual(short((await saves({ ...page, targets: many(31) })).targets).slice(-2), ['mine-30', 'nvenc of Attic PC']);
+  assert.deepEqual([list().length, offered(id).sort(), lines()], [32, ['pci:1', 'pci:2'], ['1']]);
+  await saves({ ...page, targets: many(32) });
+  assert.deepEqual([list().length, short().at(-1), offered(id), lines()], [32, 'mine-31', ['pci:2'], ['1', '1']]);
+
+  await saves({ targets: many(2), targetsRev: rev() });
+  await reports(id, methods);
+  assert.deepEqual([short(), offered(id).sort()], [['mine-0', 'mine-1', 'nvenc of Attic PC', 'none of Attic PC'], ['cpu', 'pci:1', 'pci:2']]);
+  assert.deepEqual(list().map((x) => x.deviceKey).filter(Boolean).includes('pci:2'), false);
+});
+
+test('new entries have no room when a page is saved, and that can\'t be noted: the page isn\'t saved either', async (t) => {
+  const many = Array.from({ length: 32 }, (_, i): TranscodeTarget => ({ id: `mine-${i}`, enabled: true, hwAccel: 'none' }));
+  advanced();
+  const { targetsRev } = getSettings().transcoding;
+  const id = approve('Garage PC');
+  await reports(id, [processor(), card()]);
+  const now = () => ({ list: list(), stored: getKv<ServerSettings>('server', null!).transcoding.targets, offered: offered(id) });
+  const before = now();
+  const thereIsRoom = fullDisk(t, 'approvedComputers');
+  assert.throws(() => updateSettings({ transcoding: { ...getSettings().transcoding, targets: many, targetsRev } }), /disk is full/);
+  assert.deepEqual(now(), before);
+  thereIsRoom();
+  await saves({ targets: many, targetsRev });
+  assert.deepEqual([list().length, offered(id)], [32, []]);
+});
+
+test('a new entry has no room when a page is saved, but its device has another one there, made by hand: it counts as offered', async () => {
+  const id = approve('Garage PC');
+  const byHand = (n: number) => Array.from({ length: n }, (_, i): TranscodeTarget => ({ id: `hand-${i}`, enabled: true, hwAccel: 'nvenc', deviceKey: 'pci:1', workerId: id }));
+  advanced(MINE);
+  const { targetsRev } = getSettings().transcoding;
+  await reports(id, [processor(), card()]);
+  await saves({ targets: byHand(32), targetsRev });
+  assert.deepEqual([list().length, offered(id)], [32, ['pci:1']]);
+  await saves({ targets: MINE, targetsRev: rev() });
+  await reports(id, [processor(), card()]);
+  assert.deepEqual(short(), ['mine-1', 'mine-2', 'none of Garage PC']);
+});
+
 test('a computer that was paired by the command: nothing, ever', async () => {
   set({ targets: MINE });
   const { id } = reg.createWorker('By command').worker;
@@ -237,6 +289,22 @@ test('a page that was opened before the devices came in saves its list: they are
   assert.deepEqual(short((await saves({ targets: now.targets!.slice(1, 3), targetsRev: now.targetsRev })).targets), ['mine-1', 'nvenc of Shed PC']);
 });
 
+test('a page that was opened before a computer was removed saves its list: that computer\'s entries stay out, and everything else is as the page has it', async () => {
+  advanced();
+  const { id: command } = reg.createWorker('By command').worker;
+  const [garage, shed] = [approve('Garage PC'), approve('Shed PC')];
+  await reports(garage, [processor(), card()]);
+  await reports(shed, [processor()]);
+  const [mine1, mine2, ...theirs] = structuredClone(list());
+  const targetsRev = rev();
+  reg.deleteWorker(garage);
+  // It has moved some, and made three: for this server, for one by command, and for the computer that is gone now. (The server has put none of these on the list.)
+  const made: TranscodeTarget[] = [{ id: 'new-1', enabled: true, hwAccel: 'none' }, { id: 'new-2', enabled: true, hwAccel: 'none', workerId: command }, { id: 'new-3', enabled: true, hwAccel: 'none', workerId: garage }];
+  const now = await saves({ targets: [...theirs.toReversed(), mine2, mine1, ...made], targetsRev });
+  assert.deepEqual(now.targets!.map((x) => x.id), [theirs[2].id, 'mine-2', 'mine-1', 'new-1', 'new-2', 'new-3']);
+  assert.equal(now.targets![0].workerId, shed);
+});
+
 test('a page hears the number of the list from the beginning, also before anything has come in', async () => {
   const { transcoding } = (await app.inject({ url: '/api/v1/settings', headers })).json() as ServerSettings;
   assert.equal(typeof transcoding.targetsRev, 'number');
@@ -264,11 +332,24 @@ test('the number is the server\'s own: whatever a page sends, it never goes down
   }
   changeTargets((targets) => targets.slice());
   assert.equal(rev(), number, 'nothing has changed');
-  const film = getSettings().transcoding;
+});
+
+test('for a film that is running the settings are the same as long as only this server has changed the list, and others once somebody has', () => {
+  advanced();
+  const film = [getSettings().transcoding, transcodingChanges()] as const;
+  const unchanged = () => transcodingUnchanged(...film);
+  changeTargets((targets) => [...targets, { id: 'new', enabled: true, hwAccel: 'none' }]);
+  assert.deepEqual([list().length, unchanged()], [3, true], 'a device has come in');
+  changeTargets((targets) => targets.slice(1));
+  assert.deepEqual([list().length, unchanged()], [2, true], 'and one has gone');
+  updateSettings({ transcoding: getSettings().transcoding });
+  assert.equal(unchanged(), true, 'only saved again');
+  updateSettings({ transcoding: { ...getSettings().transcoding, targets: list().toReversed() } });
+  assert.equal(unchanged(), false, 'somebody has moved an entry');
   changeTargets((targets) => [...targets, { id: 'newer', enabled: true, hwAccel: 'none' }]);
-  assert.deepEqual([rev() > number, transcodingUnchanged(film)], [true, false]);
-  changeTargets((targets) => targets.slice(0, 3));
-  assert.equal(transcodingUnchanged(film), true, 'the same settings, whatever the number is');
+  assert.equal(unchanged(), false);
+  updateSettings({ transcoding: { ...film[0], targetsRev: undefined } });
+  assert.equal(unchanged(), true, 'they are as they were, whatever the number of the list is');
 });
 
 /* ------------------------------ Remove, and Approve once more ------------------------------ */

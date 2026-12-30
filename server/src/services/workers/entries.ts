@@ -8,7 +8,7 @@ import { newId } from '../../util/ids.js';
 import { logger } from '../../util/log.js';
 import { cardsOf, deviceAside } from '../cardsAside.js';
 import { devicesOf, resolveTarget } from '../gpuSelect.js';
-import { changeTargets, getSettings, MOST_TARGETS } from '../settings.js';
+import { changeTargets, getSettings, MOST_TARGETS, onTargetsCut } from '../settings.js';
 import { approvedComputers, saveApproved } from './computers.js';
 import { workerName, workerReport } from './registry.js';
 
@@ -20,6 +20,34 @@ function withDevice(list: TranscodeTarget[], device: TranscodeTarget): Transcode
   return processor < 0 ? [...list, device] : list.toSpliced(processor, 0, device);
 }
 
+/** How `offered` names the device of an entry for this computer: by its key there. */
+function keysOn(workerId: string): (x: TranscodeTarget) => string {
+  const report = workerReport(workerId);
+  const { transcoding } = getSettings();
+  return (x) => resolveTarget(x, report, transcoding, report?.platform).physicalKey.slice(cardsOf(workerId).length);
+}
+
+/**
+ * A page of before was saved with so many entries that these had no room any more. Nobody has taken them out, so their devices haven't been offered: they come in
+ * once there is room. (Not one that has another entry there.)
+ */
+onTargetsCut((cut, list) => {
+  const computers = approvedComputers();
+  for (const computer of computers) {
+    const { id, offered } = computer;
+    const its = cut.filter((x) => x.workerId === id);
+    if (!its.length || !Array.isArray(offered)) continue;
+    const keyOf = keysOn(id);
+    const there = new Set(list.filter((x) => x.workerId === id).map(keyOf));
+    // (By the key that the entry names, when it has one: its card can be gone, and the entry stand for another one now.)
+    const waiting = new Set(its.map((x) => x.deviceKey ?? keyOf(x)).filter((key) => !there.has(key)));
+    computer.offered = offered.filter((key) => !waiting.has(key));
+    const count = offered.length - computer.offered.length;
+    if (count) log.info(`The list of Advanced mode was saved with other entries and has no place left for ${count} of the devices of ${workerName(id)}: it has room for ${MOST_TARGETS} entries`);
+  }
+  saveApproved(computers);
+});
+
 function addNew(workerId: string): number {
   const { transcoding } = getSettings();
   const computers = approvedComputers();
@@ -28,7 +56,7 @@ function addNew(workerId: string): number {
   if (transcoding.mode !== 'advanced' || !computer || !report) return 0;
 
   const resolved = (x: TranscodeTarget) => resolveTarget(x, report, transcoding, report.platform);
-  const keyOf = (x: TranscodeTarget) => resolved(x).physicalKey.slice(cardsOf(workerId).length);
+  const keyOf = keysOn(workerId);
   const list = transcoding.targets ?? [];
   // (An entry that somebody has made for a device counts like one that came by itself. A damaged row has no `offered`.)
   const before: string[] = Array.isArray(computer.offered) ? computer.offered : [];

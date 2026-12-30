@@ -28,7 +28,7 @@ const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { getSession, registerSession, stopAllSessions, warmSlots, warmTuning } = await import('../src/services/playback.ts');
 const live = await import('../src/services/livetv/livetv.ts');
 const renderers = await import('../src/services/renderers/index.ts');
-const { getSettings, onTranscodingChange, setKv, updateSettings } = await import('../src/services/settings.ts');
+const { changeTargets, getSettings, onTranscodingChange, setKv, updateSettings } = await import('../src/services/settings.ts');
 const { buildLadder } = await import('../src/services/abr.ts');
 const { filmWork, loadDetectReport, setDetectReport } = await import('../src/services/transcoder.ts');
 const { setUse } = await import('../src/services/workers/helpers.ts');
@@ -788,6 +788,34 @@ for (const [preset, learned] of [['ultrafast', NOTHING], ['veryfast', { faster: 
     assert.equal(said(job, /not passed on to the next films: the transcoding settings have changed since it began/).length, changed ? 2 : 0);
   });
 }
+
+/** This server itself changes the list of Advanced mode: a computer's device comes in. */
+function deviceComesIn() {
+  changeTargets((list) => [...list, { id: 'its-card', enabled: true, hwAccel: 'nvenc', deviceKey: 'pci:1', workerId: 'garage' }]);
+  assert.equal(getSettings().transcoding.targets!.length, 1);
+  cleanup.push(() => changeTargets(() => []));
+}
+
+test('too slow, and a computer\'s device has come onto the list of Advanced mode since it began: the next films learn from it as ever', async () => {
+  const runs = standIns();
+  sharedDisk();
+  const job = midFilm(short());
+  job.start(0);
+  deviceComesIn();
+  const n = await playsOn(job, runs, 0, 0.8);
+  changeTargets(() => []);
+  await playsOn(job, runs, n, 0.8);
+  assert.deepEqual([known(), said(job, LEARNED).length, said(job, /not passed on to the next films/).length], [{ faster: true, height: 720 }, 2, 0]);
+});
+
+test('plenty to spare, and a computer\'s device has come onto the list of Advanced mode since it began: what others learned is forgotten', async () => {
+  const runs = standIns();
+  const both = [{}, { smaller: beginning(480, 1080, HD)! }].map((o) => atWork(runs, { ...FASTER, ...o }));
+  deviceComesIn();
+  speedMemory.learn(CPU, KIND, { faster: true, height: 480 }, 2, 1080);
+  await sideBySide(both, ENOUGH + 5, 3);
+  assert.deepEqual(known(2), { faster: false, height: 720 });
+});
 
 for (const [preset, faster, height] of [['medium', true, 480], ['veryfast', false, 720]] as const) {
   test(`plenty to spare, and the transcoding settings were ${faster ? 'changed since it began: what films with the new ones learned stays' : 'only saved again: what others learned is forgotten'}`, async () => {

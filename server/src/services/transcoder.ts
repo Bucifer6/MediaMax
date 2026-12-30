@@ -9,7 +9,7 @@ import {
 } from './hwaccel.js';
 import { doviMuxArgs, type DoviRemux } from './dovi.js';
 import { config } from '../config.js';
-import { getSettings, onTranscodingChange, transcodingUnchanged } from './settings.js';
+import { getSettings, onTranscodingChange, transcodingChanges, transcodingUnchanged } from './settings.js';
 import { logger } from '../util/log.js';
 import { httpReconnectArgs, sleep, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { HttpError, retryLater } from '../util/errors.js';
@@ -1187,8 +1187,9 @@ interface NextMachine { pos: number; how: 'yes' | 'compare'; passed: number[] }
 
 /** A film job (see step()): its fixed values, what the players ask of it, and the run at work or the last one. */
 interface FilmState {
-  /** As they were when the film began. */
+  /** As they were when the film began, and transcodingChanges() then (not known when it was given its settings). */
   readonly settings: ServerSettings['transcoding'];
+  readonly settingsSince: number | undefined;
   readonly limits: PartLimits;
   readonly parts: PartStore;
   /** Parts in the whole film as its file says (its playlist), and up to its real end once that is known (filmEnd). */
@@ -1522,7 +1523,7 @@ export class TranscodeJob {
     const partsIn = (length: number) => Math.max(1, Math.ceil((length - opts.startSec) / seconds));
     const end = filmEnd(opts.input);
     this.film = isFilm(opts) ? {
-      settings, limits: filmTiming.limits(seconds), parts: new PartStore(this.dir, this.segmentExt),
+      settings, settingsSince: opts.settings ? undefined : transcodingChanges(), limits: filmTiming.limits(seconds), parts: new PartStore(this.dir, this.segmentExt),
       planned: partsIn(opts.durationSec!), total: partsIn(Math.min(opts.durationSec!, end ?? Infinity)), endKnown: end !== null,
       asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, isBack: false, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(),
       headers: new Set(), headerToCome: new Map(), headerOf: null, lostThere: 0, headerMissed: false, makers: new Map(), fits: new Map(),
@@ -3977,14 +3978,15 @@ export class TranscodeJob {
   }
 
   /**
-   * What this film has just shown that it needs here: the next ones begin with it. Not when the transcoding settings were
-   * changed since it began, for it goes on with its own: that forgot everything (onTranscodingChange), and what it would
-   * teach is no longer true. Nor from an address: a provider that sends its film slowly looks just like a slow converter.
+   * What this film has just shown that it needs here: the next ones begin with it. Not when somebody has changed the transcoding
+   * settings since it began, for it goes on with its own: that forgot everything (onTranscodingChange), and what it would
+   * teach is no longer true. (When only this server has changed the list of Advanced mode, as devices come in or go, nothing was
+   * forgotten, and it teaches as ever.) Nor from an address: a provider that sends its film slowly looks just like a slow converter.
    */
   private remember(who: FilmFor, level: Partial<Level>) {
     const notPassedOn = (why: string) => log.debug(`Conversion ${this.id}: not passed on to the next films: ${why}`);
     if (!path.isAbsolute(this.opts.input)) return notPassedOn('it comes from an address, which may be what is slow');
-    if (!transcodingUnchanged(this.film!.settings)) return notPassedOn('the transcoding settings have changed since it began');
+    if (!transcodingUnchanged(this.film!.settings, this.film!.settingsSince)) return notPassedOn('the transcoding settings have changed since it began');
     const { device, size } = this;
     const kind = workKind(this.opts, this.hw, this.codec);
     const { running } = conversionsOn(device, who);
@@ -4017,7 +4019,7 @@ export class TranscodeJob {
     f.lent ||= lent;
     const { film, speed } = f.spare.measured;
     if (who.largest && f.wanted && film >= PLENTY_S && speed >= PLENTY_FOR_SIZE) who.largest = Math.max(who.largest, stepBack(size));
-    if (f.gaveBack || film < PLENTY_S || !transcodingUnchanged(f.settings)) return;
+    if (f.gaveBack || film < PLENTY_S || !transcodingUnchanged(f.settings, f.settingsSince)) return;
     const setting = f.faster && this.presetCounts ? plentyForSetting(this.preset) : null;
     let what: string;
     // (Not one that has been lowered once more since. In Auto it can be in this film that a larger size was too much, and the player

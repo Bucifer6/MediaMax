@@ -302,13 +302,18 @@ export const isWebUrl = (u: string) => /^https?:$/.test(URL.parse(u)?.protocol ?
 /** Where plugins may come from: https, or plain http on this computer only (for testing). */
 export const isPluginRepository = (u: string) => /^https:\/\//i.test(u) || /^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(u);
 
+let changes = 0;
+/** How often the transcoding settings have been saved with other contents since this server began. What it does itself to the list (changeTargets) doesn't count. */
+export const transcodingChanges = (): number => changes;
 /**
  * Whether these are still the transcoding settings, by their contents: each save makes a new object. (Stored ones may date from before a field existed.) The
- * number of the list is no setting: it also goes up when a device came in and is gone again.
+ * number of the list is no setting: it also goes up when a device came in and is gone again. `since`: transcodingChanges() as it was when they were the
+ * settings. Then they also are as long as only this server itself has changed the list.
  */
-export function transcodingUnchanged(t: ServerSettings['transcoding'], now = getSettings().transcoding): boolean {
+export function transcodingUnchanged(t: ServerSettings['transcoding'], since?: number): boolean {
+  const now = getSettings().transcoding;
   const contents = (x: ServerSettings['transcoding']) => JSON.stringify({ ...normaliseTranscoding(x), targetsRev: undefined });
-  return t === now || contents(t) === contents(now);
+  return t === now || since === changes || contents(t) === contents(now);
 }
 const transcodingListeners: (() => void)[] = [];
 /** Called when the transcoding settings were saved with other contents. */
@@ -337,8 +342,9 @@ export function changeTargets(change: (list: TranscodeTarget[]) => TranscodeTarg
 }
 
 /**
- * The list that a page has sent, with its number: what has come in since that number is at its end. Without a number, as older phone apps send it, it counts as
- * it is. The number that is stored is this server's own, whatever a page says.
+ * The list that a page has sent, with its number: what has come in since that number is at its end. And what this server had put on the list stays out when it
+ * is no longer there: its computer was removed, or somebody has taken it out on another page. (Only this server gives `added`, so entries that somebody has made
+ * always count.) Without a number, as older phone apps send it, it counts as it is. The number that is stored is this server's own, whatever a page says.
  */
 function listFrom(sent: Partial<ServerSettings['transcoding']> | undefined, stored: ServerSettings['transcoding']): Pick<ServerSettings['transcoding'], 'targets' | 'targetsRev'> {
   const targetsRev = revOf(stored.targetsRev);
@@ -346,7 +352,18 @@ function listFrom(sent: Partial<ServerSettings['transcoding']> | undefined, stor
   const { targets, targetsRev: known } = sent;
   if (!Array.isArray(targets) || typeof known !== 'number') return { targets, targetsRev };
   const its = new Set(targets.map((x) => x?.id));
-  return { targets: [...targets, ...(stored.targets ?? []).filter((x) => revOf(x.added) > known && !its.has(x.id))], targetsRev };
+  const now = stored.targets ?? [];
+  const there = new Set(now.map((x) => x.id));
+  return { targets: [...targets.filter((x) => !revOf(x?.added) || there.has(x.id)), ...now.filter((x) => revOf(x.added) > known && !its.has(x.id))], targetsRev };
+}
+
+const cutListeners: ((cut: TranscodeTarget[], list: TranscodeTarget[]) => void)[] = [];
+/**
+ * Called when a page's list is stored and entries that this server had put there have found no room on it (MOST_TARGETS), with those and with the list as it is
+ * then. It is in the same `db.tx`: when this fails, nothing is stored.
+ */
+export function onTargetsCut(fn: (cut: TranscodeTarget[], list: TranscodeTarget[]) => void): void {
+  cutListeners.push(fn);
 }
 
 export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
@@ -408,10 +425,11 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
       patch = { ...patch, requests: { ...patch.requests!, [k]: { ...svc, apiKey: keptSecret(before?.apiKey ?? '', svc.url === undefined ? before?.url : svc.url, before?.url, `${k === 'radarr' ? 'Radarr' : 'Sonarr'} API key`) } } };
     }
   }
+  const list = listFrom(patch.transcoding, cur.transcoding);
   const next: ServerSettings = {
     ...cur,
     ...patch,
-    transcoding: normaliseTranscoding({ ...cur.transcoding, ...(patch.transcoding ?? {}), ...listFrom(patch.transcoding, cur.transcoding) }),
+    transcoding: normaliseTranscoding({ ...cur.transcoding, ...(patch.transcoding ?? {}), ...list }),
     dvr: { ...cur.dvr, ...(patch.dvr ?? {}) },
     cinema: { ...cur.cinema, ...(patch.cinema ?? {}) },
     aiDj: { ...cur.aiDj, ...(patch.aiDj ?? {}), llm: { ...cur.aiDj.llm, ...(patch.aiDj?.llm ?? {}) }, tts: { ...cur.aiDj.tts, ...(patch.aiDj?.tts ?? {}) } },
@@ -453,10 +471,19 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   if (patch.subtitles?.languages) next.openSubtitles = { ...next.openSubtitles, autoLanguages: next.subtitles!.languages };
   else if (patch.openSubtitles?.autoLanguages && !patch.subtitles) next.subtitles = { ...next.subtitles!, languages: next.openSubtitles.autoLanguages };
   normaliseNumbers(next);
-  setKv('server', next);
+  const targets = next.transcoding.targets ?? [];
+  const noRoom = new Set((Array.isArray(list.targets) ? list.targets : []).slice(MOST_TARGETS).map((x) => x?.id));
+  const cut = (cur.transcoding.targets ?? []).filter((x) => revOf(x.added) && noRoom.has(x.id) && !targets.some((y) => y.id === x.id));
+  db.tx(() => {
+    setKv('server', next);
+    if (cut.length) for (const hears of cutListeners) hears(cut, targets);
+  });
   cache = next;
   // (Older settings pages send every field on each save.)
-  if (!transcodingUnchanged(cur.transcoding)) for (const changed of transcodingListeners) changed();
+  if (!transcodingUnchanged(cur.transcoding)) {
+    changes++;
+    for (const changed of transcodingListeners) changed();
+  }
   return next;
 }
 

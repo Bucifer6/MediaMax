@@ -2313,7 +2313,7 @@ export interface ServerSettings {
     targets?: TranscodeTarget[];
     /**
      * Goes up each time the server itself changes `targets`; only the server sets it. A page sends the one that it has loaded along with a changed list: then
-     * the entries that have come in since stay. (Missing: an older server.)
+     * the entries that have come in since stay, and those that it had put there and that are gone since stay out. (Missing: an older server.)
      */
     targetsRev?: number;
     /** Advanced mode: how new transcodes are spread over the entries that may take them. */
