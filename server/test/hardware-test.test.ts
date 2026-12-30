@@ -1288,10 +1288,11 @@ test('no note is left of a speed test, however it ends', async (t) => {
       return ends();
     } });
     measureAgain();
-    await until('its test', () => tried.length === 1);
+    // (Where nothing comes of it the next one can follow before this sees the first.)
+    await until('its test', () => tried.length > 0);
     end();
     await until('its end', () => !speedTestRunning());
-    assert.deepEqual([during.splice(0), notes()], [[1], {}], way);
+    assert.deepEqual([[...new Set(during.splice(0))], notes()], [[1], {}], way);
   }
   // Its picture is made with all the processor has as well.
   film = false;
@@ -1302,10 +1303,10 @@ test('no note is left of a speed test, however it ends', async (t) => {
       return picture();
     };
     measureAgain();
-    await until('its picture', () => during.length === 1);
+    await until('its picture', () => during.length > 0);
     end();
     await until('its end', () => !speedTestRunning());
-    assert.deepEqual([during.splice(0), notes()], [[1], {}], String(picture));
+    assert.deepEqual([[...new Set(during.splice(0))], notes()], [[1], {}], String(picture));
   }
 });
 
@@ -2014,7 +2015,8 @@ if (process.platform !== 'darwin') {
     computer(t, { cards: answer({ devices: cards(), cores: 4 }) });
     await detectHardware();
     const before = measuring(t, { run: (what) => ({ figure: figure(what === 'processor' ? 2.4 : 14) }) });
-    await until('the first figures', () => fullHd().join() === '14,14,2.4');
+    // (The second card's film in 4K comes after them.)
+    await until('the first figures', () => fullHd().join() === '14,14,2.4' && !speedTestRunning());
     await sleep(LOOKS_MS);
     before.end();
     const one = computer(t, { cards: cards(), waits: 1 });
@@ -2033,7 +2035,7 @@ if (process.platform !== 'darwin') {
     await detectHardware();
     assert.deepEqual([fullHd(), method('none')!.cores], [[14, 14, 2.4], 4]);
     const all = measuring(t, { run: () => ({ figure: figure(16) }) });
-    await until('all of them', () => fullHd().join() === '16,16,16');
+    await until('all of them', () => fullHd().join() === '16,16,16' && !speedTestRunning());
     await sleep(LOOKS_MS);
     assert.deepEqual(measuredOn(all.tried), ['processor', 'on 0', 'on 1']);
     all.end();
@@ -2078,7 +2080,7 @@ if (process.platform !== 'darwin') {
     await until('its figure', () => fullHd()[1] === 15 && !speedTestRunning());
     has(cards('2'));
     assert.equal(await detectIfChanged(), true);
-    await until('the new driver\'s', () => tried.filter((x) => x === 'on 1').length === 2 && fullHd()[1] === 15);
+    await until('the new driver\'s', () => tried.filter((x) => x === 'on 1').length === 2 && fullHd()[1] === 15 && !speedTestRunning());
     assert.deepEqual([measuredOn(tried), fullHd()], [['on 1'], [14, 15, 14]]);
   });
 
