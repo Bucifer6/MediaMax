@@ -153,7 +153,10 @@ export function knownSpeed(device: Device, work: FilmWork, report = speedReport(
   const { fullHd, hdr4k } = its?.speed ?? {};
   // (A card without a figure for 4K HDR goes by the other one there as well: onCard.)
   const measured = [fullHd, device.hw !== 'none' && work.above1080 ? hdr4k : null].some((f) => timesOf(f) !== null);
-  return measured || shownThere(id, report, its) ? filmSpeed(device, work, report) : null;
+  const times = filmSpeed(device, work, report);
+  const faster = shownFaster(device, work, report);
+  // (What films have shown with the faster setting counts here when it is less than what is assumed. Else that is still what counts.)
+  return measured || shownThere(id, report, its) || (faster && timesShown(faster) === times) ? times : null;
 }
 
 /**

@@ -15,7 +15,7 @@ import type { TranscodeOptions } from '../src/services/transcoder.ts';
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { db } = await import('../src/db.ts');
-const { againTiming, filmShows, filmSpeed, forgetFigures, workedOut, writeFigures } = await import('../src/services/deviceSpeed.ts');
+const { againTiming, filmShows, filmSpeed, forgetFigures, knownSpeed, workedOut, writeFigures } = await import('../src/services/deviceSpeed.ts');
 type FilmWork = Parameters<typeof workedOut>[2];
 const { jobLoad, resolveTarget } = await import('../src/services/gpuSelect.ts');
 const { planCandidates } = await import('../src/services/hwdetect.ts');
@@ -764,6 +764,19 @@ test('films have shown how fast a device is with the faster setting: with a slow
     for (let i = 0; i < 5; i++) filmShows(its, filmWork(made.FULL_HD, its), 2.2, another());
     assert.deepEqual(speeds(made.FULL_HD, FASTER, medium), [2.2, 1.05, 1.05], its.hw);
   }
+});
+
+test('the pages know of a computer without a speed test what films have shown there with the faster setting, when that is what counts; what is only assumed they never say', (t) => {
+  made.thisServer(t, [made.processor({ fullHd: 2.5 })]);
+  const [its] = made.helper(t, 'PC', [made.processor()]).entries();
+  const speeds = (o = made.FULL_HD) => [knownSpeed, filmSpeed].map((speed) => speed(its, filmWork(o, its)));
+  assert.deepEqual(speeds(), [null, 2]);
+  // (With the film's own setting it is no faster than that. So it can still be what is assumed.)
+  filmShows(its, filmWork(FASTER, its), 5, another());
+  assert.deepEqual(speeds(), [null, 2]);
+  for (let i = 0; i < 3; i++) filmShows(its, filmWork(FASTER, its), 0.84, another());
+  assert.deepEqual(speeds(), [0.84, 0.84]);
+  assert.equal(speeds(SMALL)[0], null, 'another kind of film');
 });
 
 for (const later of ['the faster setting', 'its own setting'] as const) {
