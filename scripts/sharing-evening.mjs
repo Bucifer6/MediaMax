@@ -19,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { Conversions, keptToLimit } from './lib/evening.mjs';
+import { Conversions, keptToLimit, lineFigures, noticedSlower } from './lib/evening.mjs';
 import { h264, makeOnce, run, sameFilm, surround } from './lib/films.mjs';
 import { GoBetween } from './lib/goBetween.mjs';
 import { errorsOf, FilmServer, Player } from './lib/player.mjs';
@@ -56,6 +56,8 @@ const SKIP_LONGER_S = 2;
  * computer is away the other one takes three of the five films comfortably.
  */
 const AT_ONCE_HERE = 1;
+/** With half its speed the line has at most this part of the lowest figure from before. (Seen in eleven evenings: 0.52 to 0.65 times.) */
+const SLOWER_LINE = 0.75;
 /** A film alone is no further from its computer's figure than this part of it: what the rule of who gets a film counts on (server/src/services/share.ts). */
 const FIGURES_WITHIN = 0.25;
 /** After every film is over: so long until no converter, file or connection may be left. */
@@ -78,13 +80,15 @@ const criteria = {
   skips: { limit: `at least one, and each answered within the longest start and ${LONGER_THAN_A_START_S + SKIP_LONGER_S} s more` },
   moves: { limit: 'at least one film left Garage PC when it was shut down, and one when it was paused' },
   serverLimit: { limit: `${AT_ONCE_HERE} at once on this server, above that only films that were playing; and a new film that found it full` },
-  slowLine: { limit: 'the server has noticed that the line is slower' },
+  slowLine: { limit: `the line to Attic PC counts for at most ${SLOWER_LINE} times the lowest figure that films had shown of it before` },
   figures: { limit: `each film alone ${1 - FIGURES_WITHIN} to ${1 + FIGURES_WITHIN} times its computer's figure` },
   leftOver: { limit: `nothing within ${GONE_WITHIN_S} s, but for one connection of each worker` },
   memory: { limit: `at most ${MORE_MEMORY_MB} MB more than after the first films` },
   time: { limit: `under ${WHOLE_EVENING_S} s` },
 };
 const judge = (name, ok, measured) => Object.assign(criteria[name], { ok, measured });
+/** The same for what a judge in lib/evening.mjs has said. */
+const judged = (name, { ok, ...measured }) => judge(name, ok, measured);
 
 /* -------------------------------- the films -------------------------------- */
 
@@ -269,14 +273,11 @@ async function startAll(films) {
   }
   await tested;
   say('Every computer measures how fast it is, a minute after its start');
-  await until(() => computers.every((c) => c.hasMeasured()) && [garage, attic].every((w) => lineFigure(w)), 200, 'the speed tests');
+  await until(() => computers.every((c) => c.hasMeasured()) && [garage, attic].every((w) => lineFiguresOf(w).length), 200, 'the speed tests');
 }
 
-/** What the server goes by for the line to a worker, in Mbit/s, as its log has said last. */
-const lineFigure = ({ name }) => {
-  const [last] = server.lines(new RegExp(`The line to worker ${name}: [\\d.]+ Mbit/s`)).slice(-1);
-  return last && Math.min(...[...last.text.matchAll(/([\d.]+)(?: Mbit\/s| back)/g)].map((m) => Number(m[1])));
-};
+/** What the server has gone by for the line to a worker until now (lineFigures). */
+const lineFiguresOf = ({ name }) => lineFigures(server.log, name);
 
 /* -------------------------------- the evening -------------------------------- */
 
@@ -292,7 +293,7 @@ const viewers = [];
 const skipped = [];
 /** What became of the films at Garage PC each time that it couldn't have them any more: { left, stayed }. */
 const moved = {};
-/** What the server counted on for the line to Attic PC while that was as fast as ever, in Mbit/s. */
+/** What the server has counted on for the line to Attic PC while that was as fast as ever (lineFigures). */
 let lineWas;
 
 function newPlayer(name, device, how) {
@@ -430,9 +431,9 @@ async function evening() {
   await wait(5);
 
   // (Last, when nobody has to go to Attic PC any more: at half its speed the line would carry four films only just.)
-  lineWas = lineFigure(attic);
+  lineWas = lineFiguresOf(attic);
   line.bytesPerSecond /= 2;
-  say(`The line to ${attic.name} carries half as much from now on (the server counts on ${lineWas} Mbit/s)`);
+  say(`The line to ${attic.name} carries half as much from now on (the server counts on ${lineWas.at(-1).mbps} Mbit/s)`);
   await changes();
   await skips(viewers[7]);
   await skips(viewers[9]);
@@ -453,11 +454,8 @@ function judgeEvening(choices, most) {
   judge('skips', skipped.length > 0 && skipped.every(({ s, answered }) => answered && s <= skipWithinS), { longestS: Math.max(...skipped.map(({ s }) => s)), longestStartS, all: skipped });
   judge('moves', Object.values(moved).every(({ left }) => left > 0), moved);
 
-  const { ok, ...measured } = keptToLimit(choices, HERE, most, AT_ONCE_HERE);
-  judge('serverLimit', ok, measured);
-
-  const lineIs = lineFigure(attic);
-  judge('slowLine', lineIs < lineWas, { beforeMbps: lineWas, afterMbps: lineIs });
+  judged('serverLimit', keptToLimit(choices, HERE, most, AT_ONCE_HERE));
+  judged('slowLine', noticedSlower(lineWas, lineFiguresOf(attic).at(-1).mbps, SLOWER_LINE));
 }
 
 /** What is still there of the films. */

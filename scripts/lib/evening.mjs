@@ -63,3 +63,22 @@ export function keptToLimit(choices, here, most, atOnce) {
   const foundItFull = full.filter((c) => !c.from).length;
   return { ok: !newAbove && foundItFull > 0 && most <= atOnce + playingAbove, most, newAbove, playingAbove, foundItFull };
 }
+
+/* ----------------------------------- the line ----------------------------------- */
+
+/** What the server has counted on for the line to this worker, in Mbit/s, one after the other, by its log. `byFilms`: films have shown it, and not the test. */
+export const lineFigures = (log, name) => log.flatMap(({ text }) => {
+  const [, said] = text.match(new RegExp(`The line to worker ${name}: ([\\d.]+ Mbit/s.*)`)) ?? [];
+  return said ? [{ mbps: Math.min(...[...said.matchAll(/([\d.]+)(?: Mbit\/s| back)/g)].map((m) => Number(m[1]))), byFilms: said.endsWith('as its films show') }] : [];
+});
+
+/**
+ * Whether the server has noticed that a line is slower: it counts on no more than this part of what films had shown `before`. Of that it is the lowest figure,
+ * for they go up and down by themselves: 30.5, 21.8 and 20.2 Mbit/s within a quarter of a minute in one evening, over a line as fast as ever. (Where films had
+ * shown nothing, it is the test's.)
+ */
+export function noticedSlower(before, is, part) {
+  const shown = before.filter(({ byFilms }) => byFilms);
+  const was = Math.min(...(shown.length ? shown : before).map(({ mbps }) => mbps));
+  return { ok: is <= part * was, beforeMbps: was, afterMbps: is };
+}

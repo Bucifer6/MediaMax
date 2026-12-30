@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Conversions, keptToLimit } from '../../scripts/lib/evening.mjs';
+import { Conversions, keptToLimit, lineFigures, noticedSlower } from '../../scripts/lib/evening.mjs';
 
 /* What scripts/sharing-evening.mjs judges by. The evening itself takes six minutes and a quiet machine, so it isn't part of the tests; here its judge gets
    evenings that never were, and lines and figures of some that were. */
@@ -89,4 +89,32 @@ test('a converter counts too when the log has said nothing of its film', () => {
   e.at.add('unknown');
   e.goesTo('one', HERE);
   assert.deepEqual(e.kept(2), { ok: false, most: 2, newAbove: 1, playingAbove: 0, foundItFull: 1 });
+});
+
+/** What films showed of one line of 16 Mbit/s each way in eleven evenings: while it was that fast, and in the end, with half of that. */
+const LINES = [
+  { fast: [18.2, 19.7], half: 11.9 }, { fast: [22.3], half: 12.5 }, { fast: [20.3, 21.6, 22.9], half: 11.1 }, { fast: [20.5, 26.7, 21.8], half: 12 },
+  { fast: [20.3, 21.4], half: 11.6 }, { fast: [22.2], half: 12 }, { fast: [22.2], half: 11.6 }, { fast: [19.6, 21.2, 22.6], half: 12.5 }, { fast: [20.9], half: 11.6 },
+  { fast: [19.3, 30.5, 21.8, 20.2], half: 12.6 }, { fast: [20.9, 22.7], half: 11.5 },
+];
+const said = (mbps: number) => ({ text: `workers: The line to worker Attic PC: ${mbps} Mbit/s, as its films show` });
+const TESTED = { text: 'workers: The line to worker Attic PC: 16.1 Mbit/s there, 16.0 back' };
+/** Whether the line counts as slower: `before` are its films' figures until then. */
+const slower = (before: number[], is: number) => noticedSlower(lineFigures([TESTED, ...before.map(said)], 'Attic PC'), is, 0.75).ok;
+
+test('the line counts as slower when it was slowed down, in each evening that there was', () => {
+  for (const { fast, half } of LINES) assert.equal(slower(fast, half), true, `${fast} -> ${half}`);
+});
+
+test('a figure that goes up and down by itself is no slower line, whenever it is looked at', () => {
+  for (const { fast } of LINES) {
+    for (let i = 1; i < fast.length; i++) {
+      for (const later of fast.slice(i)) assert.equal(slower(fast.slice(0, i), later), false, `${fast.slice(0, i)} -> ${later}`);
+    }
+  }
+});
+
+test('the figure of a line by the server\'s log: the lower one of its test, and what films show; other lines don\'t count', () => {
+  const log = [TESTED, { text: 'workers: The line to worker Garage PC: 3286.8 Mbit/s there, 3987.8 back' }, said(15), { text: 'transcoder: Conversion a: run from part 0 (first)' }];
+  assert.deepEqual(lineFigures(log, 'Attic PC'), [{ mbps: 16, byFilms: false }, { mbps: 15, byFilms: true }]);
 });
