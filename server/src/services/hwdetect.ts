@@ -1014,7 +1014,7 @@ const laterAgain = (t: SpeedTest) => void nextAt.set(t.id, { at: performance.now
 /**
  * The tests whose time has come. One that only makes a figure better that is there already waits until the computer is `quiet`: on one that others keep busy
  * for hours it would begin every hour, and be disturbed again. (A first one doesn't wait, nor does one that somebody has asked for: measureAgain.) None of a
- * device with which this computer has gone down.
+ * device that a note keeps from its test (speedNote.ts).
  */
 function dueTests(quiet: boolean): SpeedTest[] {
   const report = getDetectReport(false);
@@ -1031,7 +1031,7 @@ function dueTests(quiet: boolean): SpeedTest[] {
 
 /**
  * Measure these devices (their keys) anew as soon as nothing is converted, also where the last test has failed; all of them when none is
- * named. Until then their figures count. (Not one with which this computer has gone down: only somebody can want that again, runDetection.)
+ * named. Until then their figures count. (Not one that a note keeps from its test: only somebody can want that again, runDetection.)
  */
 export function measureAgain(devices?: string[]): void {
   const report = getDetectReport(false);
@@ -1127,8 +1127,8 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
   /** Since the last look, and what that has shown. */
   let used = watchOthers();
   let quiet = false;
-  /** One step of this test, in a turn of its own: a card that is set aside is asked about within a minute. undefined: not now. */
-  const inItsTurn = <T>(id: string, step: (t: SpeedTest) => Promise<T>): Promise<T | undefined> => inQueue(async () => {
+  /** One step of this test, in a turn of its own: a card that is set aside is asked about within a minute. `isTest`: it is the test itself. undefined: not now. */
+  const inItsTurn = <T>(id: string, isTest: boolean, step: (t: SpeedTest) => Promise<T>): Promise<T | undefined> => inQueue(async () => {
     const t = goesOn() ? dueTests(quiet).find((x) => x.id === id) : undefined;
     if (!t || lacksMemory(t)) return undefined;
     measuring = true;
@@ -1138,7 +1138,7 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
         // (A film can have begun while that was written.)
         return over && goesOn() ? await step(t) : undefined;
       } finally {
-        await over?.();
+        await over?.(isTest);
       }
     } finally {
       measuring = false;
@@ -1198,8 +1198,8 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
     used = watchOthers();
     try {
       for (const { id } of goesOn() ? dueTests(quiet) : []) {
-        const picture = await inItsTurn(id, pictureFor);
-        if (picture !== undefined) await inItsTurn(id, (t) => run(t, picture));
+        const picture = await inItsTurn(id, false, pictureFor);
+        if (picture !== undefined) await inItsTurn(id, true, (t) => run(t, picture));
       }
     } catch (e) {
       log.warn(`Could not measure how fast this computer is: ${(e as Error).message}`);

@@ -4,7 +4,8 @@
  * starts, and the note goes when the test is over, however it ends, and when this program ends in an orderly way. One that is there when the program starts says
  * that one of the two ended in the middle: when the computer has started since, that went down. Then it counts as a failed test of that device: it isn't tested by
  * itself any more until somebody has the hardware of this computer tested, or it has another driver. Else only this program was ended hard, as by an update on
- * Windows, the task manager or a container's end: that says nothing about the device.
+ * Windows, the task manager or a container's end: that says nothing about the device. But when the next test there ends in the same way, it can be the test that
+ * does it (a container whose memory it uses up is ended with all that runs in it): that counts like a computer that went down.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,8 +22,14 @@ export interface NotedDevice { device: string; label: string; name: string | nul
 const NOTE = /^speed-test-.*\.json$/;
 const fileOf = (device: string) => path.join(config.dataDir, `speed-test-${device.replace(/[^a-z0-9]+/gi, '-')}.json`);
 
-/** What is written: `at` is when its test began. (Those of earlier builds don't say it.) */
-type Note = NotedDevice & { at?: string };
+/**
+ * What is written: `at` is when its test began. (Those of earlier builds don't say it.) `hardEnds`: in so many tests of this device, one after the other, this
+ * program was ended hard before that. One with this number alone is of no test that was running: it only keeps the number for the next one.
+ */
+type Note = NotedDevice & { at?: string; hardEnds?: number };
+const onlyCounts = ({ at, hardEnds }: Note): boolean => !!hardEnds && !at;
+/** From so many on the device isn't tested by itself any more. */
+const IN_A_ROW = 2;
 
 /** The clock can have been set by so much since a note was written, and the answer is still right. (No test begins before its program has run for a minute.) */
 const CLOCK_MS = 30_000;
@@ -46,12 +53,24 @@ const remove = (file: string): boolean => {
   }
 };
 
-/** The devices with which this computer went down, as the notes say that were there when the program started. `said`: so has the log. */
-const found = new Map<string, NotedDevice & { said?: true }>();
+/** Writes such a number down, without a test. When that can't be it is known only until this program ends. */
+function keepNumber(file: string, note: Note): void {
+  try {
+    fs.writeFileSync(file, JSON.stringify(note));
+  } catch {
+    remove(file);
+  }
+}
+
+/** The devices that aren't tested by themselves, as the notes say that were there when the program started. `said`: so has the log. */
+const found = new Map<string, Note & { said?: true }>();
+/** Those in whose last test this program was ended hard, but not often enough for that. */
+const endedOnce = new Map<string, Note>();
 
 /** Reads them. (Called once, before the first test.) */
 export function readNotes(): void {
   found.clear();
+  endedOnce.clear();
   let names: string[] = [];
   try {
     names = fs.readdirSync(config.dataDir).filter((f) => NOTE.test(f));
@@ -60,12 +79,18 @@ export function readNotes(): void {
     try {
       const note = JSON.parse(fs.readFileSync(path.join(config.dataDir, name), 'utf8')) as Note;
       if (typeof note.device !== 'string') throw new Error('It names no device');
-      if (startedSince(note.at)) {
+      if (!onlyCounts(note) && startedSince(note.at)) {
         found.set(note.device, note);
         continue;
       }
-      log.debug(`Vibe was ended hard while it was being tested how fast ${note.label} is. This computer has been on ever since, so that is tested like any other device`);
-      remove(path.join(config.dataDir, name));
+      const { at, hardEnds = 0, ...device } = note;
+      const now = { ...device, hardEnds: at ? hardEnds + 1 : hardEnds };
+      const once = now.hardEnds < IN_A_ROW;
+      (once ? endedOnce : found).set(note.device, now);
+      if (onlyCounts(note)) continue;
+      if (once) log.debug(`Vibe was ended hard while it was being tested how fast ${note.label} is. This computer has been on ever since, so that is tested once more`);
+      // (Without its time: when this computer is started the next time, that has nothing to do with this test.)
+      keepNumber(path.join(config.dataDir, name), now);
     } catch {
       // (It wasn't written to its end, so its test hadn't begun.)
       remove(path.join(config.dataDir, name));
@@ -73,11 +98,17 @@ export function readNotes(): void {
   }
 }
 
-/** Whether this computer went down when this device was tested, and it is still the same one. The first time that this keeps it from a test the log says so. */
+/** Whether a note is about this device as it is now, and not about another one in its place, or its last driver. */
+const isAbout = (note: Note | undefined, now: NotedDevice): note is Note => !!note && !(['name', 'driver', 'model'] as const).some((what) => note[what] && now[what] && note[what] !== now[what]);
+
+/**
+ * Whether this computer went down when this device was tested, or this program was ended hard in two tests of it in a row, and it is still the same device. The
+ * first time that this keeps it from a test the log says so.
+ */
 export function wentDownWith(now: NotedDevice): boolean {
   const note = found.get(now.device);
-  if (!note || (['name', 'driver', 'model'] as const).some((what) => note[what] && now[what] && note[what] !== now[what])) return false;
-  if (!note.said) log.warn(`This computer went down while it was being tested how fast ${now.label} is. So that isn't tested again by itself, but only when somebody presses "Detect hardware" for this computer or when it has another driver. Films go to it as before`);
+  if (!isAbout(note, now)) return false;
+  if (!note.said) log.warn(`${onlyCounts(note) ? 'Vibe was ended hard twice in a row' : 'This computer went down'} while it was being tested how fast ${now.label} is. So that isn't tested again by itself, but only when somebody presses "Detect hardware" for this computer or when it has another driver. Films go to it as before`);
   note.said = true;
   return true;
 }
@@ -109,16 +140,18 @@ function listen(): void {
 }
 
 /**
- * A test of this device begins. It is on the disk when this answers, so that the note is there also after a power cut; it rejects when that can't be. Call what
- * it answers when the test is over.
+ * A test of this device begins, or the making of its picture. It is on the disk when this answers, so that the note is there also after a power cut; it rejects
+ * when that can't be. Call what it answers when that is over, and say whether it was the test itself: only that says that this program isn't ended hard each time.
  */
-export async function noteTest(device: NotedDevice): Promise<() => Promise<void>> {
+export async function noteTest(device: NotedDevice): Promise<(tested: boolean) => Promise<void>> {
   const file = (running = fileOf(device.device));
+  const last = endedOnce.get(device.device);
+  const before = isAbout(last, device) ? last : null;
   listen();
   try {
     const f = await fs.promises.open(file, 'w');
     try {
-      await f.writeFile(JSON.stringify({ ...device, at: new Date().toISOString() } satisfies Note));
+      await f.writeFile(JSON.stringify({ ...device, at: new Date().toISOString(), ...(before ? { hardEnds: before.hardEnds } : {}) } satisfies Note));
       await f.sync();
     } finally {
       await f.close();
@@ -128,10 +161,12 @@ export async function noteTest(device: NotedDevice): Promise<() => Promise<void>
     running = null;
     throw e;
   }
-  return async () => {
+  return async (tested) => {
+    if (before && !tested) keepNumber(file, before);
     // At once, for the figure is out by now, and a test of the line may be next. (On Windows an antivirus can hold a file for a moment that has just been written.)
-    if (!remove(file)) await fs.promises.rm(file, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
+    else if (!remove(file)) await fs.promises.rm(file, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
     running = null;
     found.delete(device.device);
+    if (tested) endedOnce.delete(device.device);
   };
 }

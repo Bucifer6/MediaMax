@@ -1208,6 +1208,69 @@ for (const [what, { up, ago }, counts] of [
   });
 }
 
+/**
+ * The program starts, on a computer that has been on for so many seconds, and its processor is to be tested. `what`: what becomes of that test: the program is
+ * ended hard in the middle (its note is still there then), it ends by itself like this, or a film is playing or begins. Answers how often it was tested.
+ */
+async function aStart(t: TestContext, what: 'ended hard' | 'a film is playing' | 'a film begins' | Partial<SpeedRun>, up = 3600): Promise<number> {
+  const uptime = t.mock.method(os, 'uptime', () => up);
+  let film = what === 'a film is playing';
+  let left: ReturnType<typeof notes> = {};
+  const { tried, end } = measuring(t, { idle: () => !film, run: () => {
+    left = notes();
+    if (typeof what === 'object') return what;
+    film = what === 'a film begins';
+    return film ? { figure: null, ended: 'stopped' } : undefined;
+  } });
+  uptime.mock.restore();
+  measureAgain();
+  await sleep(LOOKS_MS);
+  end();
+  await until('the end of its test', () => !speedTestRunning());
+  if (what === 'ended hard') Object.entries(left).forEach(([f, text]) => fs.writeFileSync(path.join(config.dataDir, f), text));
+  return tried.length;
+}
+const twiceInARow = () => recentLogLines(2000).filter((l) => l.includes('Vibe was ended hard twice in a row'));
+
+test('Vibe is ended hard in the middle of a speed test, and the computer stays on: the device is tested at the next start. The second time in a row it isn\'t any more, also when the computer is started anew, and the log says so once at each start; until somebody has the hardware tested', async (t) => {
+  computer(t, { cards: [] });
+  await detectHardware(undefined, { asked: false });
+  const [down, twice] = [aboutThat().length, twiceInARow().length];
+  assert.deepEqual([await aStart(t, 'ended hard'), await aStart(t, 'ended hard'), twiceInARow().length - twice], [1, 1, 0]);
+  const left = Object.keys(notes());
+  assert.equal(left.length, 1);
+  for (const [n, up] of [3600, 0, 3600].entries()) {
+    assert.deepEqual([await aStart(t, {}, up), Object.keys(notes()), twiceInARow().length - twice, aboutThat().length - down], [0, left, n + 1, 0], `start ${n + 1}`);
+  }
+  // Not a test of everything that begins by itself.
+  const { tried } = measuring(t);
+  await detectHardware(undefined, { asked: false });
+  await sleep(LOOKS_MS);
+  assert.deepEqual(tried, []);
+  await detectHardware();
+  await until('its test', () => tried.length === 1 && !speedTestRunning());
+  assert.deepEqual(notes(), {});
+});
+
+for (const [what, ends] of [['has a figure', {}], ['fails', { figure: null, ended: 'failed', stderr: '[error] No' }], ['gives way to a film', 'a film begins']] as [string, Partial<SpeedRun> | 'a film begins'][]) {
+  test(`Vibe is ended hard in the middle of a speed test, the next one ${what}, and then it is ended hard again: that isn't twice in a row, so the device is tested`, async (t) => {
+    setDetectReport(reportOf(foundProcessor()));
+    assert.deepEqual([await aStart(t, 'ended hard'), await aStart(t, ends), Object.keys(notes()).length], [1, 1, 0]);
+    assert.deepEqual([await aStart(t, 'ended hard'), await aStart(t, {}), Object.keys(notes()).length], [1, 1, 0]);
+  });
+}
+
+test('Vibe is ended hard in the middle of a speed test. What comes before the next test counts for nothing: neither that Vibe or the computer is started again, nor another driver', async (t) => {
+  const report = (driverVersion: string) => reportOf(foundProcessor({ driverVersion }));
+  setDetectReport(report('1'));
+  assert.equal(await aStart(t, 'ended hard'), 1);
+  for (const up of [3600, 0]) assert.deepEqual([await aStart(t, 'a film is playing', up), Object.keys(notes()).length], [0, 1]);
+  setDetectReport(report('2'));
+  assert.deepEqual([await aStart(t, 'ended hard'), await aStart(t, 'ended hard')], [1, 1], 'it is another device now');
+  assert.deepEqual([await aStart(t, {}), Object.keys(notes()).length], [0, 1]);
+  t.after(() => Object.keys(notes()).forEach((f) => fs.rmSync(path.join(config.dataDir, f))));
+});
+
 test('no note is left of a speed test, however it ends', async (t) => {
   setDetectReport(reportOf(foundProcessor()));
   let film = false;
