@@ -18,9 +18,9 @@ export interface ComputerFacts {
   /** Since when it has been away, as the server writes a time. */
   since?: string;
   films?: number;
-  /** The figures: how many times as fast as it plays such a film is converted there; null: not known. */
-  processor?: { name: string; cores: number | null; fullHd: number | null };
-  /** `error`: what the test of a card that doesn't work has found, in English as the hardware report has it. (Cards that are set aside aren't here: a page has a line of its own for them.) */
+  /** The figures: how many times as fast as it plays such a film is converted there; null: not known. `works` missing: it isn't said that it doesn't. */
+  processor?: { name: string; cores: number | null; fullHd: number | null; works?: boolean; error?: string | null };
+  /** `error`, here and above: what the test of a device that doesn't work has found, in English as the hardware report has it. (Cards that are set aside aren't here: a page has a line of its own for them.) */
   cards?: { name: string; works: boolean; fullHd: number | null; fourKHdr: number | null; error?: string | null }[];
   networkMbps?: number | null;
   /** UseIt: what somebody has chosen for it. */
@@ -56,8 +56,9 @@ function manages(fullHd: number | null): Pick<Line, 'key' | 'vars'>[] {
   return [{ key: fullHd >= 1 ? 'admin.workers.filmWhenBusy' : 'admin.workers.smallerFilms' }];
 }
 
-function stateLine({ online, state, since, films }: ComputerFacts, time: (iso: string) => string): Line {
-  if (state === 'ready') return { key: 'admin.workers.state.ready', tone: 'ok' };
+function stateLine({ online, state, since, films, processor, cards = [] }: ComputerFacts, time: (iso: string) => string): Line {
+  // (Where nothing can convert, the lines below say why: a green tick above them would say that all is well.)
+  if (state === 'ready') return { key: 'admin.workers.state.ready', ...(processor?.works === false && !cards.some((card) => card.works) ? {} : { tone: 'ok' }) };
   if (state === 'converting' && films) return { key: 'admin.workers.state.converting', vars: { count: films }, tone: 'ok' };
   if (state === 'new' || state === 'testing') return { key: `admin.workers.state.${state}` };
   if (state === 'paused' || state === 'battery' || state === 'inUse') {
@@ -70,13 +71,16 @@ function stateLine({ online, state, since, films }: ComputerFacts, time: (iso: s
   return online ? { key: 'admin.workers.online', tone: 'ok' } : { key: 'admin.workers.offline' };
 }
 
-function processorLine({ name, cores, fullHd }: NonNullable<ComputerFacts['processor']>): Line {
+const failsLine = (name: string, error?: string | null): Line => ({ key: 'admin.workers.cardFails', vars: { name }, tone: 'warn', ...(error ? { error } : {}) });
+
+function processorLine({ name, cores, fullHd, works, error }: NonNullable<ComputerFacts['processor']>): Line {
+  if (works === false) return failsLine(name, error);
   const more = manages(fullHd);
   return cores === null ? { key: 'admin.workers.processor', vars: { name }, more } : { key: 'admin.workers.processorCores', vars: { name, count: cores }, more };
 }
 
 function cardLine({ name, works, fullHd, fourKHdr, error }: NonNullable<ComputerFacts['cards']>[number]): Line {
-  if (!works) return { key: 'admin.workers.cardFails', vars: { name }, tone: 'warn', ...(error ? { error } : {}) };
+  if (!works) return failsLine(name, error);
   const goodFor4k = fourKHdr !== null && fourKHdr >= COMFORTABLE;
   return { key: 'admin.workers.card', vars: { name }, more: [...manages(fullHd), ...(goodFor4k ? [{ key: 'admin.workers.films4k' }] : [])] };
 }

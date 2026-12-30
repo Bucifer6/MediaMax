@@ -101,6 +101,23 @@ test('a card that can\'t convert films: why stands behind it, in the words of th
   }, 'a page that shows it in another way finds it here');
 });
 
+test('a computer whose processor can\'t convert films says so in its place, with the reason, and where nothing works "Ready" has no green tick', () => {
+  const broken = { ...PROCESSOR, fullHd: null, works: false, error: 'ffmpeg didn\'t start' };
+  const [works, fails] = [CARD, { name: 'Intel UHD Graphics 630', works: false, fullHd: null, fourKHdr: null, error: 'No capable devices found' }];
+  const said = (c: Partial<ComputerFacts>) => [linesOf({ ...READY, ...c })[0].tone, ...reads({ ...READY, ...c })];
+  const line = 'Intel Core i5-8500 can\'t convert films. ffmpeg didn\'t start';
+  assert.deepEqual(said({ processor: broken }), [undefined, 'Ready', line]);
+  assert.deepEqual(said({ processor: broken, cards: [fails] }), [undefined, 'Ready', line, 'Intel UHD Graphics 630 can\'t convert films. No capable devices found']);
+  assert.deepEqual(linesOf({ ...READY, processor: broken })[1].tone, 'warn');
+  // One of its cards converts them.
+  assert.deepEqual(said({ processor: broken, cards: [fails, works] }).slice(0, 3), ['ok', 'Ready', line]);
+  // Why isn't known, or an answer doesn't say whether it works.
+  assert.equal(said({ processor: { ...broken, error: null } })[2], 'Intel Core i5-8500 can\'t convert films.');
+  for (const processor of [PROCESSOR, { ...PROCESSOR, works: true }]) assert.deepEqual(said({ processor }), ['ok', 'Ready', 'Processor: Intel Core i5-8500, 6 cores · about 2 Full HD films at a time']);
+  assert.equal(linesOf({ ...READY, cards: [fails] })[0].tone, 'ok', 'nothing is said of its processor');
+  assert.equal(linesOf({ online: true, state: 'converting', films: 1, processor: broken })[0].tone, 'ok', 'a film is being converted there all the same');
+});
+
 test('a computer that is away is still described, and what isn\'t known is left out', () => {
   assert.deepEqual(reads({ online: false, state: 'asleep', since: AT, processor: PROCESSOR, networkMbps: 640, last: null }), [
     'Asleep since 22:10', 'Processor: Intel Core i5-8500, 6 cores · about 2 Full HD films at a time', 'Network to this server: 640 Mbit/s',

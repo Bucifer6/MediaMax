@@ -531,7 +531,7 @@ test('what a computer converts with: the names of its processor and its cards, a
     { ...computers.card({ hw: 'qsv', key: 'pci:4' }), works: false, available: false, deviceName: null, deviceKey: null, error: 'No Intel GPU found.' },
   ]);
   const [nvidia, uhd] = [{ name: 'NVIDIA GeForce RTX 4070', works: true, fullHd: 10, fourKHdr: 3.5 }, { name: 'Intel UHD Graphics 630', works: false, fullHd: null, fourKHdr: null, error: 'No capable devices found' }];
-  assert.deepEqual(await shown(w.id), { processor: { name: 'Intel Core i5-8500', cores: 6, fullHd: 3 }, cards: [nvidia, uhd] });
+  assert.deepEqual(await shown(w.id), { processor: { name: 'Intel Core i5-8500', cores: 6, fullHd: 3, works: true }, cards: [nvidia, uhd] });
 
   // The figures are those of the choice, with this server's own setting and once films have shown something else too.
   const chosenBy = () => {
@@ -568,13 +568,19 @@ test('what a computer converts with: the names of its processor and its cards, a
 
   // What has only been assumed is no figure. For 4K HDR a card's Full HD figure says something as well.
   sends(computers.processor({ threads: 8 }), computers.card({ key: 'pci:5' }), computers.card({ key: 'pci:6', gpuIndex: 1, fullHd: 10 }));
-  assert.deepEqual(await shown(w.id), { processor: { name: 'a processor', cores: null, fullHd: null }, cards: [null, 10].map((fullHd) => ({ name: 'NVIDIA GeForce RTX 3060', works: true, fullHd, fourKHdr: fullHd && 2.5 })) });
+  assert.deepEqual(await shown(w.id), { processor: { name: 'a processor', cores: null, fullHd: null, works: true }, cards: [null, 10].map((fullHd) => ({ name: 'NVIDIA GeForce RTX 3060', works: true, fullHd, fourKHdr: fullHd && 2.5 })) });
   // An older worker measures nothing, and its films show it all the same.
   filmShows(w.entries()[0], filmWork(computers.FULL_HD, w.entries()[0]), 2.2, computers.FULL_HD.input);
   assert.equal((await shown(w.id)).processor!.fullHd, 2.2);
-  // Its processor can't convert: how fast it once was says nothing.
-  sends({ ...i5, works: false, encode: { ...i5.encode, h264: { ...i5.encode.h264, works: false } } });
-  assert.deepEqual(await shown(w.id), { processor: { name: 'Intel Core i5-8500', cores: 6, fullHd: null }, cards: [] });
+  // Its processor can't convert: how fast it once was says nothing, and why it can't is said as for a card.
+  const cant = (error: string | null) => ({ ...i5, works: false, error, encode: { ...i5.encode, h264: { ...i5.encode.h264, works: false, error } } });
+  for (const error of ['ffmpeg not found at /usr/bin/ffmpeg', null]) {
+    sends(cant(error));
+    assert.deepEqual(await shown(w.id), { processor: { name: 'Intel Core i5-8500', cores: 6, fullHd: null, works: false, error }, cards: [] });
+  }
+  // At a new computer it waits for its turn in the test: nobody knows yet, and that is no fault.
+  const another = computers.helper(t, 'New', [{ ...cant('not tested'), incomplete: true, encode: { h264: { ...waits, encoder: null }, hevc: { ...waits, encoder: null }, av1: { ...waits, encoder: null } } }]);
+  assert.deepEqual((await shown(another.id)).processor, { name: 'Intel Core i5-8500', cores: 6, fullHd: null });
 
   // Why a card can't convert: what its test has found says more than that the converter there lacks another method's encoder, whichever comes first.
   const lacks = (hw: 'vaapi' | 'qsv') => intel(hw, { available: false, error: `This ffmpeg build has no h264_${hw} encoder.` });

@@ -2144,9 +2144,10 @@ export interface TranscodeWorkerInfo {
   films?: number;
   /**
    * Its processor. `cores`: real ones, not threads. `fullHd`, here and below: how many times as fast as it plays a Full HD film is converted there, by which
-   * films are given to it. null: not known, or it doesn't work. Missing: there is no hardware report yet.
+   * films are given to it. null: not known, or it doesn't work. `works`, `error`: as for a card, below; `works` is missing while it hasn't been tried yet.
+   * Missing: there is no hardware report yet.
    */
-  processor?: { name: string; cores: number | null; fullHd: number | null };
+  processor?: { name: string; cores: number | null; fullHd: number | null; works?: boolean; error?: string | null };
   /**
    * Its graphics cards: those that passed their test, and those that failed it. One that is set aside isn't here, for `cardsAside` names it, nor is one that
    * hasn't been tried yet. `fourKHdr`: as `fullHd`, for a film in 4K HDR. `error`: why one doesn't work, as HwMethodResult.error (null: not known).

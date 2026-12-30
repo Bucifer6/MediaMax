@@ -349,8 +349,8 @@ request for a new name. So send them only when its answer has the field.
 - `state`: the first that holds of `new`, `asleep`, `away` (these two with `since`), `paused`, `battery`, `inUse`, `testing`,
   `converting`, `ready`; `films`: how many it has to convert.
 - `paused` (missing: it can't be paused), and `gone { why, at }` while it isn't there.
-- `processor { name, cores, fullHd }` and `cards [{ name, works, fullHd, fourKHdr, error? }]`: what it converts with. `fullHd`
-  and `fourKHdr` say how many times as fast as it plays such a film is converted there; null: not known. Divided by 1.5 and
+- `processor { name, cores, fullHd, works?, error? }` and `cards [{ name, works, fullHd, fourKHdr, error? }]`: what it converts
+  with. (`works` of the processor is missing until it has been tried.) `fullHd` and `fourKHdr` say how many times as fast as it plays such a film is converted there; null: not known. Divided by 1.5 and
   rounded down that is the number of films side by side that the pages show.
 - `networkMbps`: how fast the line between the two is, the slower of its two ways; null: not measured.
 

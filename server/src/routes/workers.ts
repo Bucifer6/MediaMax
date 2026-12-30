@@ -302,6 +302,7 @@ export default async function workerRoutes(app: FastifyInstance) {
       // (hwdetect.ts processorName puts its threads into its name.)
       ...(its && processor ? { processor: {
         name: plainName((its.deviceName ?? its.label).replace(/^CPU \((.*), \d+ threads\)$/, '$1')), cores: its.cores ?? null, fullHd: its.works ? speed(processor, FULL_HD) : null,
+        ...(untested(its) ? {} : its.works ? { works: true } : { works: false, error: its.error }),
       } } : {}),
       cards: [...cards, ...[...failed.values()].map(({ name, error }) => ({ name, works: false, fullHd: null, fourKHdr: null, error }))],
     };
