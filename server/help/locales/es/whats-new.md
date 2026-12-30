@@ -1,7 +1,20 @@
 ---
 title: Novedades de {{product}} {{version}}
-version: 1.0.66
+version: 1.0.67
 ---
+
+**Las películas van al equipo que tiene más margen · 1.0.67**
+
+- **Esto es para casas en las que más de un equipo convierte películas.** Con un solo servidor y sin ayudantes, las películas se convierten como antes.
+- **Vibe sabe lo rápido que es cada equipo.** Prueba todos los equipos que ayudan, con sus tarjetas gráficas y su procesador, y también la red hasta ellos. Después aprende de las películas. Una película nueva va al equipo que mejor la convierte, y ya no a uno que es demasiado lento para ella.
+- **Una película que va demasiado lenta cambia de equipo.** Cuando un equipo se queda atrás, uno más rápido sigue con la película. Muchas películas se detienen una vez un momento al cambiar, como ya ocurre desde la 1.0.64 cuando se desconecta un equipo.
+- **También funciona en el modo Básico.** Abre **Administración → Ajustes del servidor → Transcodificando** y busca **Otros equipos** (antes se llamaba *Workers remotos*). En **Usarlo**, elige cuándo debe ayudar cada equipo: *Automáticamente*, *Solo con el servidor ocupado* o *Nunca*. En el modo Básico, un equipo no recibe películas hasta que hayas elegido.
+- **En el modo Avanzado decide tu lista, como antes.** Si quieres que elija Vibe, pon **Balanceo de carga** en *Automático*.
+- **Pausar** da un descanso a un equipo, por ejemplo mientras alguien juega en él. No recibe películas nuevas hasta que pulsas **Continuar**.
+- **Máximo de transcodificaciones simultáneas** ahora cuenta solo lo que convierte el propio servidor. Cuando ha llegado a ese límite, otros equipos todavía pueden recibir películas.
+- **Actualiza también los otros equipos.** Los que tienen una versión anterior siguen ayudando, pero Vibe no puede probar lo rápidos que son y no puedes pausarlos.
+- **La app para el teléfono 1.0.55** muestra lo mismo: qué está haciendo cada equipo, *Usarlo* y *Pausar*.
+- **Lo que no hemos podido probar.** Lo hemos probado con tres programas en un solo ordenador Linux y con una red que hicimos lenta nosotros mismos, no con tarjetas gráficas de verdad ni con dos PC de verdad. Si las películas van a tirones en uno de tus equipos, ponlo en *Nunca* y cuéntanoslo.
 
 **Subtítulos enseguida después de un salto · 1.0.66**
 

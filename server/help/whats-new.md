@@ -1,7 +1,20 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.66
+version: 1.0.67
 ---
+
+**Films go to the computer that has the most to spare · 1.0.67**
+
+- **This is for homes where more than one computer converts films.** With one server and no helpers, films are converted as before.
+- **Vibe knows how fast each computer is.** It tests every computer that helps, with its graphics cards and its processor, and the network to it as well. After that it learns from the films. A new film goes to whoever does it best, and no longer to a computer that is too slow for it.
+- **A film that is too slow moves.** When a computer falls behind, a faster one goes on with the film. Many films stop once for a moment when they move, as they have since 1.0.64 when a computer drops out.
+- **It works in Basic mode too.** Open **Admin → Server settings → Transcoding** and look for **Other computers** (it used to be called *Remote workers*). Under **Use it**, choose when each computer is to help: *Automatically*, *Only when the server is busy* or *Never*. In Basic mode a computer gets no films until you have chosen.
+- **In Advanced mode your list decides, as before.** If you want Vibe to choose, set **Load balancing** to *Automatic*.
+- **Pause** gives a computer a rest, for example while somebody plays a game on it. It gets no new films until you press **Go on**.
+- **Max concurrent transcodes** now counts only what the server converts itself. When it is at that limit, other computers can still take films.
+- **Update the other computers as well.** Older ones go on helping, but Vibe can't test how fast they are, and you can't pause them.
+- **Phone app 1.0.55** shows the same: what each computer is doing, *Use it* and *Pause*.
+- **What we couldn't try.** We tested with three programs on one Linux computer and a network that we made slow ourselves, not with real graphics cards or two real PCs. If films stutter on one of your computers, set it to *Never* and tell us.
 
 **Subtitles soon after a skip · 1.0.66**
 
