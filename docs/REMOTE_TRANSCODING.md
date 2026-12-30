@@ -416,11 +416,8 @@ Where the rule decides, "the next entry" is whoever has most to spare at that mo
   The access logs leave the header out.
 - **A run belongs to the computer that has it.** A worker at home that says so (`oneAddress`) gets its films, and hands in what
   it makes of them, only from the address that its line comes from, or came from last. Any other address hears 503 `not_now`,
-  not 404, since that would end the run. This is checked at each request, behind a trusted proxy by the address that the proxy
-  names. It isn't checked for workers up to 1.0.66, which don't say it, nor over the internet, where one computer can come from
-  several addresses. A proxy that names the worker for its requests but not for its WebSocket (`X-Forwarded-For` missing in a
-  location of its own) leaves only its own address with the line: then whatever comes through that proxy is taken. The server
-  knows this from the `port` that the worker says: it isn't the one at which the proxy has connected.
+  not 404, since that would end the run. From 1.0.67 on this is checked at each request for a worker at home, behind a trusted
+  proxy by the address that the proxy names.
 - The worker connects with its key. **Remove** works at once, whatever the worker does: its key stops working, its connection
   is cut, its conversions end and their addresses go. Its films go on elsewhere as after a goodbye (see *When the line to a worker
   is gone*). A removed worker that connects again is refused (code 4001): the program exits and asks to be paired again.
