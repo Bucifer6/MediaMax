@@ -87,18 +87,14 @@ test('each name costs one check, in the order in which they came: with a passwor
   assert.deepEqual([codes, checks.checked], [names.map(() => 'invalid_credentials'), names.map((_, i) => `try ${i}`)]);
 });
 
-test('a request whose body arrives after its session has ended does nothing: no API key, no linked device', async () => {
+test('a change counts with the session as it is when all of the request is there', async () => {
   const { user } = await account();
   const { token } = await auth.login(user.username, 'old-pass-1', DEV, HOME);
-  const link = auth.requestLinkCode({ deviceId: 'sc-other', deviceName: 'Other' }, HOME);
-  const late = [['/auth/api-keys', { name: 'late' }], ['/auth/link/approve', { code: link.code }]].map(([url, body]) => {
-    const payload = new PassThrough();
-    const answer = app.inject({ method: 'POST', url: `/api/v1${url}`, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, payload });
-    return { answer, send: () => payload.end(JSON.stringify(body)) };
-  });
-  await new Promise((r) => setTimeout(r, 300)); // both are signed in, and wait for their bodies
+  const payload = new PassThrough();
+  const answer = app.inject({ method: 'PATCH', url: '/api/v1/auth/me', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, payload });
+  await new Promise((r) => setTimeout(r, 300)); // it has been let in, and waits for the rest
   await auth.updateUser(user.id, { password: 'new-pass-1' }, admin.id);
-  for (const { send } of late) send();
-  assert.deepEqual((await Promise.all(late.map((l) => l.answer))).map((r) => r.statusCode), [401, 401]);
-  assert.deepEqual([auth.listApiKeys(user.id).length, auth.pollLinkCode(link.pollToken).status], [0, 'pending']);
+  payload.end(JSON.stringify({ displayName: 'Late' }));
+  assert.equal((await answer).statusCode, 401);
+  assert.notEqual(auth.getUser(user.id).displayName, 'Late');
 });
