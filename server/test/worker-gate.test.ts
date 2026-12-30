@@ -113,6 +113,34 @@ test('this computer itself may not, by none of its addresses, unless a test says
   assert.equal(await asks('127.0.0.1'), '403 this_computer');
 });
 
+test('this computer itself may not through a proxy that is believed either, unless a test says so', async () => {
+  // (The proxy is another computer, or runs here as well.)
+  believed(PROXY, '127.0.0.1');
+  for (const proxy of [PROXY, '127.0.0.1']) {
+    for (const address of [OWN, `::ffff:${OWN}`, 'fe80::20', '127.0.0.1', '::1']) {
+      delete process.env.MEDIAMAX_PAIR_THIS_COMPUTER;
+      assert.equal(await asks(proxy, { 'x-forwarded-for': address }), '403 this_computer', `${address} through ${proxy}`);
+      process.env.MEDIAMAX_PAIR_THIS_COMPUTER = '1';
+      assert.deepEqual(await asks(proxy, { 'x-forwarded-for': address }), { address: address.replace('::ffff:', ''), via: proxy, place: 'home' }, `${address} through ${proxy}, in a test`);
+    }
+    delete process.env.MEDIAMAX_PAIR_THIS_COMPUTER;
+    assert.deepEqual(await asks(proxy, { 'x-forwarded-for': HOME }), { address: HOME, via: proxy, place: 'home' }, 'another computer may');
+  }
+});
+
+test('in a container, where everybody can arrive with its own address, only loopback is this computer', async () => {
+  believed(PROXY);
+  runsIn.container = true;
+  assert.deepEqual(await asks(OWN), { address: OWN, via: null, place: 'unknown' });
+  assert.deepEqual(await asks(PROXY, { 'x-forwarded-for': OWN }), { address: OWN, via: PROXY, place: 'unknown' });
+  for (const address of ['127.0.0.1', '::1']) {
+    assert.equal(await asks(address), '403 this_computer', address);
+    assert.equal(await asks(PROXY, { 'x-forwarded-for': address }), '403 this_computer', `${address} through a proxy`);
+  }
+  runsIn.container = false;
+  assert.equal(await asks(OWN), '403 this_computer', 'without a container');
+});
+
 test('in a container nobody knows whether an address is the computer\'s own', async () => {
   const { place: _, ...rest } = await asks(HOME);
   runsIn.container = true;

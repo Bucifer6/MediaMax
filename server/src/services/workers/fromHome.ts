@@ -19,11 +19,14 @@ const inContainer = () => detectInstall() === 'docker' || !!process.env.KUBERNET
 
 /** In one form, so that two can be compared: no zone, and an IPv4 address as such. */
 const bare = (ip: string) => plainAddress(ip.replace(/%.*$/, '').toLowerCase());
-const isThisComputer = (ip: string) => isLoopback(ip) || Object.values(os.networkInterfaces()).some((addresses) => addresses?.some(({ address }) => bare(address) === bare(ip)));
+const isOwnAddress = (ip: string) => isLoopback(ip) || Object.values(os.networkInterfaces()).some((addresses) => addresses?.some(({ address }) => bare(address) === bare(ip)));
 
 const refused = (code: string, message: string) => new HttpError(403, message, code);
 
-/** Who asks. Throws when it isn't another computer on the home network. VIBE_PAIR_THIS_COMPUTER=1, for tests only, lets this computer in as well. */
+/**
+ * Who asks. Throws when it isn't another computer on the home network. This computer is known by its addresses, also when a proxy has passed it on. In a container
+ * only loopback says so, for there everybody can arrive with the container's own address. VIBE_PAIR_THIS_COMPUTER=1, for tests only, lets this computer in as well.
+ */
 export function whoAsks(req: FastifyRequest): Caller {
   if (req.headers.origin !== undefined) throw refused('web_page', 'A web page can\'t ask for this, only the program Vibe Worker.');
   const passedOn = PASSED_ON.some((name) => req.headers[name] !== undefined);
@@ -32,12 +35,14 @@ export function whoAsks(req: FastifyRequest): Caller {
     throw refused('proxied', 'This came through a proxy that Vibe doesn\'t trust, or that doesn\'t say for whom. Connect straight to the server, or add the proxy in Admin → Network.');
   }
   const address = plainAddress(req.ip ?? '');
-  if (!passedOn && isThisComputer(address)) {
-    if (process.env.MEDIAMAX_PAIR_THIS_COMPUTER === '1') return { address, via: null, place: 'home' };
-    throw refused('this_computer', 'This is the computer that Vibe runs on. It converts films already.');
+  const via = passedOn ? plainAddress(req.socket.remoteAddress ?? '') : null;
+  const contained = inContainer();
+  if (isOwnAddress(address)) {
+    if (process.env.MEDIAMAX_PAIR_THIS_COMPUTER === '1') return { address, via, place: 'home' };
+    if (!contained || isLoopback(address)) throw refused('this_computer', 'This is the computer that Vibe runs on. It converts films already.');
   }
   if (!isHomeAddress(req.ip)) throw refused('not_home', `Only computers on the home network can help. The server sees this one at ${address || 'an unknown address'}.`);
-  return { address, via: passedOn ? plainAddress(req.socket.remoteAddress ?? '') : null, place: inContainer() ? 'unknown' : 'home' };
+  return { address, via, place: contained ? 'unknown' : 'home' };
 }
 
 /**
