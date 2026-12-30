@@ -1,0 +1,61 @@
+name: Vibe Worker app
+
+on:
+  pull_request:
+    paths:
+      - 'packaging/windows*/**'
+      - 'server/src/worker/**'
+      - 'server/src/worker-entry.ts'
+      - 'web/worker/**'
+      - 'scripts/*worker*'
+      - 'scripts/lib/sea.mjs'
+      - 'scripts/lib/shared-ps1.mjs'
+      - '.github/workflows/worker-app.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # What the account LOCAL SERVICE may do on Windows, and why some checks of rights pass here that must fail. Only until that is known.
+  trial:
+    name: What LOCAL SERVICE may do
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - name: A folder in which nobody may make a file
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\shut" | Out-Null
+          icacls "$env:RUNNER_TEMP\shut" /deny '*S-1-1-0:(WD)'
+          @'
+          const fs = require('node:fs');
+          const { DatabaseSync } = require('node:sqlite');
+          const shut = process.env.RUNNER_TEMP + '\\shut\\';
+          for (const [what, how] of [['node writes a file', () => fs.writeFileSync(shut + 'a', '')], ['SQLite makes a database', () => new DatabaseSync(shut + 'a.db').exec('BEGIN EXCLUSIVE')]]) {
+            try { how(); console.log('yes ' + what); } catch (e) { console.log('no ' + what + ': ' + e.message); }
+          }
+          '@ | Set-Content -Encoding ASCII "$env:RUNNER_TEMP\try.cjs"
+      - name: The same small write from PowerShell
+        shell: powershell
+        run: |
+          whoami.exe /priv
+          node "$env:RUNNER_TEMP\try.cjs"
+      - name: The same small write from bash
+        shell: bash
+        run: |
+          MSYS_NO_PATHCONV=1 "$SYSTEMROOT/System32/whoami.exe" /priv
+          node "$RUNNER_TEMP\\try.cjs"
+      - run: node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg
+      - name: What LOCAL SERVICE may do
+        shell: powershell
+        run: scripts\windows-account-check.ps1 -Ffmpeg build\ffmpeg\ffmpeg.exe
