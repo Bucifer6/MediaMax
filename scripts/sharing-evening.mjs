@@ -64,7 +64,8 @@ const FIGURES_WITHIN = 0.25;
 const GONE_WITHIN_S = 10;
 /**
  * So much more memory than after the first films a program may have at the end, after a rest of at most `REST_S`. What JavaScript has goes up and down by about
- * 20 MB; the films of the evening are some hundred.
+ * 20 MB; the films of the evening are some hundred. Garage PC's is another program from the moment on when it is there again, and is held against what that has
+ * then. (What its first one had grown by when it was shut down, in the first half minute of the evening, nobody sees.)
  */
 const MORE_MEMORY_MB = 50;
 const REST_S = 60;
@@ -83,7 +84,7 @@ const criteria = {
   slowLine: { limit: `the line to Attic PC counts for at most ${SLOWER_LINE} times the lowest figure that films had shown of it before` },
   figures: { limit: `each film alone at the computer that was asked for it (device), ${1 - FIGURES_WITHIN} to ${1 + FIGURES_WITHIN} times that one's figure and, but for Attic PC, what it had to spare (toSpare)` },
   leftOver: { limit: `nothing within ${GONE_WITHIN_S} s, but for one connection of each worker` },
-  memory: { limit: `at most ${MORE_MEMORY_MB} MB more than after the first films` },
+  memory: { limit: `at most ${MORE_MEMORY_MB} MB more than after the first films; at Garage PC than right after it came back, for that is another program` },
   time: { limit: `under ${WHOLE_EVENING_S} s` },
 };
 const judge = (name, ok, measured) => Object.assign(criteria[name], { ok, measured });
@@ -293,6 +294,8 @@ const viewers = [];
 const skipped = [];
 /** What became of the films at Garage PC each time that it couldn't have them any more: { left, stayed }. */
 const moved = {};
+/** What the program of each computer had in memory after the first films, in MB; that of Garage PC when it was there again. */
+let memoryWas;
 /** What the server has counted on for the line to Attic PC while that was as fast as ever (lineFigures). */
 let lineWas;
 
@@ -417,6 +420,7 @@ async function evening() {
   await changes();
   await wait(10);
   await garage.start();
+  memoryWas[garage.name] = memoryNow()[garage.name];
   say(`${garage.name} is there again`);
   await skips(viewers[3]);
   await changes();
@@ -509,7 +513,7 @@ async function main() {
     await startAll(films);
     say(`${passed()} s: one film alone on each computer`);
     await firstFilms();
-    const memoryWas = await restingMemory(5);
+    memoryWas = await restingMemory(5);
 
     say(`${passed()} s: the evening begins`);
     const first = server.conversions.choices.length;
