@@ -283,6 +283,26 @@ test('switched off meanwhile: all that have asked hear so, and one that is about
   }
 });
 
+test('one that wants to know and fails when it hears keeps nobody waiting: all are told, and their lines are closed', async () => {
+  const lines = [await waits(), await waits(OTHER)];
+  const heard: number[] = [];
+  const stops = [
+    onWaitingChange(() => {
+      throw new Error('the disk is full');
+    }),
+    onWaitingChange(() => heard.push(waiting().length)),
+  ];
+  try {
+    setMayAsk(false);
+    assert.deepEqual([waiting(), heard], [[], [1, 0]]);
+    for (const line of lines) assert.deepEqual([await line.closed(), line.heard], [[1000, 'off'], [{ type: 'off' }]]);
+    assert.equal(recentLogLines(2000).filter((l) => l.includes('could not follow: the disk is full')).length, 2);
+  } finally {
+    for (const stop of stops) stop();
+    setMayAsk(true);
+  }
+});
+
 test('a proxy on the way: one that is believed and names the computer passes it on, another one doesn\'t', async () => {
   process.env.MEDIAMAX_PAIR_THIS_COMPUTER = '1';
   await leaves(await offered(null));

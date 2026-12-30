@@ -10,6 +10,7 @@ import { config } from '../../config.js';
 import { HttpError, retryLater } from '../../util/errors.js';
 import { newId } from '../../util/ids.js';
 import { limitAddress } from '../../util/lockout.js';
+import { logger } from '../../util/log.js';
 import { isObject, objectOr } from '../../util/misc.js';
 import { shownName } from '../../util/shownName.js';
 import { userCount } from '../auth.js';
@@ -20,6 +21,8 @@ import type { Caller } from './fromHome.js';
 import { refusedLine } from './gate.js';
 import { codeOf, isKey, JOIN_PROTOCOL, promiseOf, type Talk } from './proof.js';
 import { forgetAsker } from './searchAnswer.js';
+
+const log = logger('workers');
 
 /* ------------------------------- whether they may ------------------------------- */
 
@@ -75,8 +78,15 @@ export function onWaitingChange(fn: () => void): () => void {
   listeners.add(fn);
   return () => void listeners.delete(fn);
 }
+/** What goes wrong when one of them hears it is its own affair: the others hear it as well, and a line that has ended is closed. */
 const changed = () => {
-  for (const fn of listeners) fn();
+  for (const hear of listeners) {
+    try {
+      hear();
+    } catch (e) {
+      log.warn(`A computer's request to join has come or gone, and what goes by that could not follow: ${(e as Error).message}`);
+    }
+  }
 };
 
 /** In how many ms there is room for one more, when each of these (the longest ago first) counts for `ms` and there is room for `most`, so never more of them. 0: there is now. */
