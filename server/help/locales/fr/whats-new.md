@@ -6,6 +6,7 @@ version: 1.0.68
 **Moins de mémoire après les connexions · 1.0.68**
 
 - **Vibe ne garde plus de mémoire après les connexions.** Cela concerne les serveurs sous Linux et dans Docker. Chaque mot de passe ou code PIN vérifié pouvait laisser un peu de mémoire occupée jusqu’au redémarrage du serveur, avec le temps jusqu’à environ 1 Go. Maintenant, il n’en reste presque rien.
+- **Un nouveau mot de passe ou code PIN compte immédiatement.** Un appareil qui est justement en train de se connecter avec l’ancien est refusé lui aussi.
 - **Vous n’avez rien à faire.** Les mots de passe, les codes PIN et les appareils connectés restent tels quels, et la connexion est aussi rapide qu’avant.
 
 **Les films vont à l’ordinateur qui a le plus de marge · 1.0.67**

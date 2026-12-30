@@ -931,6 +931,17 @@ const passwordlessAllowed = (r: Row) => !r.parent_user_id && !r.password_hash &&
 /** The longest name an account can have (createUserHashed, updateUser). */
 export const MAX_USERNAME = 64;
 
+/**
+ * Whether what a sign-in was checked against still holds. A check takes a moment, and a new password, PIN or two-step sign-in in that moment has signed
+ * everybody out who had the old one.
+ */
+export function stillHolds(checked: Row, secret: 'password_hash' | 'pin_hash'): boolean {
+  const now = db.get('SELECT password_hash, pin_hash, totp_enabled, totp_secret FROM users WHERE id = ?', checked.id);
+  return !!now && [secret, 'totp_enabled', 'totp_secret'].every((k) => now[k] === checked[k]);
+}
+
+const wrongPassword = () => new HttpError(401, 'Invalid username or password', 'invalid_credentials');
+
 export async function login(username: string, password: string, device: Partial<DeviceInfo>, remoteAddr?: string, totpCode?: string, lanTrusted = true): Promise<AuthResponse> {
   // Request bodies are untyped JSON: anything but a string is a malformed request, not a failed sign-in.
   if ((username != null && typeof username !== 'string') || (password != null && typeof password !== 'string') || (totpCode != null && typeof totpCode !== 'string')) {
@@ -947,20 +958,23 @@ export async function login(username: string, password: string, device: Partial<
   assertNotLocked(key, remoteAddr);
   assertNotLocked(account, remoteAddr, undefined, ACCOUNT_WIDE_FAILURES);
   const row = await pending.run(key, async () => {
+    const nobody = await dummyHash(); // for every name, before anything depends on it
     const row = db.get('SELECT * FROM users WHERE username = ?', name);
     // Passwordless accounts are home-network profiles: from anywhere else they can't be entered with no secret.
-    // Constant-ish time: always run exactly one hash compare (an unknown user must not take twice as long).
-    const ok = row ? (row.password_hash ? await verifySecret(password ?? '', row.password_hash) : !password && passwordlessAllowed(row) && lanTrusted && isLocalAddress(remoteAddr)) : await verifySecret(password ?? '', await dummyHash());
+    const free = !!row && !password && passwordlessAllowed(row) && lanTrusted && isLocalAddress(remoteAddr);
+    // Else always exactly one compare, whatever the name.
+    const ok = free || (await verifySecret(password ?? '', row?.password_hash || nobody) && !!row?.password_hash);
     if (!row || !ok) {
       if (name === given) recordFailure(key);
       logActivity('user.login.failed', `Failed sign-in for "${given.slice(0, MAX_USERNAME)}" from ${remoteAddr ?? 'unknown'}`, { severity: 'warning' });
       securityEvent('AUTH_FAIL', remoteAddr, { user: given, reason: 'password' });
       // Own code so clients can say it in the user's language (the message stays English, like every server error).
-      throw new HttpError(401, 'Invalid username or password', 'invalid_credentials');
+      throw wrongPassword();
     }
     await checkSecondFactor(row, totpCode, key, remoteAddr, account);
     return row;
   });
+  if (!stillHolds(row, 'password_hash')) throw wrongPassword();
   clearFailures(key);
   securityEvent('AUTH_OK', remoteAddr, { user: row.username });
   return issueToken(row.id, device, remoteAddr, { signedInWith: row.password_hash ? 'password' : 'passwordless' });
@@ -1204,6 +1218,7 @@ export async function profileLogin(userId: string, pin: string | undefined, devi
     // A PIN never replaces the second factor.
     await checkSecondFactor(row, totpCode, key, remoteAddr);
   });
+  if (!stillHolds(row, 'pin_hash')) throw new HttpError(401, 'Incorrect PIN', 'pin_invalid');
   clearFailures(key);
   return issueToken(userId, device, remoteAddr, { signedInWith: row.pin_hash ? 'pin' : 'passwordless' });
 }
