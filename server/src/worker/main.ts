@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { LookupFunction } from 'node:net';
+import type { TLSSocket } from 'node:tls';
 import type { HwDetectReport } from '@mediamax/shared';
 import { WebSocket } from 'ws';
 import { config } from '../config.js';
@@ -56,6 +57,8 @@ const LOOK_MS = 6 * 3_600_000;
  * uploads without a word, and the line would be filled again every minute.
  */
 const UNSURE_TESTS = 3;
+/** So many messages are kept that come before the greeting has asked for them: whoever sends them isn't believed yet. */
+const MOST_EARLY = 8;
 /** What a stopped worker leaves its connection to close in, and its last parts to arrive. */
 const STOP_MS = 2000;
 
@@ -74,17 +77,25 @@ export type Said = Omit<Hello, 'type' | 'key' | 'proof'>;
  */
 export interface OpenLine { at: ServerAddress; dialled: string; say(m: object): void; next(): Promise<any> }
 export type WhyNot = 'unknown' | 'removed' | 'changed' | 'otherAddress' | 'taken' | 'version' | 'not_home' | 'proxied' | 'this_computer' | 'certificate';
-/** The server hasn't let this worker in, or mustn't be believed. `againMs`: when it is tried again; null: not by itself. `says`: with otherAddress, the one that the server names. */
+/**
+ * The server hasn't let this worker in, or mustn't be believed. `againMs`: when it is tried again; null: not by itself. `says`: with otherAddress, the one that the
+ * server names. `quietMs`: for so long after the loss of the line that is an ordinary loss to everybody who asks (WorkerProgram.link), for it may be over by then.
+ */
 export class NotLetIn extends Error {
-  constructor(readonly why: WhyNot, readonly againMs: number | null, readonly says?: string) {
+  constructor(readonly why: WhyNot, readonly againMs: number | null, readonly says?: string, readonly quietMs = 0) {
     super(`not let in: ${why}`);
   }
 }
-/** How a line has ended, or a try to open one, as far as that is known: the code it was closed with, an HTTP answer instead of it, an error's code. */
-export interface Ended { close?: number; http?: { status: number; error: string | null }; failed?: string }
+/** How a line has ended, or a try to open one, as far as that is known: the code it was closed with, an HTTP answer instead of it, an error's code, and that the server's certificate isn't accepted. */
+export interface Ended { close?: number; http?: { status: number; error: string | null }; failed?: string; certificate?: true }
 /** How a worker gets in at its server. */
 export interface WayIn {
   path: string;
+  /**
+   * On each line both prove who they are. So between two lines nobody is asked for anything, for somebody else can have the server's address by then: the runs wait
+   * for the next one. And the word that this computer was removed counts only when the server has signed it, so by itself it only makes this program ask again.
+   */
+  proven?: true;
   /** Finds the server's name, for the socket. Without it the system does. */
   lookup?: LookupFunction;
   /** Ends when the hello is out. Until then nothing else of this program goes to that server. Throws NotLetIn when it mustn't be believed. */
@@ -219,7 +230,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   /** Where films and commands come from: the server that was greeted last. (Before the first greeting there are none.) */
   let base = trimBase(at.url);
   const { converterSpawn, ffmpegVersionString, getDetectReport } = await import('../services/transcoder.js');
-  const { detectHardware, measureAgain, measureSpeeds, onHardwareTest, speedTestRunning, testCard, watchHardware } = await import('../services/hwdetect.js');
+  const { detectHardware, hardwareTestRunning, measureAgain, measureSpeeds, onHardwareTest, speedTestRunning, testCard, watchHardware } = await import('../services/hwdetect.js');
   const { Guest } = await import('./guest.js');
   const changed = () => o.changed?.();
   /** Tells the server that this is another start of the program, and not only another connection. */
@@ -272,8 +283,8 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   /** How often it has tried to connect again since then. */
   let tries = 0;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
-  /** Hardware tests are running: all of them, or those of single cards. */
-  let detecting = false;
+  /** Hardware tests are running: all of them, or those of single cards. (Also one that a worker has left behind which was stopped in this process.) */
+  let detecting = hardwareTestRunning();
   /** The server has asked for all of them, and that isn't over yet. */
   let asked = false;
   /** Ends the look at its graphics cards, and at how fast its devices are. They begin when the server has let this worker in, and not again with each connection. */
@@ -657,13 +668,15 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     const ms = lostMs();
     const pause = refused ? refused.againMs : Math.max(0, since + pauseBefore(tries++, ms) - performance.now());
     if (pause !== null) reconnect = setTimeout(tryAgain, pause);
-    link = refused ? { state: 'refused', why: refused.why, ...(refused.says !== undefined && { says: refused.says }) } : { state: 'lost' };
+    link = refused && ms >= refused.quietMs ? { state: 'refused', why: refused.why, ...(refused.says !== undefined && { says: refused.says }) } : { state: 'lost' };
     // (Only now: whoever hears this can want it to be tried at once, or to stop.)
     if (!wasIn) o.tried?.(to, refused ? 'refused' : 'unreachable');
     changed();
-    if (pause === null || stopped) return;
+    if (stopped) return;
+    const said = `Disconnected from ${trimBase(to.url)}${why ? ` (${why})` : ''}`;
+    if (pause === null) return log.warn(`${said}; it is not tried again by itself`);
     const seconds = Math.round(pause / 1000);
-    log.info(`Disconnected from ${trimBase(to.url)}${why ? ` (${why})` : ''}; reconnecting ${seconds ? `in ${seconds} s` : 'now'}`);
+    log.info(`${said}; reconnecting ${seconds ? `in ${seconds} s` : 'now'}`);
   };
   /** Somebody can have typed an address that can't be one. That is a try that has failed, as with a server that isn't there. */
   const tryAgain = () => {
@@ -681,7 +694,11 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   const connect = (to: ServerAddress) => {
     at = to;
     const url = trimBase(to.url);
-    const sock = new WebSocket(`${url.replace(/^http/i, 'ws')}${o.way.path}`, { perMessageDeflate: false, maxPayload: LONGEST_MESSAGE, ...(o.way.lookup && { lookup: o.way.lookup }) });
+    let request: ClientRequest | undefined;
+    const sock = new WebSocket(`${url.replace(/^http/i, 'ws')}${o.way.path}`, {
+      perMessageDeflate: false, maxPayload: LONGEST_MESSAGE, ...(o.way.lookup && { lookup: o.way.lookup }),
+      finishRequest: (r) => void (request = r).end(),
+    });
     ws = sock;
     open.add(sock);
     greeted = false;
@@ -702,8 +719,11 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     const early: unknown[] = [];
     /** The greeting waits for the next word. */
     let waits: { has(m: unknown): void; ends(why: string): void } | null = null;
-    /** This connection is over, however that was found out. Only once: a socket that was given up can still close, much later. `unbelieved`: the greeting has said so. */
-    const lost = (why: string, unbelieved: NotLetIn | null = null) => {
+    /**
+     * This connection is over, however that was found out. Only once: a socket that was given up can still close, much later. `unbelieved`: the greeting has said so.
+     * `atOnce`: the server is to be asked again without a pause, but not more often than once a second.
+     */
+    const lost = (why: string, unbelieved: NotLetIn | null = null, atOnce = false) => {
       clearTimeout(opening);
       clearInterval(silence);
       waits?.ends('the line has closed');
@@ -721,12 +741,14 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       // (What it still has to send may get there all the same.)
       if (stopped) return;
       const refused = unbelieved ?? o.way.refusal(ended);
-      // (Nobody comes back for them, or whoever is at their server's address now isn't believed, and they would go on asking there.)
-      withoutServer(letsRunsGoOn && refused?.againMs !== null && !(unbelieved && url === base));
+      // (Nobody comes back for them, or whoever is at their server's address now isn't believed, and they would go on asking there. On a proven way
+      // they ask nobody meanwhile.)
+      withoutServer(letsRunsGoOn && refused?.againMs !== null && (o.way.proven || !(unbelieved && url === base)));
+      if (o.way.proven) relay.askNobody();
       // What was on its way will most likely never arrive.
-      if (wasGreeted) relay.newLine(null);
+      else if (wasGreeted) relay.newLine(null);
       // After a try that never got through, the pause counts from its start.
-      tryLater(to, heardAt === null ? triedAt : performance.now(), refused, why);
+      tryLater(to, heardAt === null || atOnce ? triedAt : performance.now(), refused, why);
     };
     const opening = setTimeout(() => {
       lost(failed || 'no answer');
@@ -822,9 +844,15 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       heardAt = Date.now();
       take(() => {
         const m = JSON.parse(String(data));
-        if (greeted) onMessage(m);
+        if (greeted && o.way.proven && m.type === 'removed') {
+          lost('the server says that this computer was removed', null, true);
+          sock.close();
+        } else if (greeted) onMessage(m);
         else if (waits) waits.has(m);
-        else early.push(m);
+        else if (early.push(m) > MOST_EARLY) {
+          lost('it says too much before it is believed');
+          sock.terminate();
+        }
       });
     });
     // An answer that is no line: a refusal, a redirect, or a proxy before a server that isn't there.
@@ -843,6 +871,8 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     sock.on('error', (e: NodeJS.ErrnoException) => {
       failed = e.message || e.code || '';
       if (e.code) ended.failed = e.code;
+      // (Set as soon as the certificate has been looked at, whatever is wrong with it.)
+      if ((request?.socket as Partial<TLSSocket> | null | undefined)?.authorizationError) ended.certificate = true;
     });
     sock.on('close', (code, reason) => {
       open.delete(sock);

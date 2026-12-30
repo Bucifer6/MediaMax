@@ -1,20 +1,16 @@
-// Vibe Worker's side of asking to join: what a person is told at each step and at each end, and what that computer has stored of its server then. The server is a
+// Vibe Worker's side of asking to join: what a person is told at each step and at each end, and what that computer has stored of its server then. And of each later
+// line, on which both prove who they are: how it comes back, what a refusal means, and what becomes of its films meanwhile. The server is a
 // real one, here; the worker's side runs in a process of its own, with its own folder, as on another computer.
 import { after, afterEach, mock, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
-import http from 'node:http';
+import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
-import net, { type AddressInfo } from 'node:net';
+import net, { type AddressInfo, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import os from 'node:os';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { WebSocketServer, type WebSocket } from 'ws';
-type Joining = import('../src/worker/joining.ts').Joining;
-type JoiningLimits = (typeof import('../src/worker/joining.ts'))['joiningLimits'];
+import type { WebSocket } from 'ws';
 type PairedServer = import('../src/worker/identity.ts').PairedServer;
 type AskedServer = import('../src/worker/identity.ts').AskedServer;
 type ServerAddress = import('../src/worker/main.ts').ServerAddress;
@@ -26,12 +22,18 @@ const { getBranding } = await import('../src/services/branding.ts');
 const { config } = await import('../src/config.ts');
 const { serverId } = await import('../src/services/settings.ts');
 const { approve, decline, joinLimits, onWaitingChange, setMayAsk, waiting } = await import('../src/services/workers/asking.ts');
-const { computerWithKey, serverKeys } = await import('../src/services/workers/computers.ts');
+const { approvedComputers, computerWithKey, saveApproved, serverKeys, standing } = await import('../src/services/workers/computers.ts');
+const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { gateLimits } = await import('../src/services/workers/gate.ts');
 const { newKeys } = await import('../src/services/workers/proof.ts');
+const { createWorker, deleteWorker, requestLineTest, workerOnline } = await import('../src/services/workers/registry.ts');
 const { certificateFor } = await import('./certificate.ts');
-const { removeAll, sleep, until } = await import('./film-fake.ts');
+const { FAKE, removeAll, sleep, until } = await import('./film-fake.ts');
+const { ask, body, filmJob, inLibrary, sourceFile } = await import('./film-jobs.ts');
 const { between, goBetween } = await import('./worker-callers.ts');
+const { computer, computers, json, newFolder, pretends, saysWhoItIs } = await import('./worker-computer.ts');
+const { upToDate, workerProgram } = await import('./worker-program.ts');
+type Computer = import('./worker-computer.ts').Computer;
 
 const MINUTE = 60_000;
 
@@ -67,110 +69,6 @@ afterEach(async () => {
   for (const c of computers) c.tell({ sleptMs: 10 * MINUTE });
 });
 after(() => app.close());
-
-/* ----------------------------- the computer that asks ----------------------------- */
-
-const COMPUTER = `
-  const real = Date.now;
-  let ahead = 0;
-  Date.now = () => real() + ahead;
-  // The names of the home network, which has none here.
-  const { default: dns } = await import('node:dns');
-  const { lookup } = dns;
-  const names = { nas: '127.0.0.1' };
-  dns.lookup = (name, o, found) => (name in names ? process.nextTick(() => (o.all ? found(null, [{ address: names[name], family: 4 }]) : found(null, names[name], 4))) : lookup(name, o, found));
-  const { db } = await import('./src/db.ts');
-  const { askedServer, forgetAsked, identity, keepServer, noteAsked, pairedServer, renewIdentity } = await import('./src/worker/identity.ts');
-  const { join, joiningLimits } = await import('./src/worker/joining.ts');
-  const usual = { ...joiningLimits };
-  const stored = () => ({ now: Date.now(), key: identity().publicKey, paired: pairedServer(), asked: askedServer() });
-  let pairing;
-  process.on('message', ({ join: o, stop, sleptMs = 0, keeps, notes, forgets, renews, limits, fullDisk, tell }) => {
-    ahead += sleptMs;
-    if (limits) Object.assign(joiningLimits, usual, limits);
-    if (fullDisk === false) db.exec('DROP TRIGGER IF EXISTS disk_full');
-    if (keeps !== undefined) keepServer(keeps);
-    if (notes) noteAsked(notes);
-    if (forgets) forgetAsked();
-    if (renews) renewIdentity();
-    if (fullDisk) db.exec("CREATE TRIGGER disk_full BEFORE INSERT ON settings WHEN NEW.key = 'workerServer' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
-    if (o) pairing = join(o, (said) => process.send({ said, stored: stored() }));
-    if (stop) pairing?.stop();
-    if (tell) process.send({ stored: stored() });
-  });
-  process.on('disconnect', () => process.exit());
-  process.send({ stored: stored() });
-`;
-
-/** `now`: its clock. */
-interface Stored { now: number; key: string; paired: PairedServer | null; asked: AskedServer | null }
-interface Told { join?: { at: ServerAddress; name: string; serverId?: string }; stop?: true; sleptMs?: number; keeps?: PairedServer | null; notes?: AskedServer; forgets?: true; renews?: true; limits?: Partial<JoiningLimits>; fullDisk?: boolean; tell?: true }
-
-const folders = new Set<string>();
-const programs = new Set<{ end: () => Promise<unknown> }>();
-after(async () => {
-  for (const { end } of programs) await end();
-  for (const folder of folders) await removeAll(folder);
-});
-/** Those that are there. */
-const computers = new Set<{ tell: (word: Told) => void }>();
-
-/** The program on a computer that is to help. `folder`: that of a program before it, as after a restart. */
-async function computer(folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-joins-'))) {
-  folders.add(folder);
-  const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', COMPUTER], {
-    cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: { ...process.env, MEDIAMAX_DATA: folder },
-  });
-  let log = '';
-  p.stdout!.on('data', (d) => (log += d));
-  p.stderr!.on('data', (d) => (log += d));
-  const over = once(p, 'exit');
-  /** What a person was told, and what was stored then. */
-  const said: (Joining & { stored: Stored })[] = [];
-  const answers: Stored[] = [];
-  p.on('message', (m: { said?: Joining; stored: Stored }) => void (m.said ? said.push({ ...m.said, stored: m.stored }) : answers.push(m.stored)));
-  const tell = (word: Told) => void (p.connected && p.send(word));
-  const answer = async () => {
-    await until('the program to answer', () => {
-      if (p.exitCode !== null) assert.fail(`It has ended: ${log}`);
-      return answers.length > 0;
-    }, 30_000);
-    return answers.shift()!;
-  };
-  const pc = {
-    folder, said, tell,
-    /** What is stored there now, once it has done what it is told. */
-    stored: (word: Told = {}) => {
-      tell({ ...word, tell: true });
-      return answer();
-    },
-    /** Somebody presses, and nothing was said before that. */
-    asks: (to: ServerAddress, more: { serverId?: string } = {}) => {
-      said.length = 0;
-      pc.asksAgain(to, more);
-    },
-    /** The same, and what was said before is still there. */
-    asksAgain: (to: ServerAddress, more: { serverId?: string } = {}) => tell({ join: { at: to, name: 'Garage PC', ...more } }),
-    /** What was said last, once it is this. */
-    hears: async <S extends Joining['state']>(state: S) => {
-      await until(`it to say ${state}`, () => said.at(-1)?.state === state).catch((e: Error) => assert.fail(`${e.message}. It has said ${JSON.stringify(said)}\n${log}`));
-      return said.at(-1) as Joining & { state: S; stored: Stored };
-    },
-    states: () => said.map(({ state }) => state),
-    log: () => log,
-    /** It is ended hard, at once. */
-    end: () => {
-      computers.delete(pc);
-      p.kill('SIGKILL');
-      return over;
-    },
-  };
-  computers.add(pc);
-  programs.add(pc);
-  await answer();
-  return pc;
-}
-type Computer = Awaited<ReturnType<typeof computer>>;
 
 /** One that has no server and has asked for none. */
 let garage: Computer;
@@ -560,21 +458,6 @@ test('what ends before this computer has given its random number away doesn\'t c
 
 /* ------------------------------ other versions, and no Vibe ------------------------------ */
 
-/** A server at an address of its own that answers a request like this, and a line like this. */
-async function pretends(t: TestContext, answers: http.RequestListener, line?: (ws: WebSocket, says: (m: object) => void) => void): Promise<number> {
-  const server = http.createServer(answers);
-  const wss = new WebSocketServer(line ? { server } : { noServer: true });
-  wss.on('connection', (ws) => line!(ws.on('error', () => {}), (m) => ws.send(JSON.stringify(m))));
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(() => {
-    for (const ws of wss.clients) ws.terminate();
-    server.close();
-    server.closeAllConnections();
-  });
-  return (server.address() as AddressInfo).port;
-}
-const json = (res: http.ServerResponse, status: number, body: object) => void res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
 /** An older one: it has no such route, and says of itself what every server does. */
 const older: http.RequestListener = (req, res) =>
   (req.url === '/api/v1/system/info' ? json(res, 200, { id: 'old', name: 'Vibe', version: '1.0.67', setupRequired: false }) : json(res, 404, { error: 'not_found', message: 'Not found', statusCode: 404 }));
@@ -730,4 +613,382 @@ test('a server that says nothing more is gone after a while, one that asks wheth
   await pc.stored({ limits: { openMs: 500 } });
   pc.asks(at(await pretends(t, () => {})));
   await pc.hears('brokenOff');
+});
+
+/* ------------------------------ later lines ------------------------------ */
+
+/** It asks there, and is approved. Answers its id. */
+async function joins(pc: Computer, to: ServerAddress): Promise<string> {
+  admin ??= await createUser({ username: 'lets-computers-in', password: 'pw-123456', isAdmin: true });
+  setMayAsk(true);
+  await shows(pc, to);
+  approve(theRequest().id, admin);
+  const { stored } = await pc.hears('approved');
+  return computerWithKey(stored.key)!.id;
+}
+
+/** What is asked for under /workers/: link, media, out … */
+const kindOf = (url = '') => /\/workers\/(\w+)/.exec(url)?.[1] ?? url;
+/** Of a run, not of the worker itself. */
+const isRuns = ({ kind }: { kind: string }) => kind === 'media' || kind === 'out';
+
+/** This server at a port of its own, where it can be closed and opened again, as when it is started again. All that it is asked for there is noted. */
+async function another(t: TestContext) {
+  let one: Awaited<ReturnType<typeof buildApp>> | undefined;
+  const lines = new Set<Socket>();
+  const its = {
+    port: 0,
+    /** Everything that it was asked for, and the address where that came from. */
+    asked: [] as { kind: string; from?: string }[],
+    opens: async () => {
+      one = await buildApp();
+      const note = (req: IncomingMessage) => void its.asked.push({ kind: kindOf(req.url), from: req.socket.remoteAddress });
+      one.server.prependListener('request', note).prependListener('upgrade', note);
+      one.server.on('connection', (s: Socket) => lines.add(s.on('close', () => lines.delete(s))));
+      await one.listen({ port: its.port, host: '127.0.0.1' });
+      its.port = (one.server.address() as AddressInfo).port;
+    },
+    closes: async () => {
+      const was = one;
+      one = undefined;
+      await was?.close();
+    },
+    /** The lines of its workers break, and it hears nothing more on them. */
+    cut: () => one!.websocketServer.clients.forEach((ws) => ws.terminate()),
+    /** All that has come from this address breaks. */
+    loses: (address: string) => lines.forEach((s) => s.remoteAddress === address && s.destroy()),
+    says: (m: object) => one!.websocketServer.clients.forEach((ws) => ws.send(JSON.stringify(m))),
+  };
+  t.after(its.closes);
+  await its.opens();
+  return its;
+}
+/** Somebody else has that address now: takes every line, and says nothing on it. `asked`: what for, besides the lines. */
+async function somebodyElse(port: number) {
+  const asked: string[] = [];
+  let lines = 0;
+  const server = http.createServer((req, res) => {
+    asked.push(kindOf(req.url));
+    json(res, 503, { error: 'not_now', message: 'Not now', statusCode: 503 });
+  });
+  const taken = new Set<Socket>();
+  server.on('connection', (s) => taken.add(s)).on('upgrade', (_req, s) => {
+    lines++;
+    s.on('error', () => {});
+  });
+  server.listen(port, '127.0.0.1');
+  await once(server, 'listening');
+  return {
+    asked,
+    lines: () => lines,
+    closes: async () => {
+      for (const s of taken) s.destroy();
+      await new Promise((closed) => server.close(closed));
+    },
+  };
+}
+
+/** A film that is converted at this computer. Its parts say which run has made them. */
+function filmAt(id: string) {
+  const job = filmJob({ input: inLibrary(sourceFile()) });
+  Object.assign(job, { chain: [{ ...softwareTarget(), entryId: 'garage', label: 'Garage PC', workerId: id, physicalKey: `worker:${id}:cpu` }] });
+  job.start(0);
+  const runs = new Set<string>();
+  let n = 0;
+  return {
+    job, runs,
+    /** A player gets the next parts, one after the other. */
+    plays: async (parts: number) => {
+      for (const end = n + parts; n < end; n++) {
+        await ask(job, n);
+        runs.add(/the run from .* by \d+/.exec(body(job, n))![0]);
+      }
+    },
+  };
+}
+
+test('its line is back after a restart of either side, without a question, and what it converts goes on while its server is away', async (t) => {
+  const there = await another(t);
+  const pc = await computer();
+  const id = await joins(pc, at(there.port));
+  await pc.helps();
+  await pc.is('connected');
+  const film = filmAt(id);
+  await film.plays(2);
+  await there.closes();
+  await pc.is('lost');
+  await there.opens();
+  await pc.is('connected');
+  await film.plays(5);
+  assert.equal(film.runs.size, 1);
+  film.job.stop();
+
+  pc.tell({ stop: true });
+  await pc.is('left');
+  await pc.end();
+  const again = await computer(pc.folder);
+  await again.helps();
+  await again.is('connected');
+  await filmAt(id).plays(2);
+  assert.deepEqual([waiting().length, (await again.stored()).paired], [0, thisServer(at(there.port))]);
+});
+
+test('a server whose name has a public address as well as one on the home network: it is reached at the second one only, for asking and for each later line', async () => {
+  const to: ServerAddress = { url: `http://both:${port}`, found: false };
+  const pc = await computer();
+  await joins(pc, to);
+  await pc.helps();
+  await pc.is('connected');
+  pc.tell({ stop: true });
+  await pc.is('left');
+  await pc.end();
+  const again = await computer(pc.folder);
+  await again.helps();
+  await again.is('connected');
+  assert.deepEqual([pc.dials, again.dials], [['192.168.1.20', '192.168.1.20'], ['192.168.1.20']]);
+  assert.deepEqual((await again.stored()).paired, thisServer(to));
+});
+
+test('a computer with two addresses on the home network: all that it sends goes out from that of its line, and when it has lost that one the film goes on with a new line', async (t) => {
+  const there = await another(t);
+  const pc = await computer();
+  const id = await joins(pc, at(there.port));
+  there.asked.length = 0;
+  await pc.stored({ comesFrom: '127.0.0.2' });
+  await pc.helps({ fake: { FAKE_READS: '1' } });
+  await pc.is('connected');
+  await until('its hardware report', () => there.asked.some(({ kind }) => kind === 'report'));
+  requestLineTest(id);
+  await until('a figure for its line', () => !!pc.line(), 20_000);
+  const film = filmAt(id);
+  await film.plays(3);
+  const from = (its: typeof there.asked) => [...new Set(its.map((a) => `${a.kind} ${a.from}`))].sort();
+  assert.deepEqual(from(there.asked), ['line', 'link', 'media', 'out', 'report'].map((kind) => `${kind} 127.0.0.2`));
+
+  pc.tell({ comesFrom: '127.0.0.1' });
+  await sleep(100);
+  there.asked.length = 0;
+  there.loses('127.0.0.2');
+  await until('a new line', () => there.asked.some(({ kind }) => kind === 'link'));
+  const since = there.asked.findIndex(({ kind }) => kind === 'link');
+  await film.plays(5);
+  assert.deepEqual([film.runs.size, from(there.asked.slice(since).filter((a) => a.kind !== 'report'))], [1, ['link 127.0.0.1', 'out 127.0.0.1']]);
+});
+
+for (const [who, asks] of [['a computer that was approved: nobody is asked for anything', false], ['a worker by command: it goes on asking', true]] as const) {
+  test(`between two lines of ${who}, neither its server nor whoever has that address meanwhile, and the film loses nothing`, async (t) => {
+    const there = await another(t);
+    // (Parts come so often that there is always one to be sent.)
+    const fake = { FAKE_PART_MS: '100', FAKE_READS: '1' };
+    let id: string;
+    if (asks) {
+      const { worker, key } = createWorker('By command');
+      ({ id } = worker);
+      const folder = newFolder();
+      const w = workerProgram(folder, `http://127.0.0.1:${there.port}`, key, { ...upToDate(), converter: FAKE, fake });
+      t.after(async () => {
+        await w.killAll();
+        await removeAll(folder);
+        deleteWorker(id);
+      });
+    } else {
+      const pc = await computer();
+      id = await joins(pc, at(there.port));
+      await pc.helps({ fake, timing: { nextMs: 500 } });
+    }
+    const isThere = () => until('its line', () => workerOnline(id), 30_000);
+    await isThere();
+    const film = filmAt(id);
+    await film.plays(3);
+
+    there.cut();
+    // (What was on its way just then can still arrive.)
+    await sleep(300);
+    const cutAt = there.asked.length;
+    await isThere();
+    const next = there.asked.slice(cutAt);
+    const meanwhile = next.slice(0, next.findIndex(({ kind }) => kind === (asks ? 'connect' : 'link')));
+    assert.equal(meanwhile.some(isRuns), asks, JSON.stringify(meanwhile));
+    await film.plays(3);
+
+    await there.closes();
+    const other = await somebodyElse(there.port);
+    await until('its next try, there', () => other.lines() > 0);
+    await sleep(2000);
+    assert.equal(other.asked.length > 0, asks, JSON.stringify(other.asked));
+    await other.closes();
+    const openedAt = there.asked.length;
+    await there.opens();
+    await isThere();
+    await film.plays(5);
+    if (!asks) assert.equal(there.asked.slice(openedAt).find((a) => isRuns(a) || a.kind === 'link')!.kind, 'link');
+    assert.equal(film.runs.size, 1);
+    film.job.stop();
+  });
+}
+
+/** What a computer says on its lines there, each one with these answers of whoever is at that address: the first is that to its `link`. */
+const linesOf = (heard: string[], says: (link: any) => object | null) => (ws: WebSocket) => void ws.on('message', (m) => {
+  const said = JSON.parse(String(m));
+  heard.push(said.type);
+  const answer = said.type === 'link' && says(said);
+  if (answer) ws.send(JSON.stringify(answer));
+});
+
+test('somebody else is at the server\'s address, or it isn\'t the same any more: only who this computer is was said, no hello, and what is stored stays', async (t) => {
+  const [mine, others] = [serverKeys(), newKeys()];
+  const wrong: Record<string, object> = {
+    'another key': { keys: others },
+    'another id': { id: 'another' },
+    'its id and key, but not the other half of that': { signs: others },
+  };
+  for (const [what, more] of Object.entries(wrong)) {
+    const heard: string[] = [];
+    const its: number = await pretends(t, older, linesOf(heard, (link) => saysWhoItIs(link, { id: serverId(), keys: mine, address: `127.0.0.1:${its}`, ...more })));
+    const pc = await fresh();
+    await pc.stored({ keeps: thisServer(at(its)) });
+    await pc.helps({ again: { otherMs: 300 } });
+    await pc.is('refused', 'changed');
+    await until('two tries more', () => heard.length >= 3);
+    assert.deepEqual([[...new Set(heard)], (await pc.stored({ stop: true })).paired], [['link'], thisServer(at(its))], what);
+    await pc.is('left');
+  }
+});
+
+test('a server that names another address than the one that was reached: refused, unless somebody has typed that one and agreed to it', async (t) => {
+  const heard: string[] = [];
+  const says = '192.168.1.20:8484';
+  // (`removed` counts only from a server that is reached as it says.)
+  const its = await pretends(t, older, linesOf(heard, (link) => saysWhoItIs(link, { id: serverId(), keys: serverKeys(), address: says, state: heard.length > 3 ? 'known' : 'removed' })));
+  const pc = await fresh();
+  for (const to of [at(its), at(its, { agreed: true }), typed(its)]) {
+    await pc.stored({ keeps: thisServer(to) });
+    await pc.helps();
+    assert.deepEqual(await pc.is('refused', 'otherAddress'), { state: 'refused', why: 'otherAddress', says });
+    await pc.stored({ stop: true });
+    await pc.is('left');
+  }
+  assert.deepEqual(heard, ['link', 'link', 'link']);
+  await pc.stored({ keeps: thisServer(typed(its, { agreed: true })) });
+  await pc.helps();
+  await until('its hello', () => heard.at(-1) === 'hello');
+});
+
+test('removed by an administrator: it hears that once, signed, and doesn\'t come again by itself; the word alone only makes it ask', async (t) => {
+  const there = await another(t);
+  const pc = await computer();
+  const id = await joins(pc, at(there.port));
+  await pc.helps();
+  await pc.is('connected');
+  await sleep(1000);
+  there.asked.length = 0;
+  there.says({ type: 'removed' });
+  const saidAt = Date.now();
+  await until('its question', () => there.asked.some(({ kind }) => kind === 'link'));
+  assert.ok(Date.now() - saidAt < 700, `after ${Date.now() - saidAt} ms`);
+  await pc.is('connected');
+  assert.deepEqual((await pc.stored()).paired, thisServer(at(there.port)));
+  assert.ok(!pc.links.some(({ state }) => state === 'refused'), JSON.stringify(pc.links));
+
+  deleteWorker(id);
+  await pc.is('refused', 'removed');
+  there.asked.length = 0;
+  await sleep(2500);
+  assert.deepEqual([there.asked, (await pc.stored()).paired], [[], thisServer(at(there.port))]);
+  assert.match(pc.log(), /not let in: removed/);
+});
+
+test('a server that doesn\'t know it, as with a backup from before it was approved: it comes again after a while, and is let in once it is known', async (t) => {
+  const there = await another(t);
+  const pc = await computer();
+  await joins(pc, at(there.port));
+  const now = approvedComputers();
+  await pc.stored();
+  saveApproved([]);
+  assert.equal(standing((await pc.stored()).key), 'unknown');
+  await pc.helps({ again: { unknownMs: 1500 } });
+  await pc.is('refused', 'unknown');
+  const before = there.asked.length;
+  await sleep(1000);
+  assert.equal(there.asked.length, before);
+  saveApproved(now);
+  await pc.is('connected');
+});
+
+test('a copy of its folder on another computer: that one says so after a while, and the first goes on; when that one leaves, it is let in', async (t) => {
+  const there = await another(t);
+  const first = await computer();
+  const id = await joins(first, at(there.port));
+  await first.end();
+  const folder = newFolder();
+  fs.cpSync(first.folder, folder, { recursive: true });
+  const [pc, copy] = [await computer(first.folder), await computer(folder)];
+  await pc.helps();
+  await pc.is('connected');
+  const film = filmAt(id);
+  await film.plays(1);
+  const begun = Date.now();
+  await copy.helps({ again: { takenMs: 200, saysTakenMs: 1500 } });
+  await copy.is('refused', 'taken');
+  assert.ok(Date.now() - begun >= 1500, `after ${Date.now() - begun} ms`);
+  await film.plays(3);
+  assert.deepEqual([film.runs.size, pc.links.map(({ state }) => state).filter((state) => state !== 'connecting')], [1, ['connected']]);
+  film.job.stop();
+  // Whoever starts again a moment after it was cut off meets its own line there: nobody is told.
+  await copy.stored({ stop: true });
+  await copy.is('left');
+  await copy.helps({ again: { takenMs: 200, saysTakenMs: 20_000 } });
+  await copy.is('lost');
+  pc.tell({ stop: true });
+  await copy.is('connected');
+  assert.ok(!copy.links.some(({ state }) => state === 'refused'), JSON.stringify(copy.links));
+});
+
+test('it leaves its server for good: that has forgotten it, and it has forgotten the server, but is the same computer; also when the server isn\'t there', async (t) => {
+  const there = await another(t);
+  const pc = await computer();
+  for (const isThere of [true, false]) {
+    await joins(pc, at(there.port));
+    await pc.helps();
+    await pc.is('connected');
+    const { key } = await pc.stored();
+    if (!isThere) {
+      await there.closes();
+      await pc.is('lost');
+    }
+    const begun = Date.now();
+    const stored = await pc.stored({ leaves: true });
+    assert.ok(Date.now() - begun < 4000, `after ${Date.now() - begun} ms`);
+    await pc.is('left');
+    assert.deepEqual([stored.key, stored.paired, stored.asked, !!computerWithKey(key)], [key, null, null, !isThere]);
+  }
+});
+
+test('what a refusal without a line means: an older server, one that sees somebody in between, a name that leads elsewhere, a certificate, and else an ordinary loss', async (t) => {
+  const pc = await fresh();
+  const secure = https.createServer(certificateFor('vibe.invalid')).listen(0, '127.0.0.1');
+  t.after(() => void secure.close());
+  await once(secure, 'listening');
+  const through = async (header: string) => at((await between(port, { header })).port);
+  const all: [ServerAddress, string | undefined][] = [
+    [at(await pretends(t, older)), 'version'],
+    [at(await pretends(t, older, (ws) => ws.on('message', () => ws.close(4011, 'another version')))), 'version'],
+    [await through('X-Real-IP: 192.168.1.5'), 'proxied'],
+    [await through('X-Forwarded-For: 203.0.113.7'), 'not_home'],
+    [{ url: `http://nas:${port}`, found: false }, 'not_home'],
+    [{ url: `https://127.0.0.1:${(secure.address() as AddressInfo).port}`, found: false }, 'certificate'],
+    [at(await pretends(t, (_req, res) => json(res, 429, { error: 'too_many_lines' }))), undefined],
+    [at(await pretends(t, (_req, res) => void res.writeHead(502).end('<html>'))), undefined],
+  ];
+  for (const [to, why] of all) {
+    await pc.stored({ keeps: thisServer(to) });
+    await pc.helps();
+    await pc.is(why ? 'refused' : 'lost', why);
+    await pc.stored({ stop: true });
+    await pc.is('left');
+  }
+  process.env.MEDIAMAX_PAIR_THIS_COMPUTER = '0';
+  await pc.stored({ keeps: thisServer() });
+  await pc.helps();
+  await pc.is('refused', 'this_computer');
 });

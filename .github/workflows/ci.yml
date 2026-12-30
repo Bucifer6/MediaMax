@@ -126,7 +126,7 @@ jobs:
           TMP: ${{ runner.temp }}
         run: |
           node --disable-warning=ExperimentalWarning --import tsx --import ./test/setup.ts --test --test-concurrency=2 --test-shard=${{ matrix.part }}/2 --test-reporter=tap \
-            test/{pause-control,pause-keys,film-form,film-runs,film-job,film-headers,film-header-per-part,player-headers,film-job-failures,film-requests,film-in-hand,film-away,film-away-job,film-start-again,film-cut-short,film-disk-full,film-source-lost,room,room-jobs,room-converter,keep-up,keep-up-job,keep-up-auto,keep-up-memory,read-test,remote-workers,worker-socket,worker-reconnect,worker-relay,worker-helpers,worker-tickets,worker-gate,worker-link,worker-joining,worker-app-line,worker-proof,worker-computers,worker-entries,worker-search,worker-search-client,worker-follow,worker-line,worker-line-films,hwdetect-tools,hardware-test,gpu-select,share,share-jobs,placing,conversion-limit,instant-play,device-speed,device-speed-films,device-work,speed-test,diagnostics,cards-aside}.test.ts \
+            test/{pause-control,pause-keys,film-form,film-runs,film-job,film-headers,film-header-per-part,player-headers,film-job-failures,film-requests,film-in-hand,film-away,film-away-job,film-start-again,film-cut-short,film-disk-full,film-source-lost,room,room-jobs,room-converter,keep-up,keep-up-job,keep-up-auto,keep-up-memory,read-test,remote-workers,worker-socket,worker-reconnect,worker-relay,worker-helpers,worker-tickets,worker-gate,worker-link,worker-joining,worker-app-line,worker-between,worker-proof,worker-computers,worker-entries,worker-search,worker-search-client,worker-follow,worker-line,worker-line-films,hwdetect-tools,hardware-test,gpu-select,share,share-jobs,placing,conversion-limit,instant-play,device-speed,device-speed-films,device-work,speed-test,diagnostics,cards-aside}.test.ts \
             | tee "$RUNNER_TEMP/film-tests.txt"
           if ! grep -Eq '^# skipped 0\s*$' "$RUNNER_TEMP/film-tests.txt"; then
             echo "::error::Tests were skipped on Windows."
@@ -217,6 +217,21 @@ jobs:
           docker start mm-puid
           for i in $(seq 1 30); do curl -sf http://localhost:8485/api/v1/system/info && break; sleep 2; done
           test "$(stat -c %u:%g "$RUNNER_TEMP/config/vibe.db")" = "1234:2345"
+      # Another computer asks to help it, is approved, and is back by itself when the container has been made anew with the same data. (It is the same image, on this
+      # computer's own network, so it comes from outside the server's container.)
+      - name: A helper of a server in a container
+        run: |
+          serve() { docker run -d --name mm-home -p 8486:8484 -v mm-home:/config vibe:ci; }
+          logs() { docker logs mm-helper 2>&1; }
+          fails() { echo "::error::$1"; logs | tail -40; docker logs mm-home 2>&1 | tail -40; exit 1; }
+          serve
+          docker run -d --name mm-helper --network host -v "$PWD/scripts:/check:ro" vibe:ci node /check/worker-container-check.mjs http://127.0.0.1:8486
+          for i in $(seq 1 90); do logs | grep -q '^ready' && break; sleep 2; done
+          logs | grep -q '^ready' || fails "It was not approved, or its hardware report has not arrived."
+          docker rm -f mm-home
+          serve
+          test "$(timeout 200 docker wait mm-helper)" = 0 || fails "Its line is not back."
+          logs | grep '^back'
 
   installer:
     name: Installer dry run and shell checks

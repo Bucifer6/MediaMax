@@ -99,6 +99,8 @@ class Shared {
   from: string | null = null;
   /** When a request last couldn't go out from it. */
   missedAt = -Infinity;
+  /** Nobody is asked for anything: the server isn't there, and whoever has its address by now may be somebody else. */
+  silent = false;
   private bytes = 0;
 
   /** @param runs those that are open. */
@@ -227,12 +229,13 @@ class Reading {
     if (this.film?.isPaused()) {
       this.film.resume();
       this.line!.allow(relayTiming.stillMs);
-    } else if (!this.line && !this.pause) this.ask();
+    } else if (!this.line && !this.pause && !this.shared.silent) this.ask();
   }
 
-  /** The line it has is as good as gone. */
+  /** The line it has is as good as gone. Without one it may have waited for this. */
   newLine(): void {
-    this.line?.giveUp('the control connection has changed');
+    if (this.line) this.line.giveUp('the control connection has changed');
+    else this.goOn();
   }
 
   close(): void {
@@ -374,7 +377,8 @@ class Sending {
   }
 
   newLine(): void {
-    this.line?.giveUp('the control connection has changed');
+    if (this.line) this.line.giveUp('the control connection has changed');
+    else this.send();
   }
 
   close(): void {
@@ -401,7 +405,7 @@ class Sending {
 
   private send(): void {
     const upload = this.uploads[0];
-    if (this.closed || this.line || this.pause || !upload?.whole) return;
+    if (this.closed || this.line || this.pause || this.shared.silent || !upload?.whole) return;
     const { req, pieces, size } = upload;
     const line = this.shared.ask(req.method!, req.url!, { 'content-length': size, 'content-type': 'application/octet-stream' }, {
       open: () => write(0),
@@ -608,6 +612,13 @@ export class Relay {
   newLine(address: string | null, from: string | null = null, server?: string): void {
     if (address !== null) [this.shared.address, this.shared.from, this.shared.missedAt] = [address, from, -Infinity];
     if (server !== undefined) this.shared.server = trimBase(server);
+    this.shared.silent = false;
+    for (const run of this.runs) run.newLine();
+  }
+
+  /** The control connection is lost, and until the next one (newLine) nobody is asked for anything. What is under way waits, and goes on at its byte. */
+  askNobody(): void {
+    this.shared.silent = true;
     for (const run of this.runs) run.newLine();
   }
 

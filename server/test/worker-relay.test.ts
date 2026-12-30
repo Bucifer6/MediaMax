@@ -598,6 +598,32 @@ test('with a new control connection, or none any more, what is under way begins 
   assert.deepEqual(server.asked, ['all', 'bytes=1000- if', 'bytes=2000- if']);
 });
 
+test('nobody is to be asked for a while: the film stands still at its byte and a finished part waits, and with the next control connection both go on', async () => {
+  relayTiming.stillMs = 300;
+  const server = await serverWith();
+  server.onFilm = (n) => (n ? 'answers' : { line: 'silent', after: 1000 });
+  server.onUpload = (n) => (n ? 'answers' : { line: 'silent' });
+  const { relay, get, put, run, over } = await relayTo(server.url);
+  const film = get();
+  assert.equal(await put('seg0.ts', 'x'), 200);
+  await until('both', () => server.underWay.film === 1 && server.underWay.uploads === 1);
+  await sleep(50);
+  relay.askNobody();
+  await until('both lines to be gone', () => server.underWay.film === 0 && server.underWay.uploads === 0);
+  const asked = server.requests.length;
+  // What the converter begins or finishes meanwhile waits as well.
+  const later = get('bytes=5000-5999');
+  assert.equal(await put('seg1.ts', 'y'), 200);
+  await sleep(1000);
+  assert.deepEqual([server.requests.length, over()], [asked, []]);
+
+  relay.newLine('127.0.0.1');
+  assert.ok((await film).body.equals(FILM));
+  assert.ok((await later).body.equals(FILM.subarray(5000, 6000)));
+  await run.sent();
+  assert.deepEqual([names(server.uploads), server.asked.sort()], [['seg0.ts 200', 'seg1.ts 200'], ['all', 'bytes=1000- if', 'bytes=5000-5999']]);
+});
+
 test('the control connection changes all the time while the film is on its way: it arrives whole', async () => {
   relayTiming.againMs = 1;
   const server = await serverWith(LONG_FILM);

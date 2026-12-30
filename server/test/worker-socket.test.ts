@@ -1115,6 +1115,44 @@ test('a way in that throws: the relay asks for nothing at that server, the run g
   await w.until('its end', () => other.lines[2].heard.some((m) => m.type === 'job.exit'));
 });
 
+test('whoever answers with one word after the other before the greeting is through, isn\'t listened to for long: that is an ordinary loss', async () => {
+  let words = 100;
+  const w = await told({ takesMs: 5000 }, { onWord: (link, m) => {
+    if (m.type === 'knock') for (let n = 0; n < words; n++) say(link, { type: 'pause', on: true });
+  } });
+  await w.until('the end of that try', () => w.own.tried.length === 1, 4000);
+  assert.deepEqual([w.own.tried, w.own.now!.link, w.own.now!.paused], [[[w.base, 'unreachable']], { state: 'lost' }, false]);
+  // A few are kept until then.
+  words = 5;
+  await w.until('its hello', () => !!w.links.at(-1)!.heard.some(({ type }) => type === 'hello'), 15_000);
+  await w.until('what was said before that', () => w.own.now!.paused);
+});
+
+test('a server that is never tried again by itself: the log says so', async () => {
+  const w = await told({ refuses: { 0: ['removed', null] } });
+  await w.until('its word about that', () => w.own.now?.link.state === 'refused');
+  assert.match(w.said(), /\(not let in: removed\).*not tried again/);
+});
+
+test('a second start while the hardware test of the first one still runs: it says so, and hears of its end', async () => {
+  const w = await told({}, { ffmpeg: process.execPath, cardsMs: 6000 });
+  await w.until('the hello', () => w.links[0].heard.length === 2);
+  w.tell({ hardwareTest: true });
+  await w.until('the hardware test', () => w.own.now?.testing === true);
+  w.tell({ stop: 'stop' });
+  await w.until('its end', () => w.own.stopped === 1);
+  w.tell({ start: true });
+  await w.until('the second hello', () => w.links[1]?.heard.length === 2);
+  assert.deepEqual([w.links[1].heard[1].detecting, w.own.now!.testing], [true, true]);
+  letIn(w.links[1]);
+  await w.until('the end of the test', () => w.own.now!.testing === false, 40_000);
+  // (That comes once the server has all its reports.)
+  await w.until('the word about it', () => {
+    for (const answers of w.reports.splice(0)) answers();
+    return detection(w.links[1]).at(-1) === false;
+  });
+});
+
 test('a way in that throws at the address where the film is: the run ends, and nothing more is asked for there', async () => {
   const w = await told({ refuses: { 1: ['changed', 1500] } }, { fake: WORKS });
   const link = await hello(w, 0);

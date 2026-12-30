@@ -770,6 +770,9 @@ interface WholeTest { report: Promise<HwDetectReport>; begun: boolean; asked: bo
 /** The one that runs or waits. */
 let whole: WholeTest | null = null;
 
+/** Hardware tests run or wait: what the listeners were told last. */
+export const hardwareTestRunning = (): boolean => inLine > 0;
+
 /** For a test that is no hardware test: it waits for its turn as well. */
 function inQueue<T>(test: () => Promise<T>): Promise<T> {
   const turn = queue.then(test);
