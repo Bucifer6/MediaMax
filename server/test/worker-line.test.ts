@@ -220,8 +220,8 @@ test('a run begins or goes on during the test: the server breaks it off without 
 type Answers = number | 'nothing' | 'breaks' | 'up to 64 MB';
 const NONE = { type: 'line.tested', down: null, up: null };
 /**
- * The worker program with a server that answers a network test like this, else as it should. `gives`: whether it answers when it is asked for a ticket,
- * after so many requests of this test.
+ * The worker program with a server that answers a network test like this, else as it should: what it sends then comes at 80 Mbit/s. `gives`: whether it
+ * answers when it is asked for a ticket, after so many requests of this test.
  */
 async function atServer(says: { GET?: Answers; PUT?: Answers } = {}, { gives = () => true, ...more }: { gives?: (requests: number) => boolean } & Parameters<typeof program>[0] = {}) {
   const asked: string[] = [];
@@ -246,7 +246,13 @@ async function atServer(says: { GET?: Answers; PUT?: Answers } = {}, { gives = (
       res.writeHead(status, { 'content-type': 'application/json' });
       if (status !== 200) return void res.end('{}');
       if (method === 'PUT') return void setTimeout(() => res.end('{"mbps":50}'), 300);
-      const timer = setInterval(() => res.write(Buffer.alloc(100_000)), 10);
+      // (By the time that has passed: on Windows a timer comes only about every 16 ms.)
+      let last = performance.now();
+      const timer = setInterval(() => {
+        const now = performance.now();
+        res.write(Buffer.alloc(Math.round((now - last) * 10_000)));
+        last = now;
+      }, 10);
       res.on('close', () => clearInterval(timer));
     },
   });
