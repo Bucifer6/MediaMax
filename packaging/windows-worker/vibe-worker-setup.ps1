@@ -5,16 +5,18 @@
 
     vibe-worker-setup.ps1 -Check -AppDir <folder> [-Mode background|tray]
         Before anything is stopped or changed: may the program go into this folder? Refused is one that holds, is, contains or
-        lies in a folder of a Vibe server, one that isn't a folder of its own, one with a link in it and one that can't be
-        locked; and tray mode when nobody is known who could run it.
+        lies in a folder of a Vibe server, one that isn't a folder of its own, one with a link in it or on the way to it, one
+        with something in it that this setup didn't put there, and one that can't be locked; outside Program Files also one
+        below a folder that isn't the administrators' own; and tray mode when nobody is known who could run it.
 
     vibe-worker-setup.ps1 -Stop -AppDir <folder>
-        Ends what runs from that folder, and only that. The task is switched off until -Mode makes it anew.
+        Ends what runs from that folder, and only that. The task is switched off until -Mode makes it anew. Then the folder is
+        there and closed, for the files of the program. Refuses what -Check refuses, before it ends anything.
 
     vibe-worker-setup.ps1 -Mode background|tray [-Person <SID>] [-Update]
         Sets who may open the folders, makes the task and starts it, or takes it away in tray mode. The program folder is the
         one that this script lies in. -Person: who set it up, when the one who is signed in here isn't meant. -Update: the
-        task keeps its account.
+        task keeps its account. When it fails after it has stopped the worker, a task that was on goes on.
 
     vibe-worker-setup.ps1 -Uninstall [-RemoveData]
         Takes away the task, the page's folder and the values in the registry, with -RemoveData the settings too. The program
@@ -49,7 +51,9 @@ $ErrorActionPreference = 'Stop'
 $TaskName = 'Vibe Worker'
 $RegistryKey = 'HKLM:\SOFTWARE\Vibe Worker'
 $LocalServiceSid = 'S-1-5-19'
-# Not by the variable: whoever starts this could have set it to another folder.
+# Windows' installer, to whom the drive with Windows and Program Files belong.
+$InstallerSid = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
+# As Windows has them, not as a variable says.
 $ProgramData = [Environment]::GetFolderPath('CommonApplicationData')
 $SettingsDir = Join-Path $ProgramData 'Vibe Worker'
 $PageDir = Join-Path $ProgramData 'Vibe Worker Page'
@@ -62,6 +66,13 @@ function Write-Log([string]$Message) { Write-Verbose $Message }
 function Get-Stored([string]$Name) {
   if (-not (Test-Path -LiteralPath $RegistryKey)) { return '' }
   return [string](Get-Item -LiteralPath $RegistryKey).GetValue($Name, '')
+}
+function Set-Stored([string]$Name, [string]$Type, $Value) {
+  if (-not (Test-Path -LiteralPath $RegistryKey)) { New-Item -Path $RegistryKey | Out-Null }
+  New-ItemProperty -LiteralPath $RegistryKey -Name $Name -PropertyType $Type -Value $Value -Force | Out-Null
+}
+function Remove-Stored([string]$Name) {
+  if (Get-Stored $Name) { Remove-ItemProperty -LiteralPath $RegistryKey -Name $Name }
 }
 
 # The person at setup: whoever is signed in at the screen, also when Windows asked for the password of an administrator. With
@@ -89,6 +100,7 @@ function Assert-NoServerInside([string]$Dir) {
       }
       return
     } catch [Management.Automation.ItemNotFoundException], [IO.DirectoryNotFoundException] { if ($i -ge 5) { throw } }
+    catch [UnauthorizedAccessException] { throw "$Dir can't be used: administrators can't look into all of it ($($_.Exception.Message))." }
   }
 }
 
@@ -100,18 +112,88 @@ function Assert-NoServerAround([string]$Dir) {
   }
 }
 
+# Whether a folder lies in Program Files, or will: Test-UnderProgramFiles only knows of one that is there.
+function Test-InProgramFiles([string]$Dir) {
+  for ($d = Get-FullName $Dir; $d; $d = [IO.Path]::GetDirectoryName($d)) {
+    if (Test-Path -LiteralPath $d) { return (Test-UnderProgramFiles $d) -or $d -in @('ProgramFiles', 'ProgramFilesX86' | ForEach-Object { [Environment]::GetFolderPath($_) }) }
+  }
+  return $false
+}
+
+# The folders above one, from the drive down, as far as they are there.
+function Get-FoldersAbove([string]$Dir) {
+  $above = @(for ($d = [IO.Path]::GetDirectoryName((Get-FullName $Dir)); $d; $d = [IO.Path]::GetDirectoryName($d)) { $d })
+  for ($i = $above.Count - 1; $i -ge 0; $i--) {
+    try { Get-Item -LiteralPath $above[$i] -Force } catch [Management.Automation.ItemNotFoundException] { return }
+  }
+}
+
+# The path says where the folder really is. Windows is asked for the drive: a network share isn't one, nor is a letter that
+# stands for a folder, and of neither can it be said here what lies above it.
+function Assert-RealPath([string]$Dir) {
+  $drive = [IO.Path]::GetPathRoot("$(Get-FullName $Dir)\").TrimEnd('\')
+  if ($drive -notmatch '^[a-z]:$' -or -not (Get-CimInstance Win32_Volume -Filter "DriveLetter='$drive'")) { throw "$Dir can't be used: Vibe Worker needs a folder on a drive of this PC." }
+  foreach ($folder in Get-FoldersAbove $Dir) {
+    if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$Dir can't be used: $($folder.FullName) is a link to another place." }
+  }
+}
+
+# A list that can't be read is never taken for a good one.
+function Read-Access($Item) {
+  try { return Get-Access $Item } catch { throw "$($Item.FullName) can't be used: Windows doesn't say who may change it ($($_.Exception.GetBaseException().Message))." }
+}
+
+# Who besides administrators and Windows could change where a folder is or who may open it: its owner, and whoever may delete
+# it or what is in it, set its list or take it over. Not whoever may add something: on a drive, as Windows makes it, every
+# account may. Nor does what only comes down to things in there count, and a drive itself can't be deleted.
+function Find-Stranger($Folder) {
+  $trusted = $AdminsSid, $SystemSid, $InstallerSid
+  $acl = Read-Access $Folder
+  $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+  if (-not $owner) { return 'somebody unknown' }
+  if ($owner.Value -notin $trusted) { return $owner.Value }
+  # Delete what is in it, set its list, take it over, everything; delete it.
+  $rights = 0x40 -bor 0x40000 -bor 0x80000 -bor 0x10000000
+  if ($Folder.Parent) { $rights = $rights -bor 0x10000 }
+  foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+    if ([string]$rule.AccessControlType -ne 'Allow' -or ([int]$rule.PropagationFlags -band 2) -or $rule.IdentityReference.Value -in $trusted) { continue }
+    if ([int]$rule.FileSystemRights -band $rights) { return $rule.IdentityReference.Value }
+  }
+}
+
+# Nobody else's folder is locked here, so each one on the way to the program has to be the administrators' own already.
+function Assert-AdminsAbove([string]$Dir) {
+  foreach ($folder in Get-FoldersAbove $Dir) {
+    $who = Find-Stranger $folder
+    if (-not $who) { continue }
+    $good = "a folder in $([Environment]::GetFolderPath('ProgramFiles'))"
+    # (The drive comes first, so here it was good.)
+    if ($folder.Parent) { $good = "$(Join-Path $folder.Root.FullName 'Vibe Worker') or $good" }
+    throw "$Dir can't be used: only administrators may change where Vibe Worker lies, and $($folder.FullName) can also be changed by $(Get-AccountName $who). Choose $good."
+  }
+}
+
+# Whether only administrators can have put there what is in the program folder: in Program Files Windows sees to that, elsewhere
+# it has the owner and the list that this setup gives it. With a file in it: that one, too.
+function Test-Closed([string]$Dir, [string]$File) {
+  if (Test-InProgramFiles $Dir) { return $true }
+  $rules = New-List @($UsersSid, 'ReadAndExecute')
+  $folder = Get-Item -LiteralPath $Dir -Force
+  if ($folder.LinkType -or (Get-AccessSummary (Read-Access $folder)) -ne (Get-AccessSummary (New-Access $folder $rules))) { return $false }
+  if (-not $File) { return $true }
+  $acl = Read-Access (Get-Item -LiteralPath $File -Force)
+  return ($acl.GetOwner($Admins.GetType()).Value -in @($AdminsSid, $SystemSid)) -and ((Get-Rights $acl.GetAccessRules($true, $true, $Admins.GetType())) -eq (Get-Rights $rules))
+}
+
 # Tried with a folder beside it, so that nothing about this one is changed. A drive without rights (exFAT) takes every list and
 # keeps none.
 function Assert-Lockable([string]$Dir) {
-  $near = [IO.Path]::GetDirectoryName((Get-FullName $Dir))
-  while (-not (Test-Path -LiteralPath $near)) {
-    $near = [IO.Path]::GetDirectoryName($near)
-    if (-not $near) { throw "$Dir can't be used: there is no such drive." }
-  }
+  $near = @(Get-FoldersAbove $Dir)[-1].FullName
   $attempt = Join-Path $near "vibe-worker-check-$PID"
+  try { $folder = New-Item -ItemType Directory -Path $attempt }
+  catch { throw "$Dir can't be used: administrators can't make a folder in $near ($($_.Exception.Message))." }
   $why = ''
   try {
-    $folder = New-Item -ItemType Directory -Path $attempt
     try {
       $rules = New-List @($UsersSid, 'ReadAndExecute')
       Set-ItemAccess $folder $rules
@@ -125,14 +207,23 @@ function Assert-Lockable([string]$Dir) {
 # Everything that can be refused, while the one that was there before still runs.
 function Assert-Usable([string]$Dir, [string]$How) {
   foreach ($own in $SettingsDir, $PageDir) { Assert-OwnFolder $Dir $own }
-  Assert-NoServerAround $Dir
-  $there = Get-Item -LiteralPath $Dir -Force -ErrorAction SilentlyContinue
-  if ($there) {
-    if ($there.LinkType) { throw "$Dir can't be used: it is a link to another place." }
-    Assert-NoServerInside $Dir
-  }
-  # (Test-UnderProgramFiles only knows of a folder that is there.)
-  if (-not $there -or -not (Test-UnderProgramFiles $Dir)) { Assert-Lockable $Dir }
+  try {
+    Assert-NoServerAround $Dir
+    $elsewhere = -not (Test-InProgramFiles $Dir)
+    if ($elsewhere) { Assert-RealPath $Dir }
+    $there = try { Get-Item -LiteralPath $Dir -Force } catch [Management.Automation.ItemNotFoundException] { $null }
+    if ($there) {
+      if ($there.LinkType) { throw "$Dir can't be used: it is a link to another place." }
+      Assert-NoServerInside $Dir
+      if (-not (Test-Closed $Dir) -and (Get-ChildItem -LiteralPath $Dir -Force | Select-Object -First 1)) {
+        throw "$Dir can't be used: there is something in it already that Vibe Worker's setup didn't put there. Choose an empty folder or a new one."
+      }
+    }
+    if ($elsewhere) {
+      Assert-Lockable $Dir
+      Assert-AdminsAbove $Dir
+    }
+  } catch [UnauthorizedAccessException] { throw "$Dir can't be used: administrators can't look into the folders on the way to it ($($_.Exception.Message))." }
   # (One that somebody else made is put aside: what is in there doesn't matter.)
   foreach ($own in $SettingsDir, $PageDir) {
     $there = Get-Item -LiteralPath $own -Force -ErrorAction SilentlyContinue
@@ -158,14 +249,19 @@ function Get-RunningFrom([string]$Dir, [switch]$ButIcons) {
   }
 }
 
-# Ends what runs from a folder. The task first, or its next look every 5 minutes would start the worker again. The icons end the
-# worker themselves, so that it can say goodbye to its server; -ButIcons leaves them, for one of them can have started this script.
+# Ends what runs from a folder. The task first, or its next look every 5 minutes would start the worker again; that it was on is
+# kept in the registry until the worker is set up again. The icons end the worker themselves, so that it can say goodbye to its
+# server; that is asked only of an icon in a folder that is closed. -ButIcons leaves them, for one of them can have started this
+# script.
 function Stop-Worker([string]$Dir, [switch]$ButIcons) {
   $task = Get-WorkerTask
   $its = $task -and (Get-TaskFolder $task) -eq (Get-FullName $Dir)
-  if ($its) { Disable-ScheduledTask -TaskName $TaskName | Out-Null }
+  if ($its -and $task.State -ne 'Disabled') {
+    Set-Stored 'Stopped' 'DWord' 1
+    Disable-ScheduledTask -TaskName $TaskName | Out-Null
+  }
   $icon = Join-Path $Dir 'VibeWorkerTray.exe'
-  if (-not $ButIcons -and (Test-Path -LiteralPath $icon)) {
+  if (-not $ButIcons -and (Test-Path -LiteralPath $icon) -and $(try { Test-Closed $Dir $icon } catch { $false })) {
     $quit = Start-Process -FilePath $icon -ArgumentList '--quit' -PassThru
     if (-not $quit.WaitForExit(20000)) { Write-Log 'The icon took more than 20 s to quit.' }
   }
@@ -178,6 +274,14 @@ function Stop-Worker([string]$Dir, [switch]$ButIcons) {
     Start-Sleep -Milliseconds 200
   }
   throw "$($left[0].Path) can't be ended."
+}
+
+# Switches the task on again that Stop-Worker has switched off.
+function Resume-Worker {
+  if (-not (Get-Stored 'Stopped') -or -not (Get-WorkerTask)) { return }
+  Enable-ScheduledTask -TaskName $TaskName | Out-Null
+  Remove-Stored 'Stopped'
+  Start-ScheduledTask -TaskName $TaskName
 }
 
 # The account by its number: its name is another one in each language of Windows.
@@ -205,16 +309,15 @@ function New-List {
   foreach ($sid in @($list.Keys)) { New-Rule $sid $list[$sid] }
 }
 
-# Never a link: Windows would say whose the folder is that it leads to.
+# Only the folder itself counts, never a link.
 function Test-MadeByAdmins($Item) {
   if ($Item.LinkType) { return $false }
   try { return (Get-Access $Item).GetOwner([Security.Principal.SecurityIdentifier]).Value -in $AdminsSid, $SystemSid }
   catch [UnauthorizedAccessException] { return $false }
 }
 
-# Every account may make folders in ProgramData, so somebody can have made this one, with a pairing or a link in it. Then it gets
-# another name and a clean one is made. That one is closed from its first moment, and looked at like any other: it could have
-# been made again in between.
+# Settings and page lie only in folders that administrators have made. One that somebody else has made gets another name, and a
+# clean one is made, which is closed from its first moment and looked at like any other.
 function New-OwnFolder([string]$Dir) {
   $closed = New-Access ([pscustomobject]@{ PSIsContainer = $true }) (New-List)
   for ($i = 0; $i -lt 3; $i++) {
@@ -231,14 +334,33 @@ function New-OwnFolder([string]$Dir) {
   throw "$Dir is made again and again by somebody who isn't an administrator."
 }
 
+# The program folder, before a file is copied into it: there and closed from its first moment, or in Program Files as Windows makes
+# it. One that is closed already stays as it is, and so does what is in it. (Assert-Usable has let no other pass but an empty one.)
+function New-ProgramFolder([string]$Dir) {
+  $there = Test-Path -LiteralPath $Dir
+  if ($there -and (Test-Closed $Dir)) { return }
+  if (Test-InProgramFiles $Dir) { New-Item -ItemType Directory -Path $Dir | Out-Null; return }
+  $rules = New-List @($UsersSid, 'ReadAndExecute')
+  try {
+    if ($there) { [IO.Directory]::Delete((Get-FullName $Dir)) }
+    [IO.Directory]::CreateDirectory((Get-FullName $Dir), (New-Access ([pscustomobject]@{ PSIsContainer = $true }) $rules)) | Out-Null
+  } catch { throw "$Dir can't be used: Windows can't make it anew ($($_.Exception.GetBaseException().Message))." }
+  # What was looked at before still has to be so.
+  Assert-RealPath $Dir
+  if (-not (Test-MadeByAdmins (Get-Item -LiteralPath $Dir -Force)) -or (Get-ChildItem -LiteralPath $Dir -Force | Select-Object -First 1)) {
+    throw "$Dir can't be used: somebody else has just made it. Run the setup program again."
+  }
+  Set-ExactAccess $Dir $rules | Out-Null
+  Assert-AdminsAbove $Dir
+}
+
 # Gives a folder exactly this list, and everything in it what comes down from there. -But: folders in it that have one of their own.
 function Set-FolderAccess([string]$Dir, $Rules, [string[]]$But = @()) {
   function Get-Inside {
     Get-FolderItems $Dir | Where-Object { $name = $_.FullName; -not ($But | Where-Object { $name -eq $_ -or (Test-Inside $name $_) }) }
   }
-  # Links are looked for while nothing is changed yet. A folder that administrators can't look into ends this first look, and is
-  # dealt with below.
-  try { Get-Inside | Out-Null } catch [UnauthorizedAccessException] { }
+  # Links are looked for while nothing is changed yet.
+  Get-Inside | Out-Null
   Set-ExactAccess $Dir $Rules | Out-Null
   Get-Inside | ForEach-Object { Set-ItemAccess $_ }
   # Read back: a list that wasn't taken must be noticed.
@@ -252,19 +374,23 @@ function Set-FolderAccess([string]$Dir, $Rules, [string[]]$But = @()) {
   }
 }
 
-function Set-AllFolders([string]$Worker, [string]$Who) {
+# -NewKey: the page gets another key, for the person at setup isn't the one from before.
+function Set-AllFolders([string]$Worker, [string]$Who, [switch]$NewKey) {
   foreach ($dir in $SettingsDir, $PageDir) { New-OwnFolder $dir }
   Set-FolderAccess $SettingsDir (New-List @($Worker, 'Modify'))
   Set-FolderAccess $PageDir (New-List @($Worker, 'Modify') @($UsersSid, 'ReadAndExecute')) -But $KeyDir, $LogsDir
   foreach ($dir in $KeyDir, $LogsDir) { New-OwnFolder $dir }
+  Set-FolderAccess $KeyDir (New-List @($Worker, 'ReadAndExecute') @($Who, 'ReadAndExecute'))
+  Set-FolderAccess $LogsDir (New-List @($Worker, 'Modify') @($Who, 'ReadAndExecute'))
+  # A new key is a new file, in a folder that has its list already.
   $file = Join-Path $KeyDir 'page.key'
-  if (-not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file -Force).Length -ne 32) {
+  if ((Test-Path -LiteralPath $file) -and ($NewKey -or (Get-Item -LiteralPath $file -Force).Length -ne 32)) { Remove-Item -LiteralPath $file -Force }
+  if (-not (Test-Path -LiteralPath $file)) {
     $key = New-Object byte[] 32
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($key)
     [IO.File]::WriteAllBytes($file, $key)
+    Set-ItemAccess (Get-Item -LiteralPath $file -Force)
   }
-  Set-FolderAccess $KeyDir (New-List @($Worker, 'ReadAndExecute') @($Who, 'ReadAndExecute'))
-  Set-FolderAccess $LogsDir (New-List @($Worker, 'Modify') @($Who, 'ReadAndExecute'))
 }
 
 # ------------------------------ the four ways to call it ------------------------------
@@ -275,26 +401,34 @@ function Set-Mode([string]$Dir) {
   $account = $LocalServiceSid
   if ($Update -and (Get-Stored 'Account') -eq $SystemSid) { $account = $SystemSid }
 
-  # (It can have been in another folder until now.)
-  $task = Get-WorkerTask
-  if ($task -and (Get-TaskFolder $task) -ne (Get-FullName $Dir)) { Stop-Worker (Get-TaskFolder $task) -ButIcons }
-  Stop-Worker $Dir -ButIcons
+  try {
+    # (It can have been in another folder until now.)
+    $task = Get-WorkerTask
+    if ($task -and (Get-TaskFolder $task) -ne (Get-FullName $Dir)) { Stop-Worker (Get-TaskFolder $task) -ButIcons }
+    Stop-Worker $Dir -ButIcons
 
-  Protect-ProgramFolder $Dir $SettingsDir | Out-Null
-  Set-AllFolders $(if ($Mode -eq 'tray') { $who } else { $account }) $who
+    Protect-ProgramFolder $Dir $SettingsDir | Out-Null
+    Set-AllFolders $(if ($Mode -eq 'tray') { $who } else { $account }) $who -NewKey:($who -ne (Get-Stored 'TrayUser'))
 
-  if (-not (Test-Path -LiteralPath $RegistryKey)) { New-Item -Path $RegistryKey | Out-Null }
-  New-ItemProperty -LiteralPath $RegistryKey -Name 'ServiceMode' -PropertyType DWord -Value ([int]($Mode -eq 'background')) -Force | Out-Null
-  New-ItemProperty -LiteralPath $RegistryKey -Name 'TrayUser' -PropertyType String -Value $who -Force | Out-Null
-  New-ItemProperty -LiteralPath $RegistryKey -Name 'Account' -PropertyType String -Value $account -Force | Out-Null
+    Set-Stored 'ServiceMode' 'DWord' ([int]($Mode -eq 'background'))
+    Set-Stored 'TrayUser' 'String' $who
+    Set-Stored 'Account' 'String' $account
 
-  if ($Mode -eq 'background') {
-    Register-Worker $Dir $account
-    Start-ScheduledTask -TaskName $TaskName
-    Write-Host "Vibe Worker runs in the background, as $(Get-AccountName $account)."
-  } else {
-    if (Get-WorkerTask) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
-    Write-Host "Vibe Worker runs while $(Get-AccountName $who) is signed in."
+    if ($Mode -eq 'background') {
+      Register-Worker $Dir $account
+      Start-ScheduledTask -TaskName $TaskName
+      $now = "Vibe Worker runs in the background, as $(Get-AccountName $account)."
+    } else {
+      if (Get-WorkerTask) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
+      $now = "Vibe Worker runs while $(Get-AccountName $who) is signed in."
+    }
+    Remove-Stored 'Stopped'
+    Write-Host $now
+  } catch {
+    $failed = $_
+    # The PC goes on helping as before.
+    try { Resume-Worker } catch { Write-Log "The task isn't started again: $($_.Exception.Message)" }
+    throw $failed
   }
 }
 
@@ -316,7 +450,11 @@ try {
   if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Only an administrator can do this.' }
   if ($Check -or $Stop) {
     if (-not $AppDir) { throw '-AppDir is missing.' }
-    if ($Check) { Assert-Usable $AppDir $Mode } else { Stop-Worker $AppDir }
+    Assert-Usable $AppDir $Mode
+    if ($Stop) {
+      Stop-Worker $AppDir
+      New-ProgramFolder $AppDir
+    }
   } elseif ($Uninstall) { Remove-Worker $PSScriptRoot } else { Set-Mode $PSScriptRoot }
   exit 0
 } catch {

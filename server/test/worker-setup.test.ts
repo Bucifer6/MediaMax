@@ -88,8 +88,156 @@ test('names of tasks stand in quotes', () => {
 const powershell = ['powershell.exe', 'pwsh'].find((name) => spawnSync(name, ['-NoProfile', '-Command', 'exit 0']).status === 0);
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-setup-'));
 after(() => removeAll(folder));
+const skip = !powershell && 'no PowerShell here';
 
-test('PowerShell can read the scripts, and compares versions with them as the server does', { skip: !powershell && 'no PowerShell here' }, () => {
+/** Runs code beside the functions of the setup script and those it shares with the server's, and gives what it said. What Windows would answer the code says itself. */
+function inSetup(name: string, code: string) {
+  const file = path.join(folder, `${name}.ps1`);
+  const values = setup.slice(setup.indexOf("$ErrorActionPreference = "), setup.indexOf('$ProgramData = '));
+  fs.writeFileSync(file, [sharedPs1(read), values, 'function Write-Log([string]$Message) { }', ...functionsOf(setup).values(), code].join('\n\n'));
+  return execFileSync(powershell!, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8', stdio: 'pipe' }).replace(/\r\n/g, '\n').trim();
+}
+
+/** The lists of folders: whose it is, and by account the rights, with "below" for what only counts for things made in there later. */
+const LISTS: [string, boolean, string, [string, number, string?][]][] = [
+  // As Windows makes them.
+  ['C:, Windows 10 and 11', true, 'installer', [['S-1-5-11', 0x4], ['S-1-5-11', 0x1301bf, 'below'], ['system', 0x1f01ff], ['admins', 0x1f01ff], ['users', 0x1200a9]]],
+  ['C:, Windows Server', true, 'installer', [['system', 0x1f01ff], ['admins', 0x1f01ff], ['users', 0x1200a9], ['users', 0x4], ['users', 0x2, 'below'], ['S-1-3-0', 0x10000000, 'below']]],
+  ['D:, another drive', true, 'system', [['admins', 0x1f01ff], ['system', 0x1f01ff], ['S-1-5-11', 0x1301bf], ['S-1-5-11', -0x1fff0000, 'below'], ['users', 0x1200a9]]],
+  ['Program Files', false, 'installer', [['installer', 0x1f01ff], ['system', 0x1301bf], ['admins', 0x1301bf], ['users', 0x1200a9], ['S-1-3-0', 0x10000000, 'below']]],
+  ['a folder of the administrators, where others may add something', false, 'admins', [['admins', 0x1f01ff], ['users', 0x1200af]]],
+  // Not the administrators' own.
+  ['a folder of a person', false, 'S-1-5-21-1-1001', [['admins', 0x1f01ff]]],
+  ['a drive of a person', true, 'S-1-5-21-1-1001', [['admins', 0x1f01ff]]],
+  ['a folder on a drive of Windows 10, by what comes down there', false, 'admins', [['admins', 0x1f01ff], ['S-1-5-11', 0x1301bf]]],
+  ['delete', false, 'admins', [['users', 0x10000]]],
+  ['delete what is in there', false, 'admins', [['users', 0x40]]],
+  ['delete what is on a drive', true, 'admins', [['users', 0x40]]],
+  ['set the list', true, 'admins', [['users', 0x40000]]],
+  ['take over', true, 'admins', [['users', 0x80000]]],
+  ['everything, in one word', true, 'admins', [['S-1-1-0', 0x10000000]]],
+  ['nobody owns it', false, '', [['admins', 0x1f01ff]]],
+];
+
+test("the folders above the program have to be the administrators' own, and a drive as Windows makes it is, also where others may add something", { skip }, () => {
+  fs.writeFileSync(path.join(folder, 'lists.json'), JSON.stringify(LISTS));
+  const said = inSetup('above', `
+    $ids = @{ system = $SystemSid; admins = $AdminsSid; users = $UsersSid; installer = $InstallerSid }
+    function Get-Id($Name) { if ($ids.ContainsKey($Name)) { $ids[$Name] } else { $Name } }
+    function Get-Access($Item) {
+      if (-not $Item.List) { throw 'Attempted to perform an unauthorized operation.' }
+      $list = $Item.List
+      $rules = foreach ($r in $list[3]) {
+        [pscustomobject]@{ AccessControlType = 'Allow'; IdentityReference = [pscustomobject]@{ Value = (Get-Id $r[0]) }; FileSystemRights = $r[1]; PropagationFlags = $(if ($r[2]) { 2 } else { 0 }) }
+      }
+      $acl = [pscustomobject]@{ Rules = @($rules); Owner = $(if ($list[2]) { [pscustomobject]@{ Value = (Get-Id $list[2]) } }) }
+      $acl | Add-Member ScriptMethod GetOwner { $this.Owner } -PassThru | Add-Member ScriptMethod GetAccessRules { $this.Rules }
+      return $acl
+    }
+    $lists = ConvertFrom-Json (Get-Content -Raw -LiteralPath "$PSScriptRoot/lists.json")
+    foreach ($list in $lists) {
+      $folder = [pscustomobject]@{ FullName = $list[0]; Parent = $(if (-not $list[1]) { 'C:' }); List = $list }
+      "$($list[0]): $(if (Find-Stranger $folder) { 'no' } else { 'yes' })"
+    }
+    # From the drive down, and the sentence names a place that works.
+    function Join-Path($A, $B) { "$($A.TrimEnd('\\'))\\$B" }
+    function Get-AccountName($Sid) { $Sid }
+    function Get-FoldersAbove { foreach ($i in $way) { [pscustomobject]@{ FullName = $lists[$i][0]; Parent = $(if (-not $lists[$i][1]) { 'C:' }); Root = [pscustomobject]@{ FullName = 'C:\\' }; List = $lists[$i] } } }
+    foreach ($way in @(0, 4), @(0, 5), @(6, 5)) { try { Assert-AdminsAbove 'X'; 'taken' } catch { ($_.Exception.Message -split 'administrators may change ')[1] } }
+    function Get-FoldersAbove { [pscustomobject]@{ FullName = 'C:\\shut' } }
+    try { Assert-AdminsAbove 'X'; 'taken' } catch { $_.Exception.Message }
+  `);
+  const programs = process.env.ProgramFiles ?? '';
+  assert.deepEqual(said.split('\n'), [
+    ...LISTS.map(([name], i) => `${name}: ${i < 5 ? 'yes' : 'no'}`),
+    'taken',
+    `where Vibe Worker lies, and a folder of a person can also be changed by S-1-5-21-1-1001. Choose C:\\Vibe Worker or a folder in ${programs}.`,
+    `where Vibe Worker lies, and a drive of a person can also be changed by S-1-5-21-1-1001. Choose a folder in ${programs}.`,
+    "C:\\shut can't be used: Windows doesn't say who may change it (Attempted to perform an unauthorized operation.).",
+  ]);
+});
+
+/** What Windows answers about the task and the registry, in a table, and what is asked of it, a line each. */
+const TASK = `
+  $script:state = 'Ready'; $script:stored = @{ TrayUser = 'S-1-5-21-1-1001' }
+  function Get-WorkerTask { [pscustomobject]@{ State = $script:state } }
+  function Get-TaskFolder { 'its folder' }
+  function Get-FullName($Dir) { $Dir }
+  function Get-RunningFrom { }
+  function Get-Stored($Name) { [string]$script:stored[$Name] }
+  function Set-Stored($Name, $Type, $Value) { $script:stored[$Name] = $Value }
+  function Remove-Stored($Name) { $script:stored.Remove($Name) }
+  function Disable-ScheduledTask { $script:state = 'Disabled' }
+  function Enable-ScheduledTask { $script:state = 'Ready'; Write-Host 'enabled' }
+  function Start-ScheduledTask { if ($script:state -eq 'Disabled') { throw 'is disabled' }; Write-Host 'started' }
+  function Stop-ScheduledTask { }
+  function Get-AccountName($Sid) { $Sid }
+`;
+
+test('a change that fails after the worker was stopped starts it again, if its task was on', { skip }, () => {
+  const said = inSetup('fails', `
+    ${TASK}
+    $Mode = 'background'
+    function Assert-Usable { if ($refused) { throw 'refused' } }
+    function Find-Person { 'S-1-5-21-1-1001' }
+    function Protect-ProgramFolder { if ($broken) { throw "still open ($script:state)" } }
+    function Set-AllFolders { }
+    function Register-Worker { $script:state = 'Ready'; Write-Host 'made anew' }
+    function Try-It($What) { Write-Host "- $What"; try { Set-Mode 'its folder' } catch { Write-Host $_.Exception.Message }; Write-Host "$script:state, left [$(Get-Stored 'Stopped')]" }
+    $refused = $false; $broken = $true
+    Try-It 'it was on'
+    $script:state = 'Disabled'; Try-It 'it was off'
+    $script:state = 'Ready'; Stop-Worker 'its folder'; Try-It 'setup had stopped it'
+    $refused = $true; Try-It 'nothing was stopped'
+    $refused = $broken = $false
+    Stop-Worker 'its folder'; Try-It 'it works'
+  `);
+  assert.deepEqual(said.split('\n'), [
+    '- it was on', 'enabled', 'started', 'still open (Disabled)', 'Ready, left []',
+    '- it was off', 'still open (Disabled)', 'Disabled, left []',
+    '- setup had stopped it', 'enabled', 'started', 'still open (Disabled)', 'Ready, left []',
+    '- nothing was stopped', 'refused', 'Ready, left []',
+    '- it works', 'made anew', 'started', 'Vibe Worker runs in the background, as S-1-5-19.', 'Ready, left []',
+  ]);
+});
+
+test('the icon is asked to quit only when it lies in a folder that is closed', { skip }, () => {
+  const said = inSetup('icon', `
+    ${TASK}
+    function Start-Process { Write-Host 'asked'; [pscustomobject]@{} | Add-Member ScriptMethod WaitForExit { $true } -PassThru }
+    function Test-Closed { if ('nobody says' -eq $closed) { throw 'no list' }; $closed }
+    $icon = Join-Path $PSScriptRoot 'VibeWorkerTray.exe'
+    Set-Content -LiteralPath $icon 'x'
+    foreach ($closed in $true, $false, 'nobody says') { Write-Host $closed; Stop-Worker $PSScriptRoot }
+  `);
+  assert.equal(said, 'True\nasked\nFalse\nnobody says');
+});
+
+test('the key of the page is a new one when the person at setup is another one, and is written into a folder that is closed', { skip }, () => {
+  const said = inSetup('key', `
+    $SettingsDir = "$PSScriptRoot/settings"; $PageDir = "$PSScriptRoot/page"; $KeyDir = "$PageDir/key"; $LogsDir = "$PageDir/logs"
+    function New-List { }
+    function New-OwnFolder($Dir) { New-Item -ItemType Directory -Force $Dir | Out-Null }
+    $script:known = ''
+    function Get-Key { [Convert]::ToBase64String([IO.File]::ReadAllBytes("$KeyDir/page.key")) }
+    # (What is in the folder of the key when that gets its list.)
+    function Set-FolderAccess($Dir) { if ($Dir -eq $KeyDir) { $script:known = if (Test-Path "$KeyDir/page.key") { Get-Key } } }
+    function Set-ItemAccess { }
+    $was = ''
+    foreach ($who in 'one', 'one', 'another', 'another') {
+      Set-AllFolders 'worker' $who -NewKey:($who -ne $before)
+      $is = Get-Key
+      "$([IO.File]::ReadAllBytes("$KeyDir/page.key").Length) $(if ($is -eq $was) { 'the same' } else { 'new' }) $($script:known -ne $is)"
+      $before = $who; $was = $is
+    }
+    [IO.File]::WriteAllBytes("$KeyDir/page.key", [byte[]](1, 2, 3))
+    Set-AllFolders 'worker' 'another'
+    [IO.File]::ReadAllBytes("$KeyDir/page.key").Length
+  `);
+  assert.deepEqual(said.split('\n'), ['32 new True', '32 the same False', '32 new True', '32 the same False', '32']);
+});
+
+test('PowerShell can read the scripts, and compares versions with them as the server does', { skip }, () => {
   fs.writeFileSync(path.join(folder, 'shared.ps1'), sharedPs1(read));
   fs.writeFileSync(path.join(folder, 'setup.ps1'), setup);
   fs.writeFileSync(path.join(folder, 'try.ps1'), `
