@@ -206,9 +206,10 @@ line, and names no film and no viewer there.
   line is as fast as its network card says. A line that hasn't been measured is left out.
 - **Nobody is left out for good.** When a figure alone has kept a kind of film from a device for a week, what films have shown of it
   goes, with the faster setting too: at the next such film that begins while the device has nothing to do. That holds for this server's
-  own devices as well: half a minute in which something else ran here gives films to a slower computer for about a week, not for good. A helper's device is measured again then. This server's test stands: it is made
-  again by itself when other programs have disturbed it, and with every hardware test of the whole computer. A line is tested again after a day. A size
-  that films needed on a device holds for a week as well: then the next one that goes there begins in its full size.
+  own devices as well: half a minute in which something else ran here gives films to a slower computer for about a week, not for good.
+  A helper's device is measured again then. This server's test stands: it is made again by itself when other programs have disturbed
+  it, and with every hardware test of the whole computer. A line is tested again after a day. A size that films needed on a device
+  holds for a week as well: then the next one that goes there begins in its full size.
 
 ## How a job runs
 
