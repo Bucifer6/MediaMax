@@ -13,12 +13,13 @@
  *   --ffmpeg-dir <dir>                 folder with ffmpeg(.exe), its licence and its source notice (scripts/fetch-ffmpeg.mjs)
  *
  * Output: release/.worker-app-<target>/ with the program, ffmpeg and its two texts, LICENSE.txt, pages/ (web/worker/dist) and,
- * on Windows, the scripts of packaging/windows-worker/. Nothing in it could be a server: no web app, help or fonts, and no ffprobe,
+ * on Windows, the scripts of packaging/windows-worker/ and shared.ps1 for them (scripts/lib/shared-ps1.mjs). Nothing in it could be a server: no web app, help or fonts, and no ffprobe,
  * which a worker doesn't need.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { bundle, hostTarget, makeProgram, parseArgs, root } from './lib/sea.mjs';
+import { sharedPs1 } from './lib/shared-ps1.mjs';
 
 const TARGETS = ['windows-x64', 'linux-x64'];
 
@@ -55,12 +56,12 @@ async function main() {
   fs.copyFileSync(path.join(root, 'LICENSE'), path.join(out, 'LICENSE.txt'));
   const pages = path.join(root, 'web', 'worker', 'dist');
   if (fs.existsSync(pages)) fs.cpSync(pages, path.join(out, 'pages'), { recursive: true });
-  const scripts = path.join(root, 'packaging', 'windows-worker');
-  if (isWin && fs.existsSync(scripts)) {
+  if (isWin) {
+    const read = (file) => fs.readFileSync(path.join(root, 'packaging', file), 'utf8');
     // Windows PowerShell 5.1 expects CRLF line endings.
-    for (const f of fs.readdirSync(scripts).filter((f) => f.endsWith('.ps1'))) {
-      fs.writeFileSync(path.join(out, f), fs.readFileSync(path.join(scripts, f), 'utf8').replace(/\r?\n/g, '\r\n'));
-    }
+    const write = (name, script) => fs.writeFileSync(path.join(out, name), script.replace(/\r?\n/g, '\r\n'));
+    for (const f of fs.readdirSync(path.join(root, 'packaging', 'windows-worker')).filter((f) => f.endsWith('.ps1'))) write(f, read(`windows-worker/${f}`));
+    write('shared.ps1', sharedPs1(read));
   }
   fs.rmSync(work, { recursive: true, force: true });
   log(`wrote ${path.relative(root, out)}: ${fs.readdirSync(out).join(', ')}`);

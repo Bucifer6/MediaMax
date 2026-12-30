@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import { functionsOf } from '../../scripts/lib/shared-ps1.mjs';
 
 /* Setup sets the access to Vibe's folders on Windows with tray-data-access.ps1, the zip with install-service.ps1. Only
    the second one is in the zip, so what both need stands in both, word for word: a repair in one of them has to reach
@@ -19,23 +20,6 @@ const SHARED = [
 ];
 /** In both under one name, but each script's own: setup keeps a log, the zip's script speaks to whoever runs it. */
 const OWN = ['Write-Log'];
-
-/** The functions of a script by name: from "function" at the start of a line to the brace that closes it there. */
-function functionsOf(script: string): Map<string, string> {
-  const found = new Map<string, string>();
-  const lines = script.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    const name = /^function ([\w-]+)/.exec(lines[i])?.[1];
-    if (!name) continue;
-    assert.ok(!found.has(name), `${name} is there twice`);
-    const oneLine = lines[i].endsWith('}');
-    const end = oneLine ? i : lines.indexOf('}', i);
-    assert.ok(end >= i, `${name} has no end`);
-    found.set(name, lines.slice(i, end + 1).join('\n'));
-    i = end;
-  }
-  return found;
-}
 
 /** What is not the same in both scripts, one line each. */
 function differences(one: string, other: string): string[] {

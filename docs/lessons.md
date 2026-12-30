@@ -244,4 +244,9 @@
 - Why: on Linux the C library keeps for each thread what it had once, so 16 MB for a password became 1 GB with the server's 64 threads (2026-12-30). The first test of the mending passed with the old code, for that reason.
 - Areas: server/src/util/scryptThreads.ts, server/src/threadpool.ts | Added 2026-12-30 | Last confirmed 2026-12-30 | Enforced by `server/test/scrypt-threads.test.ts`
 
+### L50: Never check on Windows from git's bash who may open what
+- Do: run such a check in PowerShell, or as the account it is about (a task, as `Invoke-As` in `scripts/worker-setup-test.ps1`), and always with one try that must fail and one that must work. A test that starts a program where it may write nothing takes the privileges away first (`asNobody` in `server/test/worker-app.ts`).
+- Why: git's bash switches on an administrator's privileges to back up and to restore (`whoami /priv`: disabled in PowerShell, enabled in bash), and everything started from it has them too, on GitHub's machine a whole step with `shell: bash`. Node opens files in a way for which they count, so it made a file in a folder where nobody may, and from PowerShell it was refused. SQLite doesn't, so a program that had just written into its folder couldn't open its database there (2026-12-30).
+- Areas: scripts and tests of rights on Windows, server/src/worker | Added 2026-12-30 | Last confirmed 2026-12-30 | Enforced by `server/test/packaged-worker.test.ts`
+
 ## Retired
