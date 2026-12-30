@@ -43,13 +43,12 @@ import { shownName } from '../../util/shownName.js';
 import { approvedComputers, saveApproved, type ApprovedComputer } from './computers.js';
 import { forgetLosses, helperNow, lookForChanges, noteLoss, speaksAgainst, storeUse, useOf } from './helpers.js';
 import { forgetLine, forgetSource, lineIsGone, lineIsNeeded, lineIsNew, lineMbps, lineTested, waitsForLine, type HelperLine } from './line.js';
-import { rewriteArgsForWorker, type GuestState, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
+import { rewriteArgsForWorker, type GuestState, type Hello, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
 import { endTickets, giveTicket } from './tickets.js';
 
 const log = logger('workers');
 const KV = 'transcodeWorkers';
 
-type Hello = Extract<WorkerToServer, { type: 'hello' }>;
 type Goodbye = Extract<WorkerToServer, { type: 'goodbye' }>;
 
 /** What is stored of a computer that was paired by the command. (Of one that is approved: ApprovedComputer.) */

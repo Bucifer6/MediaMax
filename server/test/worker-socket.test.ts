@@ -1,8 +1,8 @@
 // Remote worker sockets: a connection that never says hello with a valid key is dropped after the hello deadline,
 // whatever else it sends; a paired worker that answers pings stays. On the other side, the worker program (worker-program.ts) gives up a
 // server that goes silent, pauses its converter when the server says so, stands between the two with its relay, has its converters give way
-// to the other programs of its computer, and says how that one is and how fast. What becomes of them while the connection is gone:
-// worker-reconnect.test.ts.
+// to the other programs of its computer, and says how that one is and how fast. Near the end it is started by startWorker instead of the command. What
+// becomes of them while the connection is gone: worker-reconnect.test.ts.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -20,7 +20,7 @@ const { createWorker, deleteWorker, onWorkerChange, startRemoteJob, workerGuest,
 const { takeTicket } = await import('../src/services/workers/tickets.ts');
 const { ffmpegAvailable } = await import('../src/services/transcoder.ts');
 const { lacking, removeAll, sleep, until } = await import('./film-fake.ts');
-const { WebSocket } = await import('ws');
+const { WebSocket, WebSocketServer } = await import('ws');
 const { raiseToNormal } = await import('../src/worker/main.ts');
 const { Guest } = await import('../src/worker/guest.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
@@ -318,6 +318,31 @@ test('a server address that redirects to another host doesn\'t get the worker\'s
   }
 });
 
+const noOther = process.platform === 'darwin' && 'macOS has only 127.0.0.1';
+
+test('the report comes from the line\'s address, with the key', { skip: noOther }, async () => {
+  const w = await program({ ...upToDate(), from: '127.0.0.2', onHello: welcome });
+  await w.until('the report', () => w.reports.length === 1);
+  const [{ from, headers }] = w.reports;
+  assert.deepEqual([w.links[0].raw.remoteAddress, from, headers['x-worker-key']], ['127.0.0.2', '127.0.0.2', 'vw_a-key-for-this-test']);
+});
+
+test('a report that can\'t go out from the line\'s address any more goes out without it', async () => {
+  // (Set aside for examples: no computer has it.)
+  const w = await program({ ...upToDate(), from: '127.0.0.1', hadAddress: '192.0.2.1', onHello: welcome });
+  await w.until('the report', () => w.reports.length === 1);
+  assert.doesNotMatch(w.said(), /Could not send/);
+});
+
+for (const status of [301, 302, 303, 307, 308]) {
+  test(`a report that is answered with ${status} goes nowhere else, not on the same server either, and the log says so`, async () => {
+    const w = await program({ ...upToDate(), reportTo: '/api/v1/elsewhere/workers/report', reportStatus: status, onHello: welcome });
+    await w.until('the report to be over', () => detection(w.links[0]).length > 0);
+    assert.ok(w.said().includes(`Could not send the hardware report: The address redirects elsewhere, to ${new URL(w.base).host}. The key was not sent there.`), w.said());
+    assert.equal(w.reports.length, 0);
+  });
+}
+
 test('a connection that never gets through its handshake is given up as well', async () => {
   const w = await program({ handshake: (n) => n > 0, timing: { idleOpenMs: 3000 } });
   await w.until('the second connection', () => w.links.length === 2);
@@ -498,6 +523,7 @@ test('such a server also gets the last report of a test in which a card has hung
   assert.deepEqual([w.reports[1].report.ranAt, detection(w.links[1])], [report.ranAt, []]);
 });
 
+const noMemory = process.platform === 'darwin' && 'on macOS a worker doesn\'t say how much memory is free';
 const askedForCards = (w: Program) => w.said().split('Asked for its cards').length - 1;
 
 /** A worker that measures how fast its processor is: that is all that its last hardware test knows. The converter is the real one, its picture a tiny one. */
@@ -1013,11 +1039,214 @@ test('the log says why a connection failed, also when the server hasn\'t', async
   assert.deepEqual([...w.said().matchAll(/Disconnected from \S+ \((.+)\);/g)].map((m) => m[1]), ['Max payload size exceeded', 'Unexpected server response: 503']);
 });
 
+/* ------------------- a program that can be told things ------------------- */
+
+/** One that is started by startWorker, with this way in. */
+const told = (way: NonNullable<Parameters<typeof program>[0]['way']>, more: Parameters<typeof program>[0] = {}) => program({ ...usual, ...upToDate(), way, ...more });
+const types = (link: Link) => link.heard.map((m) => m.type);
+
+/** Another server than the worker's own, at another port: what it hears, by the line, and what is asked of it besides. */
+async function another(t: { after(f: () => void): void }) {
+  const lines: { ws: InstanceType<typeof WebSocket>; heard: Link['heard'] }[] = [];
+  const asked: string[] = [];
+  const server = http.createServer((req, res) => {
+    asked.push(`${req.method} ${req.url}`);
+    // (A film stays without an answer, as at the worker's own.)
+    if (req.method !== 'GET') req.resume().on('end', () => res.end('{}'));
+  });
+  new WebSocketServer({ server }).on('connection', (ws) => {
+    const line = { ws, heard: [] as Link['heard'] };
+    lines.push(line);
+    ws.on('error', () => {}).on('message', (m: Buffer) => void line.heard.push(JSON.parse(String(m))));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => {
+    server.closeAllConnections();
+    for (const { ws } of lines) ws.terminate();
+    server.close();
+  });
+  return { lines, asked, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+}
+
+test('a way in that takes 300 ms: only its own words go out before that, also when free memory changes and a hardware test begins; what has changed is said right after its hello', { skip: noMemory }, async () => {
+  const w = await told({ waits: true, says: { host: 'Garage PC' } }, { ffmpeg: process.execPath, cardsMs: 8000, freeMemory: 8e9, guest: { lookMs: 20, restMs: 0 } });
+  const [link] = w.links;
+  await w.until('its own word', () => link.heard.length > 0);
+  w.freeMemory(2e9);
+  w.tell({ hardwareTest: true });
+  await w.until('the hardware test', () => w.own.now?.testing === true);
+  await sleep(300);
+  assert.deepEqual(link.heard, [{ type: 'knock', dialled: new URL(w.base).host }]);
+  assert.deepEqual(w.own.now!.link, { state: 'connecting' });
+  // What comes before the hello, and isn't what the way in waits for, is heard after it.
+  for (const m of [{ type: 'go' }, { type: 'pause', on: true }]) say(link, m);
+  await w.until('its answer', () => link.heard.some((m) => m.guest?.paused && m.type === 'guest'));
+  const [, hello, guest, detecting] = link.heard;
+  assert.deepEqual(types(link).slice(0, 4), ['knock', 'hello', 'guest', 'detecting']);
+  assert.deepEqual([hello.detecting, hello.guest!.freeMemory, (hello as { host?: string }).host], [false, 8e9, 'Garage PC']);
+  assert.deepEqual([guest.guest!.freeMemory, detecting.running], [2e9, true]);
+  assert.deepEqual(w.own.tried, [], 'the server hasn\'t let it in yet');
+  letIn(link);
+  await w.until('the word that it is let in', () => w.own.changed.at(-1)?.link.state === 'connected');
+  assert.deepEqual([w.own.tried, w.own.now!.lostMs], [[[w.base, 'in']], null]);
+});
+
+test('a way in that throws: the relay asks for nothing at that server, the run goes on where it was, and moves once a server is believed', async (t) => {
+  const other = await another(t);
+  const w = await told({ refuses: { 1: ['changed', 200], 2: ['otherAddress', 1500, '192.168.1.20:8484'] } }, { fake: { ...WORKS, FAKE_READS: '1' } });
+  const link = await hello(w, 0);
+  letIn(link);
+  convert(w, link, 0, ...partsOf(w, 0));
+  await goesOn(w);
+  w.tell({ serverIsAt: other.url });
+  link.raw.destroy();
+  await w.until('two tries that end so', () => w.own.tried.length === 3 && other.lines.length === 2 && other.lines.every((l) => l.heard.length > 0));
+  assert.deepEqual(w.own.tried.slice(1), [[other.url, 'refused'], [other.url, 'refused']]);
+  const refused = w.own.changed.map((c) => c.link).filter(({ state }) => state === 'refused');
+  assert.deepEqual(refused, [{ state: 'refused', why: 'changed' }, { state: 'refused', why: 'otherAddress', says: '192.168.1.20:8484' }]);
+  assert.deepEqual([other.lines.map((l) => l.heard.map((m) => m.type)), other.asked], [[['knock'], ['knock']], []]);
+
+  // The next one is believed: the same run goes on there.
+  await w.until('its hello', () => other.lines[2]?.heard.length === 2);
+  assert.deepEqual(other.lines[2].heard[1].runs, ['job-0']);
+  other.lines[2].ws.send(JSON.stringify({ type: 'welcome', name: 'Shed', partReports: true, runs: [{ jobId: 'job-0', do: 'keep' }] }));
+  await w.until('its film and two parts', () => other.asked.includes('GET /api/v1/workers/media/T0') && other.asked.filter((a) => a.includes('/out/T0/seg')).length >= 2);
+  assert.equal(w.started.length, 1);
+  other.lines[2].ws.send(JSON.stringify({ type: 'job.signal', jobId: 'job-0', signal: 'SIGKILL' }));
+  await w.until('its end', () => other.lines[2].heard.some((m) => m.type === 'job.exit'));
+});
+
+test('a way in that throws at the address where the film is: the run ends, and nothing more is asked for there', async () => {
+  const w = await told({ refuses: { 1: ['changed', 1500] } }, { fake: WORKS });
+  const link = await hello(w, 0);
+  letIn(link);
+  convert(w, link, 0, ...partsOf(w, 0));
+  await goesOn(w);
+  const pid = await converter(w);
+  link.raw.destroy();
+  await w.until('the try that ends so', () => w.own.tried.at(-1)?.[1] === 'refused');
+  // (One that was on its way just then can still arrive.)
+  await sleep(300);
+  const { length } = w.uploads;
+  await w.until('the converter to be gone', () => {
+    try {
+      return !process.kill(pid, 0);
+    } catch {
+      return true;
+    }
+  });
+  await w.until('the next hello', () => w.links[2]?.heard.length === 2);
+  assert.deepEqual([types(w.links[1]), named({ ...w.links[2], heard: w.links[2].heard.slice(1) }), w.uploads.length], [['knock'], [], length]);
+});
+
+test('`stop` leaves the process alive, and another one starts in it', async () => {
+  const w = await told({}, { fake: WORKS });
+  const [first] = w.links;
+  await w.until('the hello', () => first.heard.length === 2);
+  letIn(first);
+  convert(w, first, 0, ...partsOf(w, 0));
+  await goesOn(w);
+  const pid = await converter(w);
+  const relay = new URL(w.started[0].args.find((a) => a.startsWith('http://'))!).origin;
+  const answers = () => fetch(relay).then((r) => r.status, () => null);
+  assert.equal(await answers(), 404, 'its relay listens');
+  w.tell({ stop: 'update' });
+  await w.until('its end', () => w.own.stopped === 1);
+  assert.deepEqual(first.heard.at(-1), { type: 'goodbye', why: 'update' });
+  assert.deepEqual([w.own.now!.link, w.own.now!.runs, await answers()], [{ state: 'left' }, [], null]);
+  assert.throws(() => process.kill(pid, 0), 'its converter is gone');
+  // Nobody is told anything any more, and it doesn't come back by itself.
+  w.tell({ tryNow: true });
+  await sleep(1500);
+  assert.equal(w.links.length, 1);
+
+  w.tell({ start: true });
+  await w.until('its hello', () => w.links[1]?.heard.length === 2);
+  const second = w.links[1];
+  assert.deepEqual(second.heard[1].runs, []);
+  assert.notEqual(second.heard[1].startId, first.heard[1].startId);
+  letIn(second);
+  convert(w, second, 1, ...partsOf(w, 1));
+  await goesOn(w, 1);
+  assert.equal(await within(w.ended, 100), null);
+  await endAll(w, second, 1);
+});
+
+test('what such a program says of itself: its runs, its tests, its line; and what it doesn\'t know itself it passes on once it is let in', async () => {
+  const figures = (link: Link, m: Link['heard'][number]) => m.type === 'ticket' && say(link, { type: 'ticket', for: m.for, ticket: 'T' });
+  const w = await told({}, { fake: WORKS, lineTest: { ms: 200 }, onWord: figures, onLine: (req, res) => {
+    if (req.method === 'GET') res.end(Buffer.alloc(2_000_000));
+    else req.resume().once('data', () => res.end('{"mbps":50}'));
+  } });
+  const [link] = w.links;
+  await w.until('the hello', () => link.heard.length === 2);
+  say(link, { type: 'removed' });
+  letIn(link);
+  say(link, { type: 'something new', with: 1 });
+  await w.until('what it doesn\'t know', () => w.own.hears.length > 0);
+  assert.deepEqual(w.own.hears, [{ type: 'something new', with: 1 }]);
+  assert.deepEqual([w.own.now!.runs, w.own.now!.line, w.own.now!.testing], [[], null, false]);
+  say(link, { type: 'line.test' });
+  await w.until('the figures', () => w.own.changed.at(-1)?.line?.up === 50);
+  assert.ok(w.own.now!.line!.down! > 0);
+
+  convert(w, link, 0, '-c:v', 'libx264', ...partsOf(w, 0));
+  convert(w, link, 1, '-c:v', 'h264_nvenc', ...partsOf(w, 1));
+  await w.until('both runs', () => w.own.changed.at(-1)?.runs.length === 2);
+  const pids = [await converter(w, 0), await converter(w, 1)];
+  assert.deepEqual(w.own.now!.runs, [0, 1].map((n) => ({ jobId: `job-${n}`, pid: pids[n], onCard: n === 1, stillSince: null })));
+  signal(link, 0, 'SIGSTOP');
+  await w.until('the first one to stand still', () => typeof w.own.now!.runs[0].stillSince === 'number');
+  assert.equal(w.own.now!.runs[1].stillSince, null);
+  await endAll(w, link, 0, 1);
+  await w.until('no run any more', () => w.own.changed.at(-1)?.runs.length === 0);
+});
+
+test('its way in finds the server\'s name itself, and hears how a line has ended', async () => {
+  const w = await told({ finds: true, codes: { 403: ['not_home', 100], 4009: ['taken', 100] } }, { name: 'server.invalid', handshake: (n) => n !== 0 });
+  const answer = JSON.stringify({ error: 'not_home', message: 'Not from here' });
+  w.links[0].raw.end(`HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: ${answer.length}\r\n\r\n${answer}`);
+  const link = await hello(w, 1);
+  const heard = (n: number, state: string) => w.until(`the end of line ${n}`, () => w.own.endedSo.length === n && w.own.now?.link.state === state, 10_000);
+  await heard(1, 'refused');
+  assert.deepEqual([w.own.endedSo, w.own.now!.link], [[{ http: { status: 403, error: 'not_home' } }], { state: 'refused', why: 'not_home' }]);
+  assert.equal(link.heard[0].dialled, `127.0.0.1:${new URL(w.base).port}`);
+  link.ws!.close(4009, 'taken');
+  await hello(w, 2);
+  await heard(2, 'refused');
+  assert.deepEqual([w.own.endedSo[1], w.own.now!.link], [{ close: 4009 }, { state: 'refused', why: 'taken' }]);
+  // Nobody is there.
+  w.tell({ serverIsAt: 'http://127.0.0.1:9' });
+  w.links[2].raw.destroy();
+  await heard(4, 'lost');
+  assert.deepEqual([w.own.endedSo.slice(2), w.own.now!.link], [[{ close: 1006 }, { failed: 'ECONNREFUSED' }], { state: 'lost' }]);
+  assert.ok(w.own.now!.lostMs! > 0);
+});
+
+test('its report goes with what its way in gives it: the ticket for that, not another one that comes before it', async () => {
+  let gives = true;
+  const w = await told({ tickets: true }, { timing: { silenceMs: 60_000, ticketMs: 300 }, onWord: (link, m) => {
+    if (m.type !== 'ticket' || !gives) return;
+    say(link, { type: 'ticket', for: 'network', ticket: 'for the line' });
+    say(link, { type: 'ticket', for: m.for, ticket: 'for the report' });
+  } });
+  const link = await hello(w, 0);
+  letIn(link);
+  await w.until('the report', () => w.reports.length === 1);
+  assert.deepEqual([w.reports[0].headers['x-worker-ticket'], link.heard.filter((m) => m.type === 'ticket').map((m) => m.for)], ['for the report', ['report']]);
+  w.reports[0]();
+  // On the next line there is none: nothing is sent.
+  gives = false;
+  link.raw.destroy();
+  letIn(await hello(w, 1));
+  await w.until('that to be given up', () => /Could not send the hardware report: /.test(w.said()));
+  assert.equal(w.reports.length, 1);
+});
+
 /* ------------------------ the person at that computer --------------------- */
 
 /** What the worker has said about its computer since its hello. */
 const guests = (link: Link) => link.heard.filter((m) => m.type === 'guest').map((m) => m.guest!);
-const noMemory = process.platform === 'darwin' && 'on macOS a worker doesn\'t say how much memory is free';
 
 test('pause is kept over a restart of the worker, and the next hello says it', async () => {
   const first = await program(usual);

@@ -676,6 +676,31 @@ test('it goes to the address of the control connection, under the server\'s own 
   assert.deepEqual(asked, Array(2).fill(`a-name-nobody-knows.invalid:${port}/vibe${API}/media/${MEDIA}`));
 });
 
+test('the server is at another port from now on: the film is whole and the upload arrives', async () => {
+  const [before, now] = [await serverWith(), await serverWith()];
+  before.onFilm = () => ({ line: 'silent', after: 700_000 });
+  before.onUpload = () => ({ line: 'silent' });
+  const { relay, run, get, put, over } = await relayTo(before.url);
+  let film: Got | null = null;
+  void get().then((got) => (film = got));
+  await put('seg0.ts', 'the first part');
+  await until('both to be under way', () => before.underWay.film === 1 && before.underWay.uploads === 1);
+  await sleep(100);
+  before.cut();
+  const { length } = before.requests;
+  relay.newLine('127.0.0.1', null, `${now.url}/`);
+  await until('all of the film', () => !!film);
+  assert.ok(film!.body.equals(FILM));
+  await run.sent();
+  assert.deepEqual([starts(now.asked).map((byte) => byte > 0 && byte <= 700_000), now.uploads.map((u) => `${u.name}: ${u.body}`)], [[true], ['seg0.ts: the first part']]);
+  assert.deepEqual([before.requests.length, over()], [length, []]);
+  // Without a word about it, it stays there.
+  relay.newLine(null);
+  relay.newLine('127.0.0.1');
+  assert.ok((await get()).body.equals(FILM));
+  assert.equal(now.asked.length, 2);
+});
+
 /** A second address of this computer. */
 const ANOTHER = '127.0.0.2';
 const noOther = process.platform === 'darwin' && 'macOS has only 127.0.0.1';

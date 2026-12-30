@@ -13,6 +13,9 @@ import { fileURLToPath } from 'node:url';
 import type { HwDetectReport, HwDevice } from '@mediamax/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { FAKE, removeAll, sleep, type Line } from './film-fake.ts';
+type WorkerProgram = import('../src/worker/main.ts').WorkerProgram;
+type Ended = import('../src/worker/main.ts').Ended;
+type WhyNot = import('../src/worker/main.ts').WhyNot;
 type WorkerTiming = (typeof import('../src/worker/main.ts'))['workerTiming'];
 type RelayTiming = (typeof import('../src/worker/relay.ts'))['relayTiming'];
 type GuestTiming = (typeof import('../src/worker/guest.ts'))['guestTiming'];
@@ -34,8 +37,16 @@ export interface Link {
   converter: Socket | null;
   closed: boolean;
   /** What the worker has said. */
-  heard: { type: string; detecting?: boolean; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: boolean; port?: number; why?: string; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null; waitsFor?: string | null; again?: boolean }[];
+  heard: { type: string; detecting?: boolean; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: boolean; port?: number; why?: string; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null; waitsFor?: string | null; again?: boolean; dialled?: string; for?: string }[];
 }
+/** What a program that was started by startWorker says of itself. */
+type SaysOfItself = Pick<WorkerProgram, 'link' | 'lostMs' | 'runs' | 'testing' | 'line'> & { paused: boolean };
+/**
+ * How such a program is let in. `waits`: between its "knock" and its hello it waits for a word of the server. `refuses`: at which tries, from 0, it doesn't
+ * believe the server; `codes`: which close codes and HTTP answers mean that the server doesn't let it in (both as NotLetIn has it). `finds`: it knows itself where
+ * the server's name leads. `says`: laid over its hello. `tickets`: its hardware report needs one.
+ */
+interface WayInHere { waits?: true; refuses?: Record<number, [why: WhyNot, againMs: number | null, says?: string]>; codes?: Record<number, [why: WhyNot, againMs: number | null]>; finds?: true; says?: object; tickets?: true }
 /** What the server says to an upload. */
 interface Refusal { status: number; error: string; message: string }
 
@@ -62,7 +73,15 @@ const WORKER = `
   let ahead = 0;
   Date.now = () => real() + ahead;
   let memory = o.freeMemory;
-  process.on('message', async ({ sleptMs = 0, heldUpMs = 0, freeMemory = memory, signal, speedTest }) => {
+  /** For one that is started by startWorker: that program, and where its server is. */
+  let own = null;
+  let server = process.env.VIBE_WORKER_SERVER;
+  process.on('message', async ({ sleptMs = 0, heldUpMs = 0, freeMemory = memory, signal, speedTest, hardwareTest, serverIsAt = server, start, tryNow, stop }) => {
+    server = serverIsAt;
+    if (start) own = await startOwn();
+    if (tryNow) own.tryNow();
+    if (stop) await own.stop(stop).then(() => process.send({ stopped: true }));
+    if (hardwareTest) void (await import('./src/services/hwdetect.ts')).detectHardware();
     ahead += sleptMs;
     memory = freeMemory;
     for (const till = performance.now() + heldUpMs; performance.now() < till; );
@@ -85,7 +104,7 @@ const WORKER = `
       return spawn(process.execPath, [o.converter, ...args], { ...options, env: { ...process.env, ...o.fake } });
     };
   }
-  if (o.name) {
+  if (o.name && !o.way?.finds) {
     const { default: dns } = await import('node:dns');
     const { lookup } = dns;
     let asked = 0;
@@ -97,10 +116,16 @@ const WORKER = `
     };
   }
   if (o.from) {
-    // (Only the control connection comes by here: what goes out by node:http doesn't.)
+    // (Only the control connection: fetch comes by here as well. What goes out by node:http doesn't.)
     const { default: net } = await import('node:net');
     const { connect } = net;
-    net.connect = (options) => connect({ ...options, localAddress: o.from });
+    net.connect = (options) => {
+      if (!options.headers?.['Sec-WebSocket-Key']) return connect(options);
+      const socket = connect({ ...options, localAddress: o.from });
+      // As if the computer had lost that address since.
+      if (o.hadAddress) Object.defineProperty(socket, 'localAddress', { value: o.hadAddress });
+      return socket;
+    };
   }
   if (memory) {
     (await import('node:os')).default.freemem = () => memory;
@@ -138,10 +163,46 @@ const WORKER = `
     os.setPriority(o.priority);
     console.log('Starts with priority ' + os.getPriority());
   }
-  const { runWorker, workerTiming } = await import('./src/worker/main.ts');
+  const { NotLetIn, runWorker, startWorker, workerTiming } = await import('./src/worker/main.ts');
   Object.assign(workerTiming, o.timing);
-  await runWorker(o.platform);
-  process.channel.unref();
+  let tries = 0;
+  /** What that program says of itself: when it calls "changed", and all the time. */
+  const says = (word) => own && process.send({ [word]: { link: own.link, lostMs: own.lostMs, runs: own.runs, testing: own.testing, line: own.line, paused: own.guest.paused } });
+  const startOwn = () => startWorker({
+    server: () => ({ url: server, found: false }),
+    platform: o.platform,
+    says: o.way.says,
+    way: {
+      path: '/api/v1/workers/connect',
+      ...(o.way.finds && { lookup: (_name, options, found) => process.nextTick(() => (options.all ? found(null, [{ address: '127.0.0.1', family: 4 }]) : found(null, '127.0.0.1', 4))) }),
+      greet: async (line, hello) => {
+        const refuses = o.way.refuses?.[tries++];
+        line.say({ type: 'knock', dialled: line.dialled });
+        if (o.way.waits) await line.next();
+        if (refuses) throw new NotLetIn(...refuses);
+        line.say({ type: 'hello', ...hello });
+      },
+      refusal: (ended) => {
+        process.send({ endedSo: ended });
+        const why = o.way.codes?.[ended.close ?? ended.http?.status];
+        return why ? new NotLetIn(...why) : null;
+      },
+      reportWith: async (ticket) => {
+        const its = o.way.tickets ? await ticket() : 'none';
+        return its === null ? null : { 'x-worker-ticket': its };
+      },
+    },
+    tried: ({ url }, how) => process.send({ tried: [url, how] }),
+    changed: () => says('changed'),
+    hears: (m) => process.send({ hears: m }),
+  });
+  if (o.way) {
+    own = await startOwn();
+    setInterval(says, 50, 'now');
+  } else {
+    await runWorker(o.platform);
+    process.channel.unref();
+  }
 `;
 
 /**
@@ -208,29 +269,31 @@ function endsWithTest(folder: string, end: () => Promise<void>) {
  * name, for which it gets an address only once, or each time, but only after `nameMs`; `onUpload`: what the server says to the nth upload, from 0, or how long it takes to say
  * that it has it; `report`: what its last hardware detection has found; `cards`: its graphics cards, if not
  * those of this computer (it says each time that it asks for them), and `cardsMs`: how long that takes a program; `reportTo`: where
- * the server sends such a report on to; `hangs`: the encoder at which they hang; `tries`: what comes out of a test on the card that this
+ * the server sends such a report on to, and `reportStatus`: with which answer, if not 307; `hangs`: the encoder at which they hang; `tries`: what comes out of a test on the card that this
  * argument names (it says each time what it tries, and there is no converter then); `priority`: the one it is started with, if not the
  * usual one (it says which it has got); `data`: the folder of a program before it, as after a restart; `freeMemory`: so many bytes are
  * free at its computer, and `guest`: how often it looks at that and says so (guestTiming); `from`: the address that its connection has there;
  * `speeds`: it measures how fast its devices are, looks at that this often (speedWatch), takes so long for each (speedTiming) and makes
  * its Full HD picture like this (speedPictures); `lineTest`: the times of a test of its line (lineTiming), `onLine`: how the server answers the
- * requests of one, and `onWord`: what the server does when the worker says something.
+ * requests of one, and `onWord`: what the server does when the worker says something; `hadAddress`: the address that its connection seems to have there,
+ * with `from`; `way`: it is started by startWorker instead of the command, in a program that goes on without it, with a way in that says "knock" before
+ * its hello (WayInHere).
  */
-export async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; nameMs?: number; busy?: number[]; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; hangs?: string; tries?: Record<string, object>; priority?: number; data?: string; freeMemory?: number; guest?: Partial<GuestTiming>; from?: string; speeds?: { watch: Partial<SpeedWatch>; timing: Partial<SpeedTiming>; picture: string[] }; lineTest?: Partial<LineTiming>; onLine?: http.RequestListener; onWord?: (link: Link, m: Link['heard'][number]) => void }) {
+export async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; nameMs?: number; busy?: number[]; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; reportStatus?: number; hangs?: string; tries?: Record<string, object>; priority?: number; data?: string; freeMemory?: number; guest?: Partial<GuestTiming>; from?: string; speeds?: { watch: Partial<SpeedWatch>; timing: Partial<SpeedTiming>; picture: string[] }; lineTest?: Partial<LineTiming>; onLine?: http.RequestListener; onWord?: (link: Link, m: Link['heard'][number]) => void; hadAddress?: string; way?: WayInHere }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
   /** The hardware reports it has sent: each is answered when the test does so (by calling it). */
-  const reports: ((() => void) & { report: HwDetectReport })[] = [];
+  const reports: ((() => void) & { report: HwDetectReport; from?: string; headers: http.IncomingHttpHeaders })[] = [];
   /** The uploads that have come whole, as "T0/seg0.ts". */
   const uploads: string[] = [];
   /** The address that each request for a film and each upload came from. */
   const from: (string | undefined)[] = [];
   const server = http.createServer((req, res) => {
-    if (req.url!.endsWith('/workers/report') && o.reportTo) return void res.writeHead(307, { location: o.reportTo }).end();
+    if (req.url!.endsWith('/workers/report') && o.reportTo) return void res.writeHead(o.reportStatus ?? 307, { location: o.reportTo }).end();
     if (req.url!.endsWith('/workers/report')) {
       let body = '';
-      return void req.on('data', (d) => (body += d)).on('end', () => reports.push(Object.assign(() => void res.end('{}'), JSON.parse(body))));
+      return void req.on('data', (d) => (body += d)).on('end', () => reports.push(Object.assign(() => void res.end('{}'), JSON.parse(body), { from: req.socket.remoteAddress, headers: req.headers })));
     }
     if (o.onLine && req.url!.endsWith('/workers/line')) return void o.onLine(req, res);
     from.push(req.socket.remoteAddress);
@@ -270,6 +333,16 @@ export async function program(o: { handshake?: (n: number) => boolean | Promise<
   const wants = { ...o, timing: { silenceMs: SILENCE, ...o.timing }, converter: FAKE, fake: o.fake && { FAKE_LOG: fakeLog, ...o.fake } };
   const { p, said, ended, killAll } = workerProgram(data, base, 'vw_a-key-for-this-test', wants, { ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}), ...(o.speeds ? { VIBE_CONVERSION_TEST: '' } : {}), ...o.env });
   p.on('message', (m: (typeof started)[number]) => void ('args' in m && started.push(m)));
+  /** With `way`: what that program has said. `now`: the last word. */
+  const own = { now: null as SaysOfItself | null, changed: [] as SaysOfItself[], tried: [] as [url: string, how: string][], endedSo: [] as Ended[], hears: [] as object[], stopped: 0 };
+  p.on('message', (m: { now?: SaysOfItself; changed?: SaysOfItself; tried?: [string, string]; endedSo?: Ended; hears?: object; stopped?: true }) => {
+    own.now = m.now ?? m.changed ?? own.now;
+    if (m.stopped) own.stopped++;
+    if (m.changed) own.changed.push(m.changed);
+    if (m.tried) own.tried.push(m.tried);
+    if (m.endedSo) own.endedSo.push(m.endedSo);
+    if (m.hears) own.hears.push(m.hears);
+  });
   endsWithTest(data, async () => {
     await killAll();
     for (const s of sockets) s.destroy();
@@ -284,7 +357,7 @@ export async function program(o: { handshake?: (n: number) => boolean | Promise<
   /** The keys that they have read. */
   const keys = () => log().flatMap((l) => l.key ?? []);
   return { pid: p.pid!, links, reports, uploads, from, started, log, keys, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send({ sleptMs: ms }), said, base, data,
-    heldUp: (ms: number) => p.send({ heldUpMs: ms }), freeMemory: (bytes: number) => p.send({ freeMemory: bytes }), speedTest: (args: string[]) => p.send({ speedTest: args }), kill: () => p.kill('SIGKILL'), killAll,
+    heldUp: (ms: number) => p.send({ heldUpMs: ms }), freeMemory: (bytes: number) => p.send({ freeMemory: bytes }), speedTest: (args: string[]) => p.send({ speedTest: args }), own, tell: (word: { hardwareTest?: true; serverIsAt?: string; start?: true; tryNow?: true; stop?: 'shutdown' | 'update' | 'stop' }) => p.send(word), kill: () => p.kill('SIGKILL'), killAll,
     /** As the system does it. (Windows has no signals to send: there the program gets what Node makes of Ctrl+C and of a closed window.) */
     signal: (name: NodeJS.Signals) => (process.platform === 'win32' ? p.send({ signal: name }) : p.kill(name)),
     /** How many connections it has to the server, of whatever kind. */

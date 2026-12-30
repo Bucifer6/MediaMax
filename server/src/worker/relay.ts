@@ -102,7 +102,7 @@ class Shared {
   private bytes = 0;
 
   /** @param runs those that are open. */
-  constructor(private readonly server: string, private readonly runs: ReadonlySet<RelayRun>) {}
+  constructor(public server: string, private readonly runs: ReadonlySet<RelayRun>) {}
 
   /** A request to the server that isn't sent yet, on a line of its own. */
   request(method: string, path: string, headers: http.OutgoingHttpHeaders): http.ClientRequest {
@@ -152,7 +152,7 @@ const always = (address: string): net.LookupFunction => (_name, options, found) 
 /** What the server says to a request. `code` and `message` are the words of its own refusals; a proxy before it has others. */
 interface Answer { status: number; code?: string; message?: string }
 
-function hear(answer: http.IncomingMessage, heard: (said: Answer) => void): void {
+export function hear(answer: http.IncomingMessage, heard: (said: Answer) => void): void {
   let text = '';
   answer.setEncoding('utf8').on('data', (d: string) => {
     if (text.length < LONGEST_REFUSAL) text += d;
@@ -603,9 +603,11 @@ export class Relay {
   /**
    * The control connection is new (the server's address), or lost (null: what was known of it stays), and requests under way begin again.
    * @param from this computer's address on the new one: requests go out from it, as long as they can. Without it the system chooses.
+   * @param server where the server is from now on, as for start(). Without it, where it was.
    */
-  newLine(address: string | null, from: string | null = null): void {
+  newLine(address: string | null, from: string | null = null, server?: string): void {
     if (address !== null) [this.shared.address, this.shared.from, this.shared.missedAt] = [address, from, -Infinity];
+    if (server !== undefined) this.shared.server = trimBase(server);
     for (const run of this.runs) run.newLine();
   }
 

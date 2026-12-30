@@ -54,7 +54,7 @@ export type ServerToWorker =
   /** Somebody has paused this worker in Admin, or lets it go on. It keeps that and answers with `guest`. (Older ones don't know it, and don't.) */
   | { type: 'pause'; on: boolean }
   /** The ticket that the worker has asked for. */
-  | { type: 'ticket'; for: 'network'; ticket: string }
+  | { type: 'ticket'; for: TicketFor; ticket: string }
   /**
    * Test how fast this line is (line.ts), unless something is converted there just now, and answer with `line.tested`. (Older ones don't know it, and
    * don't.)
@@ -71,6 +71,9 @@ export type ServerToWorker =
    */
   | { type: 'removed' }
   | { type: 'ping' };
+
+/** What a ticket is for: a test of the network between the two, or a hardware report from a worker that has no key for that. */
+export type TicketFor = 'network' | 'report';
 
 /** Worker → server. The detect report is large, so it goes by HTTP POST (/workers/report), not over the socket. */
 export type WorkerToServer =
@@ -112,16 +115,18 @@ export type WorkerToServer =
   /** What has come of the test of one card. 'busy': it couldn't be tried just now. */
   | { type: 'card.tested'; card: NamedCard; result: 'works' | 'fails' | 'busy'; error: string | null }
   /**
-   * It wants a ticket (tickets.ts) for one request that is no run's: a test of the network between the two. The answer is a `ticket` too, and
+   * It wants a ticket (tickets.ts) for one request that is no run's (TicketFor). The answer is a `ticket` too, for the same, and
    * the worker sends that in the header `x-worker-ticket`, never in an address. Older servers don't answer.
    */
-  | { type: 'ticket'; for: 'network' }
+  | { type: 'ticket'; for: TicketFor }
   /**
    * What has come of the test of its line, in Mbit/s: `down` from the server, as this worker has counted it, `up` to it, as the server has. null: that
    * way couldn't be measured. Both null: the test was broken off by a run, or couldn't be just now.
    */
   | { type: 'line.tested'; down: number | null; up: number | null }
   | { type: 'pong' };
+
+export type Hello = Extract<WorkerToServer, { type: 'hello' }>;
 
 /** API paths under the server's base URL. */
 export const WORKER_API = {

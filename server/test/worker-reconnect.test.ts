@@ -303,6 +303,43 @@ test('what a run waits for: the worker says it again when it is back, for a conv
   await endAll(w, third, 0);
 });
 
+test('`tryNow` doesn\'t wait for the pause, whatever that is for, nor for a try that nobody answers; while there is a line it changes nothing', async () => {
+  // Such a program says a word of its own before each hello (worker-program.ts).
+  const w = await program({ ...upToDate(), timing: { silenceMs: 60_000 }, way: { refuses: { 1: ['version', 60_000], 2: ['removed', null] } }, handshake: (n) => n !== 3 });
+  letIn(await hello(w, 0));
+  await w.until('the word that it is let in', () => w.own.now?.link.state === 'connected');
+  w.tell({ tryNow: true });
+  /** How long after a press the next try comes. */
+  const pressed = async (state: string) => {
+    await w.until(`it to be ${state}`, () => w.own.now?.link.state === state);
+    const [n, t] = [w.links.length, Date.now()];
+    w.tell({ tryNow: true });
+    await w.until('the next try', () => w.links.length > n);
+    return w.links[n].at - t;
+  };
+  await sleep(300);
+  assert.equal(w.links.length, 1);
+  w.links[0].raw.destroy();
+  // It would wait for 1 s, for 60 s, and for ever.
+  const waited = [await pressed('lost'), await pressed('refused')];
+  await w.until('the word that it is removed', () => JSON.stringify(w.own.now?.link) === JSON.stringify({ state: 'refused', why: 'removed' }));
+  await sleep(1500);
+  assert.equal(w.links.length, 3, 'not by itself');
+  waited.push(await pressed('refused'));
+  // To this one nobody gives an answer.
+  assert.equal(w.links.length, 4);
+  waited.push(await pressed('refused'));
+  assert.ok(waited.every((ms) => ms < 600), `${waited} ms`);
+  // (Its end is seen only when somebody reads there, and nobody closes this side.)
+  const { raw } = w.links[3];
+  raw.resume();
+  await w.until('that one to be given up', () => raw.readableEnded || raw.destroyed);
+  letIn(await hello(w, 4));
+  await w.until('it to be let in again', () => w.own.now?.link.state === 'connected');
+  await sleep(1500);
+  assert.equal(w.links.length, 5, 'no other try is left over');
+});
+
 for (const platform of process.platform === 'win32' ? ['win32'] : ['win32', 'linux']) {
   test(`a worker on ${platform}: paused before and wanted now, a converter goes on; the other way round it stands still`, async () => {
     const { w, link } = await converting({ platform, ...upToDate(), fake: WORKS });
