@@ -226,7 +226,8 @@ installer prints the settings. Whatever the proxy, it must:
 - accept 64 MB request bodies;
 - send `X-Forwarded-For`, `X-Forwarded-Proto` and `Host`;
 - connect from an address Vibe trusts. Vibe only believes `X-Forwarded-For` from the addresses in
-  `MEDIAMAX_TRUSTED_PROXIES` (in `.env`; the installer sets loopback and the `mediamax` Docker network). If every
+  `MEDIAMAX_TRUSTED_PROXIES` (in `.env`; the installer sets loopback and the `mediamax` Docker network). When you
+  change that list, or the one under Admin → Network & HTTPS, name only the address of your own proxy. If every
   user shows up with the proxy's address, Vibe's per-address protections and your bans hit everyone at once.
 - keep Vibe's `Cache-Control` headers (don't cache `/sw.js` or `/offline.html` at the proxy). The web app's
   service worker shows a branded "Server offline — retrying…" page when the proxy can't reach Vibe (a network
