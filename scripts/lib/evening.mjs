@@ -2,7 +2,47 @@
  * What sharing-evening.mjs goes by when it judges an evening: apart from the script, so that it can be asked about evenings that never were
  * (server/test/sharing-evening.test.ts).
  */
-import { round } from './programs.mjs';
+import os from 'node:os';
+import { round, say, wait } from './programs.mjs';
+
+/* ------------------------------ a quiet machine ------------------------------ */
+
+/** Answers each time what part of the processor other programs have used since it was asked last, 0 to 1. */
+export function watchOthers() {
+  const now = () => {
+    const { user, system } = process.cpuUsage();
+    const busy = os.cpus().reduce((sum, { times }) => sum + times.user + times.nice + times.sys, 0);
+    return { at: performance.now(), others: busy - (user + system) / 1000 };
+  };
+  let last = now();
+  return () => {
+    const before = last;
+    last = now();
+    return Math.min(1, Math.max(0, (last.others - before.others) / ((last.at - before.at) * os.cpus().length)));
+  };
+}
+
+/**
+ * Waits until other programs leave this machine alone, for each figure of an evening is about time: right after a build the first speed test can say too little
+ * for a film to begin at all. They do when they use less than `quietBelow` of the processor for `inARow` looks. After `mostS` it goes on all the same, and the
+ * answer says that it isn't `quiet`. `othersPercent`: the most that they used in one of the last looks. `others`: as watchOthers.
+ */
+export async function quietMachine({ quietBelow = 0.1, inARow = 5, lookS = 1, mostS = 120, others = watchOthers() } = {}) {
+  const begun = performance.now();
+  const used = [];
+  let told = false;
+  for (;;) {
+    await wait(lookS);
+    used.push(others());
+    const last = used.slice(-inARow);
+    const most = Math.max(...last);
+    const waitedS = (performance.now() - begun) / 1000;
+    const answer = { quiet: last.length === inARow && most < quietBelow, waitedS: Math.round(waitedS), othersPercent: Math.round(most * 100) };
+    if (answer.quiet || waitedS >= mostS) return answer;
+    if (!told && most >= quietBelow) say(`Waiting until this machine is quiet: other programs use ${answer.othersPercent} % of the processor`);
+    told ||= most >= quietBelow;
+  }
+}
 
 /* ----------------------------- who converts what ----------------------------- */
 

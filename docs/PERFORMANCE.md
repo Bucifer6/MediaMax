@@ -18,7 +18,7 @@ The tools live in `scripts/perf/`, except the last two, and use the built server
 | `node scripts/perf/playback.mjs` | Generates short test files with ffmpeg and measures `POST /playback` → first media bytes for direct play, remux and transcode. |
 | `node scripts/perf/trace.mjs /home` | Every SQLite statement one request runs, with timings (cold, then warm). |
 | `node scripts/conversion-rig.mjs <check>` | How long viewers wait when films are converted, one alone and several at once: see [Conversions, measured](#conversions-measured). `speed`: how fast this computer converts each kind of film: see [Who converts a film, measured](#who-converts-a-film-measured). `--help` lists the checks; `--root` takes another build or an unpacked release. Needs ffmpeg and about 5 GB for its test films. |
-| `node scripts/sharing-evening.mjs` | One evening of ten films with three computers, and whether anybody had to wait, as one JSON verdict: see [Who converts a film, measured](#who-converts-a-film-measured). Linux with 4 cores, under 8 minutes. |
+| `node scripts/sharing-evening.mjs` | One evening of ten films with three computers, and whether anybody had to wait, as one JSON verdict: see [Who converts a film, measured](#who-converts-a-film-measured). Linux with 4 cores, under 8 minutes, after up to 2 minutes of waiting until nothing else is at work. |
 
 Useful options: `--label=name`, `--repo=<other checkout>` (benchmark an older build side by side, which is how the
 "before" numbers below were taken), `--scale=0.25` (smaller seed), `--quick`, `--only=home,search`.

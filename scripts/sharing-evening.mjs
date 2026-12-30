@@ -12,14 +12,15 @@
  * What happens goes to the error output, and at the end one JSON verdict to the output: each criterion with what was measured and its limit. One that
  * could not be judged isn't met. The exit code is 1 when one isn't met.
  *
- * It runs what lies in server/dist, takes under 8 minutes, and needs a quiet machine: every figure is about time.
+ * It runs what lies in server/dist, takes under 8 minutes, and needs a quiet machine: every figure is about time. So it waits for one before it begins, at most
+ * for two minutes; the verdict says how long that was, and whether it was quiet then (`machine`).
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { Conversions, figuresHold, keptToLimit, lineFigures, nothingLeft, noticedSlower } from './lib/evening.mjs';
+import { Conversions, figuresHold, keptToLimit, lineFigures, nothingLeft, noticedSlower, quietMachine } from './lib/evening.mjs';
 import { h264, makeOnce, run, sameFilm, surround } from './lib/films.mjs';
 import { GoBetween } from './lib/goBetween.mjs';
 import { errorsOf, FilmServer, Player } from './lib/player.mjs';
@@ -498,10 +499,12 @@ async function main() {
   if (process.platform !== 'linux') throw new Error('This script gives each computer a processor core of its own and looks through /proc, so it runs on Linux only');
   cores = coresHere();
   if (cores.length < 4) throw new Error(`This script needs 4 processor cores, one for each computer and one for the players, and may use ${cores.length}`);
-  const begun = performance.now();
-  const passed = () => Math.round((performance.now() - begun) / 1000);
   const asked = process.env.MEDIAMAX_FFMPEG;
   program = findProgram(root, options.ffmpeg ?? (asked && path.dirname(asked)));
+  const machine = await quietMachine();
+  if (!machine.quiet) say(`After ${machine.waitedS} s other programs still use ${machine.othersPercent} % of the processor: the evening begins all the same, and its figures can be wrong`);
+  const begun = performance.now();
+  const passed = () => Math.round((performance.now() - begun) / 1000);
   if (options.work) fs.mkdirSync(options.work, { recursive: true });
   work = fs.mkdtempSync(path.join(path.resolve(options.work ?? os.tmpdir()), 'sharing-evening-'));
   const films = path.join(work, 'films');
@@ -548,7 +551,7 @@ async function main() {
   if (!ok) process.exitCode = 1;
   const all = Object.fromEntries(Object.entries(criteria).map(([name, c]) => [name, { ok: false, measured: 'not judged', ...c }]));
   const seen = viewers.map((v) => ({ viewer: v.name, startS: v.firstS(), from: server.conversions.choices.filter((c) => c.id === v.conversion).map((c) => c.to) }));
-  console.log(JSON.stringify({ ok, ...(failed ? { failed } : {}), tookS: passed(), criteria: all, viewers: seen }));
+  console.log(JSON.stringify({ ok, ...(failed ? { failed } : {}), tookS: passed(), machine, criteria: all, viewers: seen }));
 }
 
 await runScript(main, () => {

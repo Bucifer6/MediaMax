@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import os from 'node:os';
 import { test } from 'node:test';
-import { Conversions, figuresHold, keptToLimit, lineFigures, nothingLeft, noticedSlower } from '../../scripts/lib/evening.mjs';
+import { Conversions, figuresHold, keptToLimit, lineFigures, nothingLeft, noticedSlower, quietMachine, watchOthers } from '../../scripts/lib/evening.mjs';
 
 /* What scripts/sharing-evening.mjs judges by. The evening itself takes six minutes and a quiet machine, so it isn't part of the tests; here its judge gets
    evenings that never were, and lines and figures of some that were. */
@@ -142,4 +144,32 @@ test('nothing is left when no computer has a converter or a file, and each one c
   assert.equal(nothingLeft(left({ files: { ...each(0), 'Attic PC': 1 } })), false);
   assert.equal(nothingLeft(left({ converters: { ...each(0), [HERE]: 1 } })), false);
   for (const n of [0, 2]) assert.equal(nothingLeft(left({ connections: { ...each(1), 'Garage PC': n } })), false);
+});
+
+/** Other programs use this part of the processor at each look. `looks`: so many there were. */
+const machine = (use: (look: number) => number) => {
+  let looks = 0;
+  return { others: () => use(looks++), looks: () => looks };
+};
+
+test('the evening waits until other programs have left the processor alone for five looks in a row', async () => {
+  const { others, looks } = machine((look) => (look === 0 ? 0.45 : look === 5 ? 0.3 : 0.05));
+  const { quiet, othersPercent } = await quietMachine({ lookS: 0.001, others });
+  assert.deepEqual({ quiet, othersPercent, looks: looks() }, { quiet: true, othersPercent: 5, looks: 11 });
+});
+
+test('on a machine that never gets quiet it goes on after a while, and says so', async () => {
+  const { others } = machine((look) => (look % 5 === 0 ? 0.4 : 0.05));
+  const { quiet, othersPercent } = await quietMachine({ lookS: 0.001, mostS: 0.4, others });
+  assert.deepEqual({ quiet, othersPercent }, { quiet: false, othersPercent: 40 });
+});
+
+test('what other programs use of the processor is seen', async (t) => {
+  const programs = Array.from({ length: Math.ceil(os.cpus().length / 2) }, () => spawn(process.execPath, ['-e', 'process.stdout.write("on"); for (;;);']));
+  t.after(() => programs.forEach((p) => p.kill('SIGKILL')));
+  await Promise.all(programs.map((p) => new Promise((resolve) => p.stdout.once('data', resolve))));
+  const others = watchOthers();
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  const used = others();
+  assert.ok(used > 0.3, `${used}`);
 });
