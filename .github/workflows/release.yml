@@ -849,6 +849,8 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # For the check below, which is a script of this repository. First, since a checkout empties the folder.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: release
@@ -860,9 +862,11 @@ jobs:
           cat *.sha256 > SHA256SUMS.txt
           cat SHA256SUMS.txt
       # Before publishing: fail_on_unmatched_files is off (the apps are optional), so this is what stops a release
-      # going out without the server builds.
-      - name: The server builds are all attached
-        run: ls release/*.exe release/*.zip release/*.tar.gz release/SHA256SUMS.txt
+      # going out without one of the server builds. It asks for each by its exact name.
+      - name: The server builds are all there
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: node scripts/release-files.mjs release "$VERSION"
       # Signed SLSA build provenance for every file attached below: `gh attestation verify <file> -R <this repo>`
       # proves it was built by this workflow from this commit. Before publishing, so a failure stops the release.
       - name: Attest build provenance
