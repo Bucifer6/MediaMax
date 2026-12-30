@@ -1,9 +1,9 @@
 /**
  * This computer asks a server to let it help (the other end: routes/workerJoining.ts). Both show the same six digits, a person compares them, and an administrator
- * approves there. The server is only believed when it names the address that was reached here, unless somebody has agreed to another one: else a computer in between
- * could pass everything on.
+ * approves there. The server is only believed when it names the address that was reached here, unless somebody has typed that and agreed to another one: else a
+ * computer in between could pass everything on.
  *
- * Each pairing begins by a press. None begins again by itself, whatever has become of the last one.
+ * Each pairing begins by a press, and there is only one at a time. None begins again by itself, whatever has become of the last one.
  */
 import crypto from 'node:crypto';
 import type { ClientRequest } from 'node:http';
@@ -16,7 +16,7 @@ import { trimBase, WORKER_API } from '../services/workers/protocol.js';
 import { logger } from '../util/log.js';
 import { isObject } from '../util/misc.js';
 import { shownName } from '../util/shownName.js';
-import { forgetAsked, identity, keepServer, noteAsked, type PairedServer } from './identity.js';
+import { forgetAsked, identity, keepServer, noteAsked, type AskedServer } from './identity.js';
 import type { ServerAddress } from './main.js';
 import { hear } from './relay.js';
 import { AddressError, homeLookup, serverAt } from './search.js';
@@ -80,36 +80,47 @@ function readOffer({ id, name, key, nonce, address }: Record<string, unknown>) {
   return { id, name: shownName(name), key, nonce, address };
 }
 
+/** The latest pairing. */
+let latest: { stop(): void } | null = null;
+/** When its line is closed, and those of all before it. */
+let closed: Promise<void> = Promise.resolve();
+
 /**
  * Asks the server at `at`, under this `name`. `serverId`: only that one. `say` hears what a person is told, the first of it before this returns. `stop` takes the
  * request back, and nothing more is said. Throws when the address can't be one.
+ *
+ * One pairing at a time: this first ends the one that is still running, as its own `stop` does, also when there may be no other one yet. The server hears of this
+ * one only when the line of that one is closed.
  */
 export function join({ at, name, serverId }: { at: ServerAddress; name: string; serverId?: string }, say: (s: Joining) => void): { stop(): void } {
+  latest?.stop();
   const tooMany = tooManyCodes();
   if (tooMany) {
     say(tooMany);
     return { stop: () => {} };
   }
 
+  const before = closed;
   let request: ClientRequest | undefined;
   const sock = new WebSocket(`${trimBase(at.url).replace(/^http/i, 'ws')}${WORKER_API.pair}`, {
     perMessageDeflate: false, maxPayload: LONGEST_MESSAGE, lookup: homeLookup,
     finishRequest: (r) => {
       request = r;
-      r.end();
+      void before.then(() => over || r.end());
     },
   });
+  const closes = new Promise<void>((resolve) => sock.once('close', () => resolve()));
+  closed = before.then(() => closes);
   /** This line counts no more: the last word is said, or about to be. */
   let over = false;
   let stopped = false;
-  /** The server is written down as asked. */
-  let asked = false;
+  /** The server, as it is written down as asked. */
+  let asked: AskedServer | null = null;
   /** A person sees the code. */
   let shown = false;
   let dialled = '';
   let port: number | undefined;
   const nonce = crypto.randomBytes(32);
-  let server: PairedServer;
   let talk: Talk | null = null;
   let heardAt = Date.now();
 
@@ -127,7 +138,7 @@ export function join({ at, name, serverId }: { at: ServerAddress; name: string; 
   };
   /** The server has said no. */
   const no = (last: Joining) => {
-    if (asked) forgetAsked();
+    if (asked) forgetAsked(asked);
     end(last);
   };
   /** `why`: for the log, where nothing else would tell. */
@@ -155,14 +166,11 @@ export function join({ at, name, serverId }: { at: ServerAddress; name: string; 
     const offer = readOffer(m);
     if (!offer) return breakOff('it says something of itself that isn\'t understood');
     if (serverId !== undefined && offer.id !== serverId) return end({ state: 'refused', why: 'another', againMs: null });
-    if (offer.address !== dialled && !at.agreed) return end({ state: 'otherAddress', says: offer.address, dialled });
-    // (Another pairing can have had the last one meanwhile.)
-    const tooMany = tooManyCodes();
-    if (tooMany) return end(tooMany);
-    server = { id: offer.id, name: offer.name, key: offer.key, at };
+    if (offer.address !== dialled && (at.found || !at.agreed)) return end({ state: 'otherAddress', says: offer.address, dialled });
     // From here on it can be approved, and that word can get lost with the line, or with this program.
-    noteAsked({ ...server, until: Date.now() + joiningLimits.askedMs });
-    asked = true;
+    const server = { id: offer.id, name: offer.name, key: offer.key, at, until: Date.now() + joiningLimits.askedMs };
+    noteAsked(server);
+    asked = server;
     talk = { serverId: offer.id, server: bytes(offer.key), worker: bytes(identity().publicKey), workerNonce: nonce, serverNonce: bytes(offer.nonce), address: offer.address };
     codes.push(Date.now());
     tell({ type: 'open', nonce: nonce.toString('base64url') });
@@ -179,15 +187,17 @@ export function join({ at, name, serverId }: { at: ServerAddress; name: string; 
       }
       // (Before it waits the server expects nothing of the kind.)
       case 'ping': if (shown) tell({ type: 'pong' }); break;
-      case 'approved':
+      case 'approved': {
         // Nobody can have compared the codes.
-        if (!shown) {
+        if (!shown || !asked) {
           log.warn(`${at.url} says that it has approved this computer before a code was shown. That isn't believed.`);
           return no({ state: 'brokenOff' });
         }
+        const { until: _until, ...server } = asked;
         keepServer(server);
         end({ state: 'approved' });
         break;
+      }
       case 'declined':
       case 'expired':
       case 'off': no({ state: m.type }); break;
@@ -250,13 +260,15 @@ export function join({ at, name, serverId }: { at: ServerAddress; name: string; 
     else breakOff(`closed with ${code}`);
   });
 
-  say({ state: 'asking' });
-  return {
+  const pairing = {
     stop: () => {
       stopped = true;
       if (over) return;
       hangUp();
-      if (asked) forgetAsked();
+      if (asked) forgetAsked(asked);
     },
   };
+  latest = pairing;
+  say({ state: 'asking' });
+  return pairing;
 }

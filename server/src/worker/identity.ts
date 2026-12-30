@@ -55,6 +55,9 @@ export function askedServer(): AskedServer | null {
 }
 /** The paired server stays as it is, beside this one. */
 export const noteAsked = (s: AskedServer): void => store({ asked: s });
-export function forgetAsked(): void {
-  if (stored().asked) store({ asked: null });
+/** `its`: only when it is this one that is written down. */
+export function forgetAsked(its?: AskedServer): void {
+  const { asked } = stored();
+  const { key, until }: Partial<AskedServer> = objectOr(asked);
+  if (asked && (!its || (key === its.key && until === its.until))) store({ asked: null });
 }

@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import net, { type AddressInfo } from 'node:net';
+import type { Duplex } from 'node:stream';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,16 +80,17 @@ const COMPUTER = `
   const names = { nas: '127.0.0.1' };
   dns.lookup = (name, o, found) => (name in names ? process.nextTick(() => (o.all ? found(null, [{ address: names[name], family: 4 }]) : found(null, names[name], 4))) : lookup(name, o, found));
   const { db } = await import('./src/db.ts');
-  const { askedServer, forgetAsked, identity, keepServer, pairedServer, renewIdentity } = await import('./src/worker/identity.ts');
+  const { askedServer, forgetAsked, identity, keepServer, noteAsked, pairedServer, renewIdentity } = await import('./src/worker/identity.ts');
   const { join, joiningLimits } = await import('./src/worker/joining.ts');
   const usual = { ...joiningLimits };
   const stored = () => ({ now: Date.now(), key: identity().publicKey, paired: pairedServer(), asked: askedServer() });
   let pairing;
-  process.on('message', ({ join: o, stop, sleptMs = 0, keeps, forgets, renews, limits, fullDisk, tell }) => {
+  process.on('message', ({ join: o, stop, sleptMs = 0, keeps, notes, forgets, renews, limits, fullDisk, tell }) => {
     ahead += sleptMs;
     if (limits) Object.assign(joiningLimits, usual, limits);
     if (fullDisk === false) db.exec('DROP TRIGGER IF EXISTS disk_full');
     if (keeps !== undefined) keepServer(keeps);
+    if (notes) noteAsked(notes);
     if (forgets) forgetAsked();
     if (renews) renewIdentity();
     if (fullDisk) db.exec("CREATE TRIGGER disk_full BEFORE INSERT ON settings WHEN NEW.key = 'workerServer' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
@@ -102,7 +104,7 @@ const COMPUTER = `
 
 /** `now`: its clock. */
 interface Stored { now: number; key: string; paired: PairedServer | null; asked: AskedServer | null }
-interface Told { join?: { at: ServerAddress; name: string; serverId?: string }; stop?: true; sleptMs?: number; keeps?: PairedServer | null; forgets?: true; renews?: true; limits?: Partial<JoiningLimits>; fullDisk?: boolean; tell?: true }
+interface Told { join?: { at: ServerAddress; name: string; serverId?: string }; stop?: true; sleptMs?: number; keeps?: PairedServer | null; notes?: AskedServer; forgets?: true; renews?: true; limits?: Partial<JoiningLimits>; fullDisk?: boolean; tell?: true }
 
 const folders = new Set<string>();
 const programs = new Set<{ end: () => Promise<unknown> }>();
@@ -145,8 +147,10 @@ async function computer(folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worke
     /** Somebody presses, and nothing was said before that. */
     asks: (to: ServerAddress, more: { serverId?: string } = {}) => {
       said.length = 0;
-      tell({ join: { at: to, name: 'Garage PC', ...more } });
+      pc.asksAgain(to, more);
     },
+    /** The same, and what was said before is still there. */
+    asksAgain: (to: ServerAddress, more: { serverId?: string } = {}) => tell({ join: { at: to, name: 'Garage PC', ...more } }),
     /** What was said last, once it is this. */
     hears: async <S extends Joining['state']>(state: S) => {
       await until(`it to say ${state}`, () => said.at(-1)?.state === state).catch((e: Error) => assert.fail(`${e.message}. It has said ${JSON.stringify(said)}\n${log}`));
@@ -266,6 +270,43 @@ test('stopped by the person: the request is gone, nothing is left of it, and not
   assert.deepEqual(pc.states(), ['asking', 'waiting']);
 });
 
+test('a second press while the first pairing still runs: that one ends first, nothing more is heard of it, and only the second one can be approved', async (t) => {
+  const pc = await fresh();
+  const lines: string[] = [];
+  const seen = (_request: http.IncomingMessage, socket: Duplex) => {
+    const n = lines.filter((line) => line.startsWith('begins')).length + 1;
+    lines.push(`begins ${n}`);
+    for (const how of ['end', 'error']) socket.once(how, () => lines.includes(`ends ${n}`) || lines.push(`ends ${n}`));
+  };
+  app.server.prependListener('upgrade', seen);
+  t.after(() => app.server.off('upgrade', seen));
+  const first = await shows(pc);
+  pc.asksAgain(at(port));
+  await until('the second code', () => pc.states().length === 4);
+  await until('the first request to be gone', () => waiting().length === 1);
+  const second = await pc.hears('waiting');
+  assert.deepEqual([lines, second.code], [['begins 1', 'ends 1', 'begins 2'], theRequest().code]);
+  assert.ok(second.stored.asked!.until >= first.stored.asked!.until);
+  approve(theRequest().id, admin);
+  assert.deepEqual((await pc.hears('approved')).stored.paired, thisServer());
+  assert.deepEqual(pc.states(), ['asking', 'waiting', 'asking', 'waiting', 'approved']);
+});
+
+test('a no, or a stop, forgets only what this pairing has written down itself', async () => {
+  const pc = await fresh();
+  for (const ends of ['no', 'stop']) {
+    await shows(pc);
+    const another: AskedServer = { ...BEFORE, until: (await pc.stored()).now + MINUTE };
+    await pc.stored({ notes: another });
+    if (ends === 'stop') await pc.stored({ stop: true });
+    else {
+      decline(theRequest().id);
+      await pc.hears('declined');
+    }
+    assert.deepEqual((await pc.stored()).asked, another, ends);
+  }
+});
+
 /* ------------------------------ nobody knows the answer ------------------------------ */
 
 test('the server ends while it waits: the connection broke off, the server that was asked is known for 10 minutes, and nothing begins by itself', async (t) => {
@@ -349,13 +390,13 @@ test('that it asks can\'t be stored: then it doesn\'t', async () => {
 
 /* ---------------------------------- the address ---------------------------------- */
 
-test('a server that names another address than the one that was reached: refused when it was found, a question when it was typed, and a code once that is agreed', async (t) => {
+test('a server that names another address than the one that was reached: refused when it was found, whatever is agreed, a question when it was typed, and a code once that is agreed', async (t) => {
   inContainer(t);
   const pc = await fresh();
   const there = await goBetween(port);
   let seen = 0;
   t.after(onWaitingChange(() => void seen++));
-  for (const to of [at(there), typed(there)]) {
+  for (const to of [at(there), at(there, { agreed: true }), typed(there)]) {
     pc.asks(to);
     const { says, dialled, stored } = await pc.hears('otherAddress');
     assert.deepEqual([says, dialled, stored.asked], [`127.0.0.1:${port}`, `127.0.0.1:${there}`, null]);
@@ -561,6 +602,16 @@ test('stopped while the server\'s version is asked for: nothing more is said', a
   answer!();
   await sleep(300);
   assert.deepEqual(pc.states(), ['asking']);
+
+  // The same when another press has ended it.
+  answer = undefined;
+  pc.asks(at(there));
+  await until('the question', () => !!answer);
+  pc.asksAgain(at(port));
+  await pc.hears('waiting');
+  answer!();
+  await sleep(300);
+  assert.deepEqual(pc.states(), ['asking', 'asking', 'waiting']);
 });
 
 test('an answer that isn\'t one of Vibe\'s: the connection broke off', async (t) => {
@@ -619,9 +670,9 @@ test('each random number that this computer has given away counts as a code, als
   assert.equal(opened, 6);
 });
 
-test('two pairings at once with room for one code: only one gives its random number away', async (t) => {
+test('two presses, one right after the other, with room for one code: only the second pairing gives its random number away', async (t) => {
   const pc = await fresh();
-  /** Their lines are open, and they have had no offer yet. */
+  /** Those whose line has opened, and who have had no offer yet. */
   const held: (() => void)[] = [];
   let opened = 0;
   const its = await pretends(t, older, (ws, says) => ws.on('message', (m) => {
@@ -629,26 +680,24 @@ test('two pairings at once with room for one code: only one gives its random num
     opened++;
     ws.close();
   }));
-  const press = () => pc.tell({ join: { at: at(its), name: 'Garage PC' } });
   for (let i = 0; i < 4; i++) {
     pc.asks(at(its));
     await until('its line', () => held.length === 1);
     held.pop()!();
     await pc.hears('brokenOff');
   }
-  pc.said.length = 0;
-  press();
-  press();
-  await until('both lines', () => held.length === 2);
+  pc.asks(at(its));
+  await until('the first line', () => held.length === 1);
+  pc.asksAgain(at(its));
+  await until('the second line', () => held.length === 2);
   for (const goesOn of held) goesOn();
-  await until('both to end', () => pc.said.length === 4);
-  assert.deepEqual(pc.states().sort(), ['asking', 'asking', 'brokenOff', 'refused']);
-  const refused = pc.said.find((s) => s.state === 'refused') as Joining & { state: 'refused' };
-  assert.equal(refused.why, 'too_many_codes');
-  about(refused.againMs, 10 * MINUTE);
-  assert.equal(opened, 5);
-  // The other one's request can still have been approved.
+  await pc.hears('brokenOff');
+  assert.deepEqual([pc.states(), opened], [['asking', 'asking', 'brokenOff'], 5]);
+  // Its request can still have been approved.
   assert.equal((await pc.stored()).asked?.id, 'pretended');
+  const [why, againMs] = await refusedWith(pc, at(its));
+  assert.equal(why, 'too_many_codes');
+  about(againMs, 10 * MINUTE);
 });
 
 test('approved before a person has seen a code: that isn\'t believed', async (t) => {
