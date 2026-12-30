@@ -13,7 +13,6 @@ import type { Computer } from './worker-lines.ts';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
-const { db } = await import('../src/db.ts');
 const { againTiming, filmShows } = await import('../src/services/deviceSpeed.ts');
 const { inRuleOrder } = await import('../src/services/placing.ts');
 const { joinRoom } = await import('../src/services/room.ts');
@@ -27,7 +26,7 @@ const { FULL_HD, card, entriesOf, processor, report, takesPlace, thisServer } = 
 const { cleanup } = await import('./film-jobs.ts');
 const { FAKE, REMOVE, sleep, until } = await import('./film-fake.ts');
 const { WORKS, convert, program, say, tested, upToDate, workerProgram } = await import('./worker-program.ts');
-const { LINE, computer, filmAt, lineOf, near, requests, server, stored, times } = await import('./worker-lines.ts');
+const { LINE, computer, filmAt, fullDisk, lineOf, near, requests, server, stored, times } = await import('./worker-lines.ts');
 
 let computers = 0;
 /** The real worker program, which reaches this server by this address. `wants`: as for workerProgram. */
@@ -706,17 +705,14 @@ for (const [what, goes, why] of [
   ['says goodbye', (pc: Computer) => pc.says({ type: 'goodbye', why: 'shutdown' }), 'goodbye'],
   ['loses its line', (pc: Computer) => pc.leaves(), 'line'],
 ] as const) {
-  test(`the disk is full when a computer ${what}: only the log says so. Its film hears of it, its ticket is good no more, and the next computer has its test; and so it is when it comes back`, async (t) => {
+  test(`the disk is full when a computer ${what}: only the log says so. Its film hears of it, its ticket is good no more, and the next computer has its test; and so it is when it comes back`, async () => {
     times({ afterMs: 50, lookMs: 100 });
     const pc = computer();
     const run = filmAt(pc.id);
     run.kill('SIGSTOP');
     await until('the question', () => pc.asked() === 1);
     const ticket = giveTicket(pc.id, 'network');
-    db.exec("CREATE TRIGGER disk_full BEFORE INSERT ON settings WHEN NEW.key = 'transcodeWorkers' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
-    const thereIsRoom = () => db.exec('DROP TRIGGER IF EXISTS disk_full');
-    t.after(thereIsRoom);
-    const said = () => recentLogLines(1000).filter((l) => /\[WARN\] workers: .*database or disk is full/.test(l) && l.includes(pc.name)).length;
+    const { thereIsRoom, said } = fullDisk(pc);
     goes(pc);
     assert.deepEqual([reg.workerOnline(pc.id), run.away, run.exited, takeTicket(ticket, 'network', '127.0.0.1')], [false, why, false, null]);
     if (why === 'goodbye') pc.leaves();
@@ -731,6 +727,15 @@ for (const [what, goes, why] of [
     next.answers(94);
   });
 }
+
+test('the disk is full when a line has been tested: the figure counts all the same, and only the log says that it isn\'t stored', async () => {
+  times({ afterMs: 50, lookMs: 100 });
+  const pc = computer();
+  await until('the question', () => pc.asked() === 1);
+  const { said } = fullDisk(pc);
+  pc.answers(94);
+  assert.deepEqual([helperLineMbps(pc.id), reg.storedLine(pc.id), said()], [94, undefined, 1]);
+});
 
 test('a computer goes away, or is removed, in the middle of its test: the next one has its turn, and of one that is removed nothing is left', async () => {
   times({ afterMs: 50, lookMs: 100 });

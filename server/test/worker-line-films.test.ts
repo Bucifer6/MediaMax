@@ -16,7 +16,7 @@ const { cardSpeed, filmGoesOut, helperLineMbps, lineTiming, networkCards, pieceC
 const { recentLogLines } = await import('../src/util/log.ts');
 const { cleanup, inLibrary, sourceFile } = await import('./film-jobs.ts');
 const { REMOVE, sleep, until } = await import('./film-fake.ts');
-const { computer, filmAt, lineOf, near, stored, times } = await import('./worker-lines.ts');
+const { computer, filmAt, fullDisk, lineOf, near, stored, times } = await import('./worker-lines.ts');
 
 /* ---------------------------------- what films show ---------------------------------- */
 
@@ -219,6 +219,18 @@ test('nor does a film whose file can\'t be read any more, as when its share has 
   await until('the disk to be asked', () => asked === 1);
   await sleep(50);
   assert.deepEqual([film.carries(20), film.carries(20), asked], [94, 94, 1]);
+});
+
+test('the disk is full when films show that a line is another one: that counts all the same, only the log says that it isn\'t stored, and later figures are', (t) => {
+  const pc = computer();
+  pc.wasTested(94);
+  const film = waitingAt(t, pc);
+  film.goesOut(0);
+  const { thereIsRoom, said } = fullDisk(pc);
+  assert.deepEqual([film.carries(200), film.carries(200), stored(pc.id)!.seen], [200, 200, undefined]);
+  assert.ok(said() > 0);
+  thereIsRoom();
+  assert.deepEqual([film.carries(300), stored(pc.id)!.seen], [300, 300]);
 });
 
 /* ---------------------------------- this server's own line ---------------------------------- */

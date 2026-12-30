@@ -16,7 +16,7 @@ import type { HwDetectReport, HwDevice } from '@mediamax/shared';
 
 const { buildApp } = await import('../src/app.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
-const { createWorker, deleteWorker, onWorkerChange, startRemoteJob, workerOnline } = await import('../src/services/workers/registry.ts');
+const { createWorker, deleteWorker, onWorkerChange, startRemoteJob, workerGuest, workerOnline } = await import('../src/services/workers/registry.ts');
 const { takeTicket } = await import('../src/services/workers/tickets.ts');
 const { ffmpegAvailable } = await import('../src/services/transcoder.ts');
 const { REMOVE, lacking, sleep, until } = await import('./film-fake.ts');
@@ -136,7 +136,7 @@ function timing(t: { after(f: () => void): void }, o: Partial<typeof workerSocke
   Object.assign(workerSocketTiming, o);
 }
 /** A line of a worker that has been let in. `runs`: it can keep its runs. It answers when it is asked, or never says another word. */
-async function welcomed(o: { key?: string; runs?: string[]; answers: boolean }) {
+async function welcomed(o: { key?: string; runs?: string[]; answers: boolean; guest?: object }) {
   const { ws, closed } = await open();
   const heard: { type: string; runs?: unknown }[] = [];
   ws.on('message', (m: Buffer) => {
@@ -144,7 +144,7 @@ async function welcomed(o: { key?: string; runs?: string[]; answers: boolean }) 
     if (o.answers && heard.at(-1)!.type === 'ping') ws.send(JSON.stringify({ type: 'pong' }));
   });
   const at = Date.now();
-  ws.send(JSON.stringify({ type: 'hello', key: o.key ?? createWorker('Line').key, version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: 'http://127.0.0.1:1', ...(o.runs && { runs: o.runs }) }));
+  ws.send(JSON.stringify({ type: 'hello', key: o.key ?? createWorker('Line').key, version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: 'http://127.0.0.1:1', ...(o.runs && { runs: o.runs }), ...(o.guest && { guest: o.guest }) }));
   await until('the welcome', () => heard.length > 0);
   assert.equal(heard[0].type, 'welcome');
   return { ws, closed, heard, at, asked: () => heard.filter((m) => m.type === 'ping').length };
@@ -247,6 +247,20 @@ test('a worker that asks for a ticket gets one on its line, another one each tim
   const [first, second] = answers().map((m) => m.ticket);
   assert.notEqual(first, second);
   assert.deepEqual([first, second].map((ticket) => takeTicket(ticket, 'network', '127.0.0.1')), [worker.id, worker.id]);
+});
+
+test('the disk is full when somebody pauses a computer there: that counts all the same, only the log says that it isn\'t stored, and what the worker says after that is heard', async (t) => {
+  const { worker, key } = createWorker('Paused on a full disk');
+  const line = await welcomed({ key, runs: [], answers: true, guest: { paused: false } });
+  db.exec("CREATE TRIGGER disk_full BEFORE INSERT ON settings WHEN NEW.key = 'transcodeWorkers' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  t.after(() => db.exec('DROP TRIGGER IF EXISTS disk_full'));
+  let heard = 0;
+  t.after(onWorkerChange(() => void heard++));
+  line.ws.send(JSON.stringify({ type: 'guest', guest: { paused: true } }));
+  line.ws.send(JSON.stringify({ type: 'ticket', for: 'network' }));
+  await until('the answer to the next word', () => line.heard.some((m) => m.type === 'ticket'));
+  assert.deepEqual([workerGuest(worker.id)!.paused, heard], [true, 1]);
+  assert.equal(recentLogLines(1000).filter((l) => /\[WARN\] workers: .*Paused on a full disk: database or disk is full$/.test(l)).length, 1);
 });
 
 /* ---------------------------- a silent server ---------------------------- */

@@ -11,6 +11,7 @@ const { rewriteArgsForWorker, validateWorkerArgs, withCudaIndex, withInputProtoc
 const { buildArgs, firstTarget } = await import('../src/services/transcoder.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
 const { helperNow } = await import('../src/services/workers/helpers.ts');
+const { db } = await import('../src/db.ts');
 const { getKv, getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
 
 const BASE = 'http://192.168.1.10:8096';
@@ -663,6 +664,12 @@ test('an admin pauses a worker: that counts at once, before it has answered, and
   assert.equal(await patch(w.id, { name: 'Attic', paused: 'no' }), '400 bad_request');
   assert.equal(await patch('nobody', { paused: false }), '404 worker_unknown');
   assert.deepEqual([w.info().name, w.info().paused, w.sent.length], ['Hall', true, length]);
+  // So it is when it can't be stored: after a restart of this server the page would say something else.
+  db.exec("CREATE TRIGGER disk_full BEFORE INSERT ON settings WHEN NEW.key = 'transcodeWorkers' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  t.after(() => db.exec('DROP TRIGGER IF EXISTS disk_full'));
+  assert.equal(await patch(w.id, { name: 'Attic', paused: false }), '500 internal_error');
+  db.exec('DROP TRIGGER disk_full');
+  assert.deepEqual([w.info().name, w.info().paused, next(), w.sent.length], ['Hall', true, null, length]);
   w.says({ type: 'goodbye', why: 'sleep' });
   assert.equal(await patch(w.id, { name: 'Attic', paused: false }), '409 worker_offline');
   assert.equal(await testHardware(w.id), '400 worker_offline', 'nor can its hardware be tested');

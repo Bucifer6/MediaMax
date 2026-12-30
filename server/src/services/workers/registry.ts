@@ -93,14 +93,15 @@ const records = (): WorkerRecord[] => getKv<WorkerRecord[]>(KV, []);
 const save = (list: WorkerRecord[]) => setKv(KV, list);
 const update = (id: string, patch: Partial<WorkerRecord>) => save(records().map((r) => (r.id === id ? { ...r, ...patch } : r)));
 /**
- * The same for what this server notes when a line comes or goes. When it can't be written, as on a full disk, only the log says so: the films there are to hear
- * of the line all the same, and what waits for it ends.
+ * The same for what this server notes by itself: that a line comes or goes, how fast it is, what a worker says about its computer. When it can't be written, as
+ * on a full disk, only the log says so: it counts all the same, the films there hear of the line, and what waits for it ends. (An error in the middle of a
+ * worker's message would also leave its line dead: nothing more is read from it, until it is cut because it is silent.)
  */
 function note(id: string, patch: Partial<WorkerRecord>): void {
   try {
     update(id, patch);
   } catch (e) {
-    log.warn(`Could not store that the line to worker ${workerName(id)} has changed: ${(e as Error).message}`);
+    log.warn(`Could not store what is new of worker ${workerName(id)}: ${(e as Error).message}`);
   }
 }
 
@@ -174,7 +175,7 @@ export function workerPauses(id: string): boolean {
 
 /** What is stored about how fast its line is (line.ts). */
 export const storedLine = (id: string): HelperLine | undefined => records().find((r) => r.id === id)?.line;
-export const storeLine = (id: string, line: HelperLine): void => update(id, { line });
+export const storeLine = (id: string, line: HelperLine): void => note(id, { line });
 /** Ask a worker to test its line; it answers with `line.tested`. */
 export const requestLineTest = (id: string): void => readyConnection(id)?.send({ type: 'line.test' });
 /** Ask a worker to measure anew how fast these devices are (their keys there). Its next report says it. */
@@ -198,13 +199,16 @@ export function renameWorker(id: string, name: string): TranscodeWorkerInfo | nu
 
 /**
  * Pause a worker, or let it go on. That counts at once. The worker keeps it and answers with `guest`, and that is what counts then: somebody
- * there can have said something else meanwhile. false: it isn't connected, or is an older one, which can't be paused.
+ * there can have said something else meanwhile. false: it isn't connected, or is an older one, which can't be paused. When it can't be stored this throws,
+ * and nothing has changed: whoever has pressed Pause is to hear of that.
  */
 export function pauseWorker(id: string, on: boolean): boolean {
   const c = readyConnection(id);
   if (!c?.hello.guest) return false;
+  const guest = { ...c.hello.guest, paused: on };
+  if (on !== c.hello.guest.paused) update(id, { hello: { ...c.hello, guest } });
   c.send({ type: 'pause', on });
-  hearsOfGuest(id, c, { ...c.hello.guest, paused: on });
+  guestIsNow(c, guest);
   return true;
 }
 
@@ -308,10 +312,12 @@ function guestOf(said: unknown): GuestState | undefined {
  * shown while it is away as well: the rest changes often.
  */
 function hearsOfGuest(id: string, c: Connection, guest: GuestState): void {
-  const before = c.hello.guest;
-  if (isDeepStrictEqual(guest, before)) return;
+  if (guest.paused !== c.hello.guest?.paused) note(id, { hello: { ...c.hello, guest } });
+  guestIsNow(c, guest);
+}
+function guestIsNow(c: Connection, guest: GuestState): void {
+  if (isDeepStrictEqual(guest, c.hello.guest)) return;
   c.hello = { ...c.hello, guest };
-  if (guest.paused !== before?.paused) update(id, { hello: c.hello });
   tellWatchers();
 }
 

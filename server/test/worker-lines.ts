@@ -6,10 +6,12 @@ import net, { type AddressInfo, type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { buildApp } from '../src/app.ts';
+import { db } from '../src/db.ts';
 import { getKv, setKv } from '../src/services/settings.ts';
 import { lineTiming, networkCards } from '../src/services/workers/line.ts';
 import type { GuestState, ServerToWorker, WorkerToServer } from '../src/services/workers/protocol.ts';
 import * as reg from '../src/services/workers/registry.ts';
+import { recentLogLines } from '../src/util/log.ts';
 import { REMOVE } from './film-fake.ts';
 import { cleanup, inLibrary, sourceFile } from './film-jobs.ts';
 
@@ -40,6 +42,15 @@ networkCards.speed = async () => null;
 export const near = (figure: number | null | undefined, mbps: number, by = 0.15) => typeof figure === 'number' && Math.abs(figure - mbps) <= by * mbps;
 /** What is stored about the line of a computer. */
 export const stored = (id: string) => getKv<{ id: string; line?: { down: number | null; up: number | null; at: string | null; seen?: number } }[]>('transcodeWorkers', []).find((r) => r.id === id)!.line;
+
+/** The disk is full from now on, so nothing about a computer can be stored. Answers how to make room again (it is there after the test in any case), and how often the log has said so of this one. */
+export function fullDisk({ name }: { name: string }) {
+  db.exec("CREATE TRIGGER disk_full BEFORE INSERT ON settings WHEN NEW.key = 'transcodeWorkers' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  const thereIsRoom = () => db.exec('DROP TRIGGER IF EXISTS disk_full');
+  cleanup.push(thereIsRoom);
+  const said = () => recentLogLines(1000).filter((l) => /\[WARN\] workers: .*database or disk is full/.test(l) && l.includes(name)).length;
+  return { thereIsRoom, said };
+}
 
 /* ---------------------------------- lines of a known speed ---------------------------------- */
 
