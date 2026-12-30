@@ -21,7 +21,7 @@ const { answerTiming, conversionTest } = await import('../src/services/pauseCont
 const { converterSpawn, filmTiming } = await import('../src/services/transcoder.ts');
 const { partLimits } = await import('../src/services/filmRuns.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { REMOVE, sleep, until } = await import('./film-fake.ts');
+const { removeAll, sleep, until } = await import('./film-fake.ts');
 const { cleanup, filmJob, play } = await import('./film-jobs.ts');
 type Control = import('../src/services/pauseControl.ts').PauseControl;
 
@@ -37,7 +37,7 @@ afterEach(() => {
 const SECONDS = 1800;
 let dir = '';
 let film = '';
-after(() => dir && fs.rmSync(dir, REMOVE));
+after(() => dir && removeAll(dir));
 /** Half an hour of film, so that no run gets to its end by itself: made once, of 20 s that are repeated. */
 function source(): string {
   if (film) return film;

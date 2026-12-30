@@ -23,7 +23,7 @@ const { setKv } = await import('../src/services/settings.ts');
 const { filmTiming } = await import('../src/services/transcoder.ts');
 const { onWorkerMessage } = await import('../src/services/workers/registry.ts');
 const { entriesOf, helper, processor, report, takesPlace, thisServer } = await import('./computers.ts');
-const { REMOVE, fakeConverter, until } = await import('./film-fake.ts');
+const { fakeConverter, removeAll, until } = await import('./film-fake.ts');
 const { CARD, filmJob, hurry, listOf, player, realFilm, workerJob } = await import('./film-jobs.ts');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-conversion-limit-'));
@@ -92,7 +92,7 @@ after(async () => {
     s.close();
     s.closeAllConnections();
   }
-  fs.rmSync(root, REMOVE);
+  await removeAll(root);
 });
 afterEach(() => {
   // (The channels first: one that its last viewer leaves goes on for 15 s, and so would these tests.)

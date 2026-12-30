@@ -12,7 +12,7 @@ import type { AddressInfo, Socket } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { HwDetectReport, HwDevice } from '@mediamax/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { FAKE, REMOVE, sleep, type Line } from './film-fake.ts';
+import { FAKE, removeAll, sleep, type Line } from './film-fake.ts';
 type WorkerTiming = (typeof import('../src/worker/main.ts'))['workerTiming'];
 type RelayTiming = (typeof import('../src/worker/relay.ts'))['relayTiming'];
 type GuestTiming = (typeof import('../src/worker/guest.ts'))['guestTiming'];
@@ -221,7 +221,7 @@ export async function program(o: { handshake?: (n: number) => boolean | Promise<
     await ended;
     for (const s of sockets) s.destroy();
     server.close();
-    fs.rmSync(data, REMOVE);
+    await removeAll(data);
   });
   const until = async (what: string, ok: () => boolean, ms = 5000) => {
     for (const t = Date.now(); !ok(); await sleep(10)) if (Date.now() - t > ms) assert.fail(`Waited ${ms} ms: ${what}\n${said()}`);
@@ -251,6 +251,8 @@ export const welcome = (link: Link) => {
 export const detection = (link: Link) => link.heard.filter((m) => m.type === 'detecting').map((m) => m.running);
 export const pings = (link: Link) => {
   const timer = setInterval(() => link.ws!.readyState === 1 && say(link, { type: 'ping' }), 200);
+  // (When another clean-up of the test fails, the one below never runs: the test's file has to end all the same.)
+  timer.unref();
   after(() => clearInterval(timer));
   return () => clearInterval(timer);
 };

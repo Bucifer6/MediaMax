@@ -234,4 +234,9 @@
 - Why: a server that refuses an upload before it has read all of it ends the connection, and the answer can be lost with that: with 3 MB between two programs on Linux in 31 of 40 tries. On Windows a test waited for that answer in vain (2026-12-29).
 - Areas: server/src/routes/workers.ts, server/src/worker/relay.ts, tests of uploads | Added 2026-12-29 | Last confirmed 2026-12-29 | Enforced by `server/test/worker-tickets.test.ts`
 
+### L48: A test's folder can still be in use at its end, and a clean-up that throws keeps the later ones from running
+- Do: take a test's folder away with `removeAll` (`server/test/film-fake.ts`: `fs.promises.rm` with `maxRetries`) and wait for it, not with `fs.rmSync`; and give an interval of a test helper `unref()`, so that the file ends also when the clean-up that stops it is never reached.
+- Why: `fs.rmSync` takes `maxRetries` too, but doesn't use it for an empty folder in use: that is EBUSY at once. On Windows a converter that was just ending still worked in one; node:test then left out the other clean-ups of that test, an interval went on, and the checks stood still until their limit of 30 minutes (2026-12-29).
+- Areas: server/test | Added 2026-12-30 | Last confirmed 2026-12-30 | Enforced by `server/test/worker-reconnect.test.ts` on Windows
+
 ## Retired

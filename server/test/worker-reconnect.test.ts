@@ -3,6 +3,8 @@
 // does what the test says (worker-program.ts). Everything else about its connection: worker-socket.test.ts.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +15,7 @@ const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { attach, createWorker, deleteWorker } = await import('../src/services/workers/registry.ts');
 const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { pauseBefore } = await import('../src/worker/main.ts');
-const { FAKE, REMOVE, sleep, until } = await import('./film-fake.ts');
+const { FAKE, removeAll, sleep, until } = await import('./film-fake.ts');
 const { ask, body, filmJob } = await import('./film-jobs.ts');
 const {
   FAILS, WORKS, about, convert, converter, converting, endAll, ended, ends, goesOn, hello, letIn, named, partsAt, partsOf, program, say, signal, standsStill, there, unplug, upToDate, welcome,
@@ -149,7 +151,7 @@ test('two programs with one key: they don\'t take each other\'s place all the ti
     t.after(async () => {
       w.p.kill('SIGKILL');
       await w.ended;
-      fs.rmSync(data, REMOVE);
+      await removeAll(data);
     });
     /** How often the server has let it in. */
     const letIn = () => w.said().split('Paired with').length - 1;
@@ -457,4 +459,18 @@ test('the worker program is ended hard in mid-film: its converter is gone soon a
   w.kill();
   await w.ended;
   await w.until('the converter to be gone', () => !there(pid));
+});
+
+// (These tests are where that was missing: a converter that is just ending still works in an empty folder of its worker. Only Windows keeps a folder that
+// somebody works in. Elsewhere this shows no more than that all of it goes.)
+test('the folder of a test goes, also while a program that is just ending works in an empty one inside it', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-ending-'));
+  const empty = path.join(folder, 'worker-jobs');
+  fs.mkdirSync(empty);
+  const p = spawn(process.execPath, ['-e', 'console.log("here"); setTimeout(() => {}, 500)'], { cwd: empty, stdio: ['ignore', 'pipe', 'inherit'] });
+  const gone = once(p, 'exit');
+  await once(p.stdout, 'data');
+  await removeAll(folder);
+  assert.equal(fs.existsSync(folder), false);
+  assert.deepEqual(await gone, [0, null]);
 });

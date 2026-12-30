@@ -23,7 +23,7 @@ const { Relay, relayTiming } = await import('../src/worker/relay.ts');
 const { MAX_UPLOAD, throughRelay, validateWorkerArgs } = await import('../src/services/workers/protocol.ts');
 const { config } = await import('../src/config.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { REMOVE, lacking, sleep, until } = await import('./film-fake.ts');
+const { lacking, removeAll, sleep, until } = await import('./film-fake.ts');
 
 const usual = { ...relayTiming };
 /** Short pauses. Nothing counts as standing still, unless a test shortens that as well. */
@@ -956,7 +956,7 @@ for (const base of ['http://server:8096', 'https://home.example/vibe']) {
 for (const [kind, first, last] of [['mpegts', 'seg0.ts', 'seg9.ts'], ['fmp4', 'init.mp4', 'seg9.m4s']]) {
   test(`the real converter (${kind}): through a line that breaks all the time every file arrives as through a smooth one`, { skip: lacking('libx264') }, async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-relay-'));
-    cleanup.push(() => fs.rmSync(dir, REMOVE));
+    cleanup.push(() => removeAll(dir));
     // (With a proxy in its environment it asks that one, even for 127.0.0.1.)
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^http_proxy$/i.test(name)));
     const convert = async (args: string[]) => (await once(spawn(config.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args], { stdio: ['ignore', 'ignore', 'inherit'], cwd: dir, env }), 'exit'))[0] as number | null;

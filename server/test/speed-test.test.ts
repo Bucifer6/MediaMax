@@ -24,19 +24,19 @@ const { config } = await import('../src/config.ts');
 const { otherConversion } = await import('../src/services/gpuSelect.ts');
 const { pausing } = await import('../src/services/pauseControl.ts');
 const { conversionBegins, cpuTimes, firstErrors, runSpeed, speedPicture, speedPictures, speedTiming } = await import('../src/services/speedTest.ts');
-const { REMOVE, fakeConverter, lacking, sleep, until } = await import('./film-fake.ts');
+const { fakeConverter, lacking, removeAll, sleep, until } = await import('./film-fake.ts');
 const { filmJob, workerJob } = await import('./film-jobs.ts');
 type Kind = Parameters<typeof speedPicture>[0];
 
 const usual = { timing: { ...speedTiming }, times: { ...cpuTimes }, pictures: structuredClone(speedPictures), ffmpeg: config.ffmpeg };
 const folder = path.join(config.cacheDir, 'hwdetect');
-afterEach(() => {
+afterEach(async () => {
   Object.assign(speedTiming, usual.timing);
   Object.assign(cpuTimes, usual.times);
   Object.assign(speedPictures, structuredClone(usual.pictures));
   config.ffmpeg = usual.ffmpeg;
   inPlace = null;
-  fs.rmSync(folder, REMOVE);
+  await removeAll(folder);
 });
 /** Longer than any test here goes on by itself. */
 const LONG = 20_000;

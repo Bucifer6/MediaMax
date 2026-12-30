@@ -35,7 +35,7 @@ const { setUse } = await import('../src/services/workers/helpers.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { card: theirCard, helper, processor, takesPlace, thisServer } = await import('./computers.ts');
-const { REMOVE, sleep, until } = await import('./film-fake.ts');
+const { removeAll, sleep, until } = await import('./film-fake.ts');
 const { FMP4, cleanup, listOf, onCard, said, workerJob } = await import('./film-jobs.ts');
 const { Hand, QUICKEST, allLook, asksFor, atWork, from, getsOn, helping, midFilm, pass, plays, playsOn, settled, sharedDisk, short, sideBySide, sizes, spare, standIns, time, viewer, watchOn, watched } = await import('./film-stand-in.ts');
 
@@ -911,7 +911,7 @@ const app = await buildApp();
 after(async () => {
   stopAllSessions();
   await app.close();
-  fs.rmSync(tmp, REMOVE);
+  await removeAll(tmp);
 });
 const nothingPlays = () => {
   stopAllSessions();

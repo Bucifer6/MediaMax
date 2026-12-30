@@ -26,7 +26,7 @@ const { disk } = await import('../src/services/readTest.ts');
 const { littleInHand } = await import('../src/services/room.ts');
 const { filmTiming } = await import('../src/services/transcoder.ts');
 const { processor, thisServer } = await import('./computers.ts');
-const { REMOVE, sleep, until } = await import('./film-fake.ts');
+const { removeAll, sleep, until } = await import('./film-fake.ts');
 const { FilmInHand } = await import('../src/services/filmInHand.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { FILM, FMP4, cleanup, said, sourceFile, workerJob } = await import('./film-jobs.ts');
@@ -496,7 +496,7 @@ const app = await buildApp();
 after(async () => {
   stopAllSessions();
   await app.close();
-  fs.rmSync(tmp, REMOVE);
+  await removeAll(tmp);
 });
 const now = new Date().toISOString();
 db.insert('libraries', { id: 'auto-lib', name: 'Films', type: 'movies', paths: '[]', created_at: now });

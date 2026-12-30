@@ -26,7 +26,7 @@ const { updateSettings } = await import('../src/services/settings.ts');
 const { throughputOf } = await import('../src/services/throughput.ts');
 const { filmTiming } = await import('../src/services/transcoder.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { REMOVE, fakeConverter, option, sleep, until } = await import('./film-fake.ts');
+const { fakeConverter, option, removeAll, sleep, until } = await import('./film-fake.ts');
 const { CARD, FMP4, ask, body, cleanup, filmJob, from, hurry } = await import('./film-jobs.ts');
 
 /* ------------------------------ which films have it ------------------------------ */
@@ -202,7 +202,7 @@ app.server.on('request', (req, res) => res.on('finish', () => gone.push(req.url!
 after(async () => {
   stopAllSessions();
   await app.close();
-  fs.rmSync(root, REMOVE);
+  await removeAll(root);
 });
 const clock = filmTiming.now;
 afterEach(() => {

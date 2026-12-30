@@ -15,7 +15,7 @@ const { kvVersion } = await import('../src/services/settings.ts');
 const { cardSpeed, filmGoesOut, helperLineMbps, lineTiming, networkCards, pieceComesIn, serverLineMbps } = await import('../src/services/workers/line.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { cleanup, inLibrary, sourceFile } = await import('./film-jobs.ts');
-const { REMOVE, sleep, until } = await import('./film-fake.ts');
+const { removeAll, sleep, until } = await import('./film-fake.ts');
 const { computer, filmAt, fullDisk, lineOf, near, stored, times } = await import('./worker-lines.ts');
 
 /* ---------------------------------- what films show ---------------------------------- */
@@ -300,7 +300,7 @@ const cardsWith = (addresses: Record<string, string>) => () => Object.fromEntrie
 
 test('how fast a network card is on Linux: what the system says of a real one, of several together and of a part of one; no figure from a bridge, a tunnel or one that doesn\'t say', async () => {
   const sys = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-line-'));
-  cleanup.push(() => fs.rmSync(sys, REMOVE));
+  cleanup.push(() => removeAll(sys));
   /** `speed`: what the system says; null: an error. `device`: it is a real one. */
   const cards: Record<string, { speed: string | null; device?: true; type?: string; expected: number | null }> = {
     eth0: { speed: '1000', device: true, expected: 1000 }, eth1: { speed: '2500', device: true, expected: 2500 },

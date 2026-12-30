@@ -13,7 +13,7 @@ import type { HwDetectReport, HwDevice, HwMethodResult, SpeedFigure } from '@med
 import type { CardList, RunResult } from '../src/services/hwdetect.ts';
 import type { WorkKind } from '../src/services/keepUp.ts';
 
-const { REMOVE, lacking, sleep, until } = await import('./film-fake.ts');
+const { lacking, removeAll, sleep, until } = await import('./film-fake.ts');
 const { config } = await import('../src/config.ts');
 const { untested } = await import('../src/services/gpuSelect.ts');
 const { cmd, compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, measureAgain, measureSpeeds, onHardwareTest, parseCores, parseCpuinfo, parseRunsIn, parseWindowsAdapters, runFfmpeg, speedTestRunning, speedWatch, testCard, testDevices, watchHardware, watchTiming, windowsQuestion } = await import('../src/services/hwdetect.ts');
@@ -29,7 +29,7 @@ const { freeMemory } = await import('../src/util/freeMemory.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-hardware-test-'));
-after(() => fs.rmSync(dir, REMOVE));
+after(() => removeAll(dir));
 const script = (name: string, text: string) => {
   fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
   return path.join(dir, name);
@@ -1197,7 +1197,7 @@ for (const [what, { up, ago }, counts] of [
     assert.ok(Math.abs(Date.now() - Date.parse(at)) < 60_000, at);
     t.mock.method(os, 'uptime', () => up);
     fs.writeFileSync(path.join(config.dataDir, file), JSON.stringify({ ...device, ...(ago === null ? {} : { at: new Date(Date.now() - ago * 1000).toISOString() }) }));
-    t.after(() => fs.rmSync(path.join(config.dataDir, file), REMOVE));
+    t.after(() => removeAll(path.join(config.dataDir, file)));
 
     const lines = aboutThat().length;
     const { tried } = measuring(t);
@@ -1261,12 +1261,12 @@ test('a speed test that can\'t be noted doesn\'t begin just now, as when the dis
   // (Nothing can be written where a folder is.)
   const note = path.join(config.dataDir, 'speed-test-cpu.json');
   fs.mkdirSync(note);
-  t.after(() => fs.rmSync(note, REMOVE));
+  t.after(() => removeAll(note));
   measureAgain();
   await until('its word', () => speedLines().length > lines);
   assert.match(speedLines().at(-1)!, /can't be measured now: EISDIR|EPERM|EACCES/);
   assert.deepEqual(tried, []);
-  fs.rmSync(note, REMOVE);
+  await removeAll(note);
   await until('its test', () => tried.length === 1);
   assert.equal(speedLines().length, lines + 1);
 });

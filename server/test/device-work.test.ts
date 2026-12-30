@@ -20,7 +20,7 @@ const { stopAllSessions } = await import('../src/services/playback.ts');
 const renderers = await import('../src/services/renderers/index.ts');
 const { setKv } = await import('../src/services/settings.ts');
 const { buildArgs, filmMbps, filmWork, hasFilter } = await import('../src/services/transcoder.ts');
-const { REMOVE, option, until } = await import('./film-fake.ts');
+const { option, removeAll, until } = await import('./film-fake.ts');
 const { CARD, FILM, FMP4, cleanup, filmJob, open, player, workerJob } = await import('./film-jobs.ts');
 const { playsOn, midFilm, sharedDisk, short, standIns } = await import('./film-stand-in.ts');
 
@@ -197,7 +197,7 @@ const server = `http://127.0.0.1:${portOf(app.server)}`;
 after(async () => {
   stopAllSessions();
   await app.close();
-  fs.rmSync(tmp, REMOVE);
+  await removeAll(tmp);
 });
 /** A server on this machine, until the end of the test; answers its port. */
 async function serves(answer: http.RequestListener): Promise<number> {

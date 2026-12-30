@@ -24,7 +24,7 @@ const { filmWork, getDetectReport, hasEncoder } = await import('../src/services/
 const { recentLogLines } = await import('../src/util/log.ts');
 const { FULL_HD, card, entriesOf, processor, report, takesPlace, thisServer } = await import('./computers.ts');
 const { cleanup } = await import('./film-jobs.ts');
-const { FAKE, REMOVE, sleep, until } = await import('./film-fake.ts');
+const { FAKE, removeAll, sleep, until } = await import('./film-fake.ts');
 const { WORKS, convert, program, say, tested, upToDate, workerProgram } = await import('./worker-program.ts');
 const { LINE, computer, filmAt, fullDisk, lineOf, near, requests, server, stored, times } = await import('./worker-lines.ts');
 
@@ -37,7 +37,7 @@ async function realComputer(reaches: string, wants: object = {}) {
   cleanup.push(async () => {
     w.p.kill('SIGKILL');
     await w.ended;
-    fs.rmSync(data, REMOVE);
+    await removeAll(data);
     reg.deleteWorker(id);
   });
   await until('the worker to be there', () => reg.workerOnline(id), 30_000);

@@ -21,7 +21,7 @@ const { giveTicket, takeTicket } = await import('../src/services/workers/tickets
 const { recentLogLines } = await import('../src/util/log.ts');
 const { Relay, relayTiming } = await import('../src/worker/relay.ts');
 const { cleanup, inLibrary, sourceFile } = await import('./film-jobs.ts');
-const { REMOVE, sleep, until } = await import('./film-fake.ts');
+const { removeAll, sleep, until } = await import('./film-fake.ts');
 
 const [HOME, OTHER] = ['192.168.1.5', '192.168.1.6'];
 const NOT_NOW = '503 not_now';
@@ -79,7 +79,7 @@ async function computer(address: string | null, keeps: Says = { oneAddress: true
   const film = async () => {
     const input = inLibrary(sourceFile());
     const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-one-address-'));
-    cleanup.push(() => fs.rmSync(outDir, REMOVE));
+    cleanup.push(() => removeAll(outDir));
     const run = reg.startRemoteJob(id, `film-${id}`, ['-i', input, '-hls_segment_filename', path.join(outDir, 'seg%d.ts'), path.join(outDir, 'ff.m3u8')], {
       input, outDir, film: { complete: () => false, has: () => false, tooLate: () => null, nameFor: (file) => file, arrived: () => {} },
     });

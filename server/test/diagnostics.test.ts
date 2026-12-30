@@ -16,14 +16,14 @@ const { getSession, stopAllSessions } = await import('../src/services/playback.t
 const { filmWork } = await import('../src/services/transcoder.ts');
 const { readZip } = await import('../src/util/zip.ts');
 const { FULL_HD, UHD_HDR, card, helper, processor, takesPlace, thisServer } = await import('./computers.ts');
-const { REMOVE } = await import('./film-fake.ts');
+const { removeAll } = await import('./film-fake.ts');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-diagnostics-'));
 const app = await buildApp();
 after(async () => {
   stopAllSessions();
   await app.close();
-  fs.rmSync(root, REMOVE);
+  await removeAll(root);
 });
 
 let admins = 0;

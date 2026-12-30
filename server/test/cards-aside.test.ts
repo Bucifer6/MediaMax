@@ -41,7 +41,7 @@ const { converterSpawn, ffmpegVersionString, filmEnd, filmEndNow, filmTiming, fi
 const { setUse } = await import('../src/services/workers/helpers.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { REMOVE, fakeConverter, lacking, option, sleep, until } = await import('./film-fake.ts');
+const { fakeConverter, lacking, option, removeAll, sleep, until } = await import('./film-fake.ts');
 const {
   CARD: ON_CARD, FILM: OPTIONS, FMP4, START_AGAIN, answered, ask, cleanup, filmJob, from, hurry, left, listOf, open, pass, play, player, refused, said, sourceFile, still, take, workerJob,
 } = await import('./film-jobs.ts');
@@ -573,7 +573,7 @@ async function withFilms(t: TestContext, durationMs: number, deviceProfile: obje
   t.after(async () => {
     endAll();
     await app.close();
-    fs.rmSync(dir, REMOVE);
+    await removeAll(dir);
   });
   const [id] = films;
   const user = await createUser({ username: id, password: 'pw-123456', isAdmin: true });
@@ -842,7 +842,7 @@ test('its test says what the converter says, and knows a card that has no free p
   if (process.platform !== 'win32') {
     // The words that matter are far from the end of what it says.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-cards-aside-'));
-    t.after(() => fs.rmSync(dir, REMOVE));
+    t.after(() => removeAll(dir));
     const bin = path.join(dir, 'full');
     fs.writeFileSync(bin, '#!/bin/sh\necho "[h264_nvenc @ 0x55] OpenEncodeSessionEx failed: out of memory (10): (no details)" >&2\nfor n in 1 2 3 4 5 6 7 8 9; do echo "Error $n" >&2; done\nexit 1\n', { mode: 0o755 });
     hardwareTest.run = () => runFfmpeg([], 10_000, bin);
@@ -1004,7 +1004,7 @@ test('the server has them tested from its start on', { timeout: 60_000 }, async 
   t.after(async () => {
     server.kill('SIGKILL');
     await gone;
-    fs.rmSync(dir, REMOVE);
+    await removeAll(dir);
   });
   let out = '';
   for (const s of [server.stdout, server.stderr]) s.on('data', (d) => (out += d));

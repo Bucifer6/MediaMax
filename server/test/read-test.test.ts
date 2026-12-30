@@ -6,11 +6,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { disk, readingOrGone, testFilmReading, testReading } from '../src/services/readTest.ts';
-import { until } from './film-fake.ts';
+import { removeAll, until } from './film-fake.ts';
 
 const MB = 1024 ** 2;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-read-test-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+after(() => removeAll(tmp));
 const usual = { ...disk };
 afterEach(() => void Object.assign(disk, usual));
 

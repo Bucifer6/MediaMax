@@ -25,7 +25,7 @@ const { filmWork, getDetectReport, setDetectReport, workKind } = await import('.
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const made = await import('./computers.ts');
-const { REMOVE, until } = await import('./film-fake.ts');
+const { removeAll, until } = await import('./film-fake.ts');
 
 const cleanup: (() => void)[] = [() => setDetectReport(null)];
 after(() => cleanup.forEach((undo) => undo()));
@@ -471,7 +471,7 @@ test('the server ends: what films have shown in its last minute is written', { t
   t.after(async () => {
     server.kill('SIGKILL');
     await gone;
-    fs.rmSync(dir, REMOVE);
+    await removeAll(dir);
   });
   let out = '';
   for (const s of [server.stdout, server.stderr]) s.on('data', (d) => (out += d));

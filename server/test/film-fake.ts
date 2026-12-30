@@ -10,9 +10,12 @@ import { converterSpawn, hasEncoder } from '../src/services/transcoder.ts';
 
 export const FAKE = fileURLToPath(new URL('./fake-converter.mjs', import.meta.url));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-fake-'));
-/** For a test's own folder at its end. Windows doesn't remove what a program that is just ending still has open. */
-export const REMOVE = { recursive: true, force: true, maxRetries: 20, retryDelay: 100 };
-after(() => fs.rmSync(dir, REMOVE));
+/**
+ * Takes a test's own folder away at its end: wait for it. Windows doesn't remove what a program that is just ending still has open, nor the folder it works in,
+ * so all of it is tried again until that program is gone. (fs.rmSync has the same options and doesn't: an empty folder in use is an error at once.)
+ */
+export const removeAll = (folder: string) => fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+after(() => removeAll(dir));
 const realRun = converterSpawn.run;
 afterEach(() => {
   converterSpawn.run = realRun;

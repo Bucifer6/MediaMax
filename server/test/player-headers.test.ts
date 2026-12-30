@@ -21,7 +21,7 @@ const { buildApp } = await import('../src/app.ts');
 const { castDeviceProfile } = await import('../../web/src/player/cast.ts');
 const { fileFields, newFollow } = await import('../../web/src/player/fileFollow.ts');
 const { buildCastRequest } = await import('../../web/src/player/warmupCore.ts');
-const { REMOVE, fakeConverter } = await import('./film-fake.ts');
+const { fakeConverter, removeAll } = await import('./film-fake.ts');
 const { CARD, from } = await import('./film-jobs.ts');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-player-headers-'));
@@ -35,7 +35,7 @@ const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 after(async () => {
   stopAllSessions();
   await app.close();
-  fs.rmSync(root, REMOVE);
+  await removeAll(root);
 });
 afterEach(() => stopAllSessions());
 

@@ -23,10 +23,10 @@ import * as reg from '../src/services/workers/registry.ts';
 import { freeSpace } from '../src/util/freeSpace.ts';
 import { recentLogLines } from '../src/util/log.ts';
 import { nowIso } from '../src/util/misc.ts';
-import { REMOVE, sleep, until } from './film-fake.ts';
+import { removeAll, sleep, until } from './film-fake.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-jobs-'));
-after(() => fs.rmSync(tmp, REMOVE));
+after(() => removeAll(tmp));
 
 const usual = { ...filmTiming };
 const realBytes = freeSpace.bytes;

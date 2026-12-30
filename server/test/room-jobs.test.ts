@@ -24,7 +24,7 @@ const { updateSettings } = await import('../src/services/settings.ts');
 const { converterSpawn, filmTiming } = await import('../src/services/transcoder.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { PAUSE_WORDS, REMOVE, begins, listenedTo, sleep, until } = await import('./film-fake.ts');
+const { PAUSE_WORDS, begins, listenedTo, removeAll, sleep, until } = await import('./film-fake.ts');
 const { CARD, FILM, ask, cleanup, filmJob, onCard, said, stuckAfter, workerJob } = await import('./film-jobs.ts');
 
 /* ---------------------------------- the jobs ---------------------------------- */
@@ -552,7 +552,7 @@ const app = await buildApp();
 after(async () => {
   stopAllSessions();
   await app.close();
-  fs.rmSync(tmp, REMOVE);
+  await removeAll(tmp);
 });
 afterEach(() => {
   stopAllSessions();

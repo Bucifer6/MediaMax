@@ -40,8 +40,8 @@ esac`);
   process.env.PATH = `${dir}${path.delimiter}${process.env.PATH}`;
 }
 // (Only now: this reads which ffmpeg to use.)
-const { REMOVE, until } = await import('./film-fake.ts');
-after(() => fs.rmSync(dir, REMOVE));
+const { removeAll, until } = await import('./film-fake.ts');
+after(() => removeAll(dir));
 const { askCards, cmd, detectHardware, detectIfChanged, findDevices, windowsQuestion } = await import('../src/services/hwdetect.ts');
 const { ffmpegAvailable, ffmpegFeatures, ffmpegVersionString, setDetectReport } = await import('../src/services/transcoder.ts');
 

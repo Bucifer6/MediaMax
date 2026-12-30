@@ -12,7 +12,7 @@ import { lineTiming, networkCards } from '../src/services/workers/line.ts';
 import type { GuestState, ServerToWorker, WorkerToServer } from '../src/services/workers/protocol.ts';
 import * as reg from '../src/services/workers/registry.ts';
 import { recentLogLines } from '../src/util/log.ts';
-import { REMOVE } from './film-fake.ts';
+import { removeAll } from './film-fake.ts';
 import { cleanup, inLibrary, sourceFile } from './film-jobs.ts';
 
 export const LINE = '/api/v1/workers/line';
@@ -141,7 +141,7 @@ let computers = 0;
 /** A film's run at this computer. Its converter is the test's affair. */
 export function filmAt(id: string, input = inLibrary(sourceFile())) {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-line-'));
-  cleanup.push(() => fs.rmSync(outDir, REMOVE));
+  cleanup.push(() => removeAll(outDir));
   const job = `film-${process.pid}-${++computers}`;
   const run = reg.startRemoteJob(id, job, ['-hide_banner', '-nostdin', '-i', input, '-f', 'hls', '-hls_segment_filename', path.join(outDir, 'seg%d.ts'), path.join(outDir, 'ff.m3u8')], {
     input, outDir, film: { complete: () => true, has: () => false, tooLate: () => null, nameFor: (file) => file, arrived: () => {} },

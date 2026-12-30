@@ -31,7 +31,7 @@ const { setUse } = await import('../src/services/workers/helpers.ts');
 const { onWorkerMessage, workerName } = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { FULL_HD, card, entriesOf, helper, processor, takesPlace, thisServer } = await import('./computers.ts');
-const { REMOVE, fakeConverter, lacking, until } = await import('./film-fake.ts');
+const { fakeConverter, lacking, removeAll, until } = await import('./film-fake.ts');
 const { filmJob, hurry, listOf, pass, player, refused, still } = await import('./film-jobs.ts');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-share-jobs-'));
@@ -84,7 +84,7 @@ after(async () => {
   await app.close();
   channels.close();
   channels.closeAllConnections();
-  fs.rmSync(root, REMOVE);
+  await removeAll(root);
 });
 afterEach(() => {
   stopAllLive();

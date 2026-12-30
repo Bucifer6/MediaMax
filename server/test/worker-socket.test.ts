@@ -19,7 +19,7 @@ const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { createWorker, deleteWorker, onWorkerChange, startRemoteJob, workerGuest, workerOnline } = await import('../src/services/workers/registry.ts');
 const { takeTicket } = await import('../src/services/workers/tickets.ts');
 const { ffmpegAvailable } = await import('../src/services/transcoder.ts');
-const { REMOVE, lacking, sleep, until } = await import('./film-fake.ts');
+const { lacking, removeAll, sleep, until } = await import('./film-fake.ts');
 const { WebSocket } = await import('ws');
 const { raiseToNormal } = await import('../src/worker/main.ts');
 const { Guest } = await import('../src/worker/guest.ts');
@@ -398,10 +398,10 @@ esac
         return false;
       }
     };
-    after(() => {
+    after(async () => {
       // (Nothing else would end it when the test fails.)
       if (there()) process.kill(converter(), 'SIGKILL');
-      fs.rmSync(dir, REMOVE);
+      await removeAll(dir);
     });
     const w = await program({ ffmpeg, onHello: welcome });
     await w.until('the hardware test', () => fs.existsSync(number), 30_000);
