@@ -56,3 +56,16 @@ jobs:
       - name: Try the setup
         shell: powershell
         run: scripts\worker-setup-test.ps1 -Package release\.worker-app-windows-x64
+      # With the compiler that comes with the .NET Framework, so C# 5. These two also after a red step before them: one run says everything. They are the
+      # last ones because the second locks the screen.
+      - name: Compile the program for Windows' part
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force build | Out-Null
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ `
+            /r:System.Windows.Forms.dll /out:build\VibeWorkerTray.exe packaging\windows-worker\VibeWorkerTray.cs
+      - name: Try it without an icon
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: node scripts\worker-tray-check.mjs --program build\VibeWorkerTray.exe

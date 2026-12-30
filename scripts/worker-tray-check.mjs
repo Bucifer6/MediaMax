@@ -1,0 +1,411 @@
+#!/usr/bin/env node
+/**
+ * Tries what Vibe Worker's program for Windows (packaging/windows-worker/VibeWorkerTray.cs) does without an icon: keep the PC
+ * awake, tell of a shutdown, measure films, name the sessions in use, and end when it is told to. Once as the signed-in person
+ * and once as LOCAL SERVICE with nobody at its screen, which is how the worker runs in the background.
+ *
+ *   node scripts/worker-tray-check.mjs --program build/VibeWorkerTray.exe
+ *
+ * For GitHub's Windows machine (.github/workflows/worker-app.yml), or one that nobody needs: as administrator, in a signed-in
+ * session. It makes an account, sets the power plan to "never sleep" and locks the screen at the end. Node builtins only.
+ *
+ * It prints one line per check, `PASS|FAIL|INFO <name>: <measured>`, and goes on after a FAIL, so that a single run tells
+ * everything. Exit code 0 when no check failed, 1 otherwise. What it can't try is a PC that really sleeps or shuts down.
+ *
+ * It starts itself again (--worker <port> <name>) as a stand-in for the worker, from a copy of Node called vibe-worker.exe. That
+ * one starts the program, passes its words on to here and those from here back, and has a "film" that takes processor time.
+ */
+import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const REASON = 'Vibe Worker is converting a film';
+const LOCAL_SERVICE = 'S-1-5-19';
+/** ENDSESSION_LOGOFF: only somebody signs out. */
+const [SIGN_OUT, SHUTDOWN] = [0x80000000, 0];
+
+/* ------------------------------ the stand-in for the worker ------------------------------ */
+
+async function standIn(port, name) {
+  const line = net.connect({ port: Number(port), host: '127.0.0.1', allowHalfOpen: true });
+  const say = (what) => line.write(`${typeof what === 'string' ? what : JSON.stringify(what)}\n`);
+  const beside = (file) => path.join(path.dirname(process.execPath), file);
+  const copy = spawn(beside('VibeWorkerTray.exe'), ['--watch'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+  const film = spawn(process.execPath, ['-e', 'for (const t = Date.now(); Date.now() - t < 120_000; );'], { stdio: 'ignore', windowsHide: true });
+  say({ name, worker: process.pid, copy: copy.pid, film: film.pid });
+  createInterface({ input: copy.stdout }).on('line', say);
+  copy.on('close', (code) => {
+    say({ type: 'ended', code });
+    film.kill();
+    line.end();
+  });
+  copy.stdin.on('error', () => {}); // it has ended already
+  for await (const word of createInterface({ input: line })) {
+    const [, bits] = /^send (\d+)$/.exec(word) ?? [];
+    if (bits === undefined) copy.stdin.write(`${word}\n`);
+    else {
+      // From here, because a window only hears programs of its own session.
+      const send = spawn(beside('send.exe'), [String(copy.pid), bits], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+      createInterface({ input: send.stdout }).on('line', (ms) => say({ type: 'sent', ms: Number(ms) }));
+    }
+  }
+  copy.stdin.end();
+}
+
+/** send.exe <pid> <bits>: what Windows does with a program's window at the end of a session. Says how many ms that took. */
+const SEND = `
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+static class Send
+{
+    delegate bool Each(IntPtr window, IntPtr context);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr context);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr answer);
+    static int Main(string[] args)
+    {
+        uint wanted = UInt32.Parse(args[0]);
+        IntPtr bits = new IntPtr(Int64.Parse(args[1]));
+        int windows = 0, refused = 0;
+        Stopwatch t = new Stopwatch();
+        EnumWindows(delegate(IntPtr window, IntPtr context)
+        {
+            uint pid;
+            GetWindowThreadProcessId(window, out pid);
+            if (pid != wanted) return true;
+            windows++;
+            if (IsWindowVisible(window)) refused++;
+            IntPtr answer;
+            SendMessageTimeout(window, 0x0011, IntPtr.Zero, bits, 0, 5000, out answer); // WM_QUERYENDSESSION
+            if (answer == IntPtr.Zero) refused++;
+            t.Start();
+            SendMessageTimeout(window, 0x0016, new IntPtr(1), bits, 0, 5000, out answer); // WM_ENDSESSION
+            t.Stop();
+            return true;
+        }, IntPtr.Zero);
+        Console.WriteLine(windows == 0 || refused > 0 ? -1 : t.ElapsedMilliseconds);
+        return 0;
+    }
+}`;
+
+/* ------------------------------ helpers ------------------------------ */
+
+function run(program, args) {
+  const p = spawnSync(program, args, { encoding: 'utf8', timeout: 60_000, windowsHide: true });
+  if (p.error) throw p.error;
+  if (p.status !== 0) throw new Error(`${path.basename(program)} ended with ${p.status}: ${p.stderr}${p.stdout}`);
+  return p.stdout;
+}
+const powershell = (code) => run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; ${code}`]).trim();
+
+function expect(ok, what) {
+  if (!ok) throw new Error(what);
+}
+async function until(what, there, ms = 10_000) {
+  for (const begun = performance.now(); ; await sleep(50)) {
+    const is = there();
+    if (is) return is;
+    if (performance.now() - begun > ms) throw new Error(`${what}: not within ${ms / 1000} s`);
+  }
+}
+function isGone(pid) {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (e) {
+    return e.code === 'ESRCH'; // another account's program answers EPERM
+  }
+}
+
+let failed = 0;
+const tell = (how, name, what) => console.log(`${how} ${name}: ${what}`);
+async function check(name, how) {
+  try {
+    tell('PASS', name, await how());
+  } catch (e) {
+    failed++;
+    tell('FAIL', name, e.message);
+  }
+}
+
+/* ------------------------------ programs under other accounts ------------------------------ */
+
+const tasks = [];
+/** Starts a program through a task: as LOCAL SERVICE, or as an account with its password. */
+function startAs(who, program, args) {
+  const task = `Vibe Worker tray check ${tasks.length + 1}`;
+  tasks.push(task);
+  const as = who === LOCAL_SERVICE ? `-Principal (New-ScheduledTaskPrincipal -UserId '${who}' -LogonType ServiceAccount)` : `-User '${who.name}' -Password '${who.password}'`;
+  powershell(`$do = New-ScheduledTaskAction -Execute '${program}' -Argument '${args}'
+    Register-ScheduledTask -TaskName '${task}' -Action $do -Settings (New-ScheduledTaskSettingsSet -Priority 4) ${as} | Out-Null
+    Start-ScheduledTask -TaskName '${task}'`);
+  return task;
+}
+async function exitCodeOf(task) {
+  // 0x41301: it runs, 0x41303: it hasn't run yet.
+  for (const begun = performance.now(); performance.now() - begun < 40_000; await sleep(500)) {
+    const code = Number(powershell(`(Get-ScheduledTaskInfo -TaskName '${task}').LastTaskResult`));
+    if (![0x41301, 0x41303].includes(code)) return code;
+  }
+  throw new Error(`${task} doesn't end`);
+}
+
+/** An account with no more rights than any other, but that it may run tasks. */
+function newAccount(name) {
+  const password = `Vw!7${randomBytes(5).toString('hex')}`; // 14 characters: with more "net user" asks whether that is meant
+  run('net.exe', ['user', name, password, '/add']);
+  run('net.exe', ['localgroup', 'Performance Log Users', name, '/add']);
+  return { name: `${process.env.COMPUTERNAME}\\${name}`, password };
+}
+
+/* ------------------------------ a worker and its copy, as seen from here ------------------------------ */
+
+const workers = new Map();
+const server = net.createServer({ allowHalfOpen: true }, (line) => {
+  let worker = null;
+  line.on('error', () => {}); // a worker that is ended hard
+  createInterface({ input: line }).on('line', (text) => {
+    const said = JSON.parse(text);
+    if (worker) worker.heard.push({ ...said, at: performance.now() });
+    else {
+      worker = { ...said, heard: [], line };
+      workers.set(said.name, worker);
+    }
+  }).on('error', () => {});
+});
+
+const sayTo = (worker, word) => worker.line.write(`${word}\n`);
+const allOf = (worker, type, since = 0) => worker.heard.filter((h) => h.type === type && h.at >= since);
+const hears = (worker, type, since = 0, ms = 10_000) => until(`"${type}" from the copy of ${worker.name}`, () => allOf(worker, type, since)[0], ms);
+/** The first state that is as `like` says, of those that come from now on. */
+const stateLike = (worker, what, like) => {
+  const since = performance.now();
+  return until(what, () => allOf(worker, 'state', since).find(like));
+};
+
+let started = 0;
+/** Starts a stand-in worker from a folder, by `start(program, arguments)`, and waits until its copy says hello. */
+async function newWorker(who, start, folder) {
+  const name = `${who}-${++started}`;
+  start(path.join(folder, 'vibe-worker.exe'), `${path.join(folder, 'check.mjs')} --worker ${server.address().port} ${name}`);
+  const worker = await until(`a worker of ${who}`, () => workers.get(name), 30_000);
+  await hears(worker, 'hello', 0, 30_000);
+  return worker;
+}
+async function closeInput(worker) {
+  worker.line.end();
+  return hears(worker, 'ended');
+}
+
+/** Whether `powercfg /requests` names the program, and right below it the reason. */
+function keepsAwake() {
+  const lines = run('powercfg.exe', ['/requests']).split(/\r?\n/).map((l) => l.trim());
+  const at = lines.findIndex((l) => l.endsWith('\\VibeWorkerTray.exe'));
+  expect(at < 0 ? !lines.includes(REASON) : lines[at + 1] === REASON, `program and reason aren't both there:\n${lines.join('\n')}`);
+  return at >= 0;
+}
+
+/* ------------------------------ the checks ------------------------------ */
+
+/** All that the copy does for a worker, under one account. */
+async function tryWatch(who, start, folder, { session, person, sleepAfterS }) {
+  let w;
+  await check(`${who}, hello`, async () => {
+    run('powercfg.exe', ['/change', 'standby-timeout-ac', String(sleepAfterS / 60)]);
+    w = await newWorker(who, start, folder);
+    const { at: _, ...hello } = w.heard[0];
+    expect(JSON.stringify(hello) === JSON.stringify({ type: 'hello', session, sleepNotice: true, sleepAfterS }), JSON.stringify(hello));
+    return JSON.stringify(hello);
+  });
+  if (!w) return;
+
+  await check(`${who}, a state every 2 s`, async () => {
+    const [first, , , last] = await until('four states', () => allOf(w, 'state').length >= 4 && allOf(w, 'state'), 15_000);
+    const every = Math.round((last.at - first.at) / 3);
+    expect(every > 1800 && every < 2600, `one every ${every} ms`);
+    expect(last.battery === false && last.awake === false && last.cpu.length === 0, JSON.stringify(last));
+    return `one every ${every} ms, on mains power`;
+  });
+
+  await check(`${who}, the sessions in use`, async () => {
+    const { sessions } = allOf(w, 'state').at(-1);
+    expect(sessions.some(([id, locked]) => id === person && locked === false), `${JSON.stringify(sessions)}, without session ${person} as not locked`);
+    return `${JSON.stringify(sessions)}, with that of the signed-in person`;
+  });
+
+  await check(`${who}, awake`, async () => {
+    expect(!keepsAwake(), 'Windows names it before it was asked');
+    sayTo(w, 'awake 1');
+    await stateLike(w, 'a state that says awake', (s) => s.awake);
+    expect(keepsAwake(), "Windows doesn't name it");
+    sayTo(w, 'awake 0');
+    await stateLike(w, 'a state that says not awake', (s) => !s.awake);
+    expect(!keepsAwake(), 'Windows still names it');
+    return 'powercfg names program and reason, and no longer afterwards';
+  });
+
+  await check(`${who}, processor time of films`, async () => {
+    sayTo(w, `films ${w.film},${w.worker}`);
+    const timesOf = (s) => [w.film, w.worker].map((pid) => s.cpu.find(([p]) => p === pid)?.[1]);
+    const one = await stateLike(w, 'the times of both', (s) => s.cpu.length === 2);
+    const two = await until('a state 4 s later', () => allOf(w, 'state', one.at + 3500)[0]);
+    const [busy, idle] = timesOf(two).map((ms, i) => ms - timesOf(one)[i]);
+    // (The idle one shows that it isn't the time that has passed.)
+    expect(busy > 1000 && idle >= 0 && idle < busy / 4, `busy ${busy} ms, idle ${idle} ms`);
+    sayTo(w, 'films ');
+    await stateLike(w, 'a state without films', (s) => s.cpu.length === 0);
+    return `in ${Math.round(two.at - one.at)} ms the busy one took ${busy} ms and the idle one ${idle} ms`;
+  });
+
+  await check(`${who}, shutdown`, async () => {
+    const send = async (bits, answer) => {
+      const since = performance.now();
+      sayTo(w, `send ${bits}`);
+      if (answer) {
+        await hears(w, 'shutdown', since);
+        sayTo(w, answer);
+      }
+      const { ms } = await hears(w, 'sent', since);
+      expect(ms >= 0, 'no window, one that can be seen, or one that refuses');
+      return { ms, said: allOf(w, 'shutdown', since).length };
+    };
+    const signOut = await send(SIGN_OUT);
+    expect(signOut.said === 0, 'somebody who signs out was taken for a shutdown');
+    const answered = await send(SHUTDOWN, 'done shutdown');
+    expect(answered.said === 1 && answered.ms < 1500, `answered, it took ${answered.ms} ms`);
+    const other = await send(SHUTDOWN, 'done sleep');
+    expect(other.said === 1 && other.ms >= 1400 && other.ms < 2000, `without its answer it took ${other.ms} ms`);
+    return `Windows waits ${answered.ms} ms when the worker answers and ${other.ms} ms when it doesn't`;
+  });
+
+  await check(`${who}, no error`, async () => {
+    const errors = allOf(w, 'error');
+    expect(errors.length === 0, JSON.stringify(errors));
+    return 'none was said';
+  });
+  const [all, own] = JSON.parse(powershell(`$p = Get-Process -Id ${w.copy}; ConvertTo-Json @($p.WorkingSet64, $p.PrivateMemorySize64)`));
+  tell('INFO', `${who}, memory`, `${(all / 1048576).toFixed(1)} MB in use, ${(own / 1048576).toFixed(1)} MB of them or swapped out its own`);
+
+  await check(`${who}, the worker is ended hard`, async () => {
+    sayTo(w, 'awake 1');
+    await stateLike(w, 'a state that says awake', (s) => s.awake);
+    expect(keepsAwake(), "Windows doesn't name it");
+    run('taskkill.exe', ['/F', '/PID', String(w.worker)]);
+    await until('the copy is gone', () => isGone(w.copy));
+    expect(!keepsAwake(), 'Windows still names it');
+    return 'the copy is gone, and nothing keeps the PC awake';
+  });
+
+  await check(`${who}, its input ends`, async () => {
+    const last = await newWorker(who, start, folder);
+    const since = performance.now();
+    const { code, at } = await closeInput(last);
+    expect(code === 0, `exit code ${code}`);
+    return `gone after ${Math.round(at - since)} ms`;
+  });
+}
+
+/** Who hears --quit. */
+async function tryQuit(folder, elsewhere, account) {
+  const quitProgram = path.join(folder, 'VibeWorkerTray.exe');
+  const mine = await newWorker('person', startHere, folder);
+  const service = await newWorker('service', (...a) => startAs(LOCAL_SERVICE, ...a), folder);
+  const other = await newWorker('person-elsewhere', startHere, elsewhere);
+  const theirs = () => newWorker('account', (...a) => startAs(account, ...a), folder);
+  const nobodyHas = (since, ...them) => {
+    const told = them.filter((w) => allOf(w, 'quit', since).length > 0).map((w) => w.name);
+    expect(told.length === 0, `heard also by ${told.join(', ')}`);
+  };
+
+  await check('--quit by an ordinary account', async () => {
+    const own = await theirs();
+    const since = performance.now();
+    const task = startAs(account, quitProgram, '--quit');
+    await hears(own, 'quit', since, 20_000); // so it was tried
+    await closeInput(own);
+    const code = await exitCodeOf(task);
+    nobodyHas(since, mine, service, other);
+    expect(code === 1, `exit code ${code}`);
+    return 'only its own copy hears it, and it says that not all are gone';
+  });
+
+  await check('--quit by an administrator', async () => {
+    const own = await theirs();
+    const since = performance.now();
+    const quit = spawn(quitProgram, ['--quit'], { stdio: 'ignore', windowsHide: true });
+    const over = once(quit, 'exit');
+    await Promise.all([mine, service, own].map(async (w) => {
+      await hears(w, 'quit', since);
+      await closeInput(w);
+    }));
+    const [code] = await over;
+    const took = Math.round(performance.now() - since);
+    expect(code === 0, `exit code ${code} after ${took} ms`);
+    expect([mine, service, own].every((w) => isGone(w.copy) && isGone(w.worker)), 'it says that they are gone, and they are not');
+    nobodyHas(since, other);
+    return `heard in session 0 and by the copy of another account, not in another folder; all are gone after ${took} ms`;
+  });
+  await closeInput(other);
+}
+
+async function tryLocked(folder, person) {
+  const both = [await newWorker('person', startHere, folder), await newWorker('service', (...a) => startAs(LOCAL_SERVICE, ...a), folder)];
+  await check('a locked session', async () => {
+    run('rundll32.exe', ['user32.dll,LockWorkStation']);
+    for (const w of both) await stateLike(w, `locked, for ${w.name}`, (s) => s.sessions.some(([id, locked]) => id === person && locked === true));
+    return 'both say that it is locked';
+  });
+  await Promise.all(both.map(closeInput));
+}
+
+const startHere = (program, args) => spawn(program, args.split(' '), { stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true });
+
+async function main() {
+  const program = process.argv[process.argv.indexOf('--program') + 1];
+  if (process.platform !== 'win32' || !process.argv.includes('--program')) throw new Error('usage, on Windows: worker-tray-check.mjs --program <VibeWorkerTray.exe>');
+  const folder = path.join(process.env.PUBLIC, 'vibe-worker-tray-check');
+  const elsewhere = path.join(folder, 'elsewhere');
+  const accountName = 'vibetray';
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+    run('icacls.exe', [folder, '/grant', '*S-1-1-0:(OI)(CI)RX']);
+    fs.mkdirSync(elsewhere, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'send.cs'), SEND);
+    run(path.join(process.env.WINDIR, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'), ['/nologo', `/out:${path.join(folder, 'send.exe')}`, path.join(folder, 'send.cs')]);
+    for (const to of [folder, elsewhere]) {
+      fs.copyFileSync(program, path.join(to, 'VibeWorkerTray.exe'));
+      fs.copyFileSync(process.execPath, path.join(to, 'vibe-worker.exe'));
+      fs.copyFileSync(import.meta.filename, path.join(to, 'check.mjs'));
+    }
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const person = Number(powershell('[Diagnostics.Process]::GetCurrentProcess().SessionId'));
+    tell('INFO', 'signed in', `session ${person}`);
+
+    await tryWatch('person', startHere, folder, { session: person, person, sleepAfterS: 1800 });
+    await tryWatch('service', (...a) => startAs(LOCAL_SERVICE, ...a), folder, { session: 0, person, sleepAfterS: 0 });
+    await tryQuit(folder, elsewhere, newAccount(accountName));
+    await tryLocked(folder, person);
+  } catch (e) {
+    failed++;
+    tell('FAIL', 'the check itself', e.stack);
+  } finally {
+    for (const w of workers.values()) if (!isGone(w.worker)) spawnSync('taskkill.exe', ['/F', '/T', '/PID', String(w.worker)]);
+    if (tasks.length) powershell(`Unregister-ScheduledTask -TaskName ${tasks.map((t) => `'${t}'`).join(', ')} -Confirm:$false`);
+    spawnSync('net.exe', ['user', accountName, '/delete']);
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+    server.close();
+  }
+  console.log(failed ? `${failed} failed` : 'All as it should be');
+  process.exitCode = failed ? 1 : 0;
+}
+
+if (process.argv[2] === '--worker') await standIn(process.argv[3], process.argv[4]);
+else await main();
