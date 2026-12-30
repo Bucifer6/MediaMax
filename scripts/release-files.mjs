@@ -40,7 +40,7 @@ export function missingFiles(dir, version, { app }) {
     if (fs.statSync(path.join(dir, file)).size === 0) faults.push(`${file} is empty`);
     if (!listed.has(file)) faults.push(`${file} has no line in SHA256SUMS.txt`);
   }
-  // All that lies there is published, so one of these files of another version would go out with the right ones.
+  // Every setup program and archive that lies there is published, so one of another version would go out with the right ones.
   for (const file of there) {
     const other = /-(\d+\.\d+\.\d+.*?)-(?:windows|linux)-/.exec(file)?.[1];
     if (other && other !== version && filesOf(other, { app }).includes(file)) faults.push(`${file} is not of version ${version}`);
