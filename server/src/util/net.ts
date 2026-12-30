@@ -30,6 +30,13 @@ export function isPrivateAddress(ip: string): boolean {
   return true;
 }
 
+/**
+ * The address of a client by itself. A dual-stack socket says an IPv4 one in the form of an IPv6 one (::ffff:192.0.2.1), and some proxies write
+ * the client's port behind it, another one for each connection. (isPrivateAddress and isLocalAddress take it as it comes: with this one more
+ * addresses would count as public, or as at home, than do now.)
+ */
+export const plainAddress = (ip: string): string => /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)(?::\d+)?$/i.exec(ip)?.[1] ?? ip;
+
 /** Home-network (LAN) client address: loopback, RFC 1918, link-local and IPv6 ULA / link-local. */
 export function isLocalAddress(ip: string | null | undefined): boolean {
   if (!ip) return false;

@@ -10,6 +10,7 @@ const det = await import('../src/services/hwdetect.ts');
 const { transcodeCodecFor } = await import('../src/services/playback.ts');
 const { forgetCards } = await import('../src/services/cardsAside.ts');
 const { updateSettings } = await import('../src/services/settings.ts');
+const { FULL_HD } = await import('./computers.ts');
 
 const DEV = '/dev/dri/renderD128';
 const T = (hw: HwAccel, platform = 'linux', gpuIndex = 0) => ({ hw, platform, vaapiDevice: DEV, gpuIndex });
@@ -209,6 +210,7 @@ test('deinterlacing: GPU deinterlacers in full pipelines, bwdif on the CPU, auto
   assert.deepEqual(p('nvenc').filters, ['format=nv12|p010le|cuda', 'hwupload', 'yadif_cuda=mode=send_field:parity=auto:deint=interlaced', 'scale_cuda=w=-2:h=720:format=nv12']);
   assert.deepEqual(p('qsv').filters, ['format=nv12|p010le|vaapi', 'hwupload', 'hwmap=derive_device=qsv', 'format=qsv', 'vpp_qsv=deinterlace=2', 'scale_qsv=w=round(iw*720/ih/2)*2:h=720:format=nv12']);
   assert.equal(p('qsv').fieldRate, false);
+  assert.equal(p('qsv', { decode: false }).fieldRate, true);
   // Merged into the tone-mapping vpp_qsv.
   assert.deepEqual(p('qsv', { toneMap: 'qsv' }).filters.slice(4), ['vpp_qsv=deinterlace=2:tonemap=1:format=nv12', 'scale_qsv=w=round(iw*720/ih/2)*2:h=720:format=nv12']);
   assert.deepEqual(p('vaapi', { toneMap: 'vaapi' }).filters.slice(2, 4), ['deinterlace_vaapi=rate=field', 'tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709']);
@@ -275,12 +277,12 @@ test('codec choice from device profiles', () => {
 
 test('transcodeCodecFor uses settings and the real web/mobile profiles', () => {
   updateSettings({ transcoding: { hwAccel: 'none', preferredCodecs: ['hevc', 'h264'], allowHevcEncoding: true, allowAv1Encoding: false } as any });
-  assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] }), 'h264'); // CPU only
+  assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc'] }, FULL_HD), 'h264'); // CPU only
   updateSettings({ transcoding: { hwAccel: 'vaapi' } as any });
   // HEVC when this ffmpeg build has hevc_vaapi (no detect report yet, so the encoder is assumed to work).
-  assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc', 'vp9'] }), hasEncoder('hevc_vaapi') ? 'hevc' : 'h264');
-  assert.equal(transcodeCodecFor({ videoCodecs: ['h264'] }), 'h264');
-  assert.equal(transcodeCodecFor(undefined), 'h264');
+  assert.equal(transcodeCodecFor({ videoCodecs: ['h264', 'hevc', 'vp9'] }, FULL_HD), hasEncoder('hevc_vaapi') ? 'hevc' : 'h264');
+  assert.equal(transcodeCodecFor({ videoCodecs: ['h264'] }, FULL_HD), 'h264');
+  assert.equal(transcodeCodecFor(undefined, FULL_HD), 'h264');
   updateSettings({ transcoding: { hwAccel: 'none' } as any });
 });
 
@@ -378,7 +380,6 @@ test('parsers: hwaccels, nvidia-smi, vainfo, vendor names', () => {
   assert.equal(hwa.vendorFromName('AMD Radeon RX 7600'), 'amd');
   assert.equal(hwa.vendorFromName('Intel(R) UHD Graphics 770'), 'intel');
   assert.equal(hwa.vendorFromName('NVIDIA GeForce GTX 1660'), 'nvidia');
-  assert.match(det.errorSnippet('a\nb\nb\nc\nd\ne\n'), /^b \| c \| d \| e$/);
 });
 
 const allEnc = new Set(Object.values(ENCODERS).flatMap((m) => Object.values(m)) as string[]);

@@ -11,7 +11,7 @@ import { PLENTY_S, speedMemory, type WorkKind } from '../src/services/keepUp.ts'
 import type { FilmFor } from '../src/services/room.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 import type { Job } from './film-jobs.ts';
-import type { Hand as PlayerHand } from './film-stand-in.ts';
+import type { Computer, Hand as PlayerHand } from './film-stand-in.ts';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
@@ -25,11 +25,12 @@ const { getSettings, updateSettings } = await import('../src/services/settings.t
 const { disk } = await import('../src/services/readTest.ts');
 const { littleInHand } = await import('../src/services/room.ts');
 const { filmTiming } = await import('../src/services/transcoder.ts');
-const { REMOVE, sleep, until } = await import('./film-fake.ts');
+const { processor, thisServer } = await import('./computers.ts');
+const { removeAll, sleep, until } = await import('./film-fake.ts');
 const { FilmInHand } = await import('../src/services/filmInHand.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { FILM, FMP4, cleanup, said, sourceFile, workerJob } = await import('./film-jobs.ts');
-const { BIG, Hand, QUICKEST, allLook, filmOf, pass, settled, sharedDisk, short, sizes, standIns } = await import('./film-stand-in.ts');
+const { BIG, Hand, QUICKEST, allLook, filmOf, helping, pass, settled, sharedDisk, short, sizes, standIns, time } = await import('./film-stand-in.ts');
 
 const CPU = 'local:cpu';
 const KIND: WorkKind = { codec: 'h264', above1080: false, hdr: false, burnIn: false };
@@ -56,7 +57,8 @@ function auto(o: Partial<TranscodeOptions> = {}, hand: PlayerHand = short(), man
   const words: (ConverterWord | null)[] = [];
   let next = 0;
   /** The next parts, in this size and at this many times the film's speed. What was said with each of them. */
-  const gets = async (id: number, count: number, speed: number) => {
+  const gets = async (id: number, count: number, speed: number, first = next) => {
+    next = first;
     for (const end = next + count; next < end; next++) {
       const part = m.segment(id, next);
       const job = m.activeJob as Job;
@@ -71,6 +73,30 @@ function auto(o: Partial<TranscodeOptions> = {}, hand: PlayerHand = short(), man
     return words.splice(0);
   };
   return { m, runs, film, gets, job: () => m.activeJob as Job };
+}
+/**
+ * The same for a film at another computer, whose runs say that they wait for this: up to `most` parts, or until the film goes on elsewhere. What was
+ * said with each part, and the next one.
+ */
+async function getsFrom(pc: Computer, { m }: ReturnType<typeof auto>, id: number, speed: number, waitsFor: 'network' | 'converter', { first = 0, most = 20 } = {}) {
+  const words: (ConverterWord | null)[] = [];
+  let next = first;
+  while (next < first + most) {
+    const part = m.segment(id, next);
+    const job = m.activeJob as Job;
+    if (next === first) pc.says(job, waitsFor);
+    for (let gone = 0; gone < 4000 / speed && job.entry.workerId; gone += 500) {
+      pass(500);
+      await sleep(1);
+    }
+    if (!job.entry.workerId) break;
+    await pc.part(job, next++);
+    allLook();
+    if (!job.entry.workerId) break;
+    await part;
+    words.push(m.converterWord(id));
+  }
+  return { words, next };
 }
 /** The disk's answer has come, if it was asked. */
 const answered = () => sleep(20);
@@ -245,7 +271,7 @@ test('the transcoding settings have changed since the film began: nothing is lea
   assert.deepEqual(known(), NOTHING);
 });
 
-test('on a worker nothing is learned, since the connection to it can be slow', async () => {
+test('on a worker that doesn\'t say what it waits for nothing is learned, since the connection to it can be slow', async () => {
   const files = sharedDisk();
   standIns();
   const w = await workerJob('auto-worker', { ...BIG, ...QUICKEST, adaptive: true, film: filmOf(short()) });
@@ -386,6 +412,81 @@ test('a converter that keeps up: only that a larger size is fine, and not in the
   assert.deepEqual(known(), NOTHING);
 });
 
+for (const [waitsFor, what] of [['converter', 'a slow helper'], ['network', 'a helper with a slow line']] as const) {
+  test(`Auto on ${what}: the player waits, and the film moves in its size`, async (t) => {
+    sharedDisk();
+    const its = processor({ fullHd: 5 });
+    const pc = await helping('PC', [its]);
+    thisServer(t, [processor({ fullHd: 2.5 })]);
+    const it = auto();
+    const job = it.job();
+    assert.equal(job.entry.workerId, pc.id);
+    const { words, next: n } = await getsFrom(pc, it, 0, 0.8, waitsFor);
+    assert.deepEqual([it.job() === job, job.entry.workerId, pc.starts().length], [true, null, 1]);
+    // (A run's first part isn't measured, and one says nothing yet.)
+    assert.deepEqual(words.slice(0, 4), [null, null, 'helping', 'helping']);
+    assert.ok(!words.includes('slow'));
+    assert.deepEqual(new Set(await it.gets(0, 6, 1.3, n)), new Set([null]));
+    assert.deepEqual([sizes(it.runs), job.info!.height, known(`worker:${pc.id}:cpu`)], [[[n, 'superfast', 0]], 1080, NOTHING]);
+  });
+}
+
+for (const [waitsFor, what, word, learned, back] of [
+  ['converter', 'a slow helper: the player is told so, and when it goes down a size the next films there begin with that', 'slow', ON_720, null],
+  ['network', 'a helper with a slow line: nothing is said, learned or held against the larger size', null, NOTHING, 'free'],
+] as const) {
+  test(`Auto, nobody would do better than ${what}`, async (t) => {
+    sharedDisk();
+    const pc = await helping('PC', [processor({ fullHd: 5 })]);
+    thisServer(t, [processor({ fullHd: 0.5 })]);
+    const it = auto();
+    assert.equal(it.job().entry.workerId, pc.id);
+    const { words, next } = await getsFrom(pc, it, 0, 0.8, waitsFor, { most: 4 });
+    assert.deepEqual(words, [null, null, word, word]);
+    // It goes on with the next size, which that computer makes as well, and fast enough.
+    const smaller = await getsFrom(pc, it, 1, 2, 'converter', { first: next, most: 4 });
+    assert.deepEqual([it.job().entry.workerId, pc.sizes(it.job())], [pc.id, [[next, 'superfast', 720]]]);
+    assert.deepEqual(new Set(smaller.words), new Set([back]));
+    assert.deepEqual([known(`worker:${pc.id}:cpu`), known()], [learned, NOTHING]);
+  });
+}
+
+const AT_PC = ['Faster setting used: PC could not keep up'];
+test('a film in Auto begins with the faster setting, since another computer couldn\'t keep up: each quality says which one, wherever it is made', async () => {
+  const it = auto({ preset: 'veryfast', faster: true, tooSlowAt: 'PC' });
+  for (const id of [0, 1]) {
+    await it.gets(id, 2, 2);
+    assert.deepEqual([it.runs.length, it.runs.at(-1)!.preset, it.job().info!.notes], [id + 1, 'superfast', AT_PC]);
+  }
+});
+
+test('a quality gets the faster setting, since another computer couldn\'t keep up: made anew it has that from the start, and still says which one', async (t) => {
+  sharedDisk();
+  const pc = await helping('PC', [processor({ fullHd: 5 })]);
+  thisServer(t, [processor({ fullHd: 0.2 })]);
+  const it = auto({ preset: 'veryfast' });
+  const { next } = await getsFrom(pc, it, 0, 0.8, 'converter', { most: 6 });
+  const before = it.job();
+  assert.deepEqual([pc.sizes(before).map(([, preset]) => preset), before.info!.notes], [['veryfast', 'superfast'], AT_PC]);
+  await getsFrom(pc, it, 1, 2, 'converter', { first: next, most: 2 });
+  assert.equal(it.job().info!.notes, undefined, 'the other quality has its own');
+  // The one that the player has left is stopped after a while.
+  time.jumped += 9000;
+  it.m.reapIdle();
+  await getsFrom(pc, it, 0, 2, 'converter', { first: next + 2, most: 1 });
+  assert.deepEqual([before.killed, pc.sizes(it.job()), it.job().info!.notes], [true, [[next + 2, 'superfast', 0]], AT_PC]);
+});
+
+test('Auto on a server that is too slow, and nobody is there who would do better: the player is told so, as without other computers', async (t) => {
+  sharedDisk();
+  const pc = await helping('PC', [processor({ fullHd: 0.5 })]);
+  thisServer(t, [processor({ fullHd: 2.5 })]);
+  const it = auto();
+  assert.equal(it.job().entry.workerId, null);
+  assert.deepEqual(await it.gets(0, 4, 0.9), [null, null, 'slow', 'slow']);
+  assert.deepEqual(pc.starts(), []);
+});
+
 /* ----------------------------------- through the server ---------------------------------- */
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-auto-'));
@@ -395,7 +496,7 @@ const app = await buildApp();
 after(async () => {
   stopAllSessions();
   await app.close();
-  fs.rmSync(tmp, REMOVE);
+  await removeAll(tmp);
 });
 const now = new Date().toISOString();
 db.insert('libraries', { id: 'auto-lib', name: 'Films', type: 'movies', paths: '[]', created_at: now });

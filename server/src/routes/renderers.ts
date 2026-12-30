@@ -8,10 +8,10 @@ import { requireAdmin, requireUser } from '../http.js';
 import { forbidden, notFound, HttpError } from '../util/errors.js';
 import { isLocalAddress } from '../services/dlna.js';
 import { encoderLoad, remoteInputArgs, subtitleVtt } from '../services/playback.js';
-import { hasFilter } from '../services/transcoder.js';
-import { otherConversion } from '../services/gpuSelect.js';
+import { filmWork, hasFilter } from '../services/transcoder.js';
+import { otherConversion, softwareTarget } from '../services/gpuSelect.js';
 import { getSettings } from '../services/settings.js';
-import { REMOTE_PROTOCOLS } from '../util/misc.js';
+import { REMOTE_PROTOCOLS, parseJson } from '../util/misc.js';
 import { logActivity } from '../services/activity.js';
 import { sendFileRange } from './playback.js';
 import {
@@ -137,15 +137,18 @@ async function deviceStream(req: FastifyRequest<{ Params: { key: string; file: s
   const max = getSettings().transcoding.maxConcurrent;
   const mine = procs.get(c.s) ?? new Set();
   for (const p of mine) p.kill('SIGKILL'); // the device reconnected: drop its old conversion
-  // Every encoder counts (app transcodes, downloads, live re-encodes) but this device's own, which it replaces.
+  // Every encoder on this server counts (app transcodes, downloads, live re-encodes) but this device's own, which it replaces. What it is
+  // playing goes on, also when the server stands above its limit: only the first conversion of a title is refused.
   const others = encoderLoad() - (rendererTranscodes.get(c.s) ?? 0);
-  if (others >= max) throw new HttpError(503, 'Transcoder busy', 'transcoder_busy');
+  if (others >= max && !target.entry.converted) throw new HttpError(503, 'Transcoder busy', 'transcoder_busy');
+  const toneMap = m.hdr && getSettings().transcoding.toneMapHdr && hasFilter('zscale') ? SOFTWARE_TONEMAP : null;
   const args = transcodeArgs({
     input, inputArgs: deviceInputArgs(m), f: c.f, startSec: c.t, audioIndex: c.a, copyVideo: fmt.copyVideo,
     bitrate: Math.min(getSettings().transcoding.defaultBitrate || 8000, 12000), sourceHeight: m.height, hdr: !!m.hdr,
-    toneMap: m.hdr && getSettings().transcoding.toneMapHdr && hasFilter('zscale') ? SOFTWARE_TONEMAP : null,
+    toneMap,
   });
   const p = spawn(config.ffmpeg, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+  target.entry.converted = true;
   mine.add(p);
   procs.set(c.s, mine);
   rendererTranscodes.set(c.s, mine.size);
@@ -163,8 +166,12 @@ async function deviceStream(req: FastifyRequest<{ Params: { key: string; file: s
   p.on('exit', release);
   p.on('error', release);
   if ((c.f === 'ts' || c.f === 'mp4') && !fmt.copyVideo) {
+    // (Without tone mapping HDR is hardly more work. An interlaced film isn't deinterlaced here: it keeps as many pictures as it has.)
+    const work = filmWork({
+      sourceWidth: m.width, sourceHeight: m.height, sourceKbps: m.bitrate, videoRange: parseJson(m.video_range, null), fieldOrder: 'progressive', hdr: toneMap !== null, maxHeight: 1080, preset: 'veryfast',
+    }, softwareTarget());
     // (It stands still while the device takes nothing.)
-    const over = otherConversion('local:cpu', () => !reply.raw.writableNeedDrain);
+    const over = otherConversion('local:cpu', () => !reply.raw.writableNeedDrain, work);
     p.once('exit', over).once('error', over);
   }
   req.raw.on('close', () => p.kill('SIGKILL'));

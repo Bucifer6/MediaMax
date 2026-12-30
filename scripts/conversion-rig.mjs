@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Measures conversions: how long viewers wait when films are converted for them, one alone and several at once. The results
- * are in docs/PERFORMANCE.md, "Conversions, measured".
+ * Measures conversions: how long viewers wait when films are converted for them, one alone and several at once, and how fast
+ * this computer is at it. The results are in docs/PERFORMANCE.md, "Conversions, measured" and "Who converts a film, measured".
  *
  *   npm run build && node scripts/conversion-rig.mjs start skip --ffmpeg <folder with ffmpeg and ffprobe>
  *
@@ -12,13 +12,15 @@
  * `must` is what a check asks for and `ok` whether that was so; null: there is nothing to hold it against. The exit code is 1
  * when a check failed or could not be made.
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { cleanEnv, findProgram, halt, pids, round, running, runScript, say, stat, until, VibeServer, wait } from './lib/programs.mjs';
+import { h264, makeOnce, run, sameFilm, surround } from './lib/films.mjs';
+import { errorsOf, FilmServer, PART_S, Player } from './lib/player.mjs';
+import { cleanEnv, findProgram, halt, pids, round, running, runScript, say, stat, until, wait } from './lib/programs.mjs';
 import { sleep } from './screenshots/lib/server.mjs';
 
 const HELP = `node scripts/conversion-rig.mjs <check...> [options]
@@ -33,13 +35,14 @@ Checks
   remember     films one after another on a converter that is too slow, then on one that is fast again (not on Windows)
   together     three viewers with different qualities: one skips while another starts
   ending       every player is closed and the server is stopped while a film is paused (not on Windows)
+  speed        how fast each device converts a minute of each kind of film, against the figure by which films are given to it
   all          all of them
 
 Options
   --root <folder>       the checkout (built) or unpacked release to measure (default: this checkout)
   --ffmpeg <folder>     where its ffmpeg and ffprobe are (default: beside a release, build/ffmpeg, else the installed ones)
   --films <folder>      keep the test films here and use them again (default: a temporary folder; they take 5 GB,
-                        16 GB where one file can't have several names)
+                        16 GB where one file can't have several names, and those of speed 1 GB)
   --work <folder>       where the server keeps its data and its log (default: a temporary folder, removed at the end)
   --keys, --signals     pause converters in this way (default: as the server does here)
   --test <words>        more for VIBE_CONVERSION_TEST: no-room, no-keep-up
@@ -91,8 +94,6 @@ function checkValues(given) {
 
 const WINDOWS = process.platform === 'win32';
 const LINUX = process.platform === 'linux';
-/** The length of a part with the server's own settings. */
-const PART_S = 4;
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 
 /* ------------------------------ the converters ------------------------------ */
@@ -102,12 +103,6 @@ const root = path.resolve(options.root ?? path.join(path.dirname(fileURLToPath(i
 /** How the server in --root is started, and where its converters are. */
 const program = () => findProgram(root, options.ffmpeg);
 const converter = (name) => program().converter(name);
-
-function run(command, args) {
-  const r = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 1 << 26 });
-  if (r.error || r.status !== 0) throw new Error(`${command} failed: ${r.error?.message ?? r.stderr.slice(-500)}`);
-  return r.stdout;
-}
 
 /** Whether the converter pauses when it is told so with a key. */
 async function knowsKeys() {
@@ -173,6 +168,10 @@ exec "${converter('ffmpeg')}" "$@"
 const FILMS = ['Rig Alpha', 'Rig Bravo', 'Rig Charlie', 'Rig Delta'];
 const FILM_MINUTES = 40;
 const TWO_COPIES = 'Rig Echo';
+/** For `speed`: a minute each of what a device's figure is another one for (deviceSpeed.ts speedFactors). */
+const KINDS = { hd: 'Rig Foxtrot', hd40: 'Rig Golf', hd50: 'Rig Hotel', hdHdr: 'Rig India', uhd: 'Rig Juliett', uhdHdr: 'Rig Kilo' };
+/** Those that the checks need which are asked for (main). */
+const titles = [];
 /** Goes up when the films are made another way, so that a folder of --films that was made before is made again. */
 const FILMS_VERSION = 2;
 
@@ -180,44 +179,35 @@ const FILMS_VERSION = 2;
 function checkHdr(file) {
   const [picture] = JSON.parse(run(converter('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_transfer,color_primaries', '-of', 'json', file])).streams;
   for (const [field, wanted] of [['color_transfer', 'smpte2084'], ['color_primaries', 'bt2020']]) {
-    if (picture[field] !== wanted) throw new Error(`the 4K film has no HDR mark (${field} ${picture[field] ?? 'unknown'})`);
+    if (picture[field] !== wanted) throw new Error(`${path.basename(file)} has no HDR mark (${field} ${picture[field] ?? 'unknown'})`);
   }
 }
 
-function makeFilms(folder) {
-  const file = (title, more = '') => path.join(folder, `${title} (2001)`, `${title} (2001)${more}.mkv`);
-  const done = path.join(folder, 'made.txt');
-  const made = `Films for scripts/conversion-rig.mjs, version ${FILMS_VERSION}. Test pictures, nothing else.\n`;
-  if (fs.existsSync(done) && fs.readFileSync(done, 'utf8') === made) return;
-  say(`Making the films in ${folder}`);
-  for (const title of [...FILMS, TWO_COPIES]) fs.mkdirSync(path.dirname(file(title)), { recursive: true });
-  const ffmpeg = (...args) => run(converter('ffmpeg'), ['-hide_banner', '-v', 'error', '-nostdin', '-y', ...args]);
-  const stretch = path.join(folder, 'stretch.mkv');
-  /** A short stretch is encoded and then repeated without encoding it again. `marks`: a filter that is added to the picture's. */
-  const film = (minutes, out, size, noise, video, sound, marks = '') => {
-    ffmpeg('-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=24,noise=alls=${noise}:allf=t${marks && `,${marks}`}`, '-f', 'lavfi', '-i', 'sine=frequency=300:sample_rate=48000', '-t', '20', ...video, '-g', '48', ...sound, stretch);
-    ffmpeg('-stream_loop', String(minutes * 3 - 1), '-i', stretch, '-map', '0', '-c', 'copy', out);
-  };
-  const h264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-b:v', '12M', '-maxrate', '14M', '-bufsize', '24M'];
-  const surround = ['-c:a', 'ac3', '-ac', '6', '-b:a', '448k'];
-  film(FILM_MINUTES, file(FILMS[0]), '1920x1080', 8, h264, surround);
-  for (const title of FILMS.slice(1)) {
-    fs.rmSync(file(title), { force: true });
-    try {
-      fs.linkSync(file(FILMS[0]), file(title));
-    } catch {
-      fs.copyFileSync(file(FILMS[0]), file(title));
-    }
-  }
-  const hdr = ['-pix_fmt', 'yuv420p10le', '-c:v', 'libx265', '-preset', 'ultrafast', '-b:v', '25M', '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc',
-    '-x265-params', 'log-level=error:keyint=48:hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400'];
-  // The shipped converter keeps the encoder's colour options only when the pictures it is given say the same.
-  film(5, file(TWO_COPIES, ' - 2160p'), '3840x2160', 4, hdr, surround, 'setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc');
+const HD = '1920x1080';
+const UHD = '3840x2160';
+const hdr = (mbits) => ['-pix_fmt', 'yuv420p10le', '-c:v', 'libx265', '-preset', 'ultrafast', '-b:v', `${mbits}M`, '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc',
+  '-x265-params', 'log-level=error:keyint=48:hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400'];
+/** The shipped converter keeps the encoder's colour options only when the pictures it is given say the same. */
+const HDR_MARKS = 'setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc';
+
+const makeFilms = (folder) => makeOnce(converter, folder, 'made.txt', `Films for scripts/conversion-rig.mjs, version ${FILMS_VERSION}. Test pictures, nothing else.\n`, (film, file) => {
+  film(FILM_MINUTES, file(FILMS[0]), HD, 8, h264('ultrafast', 12, 14), surround);
+  for (const title of FILMS.slice(1)) sameFilm(file(FILMS[0]), file(title));
+  film(5, file(TWO_COPIES, ' - 2160p'), UHD, 4, hdr(25), surround, HDR_MARKS);
   checkHdr(file(TWO_COPIES, ' - 2160p'));
-  film(5, file(TWO_COPIES, ' - 1080p'), '1920x1080', 4, h264, ['-c:a', 'aac', '-ac', '2', '-b:a', '192k']);
-  fs.rmSync(stretch);
-  fs.writeFileSync(done, made);
-}
+  film(5, file(TWO_COPIES, ' - 1080p'), HD, 4, h264('ultrafast', 12, 14), ['-c:a', 'aac', '-ac', '2', '-b:a', '192k']);
+});
+
+/** In the way of the pictures with which a device is tested (speedTest.ts speedPictures), so that the kind is what makes the difference. */
+const makeKinds = (folder) => makeOnce(converter, folder, 'made-speed.txt', 'Films for "scripts/conversion-rig.mjs speed", version 1. Test pictures, nothing else.\n', (film, file) => {
+  film(1, file(KINDS.hd), HD, 8, h264('faster', 10, 20), surround);
+  film(1, file(KINDS.hd40), HD, 16, h264('faster', 40, 60), surround);
+  film(1, file(KINDS.hd50), HD, 8, h264('faster', 15, 30), surround, '', 50);
+  film(1, file(KINDS.hdHdr), HD, 16, hdr(12), surround, HDR_MARKS);
+  film(1, file(KINDS.uhd), UHD, 16, ['-pix_fmt', 'yuv420p', '-c:v', 'libx265', '-preset', 'ultrafast', '-b:v', '40M', '-x265-params', 'log-level=error:keyint=48'], surround);
+  film(1, file(KINDS.uhdHdr), UHD, 16, hdr(40), surround, HDR_MARKS);
+  for (const title of [KINDS.hdHdr, KINDS.uhdHdr]) checkHdr(file(title));
+});
 
 /* -------------------------------- processes -------------------------------- */
 
@@ -256,11 +246,7 @@ const work = path.resolve(options.work ?? fs.mkdtempSync(path.join(os.tmpdir(), 
 const films = path.resolve(options.films ?? path.join(work, 'films'));
 const ADMIN = { username: 'admin', password: 'conversion-rig-1' };
 
-/** `log`: the lines the server has written, with their times. Of a server that runs already there are none. */
-class Server extends VibeServer {
-  log = [];
-  items = {};
-
+class Server extends FilmServer {
   /** Starts one that knows the films. `preset`: its speed setting. `test`: for VIBE_CONVERSION_TEST. `converter`: in place of its own. */
   static async start({ preset = 'veryfast', test = [], converter: slow = null } = {}) {
     const s = new Server();
@@ -277,7 +263,7 @@ class Server extends VibeServer {
     await s.launch(program(), {
       data: path.join(work, 'data'), transcodes: path.join(work, 'transcodes'), log: path.join(work, 'server.log'),
       env: { ...cleanEnv(), ...(slow ? { VIBE_FFMPEG: slow } : {}), ...(words.length ? { VIBE_CONVERSION_TEST: s.words } : {}) },
-      onLine: (line) => s.log.push({ at: Date.parse(line.slice(0, 24)) || Date.now(), text: line.slice(25) }),
+      onLine: (line) => s.note(line),
       onDeath: (e) => (halt.why = e),
     });
     try {
@@ -299,43 +285,15 @@ class Server extends VibeServer {
 
   /** The first time: an administrator and a library with the films. Always: the settings that are measured. */
   async setUp(preset) {
-    const { setupRequired: isNew } = await this.call('GET', '/system/info', undefined, {});
-    if (isNew) await this.call('POST', '/setup', { serverName: 'Conversion rig', ...ADMIN }, {});
-    this.headers = await this.signIn('rig-admin');
-    await this.call('PUT', '/settings', { transcoding: { mode: 'basic', hwAccel: 'none', targets: [], maxConcurrent: 8, preset }, updates: { autoCheck: false, autoInstall: false }, trickplay: { enabled: false } });
-    if (!isNew) return;
-    await this.call('POST', '/libraries', { name: 'Conversion rig', type: 'movies', paths: [films], fetchMetadata: false });
-    await until(async () => !(await this.call('GET', '/libraries')).some((l) => l.scanning || l.itemCount < FILMS.length + 1), 120, 'the scan of the films');
+    const isNew = await super.setUp('Conversion rig', { transcoding: { mode: 'basic', hwAccel: 'none', targets: [], maxConcurrent: 8, preset } });
+    if (isNew) await this.addFilms('Conversion rig', films, titles.length);
   }
 
   async meet() {
     this.headers ??= await this.signIn('rig-admin');
-    this.version = (await this.call('GET', '/system/info')).version;
-    const { items } = await this.call('GET', '/items?type=movie&search=Rig&limit=100').then((r) => (r.items.length ? r : this.call('GET', '/items?type=movie&limit=100')));
-    for (const { title, id } of items) this.items[title] = id;
-    const missing = [...FILMS, TWO_COPIES].filter((t) => !this.items[t]);
+    await super.meet('Rig');
+    const missing = titles.filter((t) => !this.items[t]);
     if (missing.length) throw new Error(`The server has no ${missing.join(', ')}: add the folder of --films as a library first`);
-  }
-
-  /** At least this version, whatever comes after its number. */
-  isFrom(version) {
-    const parts = (v) => v.split('-')[0].split('.').map(Number);
-    const [a, b] = [parts(this.version), parts(version)];
-    const i = a.findIndex((n, k) => n !== b[k]);
-    return i < 0 || a[i] > b[i];
-  }
-
-  /** Lines of the log since then that hold this. */
-  lines(test, since = 0) {
-    return this.log.filter((l) => l.at >= since && test.test(l.text));
-  }
-
-  folders() {
-    try {
-      return fs.readdirSync(this.transcodes);
-    } catch {
-      return [];
-    }
   }
 
   /** What is still there after every player has been closed. */
@@ -347,401 +305,10 @@ class Server extends VibeServer {
   }
 }
 
-/* -------------------------------- the player -------------------------------- */
-
-/** What the web app in Chrome says it can play. (Recorded there; Chrome on Linux has no HEVC.) */
-const profile = (maxBitrate) => ({
-  videoCodecs: ['h264', 'vp9', 'vp8', 'av1'], tenBitCodecs: ['av1', 'vp9'], audioCodecs: ['aac', 'mp3', 'opus', 'vorbis', 'flac', 'pcm'], multichannelAudioCodecs: ['aac', 'opus', 'flac'],
-  containers: ['mp4', 'm4v', 'mov', 'webm', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'oga', 'wav'], videoRange: { hdr10: false, hdr10Plus: false, hlg: false, dolbyVision: false, hdrDisplay: false },
-  supportsHls: true, maxWidth: 1920, maxOutputHeight: 1080, player: 'html5', maxAudioChannels: 2, maxBitrate,
-});
-/**
- * What a player in Auto says of its connection, in kbps: too little for the films as they are, so that their picture is converted,
- * and enough for 1080p.
- */
-const AUTO_KBPS = 14_000;
-/** hls.js, as web/src/player/engine.ts sets it up: it fills this much, and keeps that much of what was shown. */
-const HAND_S = 30;
-/** So long Auto waits for a converter that is being helped (abr.ts). */
-const HELP_MS = 20_000;
-const BEHIND_S = 90;
-/** Its fragLoadPolicy: this long to a part's first byte. */
-const FIRST_BYTE_MS = 10_000;
-
-/**
- * Plays a film as Vibe's web app does with hls.js, without a picture: one part at a time, 30 s in hand, its time-outs and
- * repeats (then the app's own: hlsRecovery.ts), and a report every 10 s. What is loaded passes at the film's own speed.
- */
-class Player {
-  /** { why: 'start' | 'skip' | 'stop' | 'resume', at: where in the film, ms, since: when it began (Date.now) }. */
-  waits = [];
-  errors = [];
-  /** Requests that got nothing within 10 s while there was still film in hand: hls.js asks again and nobody notices. */
-  askedAgain = [];
-  watched = 0;
-
-  /** `kbps`: the quality picked by hand, null: Original. `auto`: Auto. `parts`: it loads no more than this. */
-  constructor(server, name, { kbps = null, auto = false, parts = Infinity } = {}) {
-    Object.assign(this, { server, name, kbps, auto, limit: parts });
-  }
-
-  /** Presses Play. Doesn't wait for the picture: see `goingOn`. */
-  async play(title, from = 0) {
-    this.headers ??= await this.server.signIn(`rig-${this.name}`);
-    Object.assign(this, { title, position: from, playing: true, closed: false, dead: false, session: null, loaded: new Map(), parts: null, tries: 0, reloads: 0, openedAt: Date.now() });
-    this.had = new Set(this.server.folders());
-    this.stands('start');
-    this.tickedAt = performance.now();
-    this.ticking = setInterval(() => this.tick(), 25);
-    this.reporting = setInterval(() => this.playing && this.report(), 10_000);
-    const knows = (version) => this.server.isFrom(version);
-    const body = {
-      startMs: from * 1000, ...(knows('1.0.57') ? { tracksFrom: 'none' } : {}), deviceProfile: profile(this.auto ? null : this.kbps), subtitleFormats: ['srt', 'vtt', 'ass', 'pgs'],
-      ...(this.auto ? { adaptive: true, measuredBandwidth: AUTO_KBPS } : {}), ...(knows('1.0.58') ? { midFilmSize: true } : {}),
-    };
-    this.info = await this.server.call('POST', `/playback/${this.server.items[title]}`, body, this.headers);
-    this.session = this.info.sessionId;
-    void this.report();
-    await this.open();
-    void this.load();
-    return this;
-  }
-
-  /** Reads what there is to play: the qualities, and the parts of the present one. */
-  async open() {
-    const { url, isHls } = this.info;
-    if (!isHls) return;
-    const first = new URL(url, this.server.base).href;
-    const text = await this.text(first);
-    const lines = text.split('\n');
-    const variants = lines.flatMap((line, i) => (line.startsWith('#EXT-X-STREAM-INF')
-      ? [{ url: new URL(lines[i + 1], first).href, bitrate: Number(line.match(/[:,]BANDWIDTH=(\d+)/)?.[1]), height: Number(line.match(/RESOLUTION=\d+x(\d+)/)?.[1]) || null }] : []));
-    if (!variants.length) this.levels = [{ url: first, bitrate: 0, height: null }];
-    else this.levels = [...variants].sort((a, b) => a.bitrate - b.bitrate);
-    // The server lists the best one for the connection first, and the app begins with that.
-    this.level = variants.length ? this.levels.indexOf(variants[0]) : 0;
-    Object.assign(this, { switchedAt: null, lookedAt: performance.now(), wentUpAt: -Infinity, back: 0, low: null, high: null, helpedAt: -Infinity, waitsSince: null, needsWord: false, goesOn: false, said: null });
-    /** Auto's own steps, and when. */
-    this.changes = [];
-    this.read(variants.length ? await this.text(this.levels[this.level].url) : text);
-  }
-
-  async text(url) {
-    const r = await fetch(url, { headers: this.headers });
-    const text = await r.text();
-    if (!r.ok) throw this.lost(r.status, text) ?? new Error(`${this.name}: the list of parts: ${r.status} ${text.slice(0, 200)}`);
-    return text;
-  }
-
-  read(list) {
-    const { url } = this.levels[this.level];
-    let from = 0;
-    let seconds = 0;
-    this.parts = [];
-    for (const line of list.split('\n')) {
-      if (line.startsWith('#EXTINF:')) seconds = parseFloat(line.slice(8));
-      else if (line && !line.startsWith('#')) {
-        this.parts.push({ n: this.parts.length, from, until: from + seconds, url: new URL(line, url).href });
-        from += seconds;
-      }
-    }
-    this.whole = list.includes('#EXT-X-ENDLIST');
-    this.readAt = performance.now();
-  }
-
-  /** A session that is gone while its player is open: nothing that is measured after that would be true. */
-  lost(status, text) {
-    if (status !== 404 || this.closed || !text.includes('session_ended')) return null;
-    halt.why ??= new Error(`${this.name}: the server ended a session whose player is open`);
-    return halt.why;
-  }
-
-  /** Seconds of film from this place on that are loaded without a gap. */
-  inHand(from = this.position) {
-    if (!this.info) return 0;
-    if (!this.info.isHls) return this.loaded.size ? Infinity : 0;
-    const at = this.parts?.findIndex((p) => from >= p.from - 0.001 && from < p.until) ?? -1;
-    let n = at;
-    while (n >= 0 && this.loaded.has(n)) n++;
-    return n <= at ? 0 : this.parts[n - 1].until - from;
-  }
-
-  /** The picture stands still from now on. (A wait that isn't over when the viewer skips again counts as well.) */
-  stands(why) {
-    this.settle(true);
-    this.standing = { why, since: Date.now(), from: performance.now() };
-  }
-
-  /** The wait is over, or was given up (`open`). */
-  settle(open = false) {
-    if (!this.standing || !this.playing) return;
-    const { why, since, from } = this.standing;
-    this.waits.push({ why, at: round(this.position), ms: Math.round(performance.now() - from), since, ...(open ? { open } : {}) });
-    this.standing = null;
-  }
-
-  /** The picture goes on for as long as there is film in hand. */
-  tick() {
-    const now = performance.now();
-    const passed = (now - this.tickedAt) / 1000;
-    this.tickedAt = now;
-    if (this.closed || !this.playing) return;
-    const hand = this.inHand();
-    if (this.standing) {
-      if (hand > 0.02) this.settle();
-      else if (this.standing.why === 'stop') this.chooseLevel(now, hand);
-      return;
-    }
-    // The app counts from the first picture: until hls.js shows one, it takes the lowest quality for the present one.
-    this.switchedAt ??= now;
-    this.position += Math.min(hand, passed);
-    this.watched += Math.min(hand, passed);
-    if (hand <= passed && this.position < this.info.durationMs / 1000 - 0.5) this.stands('stop');
-    for (const n of this.loaded.keys()) if (this.parts?.[n]?.until < this.position - BEHIND_S) this.loaded.delete(n);
-    this.chooseLevel(now, hand);
-  }
-
-  /**
-   * Auto, after the web app's abr.ts on a connection that carries every quality: then what is in hand decides, and what the server says
-   * about its converter (servers from 1.0.60 on). Down when next to nothing is left for 2 s: at once, but not for 20 s while the converter is
-   * being helped, and gently when nothing makes it faster. Up when there is plenty for a while, and each time later once that has
-   * gone wrong; after a gentle step only when the server has plenty to spare.
-   * It looks once a second, also while the picture stands still. (Compared with Chromium: the first way down comes at the same
-   * moment and part, and after a gentle one both stand still equally long. After one at once Chromium stands still about 3 s longer,
-   * and it goes back up about 15 s sooner.)
-   */
-  chooseLevel(now, hand) {
-    if (!this.auto || !(this.levels?.length > 1) || now - this.lookedAt < 1000) return;
-    this.lookedAt = now;
-    const since = now - this.switchedAt;
-    const word = this.said?.level === this.level ? this.said.word : null;
-    if (word === 'helping') this.helpedAt = now;
-    else if (word === 'slow') this.helpedAt = -Infinity;
-    if (hand >= 8) this.waitsSince = null;
-    if (hand < 2.5 && this.level > 0) {
-      this.low ??= now;
-      if (now - this.low < 2000 || since < 10_000) return;
-      if (now - this.helpedAt < HELP_MS && now - (this.waitsSince ??= now) < HELP_MS) return;
-      if (now - this.wentUpAt < 120_000) this.back++;
-      this.needsWord ||= word === 'slow';
-      return this.changeLevel(-1, word === 'slow');
-    }
-    this.low = null;
-    if (hand < 12 || this.level === this.levels.length - 1 || (this.needsWord && word !== 'free')) {
-      this.high = null;
-      return;
-    }
-    this.high ??= now;
-    const longer = 2 ** Math.min(this.back, 3);
-    if (now - this.high < 8000 * longer || since < 15_000 * longer) return;
-    this.wentUpAt = now;
-    this.changeLevel(1);
-  }
-
-  changeLevel(by, gently = false) {
-    this.level += by;
-    Object.assign(this, { switchedAt: performance.now(), low: null, high: null, helpedAt: -Infinity, waitsSince: null });
-    this.changes.push({ at: round((Date.now() - this.openedAt) / 1000), to: this.levels[this.level].height, ...(gently ? { gently } : {}) });
-    // Nothing goes, and the part on its way comes first (load). One that hasn't come by the next step never will.
-    const waited = this.goesOn;
-    this.goesOn = gently && !waited;
-    if (this.goesOn) return;
-    // Down at once: what is loaded goes. Up: hls.js keeps the part that is shown in a good second, and the one after it.
-    const keep = by > 0 ? Math.floor((this.position + 1.2) / PART_S) + 1 : -1;
-    for (const n of this.loaded.keys()) if (n > keep) this.loaded.delete(n);
-    // A picture that stands still is on the last frame of its part, and hls.js loads that part again as well.
-    if (by < 0 && this.standing) this.position -= 0.01;
-    this.restart();
-  }
-
-  report(state = this.playing ? 'playing' : 'paused', skipped = false) {
-    const body = { positionMs: Math.round(this.position * 1000), durationMs: this.info.durationMs, state, sessionId: this.session, itemId: this.info.itemId, subtitleIndex: null, ...(skipped ? { seeked: true } : {}) };
-    return this.server.call('POST', `/playback/sessions/${this.session}/progress`, body, this.headers).catch((e) => {
-      if (!this.closed && !this.lost(e.status, e.text ?? '')) this.error(`report: ${e.message}`);
-    });
-  }
-
-  error(what) {
-    this.errors.push({ at: round((Date.now() - this.openedAt) / 1000), what });
-    say(`${this.name}: ${what}`);
-  }
-
-  restart() {
-    this.request?.abort();
-    this.goesOn = false;
-    this.tries = 0;
-    void this.load();
-  }
-
-  async load() {
-    const mine = (this.turn = {});
-    const stale = () => this.closed || this.turn !== mine;
-    try {
-      if (!this.info.isHls) return await this.direct();
-      const level = this.levels[this.level];
-      if (this.levels.length > 1) {
-        const list = await this.text(level.url);
-        if (stale()) return;
-        this.read(list);
-      }
-      while (!stale()) {
-        if (this.goesOn) return this.restart();
-        // A list that still grows (copied video) is read again.
-        if (!this.whole && performance.now() - this.readAt > PART_S * 1000) {
-          const list = await this.text(level.url);
-          if (stale()) return;
-          this.read(list);
-        }
-        const hand = this.inHand();
-        const next = this.parts.find((p) => p.until > this.position + hand + 0.001 && !this.loaded.has(p.n));
-        if (hand >= HAND_S || !next || this.loaded.size >= this.limit) {
-          await sleep(50);
-          continue;
-        }
-        const answer = await this.loadPart(next, stale);
-        if (stale()) return;
-        if (answer === 'loaded') {
-          this.loaded.set(next.n, true);
-          this.tries = 0;
-          this.tick();
-        } else if (answer === 'dead') {
-          this.dead = true;
-          return this.error('ERROR SCREEN');
-        }
-      }
-    } catch (e) {
-      if (!stale() && !halt.why) this.error(e.message);
-    }
-  }
-
-  async loadPart(part, stale) {
-    const request = (this.request = new AbortController());
-    let late = false;
-    const timer = setTimeout(() => {
-      late = true;
-      request.abort();
-    }, FIRST_BYTE_MS);
-    let status = 0;
-    let said = '';
-    const { level } = this;
-    try {
-      const r = await fetch(part.url, { headers: this.headers, signal: request.signal });
-      clearTimeout(timer);
-      status = r.status;
-      const bytes = Buffer.from(await r.arrayBuffer());
-      if (r.ok && bytes.length) {
-        if (!stale()) this.said = { level, word: r.headers.get('x-kinora-converter') };
-        return 'loaded';
-      }
-      said = r.ok ? 'an empty part' : bytes.toString().slice(0, 160);
-    } catch (e) {
-      clearTimeout(timer);
-      said = e.message;
-    }
-    if (stale() || this.lost(status, said)) return 'stale';
-    if (late && !this.standing) this.askedAgain.push({ at: round((Date.now() - this.openedAt) / 1000), part: part.n, inHandS: round(this.inHand()) });
-    else this.error(late ? `part ${part.n}: nothing within 10 s` : `part ${part.n}: ${status} ${said}`);
-    const tries = this.tries++;
-    if (late && tries < 4) return 'again';
-    if (!late && tries < 6 && (status === 0 || status >= 500)) {
-      await sleep(Math.min(8000, 1000 * 2 ** tries));
-      return 'again';
-    }
-    // hls.js has given up. The app loads the film again three times, but not for a part that will never be there.
-    if (status === 410 || status === 416 || this.reloads >= 3) return 'dead';
-    this.tries = 0;
-    await sleep(1000 * ++this.reloads);
-    return 'again';
-  }
-
-  /** The browser plays the file itself: when it gives its first megabyte there is nothing more to measure here. */
-  async direct() {
-    const r = await fetch(new URL(this.info.url, this.server.base), { headers: { ...this.headers, Range: 'bytes=0-1048575' } });
-    if (!r.ok || !(await r.arrayBuffer()).byteLength) return this.error(`the file: ${r.status}`);
-    this.loaded.set(0, true);
-    this.tick();
-  }
-
-  /** How long the present wait takes, in ms. A viewer who gives up after `limit` seconds is told at least that. */
-  async goingOn(limit = 120) {
-    await until(() => !this.standing || this.dead, limit, 'the picture').catch((e) => {
-      if (halt.why) throw e;
-    });
-    return this.standing ? Math.round(performance.now() - this.standing.from) : this.waits.at(-1).ms;
-  }
-
-  async skip(to, limit) {
-    this.stands('skip');
-    this.position = to;
-    if (this.info.method === 'transcode' && this.server.isFrom('1.0.57')) void this.report(undefined, true);
-    if (!this.inHand()) this.restart();
-    return this.goingOn(limit);
-  }
-
-  /** How long the first picture took, in seconds. null: there never was one. */
-  firstS() {
-    const [first] = this.waits;
-    return first && !first.open ? round(first.ms / 1000, 2) : null;
-  }
-
-  /** Until this much more was shown. */
-  async watch(seconds) {
-    const end = this.watched + seconds;
-    await until(() => this.watched >= end || this.dead, seconds + 300, `${this.name}: ${seconds} s of film`);
-  }
-
-  pause() {
-    this.playing = false;
-    return this.report();
-  }
-
-  resume() {
-    this.playing = true;
-    this.stands('resume');
-    return this.report();
-  }
-
-  async close() {
-    if (this.closed) return;
-    this.settle(true);
-    this.closed = true;
-    clearInterval(this.ticking);
-    clearInterval(this.reporting);
-    this.request?.abort();
-    if (!this.session) return;
-    await this.report('stopped');
-    await this.server.call('DELETE', `/playback/sessions/${this.session}`, undefined, this.headers).catch(() => {});
-  }
-
-  /** The finished parts in this film's folder: those that came with it. (So players that look here are started one by one.) */
-  made() {
-    if (!this.server.transcodes) throw new Error('this check looks into the transcode folder: say with --transcodes where it is');
-    this.folder ??= this.server.folders().find((f) => f === this.session) ?? this.server.folders().find((f) => !this.had.has(f));
-    if (!this.folder) return new Set();
-    return new Set(fs.readdirSync(path.join(this.server.transcodes, this.folder)).map((f) => f.match(/^seg(\d+)\.(ts|m4s)$/)?.[1]).filter(Boolean).map(Number));
-  }
-
-  /** How many finished parts there are from this one on without a gap. */
-  madeFrom(n) {
-    const made = this.made();
-    let end = n;
-    while (made.has(end)) end++;
-    return end - n;
-  }
-
-  /** The stops since a time (Date.now), and the seconds they took. A start or a skip isn't one. */
-  stops(since = 0) {
-    const all = [...this.waits, ...(this.standing && this.playing && !this.closed ? [{ ...this.standing, ms: performance.now() - this.standing.from }] : [])];
-    const stops = all.filter((w) => w.why === 'stop' && w.since >= since);
-    return { stops: stops.length, seconds: round(sum(stops.map((w) => w.ms)) / 1000) };
-  }
-}
-
 /* -------------------------------- the checks -------------------------------- */
 
 const minutes = (usual) => Number(options.minutes ?? usual);
 const longest = (list) => round(Math.max(0, ...list) / 1000, 2);
-const errorsOf = (players) => players.flatMap((p) => p.errors.map((e) => `${p.name}, ${e.at} s: ${e.what}`));
 
 /** Runs a part of a check on a server of its own, and says what was left behind. */
 async function withServer(how, use) {
@@ -853,6 +420,16 @@ async function slowFilm(speed, preset, length) {
   });
 }
 const settings = () => (options.setting ? [options.setting] : ['veryfast', 'superfast']);
+
+/**
+ * What `speed` says of films by how many `times` as fast as their figures they were. A device whose figure is too high gets films that then stutter, so one that
+ * is much slower fails. Where it is too low films only go elsewhere until some have shown better: that is named and no more. (Films with 50 pictures a second were
+ * 1.45 to 1.63 times as fast: docs/PERFORMANCE.md.) But beyond twice the figure, which then says less than half of what the device does, something is wrong with it.
+ */
+function judgeFigures(films) {
+  const those = (are) => films.filter(({ times }) => are(times)).map(({ device, film, times }) => `${device}, ${film}: ${times} times its figure`);
+  return { wrong: those((times) => times < 0.75 || times > 2), faster: those((times) => times > 1.25 && times <= 2) };
+}
 
 const checks = {
   async start() {
@@ -1078,6 +655,61 @@ const checks = {
       await server.stop();
     }
   },
+
+  async speed() {
+    /** `height`: of the picture that is made. `processor`: that alone has speed settings. */
+    const kinds = [
+      { film: 'Full HD', title: KINDS.hd },
+      { film: 'Full HD, faster setting', title: KINDS.hd, preset: 'superfast', processor: true },
+      { film: 'Full HD to 720p', title: KINDS.hd, height: 720 },
+      { film: 'Full HD, 40 Mbit/s', title: KINDS.hd40 },
+      { film: 'Full HD, 50 pictures/s', title: KINDS.hd50 },
+      { film: 'Full HD in HDR', title: KINDS.hdHdr },
+      { film: '4K to Full HD', title: KINDS.uhd },
+      { film: '4K HDR to Full HD', title: KINDS.uhdHdr },
+      { film: '4K HDR to 720p', title: KINDS.uhdHdr, height: 720 },
+      { film: '4K HDR to 4K', title: KINDS.uhdHdr, height: 2160 },
+    ];
+    const KBPS = { 720: 4000, 1080: 8000, 2160: 20_000 };
+    // (Nothing is to help a film that is slow, nor a player to wait for it: it asks for no part.)
+    const result = await withServer({ test: ['no-keep-up'] }, async (server, play) => {
+      /** Everything goes to this device, by its figures: only then the server measures them, and says what they are. */
+      const only = ({ hwAccel, deviceKey, device, gpuIndex, qsvApi }, preset = 'veryfast') => server.call('PUT', '/settings', { transcoding: {
+        mode: 'advanced', balancing: 'automatic', softwareFallback: false, preset, targets: [{ id: 'rig', enabled: true, hwAccel, deviceKey, vaapiDevice: device, gpuIndex, qsvApi }],
+      } });
+      if (!(await server.call('GET', '/admin/transcoding/load')).balancings?.includes('automatic')) throw new Error('this server doesn\'t measure yet how fast its devices are');
+      await only({ hwAccel: 'none' });
+      await server.call('POST', '/admin/transcoding/detect');
+      say('the hardware test is over; the speed tests begin within a minute');
+      const measured = ({ hwAccel, speed, toneMapping }) => speed && (hwAccel === 'none' || !toneMapping.path || speed.hdr4k !== undefined);
+      const methods = await until(async () => {
+        const { report } = await server.call('GET', '/admin/transcoding/detect');
+        const all = report.methods.filter((m) => m.works);
+        return all.length && all.every(measured) && all;
+      }, 1200, 'the speed tests');
+      // (One that failed leaves null. The server then goes by what it assumes of any such device, which says nothing about this one.)
+      const failed = methods.flatMap(({ deviceName, hwAccel, speed }) => ['fullHd', 'hdr4k'].filter((film) => speed[film] === null).map((film) => `${deviceName}, ${hwAccel}, ${film}`));
+      if (failed.length) throw new Error(`a speed test gave no figure (${failed.join('; ')}): ${server.lines(/^\[WARN\].*can't be measured/).map(({ text }) => text).join('; ')}`);
+      const seen = [];
+      for (const m of methods) {
+        for (const { film, title, preset, processor, height = 1080 } of kinds) {
+          if (processor && m.hwAccel !== 'none') continue;
+          await only(m, preset);
+          const since = Date.now();
+          const p = await play('viewer', title, { kbps: KBPS[height], height, parts: 0 });
+          const made = await server.madeInOneGo(since, p.info, film, 900);
+          await p.close();
+          await server.leftovers();
+          const { device, ...how } = made;
+          seen.push({ device, method: m.hwAccel, film, ...how });
+          say(JSON.stringify(seen.at(-1)));
+        }
+      }
+      return { tests: methods.map(({ deviceName, hwAccel, speed }) => ({ device: deviceName, method: hwAccel, ...speed })), films: seen };
+    });
+    const { wrong, faster } = judgeFigures(result.films);
+    return { must: 'no film slower than three quarters of its figure, and none more than twice as fast', ok: !wrong.length && clean(result), wrong, faster, ...result };
+  },
 };
 
 /* ------------------------------------- */
@@ -1091,10 +723,13 @@ async function main() {
   if (options.server && (own.length || options.keys || options.signals || options.test)) throw new Error(`Only with a server that this script starts itself: ${[...own, options.keys && '--keys', options.signals && '--signals', options.test && '--test'].filter(Boolean).join(', ')}`);
   if (options.keys && !(await knowsKeys())) throw new Error(`${converter('ffmpeg')} can't be paused with keys: use the one that comes with Vibe (--ffmpeg)`);
   fs.mkdirSync(work, { recursive: true });
+  const [others, speed] = [names.some((n) => n !== 'speed'), names.includes('speed')];
+  titles.push(...(others ? [...FILMS, TWO_COPIES] : []), ...(speed ? Object.values(KINDS) : []));
   if (!options.server) {
     program();
     fs.mkdirSync(films, { recursive: true });
-    makeFilms(films);
+    if (others) makeFilms(films);
+    if (speed) makeKinds(films);
   }
   for (const name of names) {
     if (halt.forGood) return;

@@ -1,18 +1,23 @@
 import fs from 'node:fs';
+import type { Socket } from 'node:net';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { CreatedTranscodeWorker, HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
+import type { CreatedTranscodeWorker, HwDetectReport, TranscodeWorkerInfo, UseIt } from '@mediamax/shared';
 import { requireAdmin, requireAdminDevice } from '../http.js';
-import { badRequest, notFound, unauthorized } from '../util/errors.js';
+import { HttpError, badRequest, notFound, unauthorized } from '../util/errors.js';
 import { sendFileRange } from './playback.js';
 import { logActivity } from '../services/activity.js';
-import { cardsAsideInfo } from '../services/cardsAside.js';
-import { methodFor } from '../services/gpuSelect.js';
+import { cardsAsideInfo, cardsOf, deviceAside, isAside } from '../services/cardsAside.js';
+import { knownSpeed } from '../services/deviceSpeed.js';
+import { devicesOf, makerOf, methodDeviceKey, methodFor, resolveTarget, untested, type ResolvedTarget } from '../services/gpuSelect.js';
+import { mayHelp } from '../services/placing.js';
 import { getSettings } from '../services/settings.js';
-import { anotherCardFor, workerEncoderWorks } from '../services/transcoder.js';
+import { anotherCardFor, filmWork, workerEncoderWorks } from '../services/transcoder.js';
+import { isUse, setUse } from '../services/workers/helpers.js';
+import { arrives, filmGoesOut, lineTiming, pieceComesIn, serveTest, testBytes } from '../services/workers/line.js';
 import {
-  attach, createWorker, deleteWorker, detach, jobAccess, listWorkers, normaliseReport, onWorkerMessage, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerPaired, workerReport, type RemoteProcess, type Upload,
+  attach, createWorker, deleteWorker, detach, jobAccess, lineComesFrom, listWorkers, normaliseReport, onWorkerMessage, pauseWorker, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerOnline, workerPaired, workerReport, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
 import { OUTPUT_FILE, uploadLimit, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 import { noRoom } from '../util/freeSpace.js';
@@ -50,6 +55,8 @@ export default async function workerRoutes(app: FastifyInstance) {
    * still comes on it.
    */
   app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true }, (socket, req) => {
+    // (Asked at once: a line that is closed before anybody has asked has no address any more. Later the socket still knows it.)
+    const { ip, socket: { localAddress, remotePort } } = req;
     let w = req.query.key ? workerForKey(req.query.key) : null;
     if (req.query.key && !w) {
       socket.close(4001, 'unknown worker key');
@@ -80,6 +87,8 @@ export default async function workerRoutes(app: FastifyInstance) {
         countedTo = now;
         // No hello in all that time, or not a word: not a worker, or a dead or half-open connection.
         if (silentMs > timing.quietMs) return socket.terminate();
+        // Asked anew each time: somebody can have changed which proxies are believed (Admin → Network).
+        if (attached && w) lineComesFrom(w.id, send, req.ip);
         if (++n % LOOKS_PER_PING === 0) send({ type: 'ping' });
       }, lookMs);
     };
@@ -103,7 +112,10 @@ export default async function workerRoutes(app: FastifyInstance) {
           return;
         }
         const { key: _key, ...hello } = m;
-        const keepsRuns = attach(w.id, { ...hello, host: typeof m.host === 'string' ? m.host.slice(0, 120) : '', serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')));
+        // Some proxies are told to name whom they stand for with each request, but not for WebSockets. Such a line has the proxy's address, and the port isn't
+        // the worker's. (One that says no port counts as connected without a proxy, and so does a worker on the proxy's own computer that is.)
+        const silentProxy = req.headers['x-forwarded-for'] === undefined && typeof m.port === 'number' && m.port !== remotePort;
+        const keepsRuns = attach(w.id, { ...hello, host: typeof m.host === 'string' ? m.host.slice(0, 120) : '', serverUrl: trimTrailingSlashes(m.serverUrl) }, send, (now) => (now ? socket.terminate() : socket.close(4003, 'replaced')), ip, localAddress, silentProxy);
         attached = true;
         heard();
         watch(keepsRuns ? workerSocketTiming.keeps : workerSocketTiming);
@@ -132,16 +144,38 @@ export default async function workerRoutes(app: FastifyInstance) {
   });
 
   /**
+   * The test of a worker's line (services/workers/line.ts), each way with a ticket: random bytes, for as long as the worker takes them, and how fast its own
+   * have come. That is answered while it is still sending. It ends the request when it has heard it: a line that is closed here first could take the
+   * answer along.
+   */
+  app.get('/workers/line', async (req, reply) => {
+    serveTest(req.headers['x-worker-ticket'], req.ip, reply.raw);
+    return reply.header('Content-Type', 'application/octet-stream').header('Content-Length', lineTiming.maxBytes).header('Cache-Control', 'no-store').send(testBytes(lineTiming.maxBytes));
+  });
+  app.put('/workers/line', async (req, reply) => {
+    serveTest(req.headers['x-worker-ticket'], req.ip, reply.raw);
+    return { mbps: await arrives(req.raw) };
+  });
+
+  /** The job whose run is at work. Throws when there is none, and when the request doesn't come from where its worker is (jobAccess). */
+  const jobOf = (req: FastifyRequest<{ Params: { token: string } }>) => {
+    const job = jobAccess(req.params.token, req.ip, req.socket.remoteAddress);
+    if (!job) throw notFound('No such job');
+    return job;
+  };
+  /**
    * A job's input file, with range requests (ffmpeg seeks in it). The converter there often doesn't say that an answer
    * failed or broke off, so its run is told here. (416: it looked past the end of the file.)
    */
   const watchSource = async (req: FastifyRequest<{ Params: { token: string } }>, reply: FastifyReply, payload: unknown) => {
-    const job = jobAccess(req.params.token);
-    if (!job) {
+    let job: ReturnType<typeof jobOf>;
+    try {
+      job = jobOf(req);
+    } catch (e) {
       if (!(payload instanceof fs.ReadStream)) return payload;
-      // Its run has ended while the file was being opened.
+      // Its run has ended while the file was being opened, or its worker is somewhere else by now.
       payload.destroy();
-      throw notFound('No such job');
+      throw e;
     }
     const lost = () => void (job.run.sourceLost = true);
     // (A file outside the folders this server serves from is there all the same.)
@@ -152,18 +186,18 @@ export default async function workerRoutes(app: FastifyInstance) {
       if (job.run.outlivesLine) job.run.sourceLost = false;
       payload.once('error', lost);
       job.run.sends(payload);
+      filmGoesOut(job.run, job.input, payload, Number(/^bytes (\d+)-/.exec(String(reply.getHeader('content-range')))?.[1] ?? 0));
     }
     return payload;
   };
   app.get<{ Params: { token: string } }>('/workers/media/:token', { onSend: watchSource }, async (req, reply) => {
-    const job = jobAccess(req.params.token);
-    if (!job) throw notFound('No such job');
+    const job = jobOf(req);
     return sendFileRange(req, reply, job.input, MIME[path.extname(job.input).toLowerCase()] ?? 'application/octet-stream');
   });
 
   /** HLS output from the worker (playlist, segments, init): written atomically into the job folder, or thrown away. */
-  const upload = async (req: { params: { token: string; file: string }; body: unknown; raw: Readable }) => {
-    const job = uploadAccess(req.params.token);
+  const upload = async (req: { params: { token: string; file: string }; body: unknown; raw: Readable; ip: string; socket: Socket }) => {
+    const job = uploadAccess(req.params.token, req.ip, req.socket.remoteAddress);
     if (!job) throw notFound('No such job');
     if (!OUTPUT_FILE.test(req.params.file)) throw badRequest('Not an HLS output file');
     const body = req.body && typeof (req.body as Readable).pipe === 'function' ? (req.body as Readable) : req.raw;
@@ -186,6 +220,7 @@ export default async function workerRoutes(app: FastifyInstance) {
       await new Promise<void>((resolve, reject) => {
         body.on('data', (d: Buffer) => {
           run.heard(upload);
+          pieceComesIn(run, d.length);
           size += d.length;
           if (size > uploadLimit(file)) {
             reject(Object.assign(new Error('Upload too large'), { statusCode: 413 }));
@@ -224,8 +259,7 @@ export default async function workerRoutes(app: FastifyInstance) {
   app.put<{ Params: { token: string; file: string } }>('/workers/out/:token/:file', { bodyLimit: 1024 * 1024 * 1024 }, async (req) => upload(req as any));
   app.post<{ Params: { token: string; file: string } }>('/workers/out/:token/:file', { bodyLimit: 1024 * 1024 * 1024 }, async (req) => upload(req as any));
   app.delete<{ Params: { token: string; file: string } }>('/workers/out/:token/:file', async (req) => {
-    const job = jobAccess(req.params.token);
-    if (!job) throw notFound('No such job');
+    const job = jobOf(req);
     if (!OUTPUT_FILE.test(req.params.file)) throw badRequest('Not an HLS output file');
     await fs.promises.rm(path.join(job.outDir, job.run.film?.nameFor(req.params.file) ?? req.params.file), { force: true });
     return { ok: true };
@@ -233,14 +267,56 @@ export default async function workerRoutes(app: FastifyInstance) {
 
   /* ---------------------------- admin side ---------------------------- */
 
+  /** A device's name as people know it, without marks and a processor's clock. */
+  const plainName = (name: string) => name.replace(/\((?:R|TM)\)/gi, '').replace(/(?:\bCPU\s*)?@.*$/, '').replace(/\s+/g, ' ').trim();
+
+  /** The films by which the pages say how fast a device is. Nothing else is known of them, and their picture keeps its size. */
+  const FULL_HD = { sourceWidth: 1920, sourceHeight: 1080, hdr: false };
+  const FOUR_K_HDR = { sourceWidth: 3840, sourceHeight: 2160, hdr: true };
+
   /**
-   * A worker's cards that are set aside go with it. Whether its processor can go on in their place is asked as for a film: the worker
-   * has to be online, and the processor to make H.264 there.
+   * What a computer converts with, by its hardware report: its processor, then its cards, each once however many methods it has, and first those that passed
+   * their test. Not those that are set aside: `cardsAside` names them. The figures are those by which films are given to it (placing.ts), so that the
+   * pages say what will happen.
+   */
+  const convertsWith = (workerId: string, report: HwDetectReport | null): Pick<TranscodeWorkerInfo, 'processor' | 'cards'> => {
+    if (!report) return {};
+    const { transcoding } = getSettings();
+    const devices = devicesOf(report, workerId).map((x) => resolveTarget(x, report, transcoding, report.platform));
+    const speed = (e: Omit<ResolvedTarget, 'codec'>, film: typeof FULL_HD) => knownSpeed(e, filmWork(film, { ...e, codec: 'h264' }), report);
+    const cards = devices.filter((e) => e.hw !== 'none' && !deviceAside(e)).map((e) => ({ name: plainName(e.label), works: true, fullHd: speed(e, FULL_HD), fourKHdr: speed(e, FOUR_K_HDR) }));
+    /** By key: the others that have been tried, and why they don't work. (A method for which there is no card has no name.) */
+    const failed = new Map<string, { name: string; tested: boolean; error: string | null }>();
+    for (const m of report.methods) {
+      const key = cardsOf(workerId) + methodDeviceKey(m, report.platform);
+      if (!m.deviceName || untested(m) || isAside(key) || devices.some((e) => e.physicalKey === key)) continue;
+      // (Most likely that is no card at all, and a PC without one has no fault.)
+      if (report.platform === 'win32' && makerOf(m) === 'unknown') continue;
+      // The first of its methods that was tested says why, if one was: that the FFmpeg there lacks another one's encoder says nothing about the card.
+      const known = failed.get(key);
+      if (!known || (m.available && !known.tested)) failed.set(key, { name: plainName(m.deviceName), tested: m.available, error: m.error });
+    }
+    const its = report.methods.find((m) => m.hwAccel === 'none');
+    const processor = devices.find((e) => e.hw === 'none');
+    return {
+      // (hwdetect.ts processorName puts its threads into its name.)
+      ...(its && processor ? { processor: {
+        name: plainName((its.deviceName ?? its.label).replace(/^CPU \((.*), \d+ threads\)$/, '$1')), cores: its.cores ?? null, fullHd: its.works ? speed(processor, FULL_HD) : null,
+        ...(untested(its) ? {} : its.works ? { works: true } : { works: false, error: its.error }),
+      } } : {}),
+      cards: [...cards, ...[...failed.values()].map(({ name, error }) => ({ name, works: false, fullHd: null, fourKHdr: null, error }))],
+    };
+  };
+
+  /**
+   * What a worker converts with goes with it, and its cards that are set aside. Whether its processor can go on in their place is asked
+   * as for a film: the worker has to be online and to be one that helps, and the processor to make H.264 there.
    */
   const withCards = (w: TranscodeWorkerInfo): TranscodeWorkerInfo => {
     const report = workerReport(w.id);
-    const processor = methodFor({ hwAccel: 'none' }, report, getSettings().transcoding);
-    return { ...w, cardsAside: cardsAsideInfo(w.id, report, w.online && workerEncoderWorks('none', 'h264', processor, report), anotherCardFor) };
+    const { transcoding } = getSettings();
+    const canConvert = w.online && mayHelp(transcoding, w.id) && workerEncoderWorks('none', 'h264', methodFor({ hwAccel: 'none' }, report, transcoding), report);
+    return { ...w, ...convertsWith(w.id, report), cardsAside: cardsAsideInfo(w.id, report, canConvert, anotherCardFor) };
   };
 
   app.get('/admin/workers', async (req): Promise<TranscodeWorkerInfo[]> => {
@@ -259,23 +335,40 @@ export default async function workerRoutes(app: FastifyInstance) {
     return { ...created, worker: withCards(created.worker) };
   });
 
-  app.patch<{ Params: { id: string }; Body: { name?: string } }>('/admin/workers/:id', async (req): Promise<TranscodeWorkerInfo> => {
+  /** Removed meanwhile, in another window or in the app. (With a code of its own, by which the pages say it in the viewer's language.) */
+  const notPaired = () => new HttpError(404, 'No such worker', 'worker_unknown');
+
+  /**
+   * Rename a worker, choose whether it is to help, pause it or let it go on: what isn't given stays as it is, and so does all of it when
+   * it can't be paused.
+   */
+  app.patch<{ Params: { id: string }; Body: { name?: string; use?: UseIt; paused?: boolean } }>('/admin/workers/:id', async (req): Promise<TranscodeWorkerInfo> => {
     requireAdmin(req);
-    const w = renameWorker(req.params.id, String(req.body?.name ?? ''));
-    if (!w) throw notFound('No such worker');
-    return withCards(w);
+    const { id } = req.params;
+    const { name, use, paused } = req.body ?? {};
+    if (!workerPaired(id)) throw notPaired();
+    if (use !== undefined && !isUse(use)) throw badRequest('use: auto, busy or never expected');
+    if (paused !== undefined) {
+      if (typeof paused !== 'boolean') throw badRequest('paused: true or false expected');
+      if (!workerOnline(id)) throw new HttpError(409, 'The worker is offline', 'worker_offline');
+      if (!pauseWorker(id, paused)) throw new HttpError(409, 'This worker is too old to be paused: update Vibe on that computer', 'worker_too_old');
+    }
+    if (typeof name === 'string') renameWorker(id, name);
+    if (use !== undefined) setUse(id, use);
+    return withCards(listWorkers().find((w) => w.id === id)!);
   });
 
   app.delete<{ Params: { id: string } }>('/admin/workers/:id', async (req) => {
     requireAdmin(req);
-    if (!deleteWorker(req.params.id)) throw notFound('No such worker');
+    if (!deleteWorker(req.params.id)) throw notPaired();
     return { ok: true };
   });
 
   /** Ask the worker to run Detect hardware; its report arrives a minute or so later. */
   app.post<{ Params: { id: string } }>('/admin/workers/:id/detect', async (req) => {
     requireAdmin(req);
-    if (!requestDetection(req.params.id)) throw badRequest('The worker is offline');
+    if (!workerPaired(req.params.id)) throw notPaired();
+    if (!requestDetection(req.params.id)) throw new HttpError(400, 'The worker is offline', 'worker_offline');
     return { ok: true };
   });
 }

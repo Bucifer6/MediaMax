@@ -23,7 +23,7 @@ const { Relay, relayTiming } = await import('../src/worker/relay.ts');
 const { MAX_UPLOAD, throughRelay, validateWorkerArgs } = await import('../src/services/workers/protocol.ts');
 const { config } = await import('../src/config.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { REMOVE, lacking, sleep, until } = await import('./film-fake.ts');
+const { lacking, removeAll, sleep, until } = await import('./film-fake.ts');
 
 const usual = { ...relayTiming };
 /** Short pauses. Nothing counts as standing still, unless a test shortens that as well. */
@@ -64,6 +64,8 @@ async function serverWith(film = FILM) {
     ready: Promise.resolve() as Promise<unknown>,
     /** Every request, by its method and path. */
     requests: [] as string[],
+    /** The address that each of them came from. */
+    from: [] as (string | undefined)[],
     /** The range that each request for the film has asked for. `if`: only when it is still the same film. */
     asked: [] as string[],
     /** Every upload that has come whole, and how it was answered. */
@@ -122,6 +124,7 @@ async function serverWith(film = FILM) {
 
   const server = http.createServer((req, res) => {
     s.requests.push(`${req.method} ${req.url}`);
+    s.from.push(req.socket.remoteAddress);
     const kind = req.url!.includes('/media/') ? 'film' : 'uploads';
     s.underWay[kind]++;
     res.on('close', () => s.underWay[kind]--);
@@ -673,6 +676,85 @@ test('it goes to the address of the control connection, under the server\'s own 
   assert.deepEqual(asked, Array(2).fill(`a-name-nobody-knows.invalid:${port}/vibe${API}/media/${MEDIA}`));
 });
 
+/** A second address of this computer. */
+const ANOTHER = '127.0.0.2';
+const noOther = process.platform === 'darwin' && 'macOS has only 127.0.0.1';
+/** An address that this computer doesn't have. (All of these are set aside for examples, but a virtual machine can have one of them all the same.) */
+const NOWHERE = ['192.0.2.1', '198.51.100.1', '203.0.113.1'].find((address) => !Object.values(os.networkInterfaces()).flat().some((own) => own?.address === address));
+
+test('requests go out from the address of the control line', { skip: noOther }, async () => {
+  const server = await serverWith();
+  const { relay, run, get, put } = await relayTo(server.url);
+  /** Where the server sees the film and an upload come from. */
+  const from = async () => {
+    server.from.length = 0;
+    assert.ok((await get()).body.equals(FILM));
+    await put('seg0.ts', 'x');
+    await run.sent();
+    return server.from;
+  };
+  relay.newLine('127.0.0.1', ANOTHER);
+  assert.deepEqual(await from(), [ANOTHER, ANOTHER]);
+  // That connection is lost: its address stays the last one known.
+  relay.newLine(null);
+  assert.deepEqual(await from(), [ANOTHER, ANOTHER]);
+  relay.newLine('127.0.0.1', '127.0.0.1');
+  assert.deepEqual(await from(), ['127.0.0.1', '127.0.0.1']);
+  // One that doesn't say: the address of the connection before is no part of it.
+  relay.newLine('127.0.0.1', ANOTHER);
+  relay.newLine('127.0.0.1');
+  assert.deepEqual(await from(), ['127.0.0.1', '127.0.0.1']);
+});
+
+// (The system has another word for the second: a line to an IPv4 address never goes out from an IPv6 one.)
+for (const [what, address] of [['is gone', NOWHERE], ['can\'t be used for a line to the server', '::1']] as const) {
+  test(`an address that ${what}: requests go out without it, and the next control line brings a new one`, { skip: noOther }, async () => {
+    const server = await serverWith();
+    const { relay, run, get, put, over } = await relayTo(server.url);
+    relay.newLine('127.0.0.1', address);
+    const both = Promise.all([get(), put('seg0.ts', 'x')]);
+    await until('the film and the upload', () => server.requests.length === 2);
+    const [film] = await both;
+    await run.sent();
+    assert.ok(film.body.equals(FILM));
+    assert.deepEqual([server.from, over()], [['127.0.0.1', '127.0.0.1'], []]);
+    relay.newLine('127.0.0.1', ANOTHER);
+    assert.ok((await get()).body.equals(FILM));
+    assert.equal(server.from.at(-1), ANOTHER);
+  });
+}
+
+test('an address that is away for a moment: requests go out without it for some time, and then from it again, on the same control line', { skip: noOther }, async (t) => {
+  let away = true;
+  /** How often a request was to go out from it. */
+  let tries = 0;
+  const { request } = http;
+  t.mock.method(http, 'request', (url: URL, o: http.RequestOptions) => {
+    if (o.localAddress !== ANOTHER) return request(url, o);
+    tries++;
+    return request(url, { ...o, localAddress: away ? NOWHERE : ANOTHER });
+  });
+  relayTiming.withoutMs = 60_000;
+  const server = await serverWith();
+  const { relay, get } = await relayTo(server.url);
+  relay.newLine('127.0.0.1', ANOTHER);
+  /** Where the server sees the film come from, and the tries until then. */
+  const film = async () => {
+    assert.ok((await get()).body.equals(FILM));
+    return [server.from.at(-1), tries];
+  };
+  assert.deepEqual([await film(), await film()], [['127.0.0.1', 1], ['127.0.0.1', 1]]);
+  away = false;
+  assert.deepEqual(await film(), ['127.0.0.1', 1], 'it is there again, but not asked for yet');
+  relayTiming.withoutMs = 0;
+  assert.deepEqual(await film(), [ANOTHER, 2]);
+  // As if it had been missed just now.
+  relayTiming.withoutMs = 60_000;
+  assert.deepEqual(await film(), ['127.0.0.1', 2]);
+  relay.newLine('127.0.0.1', ANOTHER);
+  assert.deepEqual(await film(), [ANOTHER, 3], 'on a new line at once');
+});
+
 test('https: the certificate has to be the one for the server\'s name, wherever that is', async () => {
   const { key, cert } = certificateFor('vibe.invalid');
   const asked: unknown[] = [];
@@ -698,6 +780,22 @@ test('https: the certificate has to be the one for the server\'s name, wherever 
   void wrong.get();
   await until('three tries under the other name', () => connections >= 3);
   assert.equal(asked.length, 1, 'not one for another name');
+});
+
+test('https: requests go out without an address that is gone there as well', async () => {
+  const { key, cert } = certificateFor('vibe.invalid');
+  const trusted = tls.getCACertificates('default');
+  cleanup.push(() => tls.setDefaultCACertificates(trusted));
+  tls.setDefaultCACertificates([...trusted, cert]);
+  const from: unknown[] = [];
+  const { port } = await listens(https.createServer({ key, cert }, (req, res) => {
+    from.push(req.socket.remoteAddress);
+    res.end('the film');
+  }));
+  const { relay, get, over } = await relayTo(`https://vibe.invalid:${port}`);
+  relay.newLine('127.0.0.1', NOWHERE);
+  assert.equal(String((await get()).body), 'the film');
+  assert.deepEqual([from, over()], [['127.0.0.1'], []]);
 });
 
 test('opening a line has its own, shorter limit', async () => {
@@ -858,7 +956,7 @@ for (const base of ['http://server:8096', 'https://home.example/vibe']) {
 for (const [kind, first, last] of [['mpegts', 'seg0.ts', 'seg9.ts'], ['fmp4', 'init.mp4', 'seg9.m4s']]) {
   test(`the real converter (${kind}): through a line that breaks all the time every file arrives as through a smooth one`, { skip: lacking('libx264') }, async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-relay-'));
-    cleanup.push(() => fs.rmSync(dir, REMOVE));
+    cleanup.push(() => removeAll(dir));
     // (With a proxy in its environment it asks that one, even for 127.0.0.1.)
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^http_proxy$/i.test(name)));
     const convert = async (args: string[]) => (await once(spawn(config.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args], { stdio: ['ignore', 'ignore', 'inherit'], cwd: dir, env }), 'exit'))[0] as number | null;

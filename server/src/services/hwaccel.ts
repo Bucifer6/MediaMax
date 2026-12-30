@@ -32,6 +32,9 @@ export interface HwTarget {
 /** QSV on Windows over DXVA2 (older Intel runtimes, 6th–10th gen iGPUs). */
 const qsvDxva2 = (t: HwTarget) => t.hw === 'qsv' && t.platform === 'win32' && t.qsvApi === 'dxva2';
 
+/** Which way of converting on a card is taken when several work there: the lowest. (Here, for hwdetect.ts can't be loaded by those that it needs itself.) */
+export const PRIORITY: Record<HwAccel, number> = { nvenc: 1, qsv: 2, vaapi: 3, amf: 3, videotoolbox: 3, rkmpp: 4, v4l2m2m: 5, none: 9 };
+
 export const HW_LABELS: Record<HwAccel, string> = {
   none: 'Software (CPU)',
   vaapi: 'VA-API (Intel/AMD, Linux)',
@@ -224,6 +227,12 @@ const openclToneMap = (back: 'vaapi' | 'rkmpp', curve: ToneMapCurve) => [
 export type DeinterlaceMode = 'interlaced' | 'auto' | null;
 
 export const isInterlacedFieldOrder = (fieldOrder: string | null | undefined) => !!fieldOrder && /^(tt|bb|tb|bt)$/.test(fieldOrder);
+
+/**
+ * Whether one picture is made of each field, so twice as many as the source has: of every source that is known to be interlaced, but not
+ * in Quick Sync's full pipeline (FFmpeg 5.1's vpp_qsv has no rate=field). VA-API's and CUDA's deinterlacers can do it, and so can bwdif.
+ */
+export const makesFieldRate = (mode: DeinterlaceMode, hw: HwAccel, pipeline: VideoPipeline['mode']): boolean => mode === 'interlaced' && !(hw === 'qsv' && pipeline === 'full');
 
 /** GPU deinterlacer filter per full-pipeline accelerator (none for RKMPP: interlaced sources use the hybrid path). */
 const HW_DEINTERLACE_FILTER: Partial<Record<HwAccel, string>> = { vaapi: 'deinterlace_vaapi', qsv: 'vpp_qsv', nvenc: 'yadif_cuda' };
@@ -444,7 +453,7 @@ export function buildVideoPipeline(p: PipelineInput): VideoPipeline {
     const tm = p.toneMap === 'software' || p.toneMap === 'libplacebo' ? p.toneMap : p.toneMap ? 'software' : null;
     const filters = cpuChain(tm);
     if (filters.at(-1) !== 'format=yuv420p') filters.push('format=yuv420p');
-    return { mode: 'software', inputArgs: [], filters, encoder, toneMap: tm, toneMapAlgorithm: curve(tm), fieldRate: deint === 'interlaced' };
+    return { mode: 'software', inputArgs: [], filters, encoder, toneMap: tm, toneMapAlgorithm: curve(tm), fieldRate: makesFieldRate(deint, hw, 'software') };
   }
 
   // A probed-interlaced source needs the accelerator's GPU deinterlacer in the full pipeline (else: hybrid with bwdif).
@@ -474,9 +483,8 @@ export function buildVideoPipeline(p: PipelineInput): VideoPipeline {
     if (gpuDeint && hw === 'qsv' && p.toneMap !== 'qsv') filters.push('vpp_qsv=deinterlace=2');
     if (p.toneMap && !(hw === 'qsv' && p.toneMap !== 'qsv')) filters.push(...hwToneMap(hw, p.toneMap, f, gpuDeint && hw === 'qsv', algo));
     filters.push(hwScale(hw, needScale ? h : null, ov ? 'yuv420p' : 'nv12'));
-    // vpp_qsv=deinterlace=2 keeps the frame rate (FFmpeg 5.1's vpp_qsv has no rate=field); VA-API and CUDA output field rate.
     return {
-      mode: 'full', inputArgs: hwInputArgs(t, 'full', true, qsvShared), filters, encoder, toneMap: p.toneMap, toneMapAlgorithm: curve(p.toneMap), fieldRate: gpuDeint && hw !== 'qsv',
+      mode: 'full', inputArgs: hwInputArgs(t, 'full', true, qsvShared), filters, encoder, toneMap: p.toneMap, toneMapAlgorithm: curve(p.toneMap), fieldRate: makesFieldRate(deint, hw, 'full'),
       ...(ov ? { overlay: { sub: ov, filter: gpuOverlayFilter(hw, p.gpuOverlay!.text) } } : {}),
     };
   }
@@ -489,7 +497,7 @@ export function buildVideoPipeline(p: PipelineInput): VideoPipeline {
   else if (hw === 'qsv') filters.push('format=nv12', 'hwupload=extra_hw_frames=64');
   else if (hw === 'videotoolbox' || hw === 'v4l2m2m') { if (filters.at(-1) !== 'format=yuv420p') filters.push('format=yuv420p'); }
   else filters.push('format=nv12'); // amf, rkmpp
-  return { mode: 'hybrid', inputArgs: hwInputArgs(t, 'hybrid', p.decode), filters, encoder, toneMap: tm, toneMapAlgorithm: curve(tm), fieldRate: deint === 'interlaced' };
+  return { mode: 'hybrid', inputArgs: hwInputArgs(t, 'hybrid', p.decode), filters, encoder, toneMap: tm, toneMapAlgorithm: curve(tm), fieldRate: makesFieldRate(deint, hw, 'hybrid') };
 }
 
 /* ------------------------------ encoder ------------------------------ */
@@ -518,6 +526,8 @@ const AMF_QUALITY: Record<EncoderProfile, string> = { default: 'speed', speed: '
 const X26X_PRESET: Partial<Record<EncoderProfile, string>> = { speed: 'superfast', quality: 'medium', lowLatency: 'veryfast' };
 /** Whether an encoder on the processor takes its speed from the entry's profile instead of the speed setting. */
 export const profileSetsPreset = (profile: EncoderProfile): boolean => X26X_PRESET[profile] !== undefined;
+/** The speed setting of such an encoder: the profile's, or else this one. */
+export const presetWith = (profile: EncoderProfile, preset: string): string => X26X_PRESET[profile] ?? preset;
 
 /** H.264 level for libx264: 4.1 up to 1080p30, 4.2 for 1080p50/60, 5.1 above 1080p. */
 function h264Level(height: number | null | undefined, fps: number | null | undefined): string {
@@ -534,11 +544,11 @@ export function encoderArgs(encoder: string, o: EncoderOptions): string[] {
     case 'libx264':
       // -tune zerolatency (no B-frames, no lookahead) costs quality at the same bitrate; VOD gains nothing from it, since
       // a segment is only served once complete. Live keeps it: the first segment is ready a little sooner.
-      a.push('-preset', X26X_PRESET[prof] ?? o.preset, '-profile:v', 'high', '-level', h264Level(o.height, o.fps), ...(o.live || prof === 'lowLatency' ? ['-tune', 'zerolatency'] : []));
+      a.push('-preset', presetWith(prof, o.preset), '-profile:v', 'high', '-level', h264Level(o.height, o.fps), ...(o.live || prof === 'lowLatency' ? ['-tune', 'zerolatency'] : []));
       if (o.threads > 0) a.push('-threads', String(o.threads));
       break;
     case 'libx265':
-      a.push('-preset', X26X_PRESET[prof] ?? o.preset, '-x265-params', 'log-level=error');
+      a.push('-preset', presetWith(prof, o.preset), '-x265-params', 'log-level=error');
       if (o.threads > 0) a.push('-threads', String(o.threads));
       break;
     case 'libsvtav1':

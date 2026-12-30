@@ -43,7 +43,8 @@ Quando il server non riesce a convertire un film al ritmo della riproduzione, pr
 
 1. **Gli altri film fanno posto.** La conversione dei film che sono già molto avanti va in pausa per un momento, così il server ha più tempo per quello che sta partendo o sta per fermarsi. La loro riproduzione continua con ciò che è già pronto, e la conversione resta in pausa al massimo 20 secondi al minuto per ogni spettatore che ha bisogno di quel tempo.
 2. **Un'impostazione più veloce.** Se a convertire è il processore, il film continua con un'impostazione più veloce. L'immagine resta quasi uguale. Se un film non può cambiare impostazione durante la riproduzione, il successivo dello stesso tipo parte con quella più veloce.
-3. **Un'immagine più piccola**, ma solo se non basta: vedi [Un'immagine più piccola](help:buffering#smaller-picture).
+3. **Un altro computer.** Quando [altri computer](help:admin-transcoding#other-computers) aiutano il tuo server, un film che è ancora troppo lento continua su uno che lo converte più velocemente, oppure torna al server da uno troppo lento. I film che non possono cambiare computer senza fermarsi restano dove sono.
+4. **Un'immagine più piccola**, ma solo se nient'altro aiuta: vedi [Un'immagine più piccola](help:buffering#smaller-picture).
 
 Amministratori: con un'impostazione più veloce, **Amministrazione → Panoramica** mostra per quel film *"Impostazione più veloce in uso: questo server non riusciva a stare al passo"*. Non devi fare nulla, ma la [transcodifica hardware](help:admin-transcoding) toglie questo lavoro al processore.
 
@@ -63,10 +64,16 @@ Amministratori: ecco che cosa significano le note in **Amministrazione → Panor
 
 | Nota | Che cosa significa |
 |---|---|
+| *"Impostazione più veloce in uso: Garage PC non riusciva a stare al passo"* | Il computer indicato nella nota era troppo lento per questo film con l'impostazione abituale. Il film continua con una più veloce, anche se ora viene convertito altrove. L'immagine resta quasi la stessa. |
 | *"Immagine ridotta a 720p: questo server non riusciva a convertire in 1080p al ritmo della riproduzione"* | Il film continua con un'immagine più piccola. |
+| *"Immagine ridotta a 720p: Garage PC non riusciva a convertire in 1080p al ritmo della riproduzione"* | Il computer che converte questo film era troppo lento e nessun altro farebbe meglio. Il film continua lì con un'immagine più piccola. |
 | *"Parte in 720p: questo server non riusciva a stare al passo in 1080p"* | Un film precedente era troppo per il server in 1080p, quindi questo è partito da una risoluzione più bassa. |
+| *"Parte in 720p: Garage PC non riusciva a stare al passo in 1080p"* | Un film precedente era troppo per quel computer in 1080p, quindi questo è partito lì da una risoluzione più bassa. |
 | *"Il file viene letto più lentamente di quanto viene riprodotto: controlla il disco o la condivisione di rete"* | Il file del film arriva troppo lentamente. Un'immagine più piccola non aiuterebbe, quindi la risoluzione resta la stessa. Controlla il disco, la condivisione di rete o lo spazio cloud in cui si trova. |
-| *"Il 4K HDR è troppo per il processore di questo server: attiva l'accelerazione hardware"* | Il processore è troppo lento per questo film e il server non ha altro da cambiare. Serve una GPU. |
+| *"Il 4K HDR è troppo per il processore di questo server: attiva l'accelerazione hardware"* | Il processore è troppo lento per questo film e il server non ha altro da cambiare. Serve una GPU, in questo server o in un altro computer che aiuta. |
+| *"Spostato da Garage PC: era troppo lento per questo film"* | Un altro computer convertiva questo film, ma il computer o la sua connessione andava troppo lentamente. Il film continua dove viene convertito più in fretta. |
+| *"Spostato da questo server: era troppo lento per questo film"* | Questo server era troppo lento per il film, che continua su un altro computer che lo converte più in fretta. |
+| *"Spostato da Garage PC: al momento non accetta film"* | Il computer che convertiva questo film al momento non ne accetta, per esempio perché è in pausa. Il film continua su un altro computer o su questo server. |
 
 Che cosa aiuta:
 

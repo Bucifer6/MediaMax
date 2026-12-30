@@ -1,7 +1,7 @@
 // What this server manages is remembered: a film that couldn't keep up lets the next ones begin with the faster setting or a
 // smaller picture. The memory by itself, what films learn and forget (with stand-in converters, film-stand-in.ts), and what
 // Play and a prepared start make of it. The steps in the middle of a film: keep-up.test.ts and keep-up-job.test.ts.
-import { after, afterEach, test } from 'node:test';
+import { after, afterEach, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -10,11 +10,11 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { isDeepStrictEqual } from 'node:util';
-import type { HwDetectReport, PlaybackInfo, PlaybackRequest } from '@mediamax/shared';
+import type { HwDetectReport, PlaybackInfo, PlaybackRequest, TranscodeTarget } from '@mediamax/shared';
 import { PLENTY_FOR_SIZE, PLENTY_S, SpeedMemory, beginning, cleanSize, cutToSize, pictureSize, plentyForSetting, speedMemory, type Level, type WorkKind } from '../src/services/keepUp.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 import type { Job } from './film-jobs.ts';
-import type { Converter } from './film-stand-in.ts';
+import type { Converter, Viewer } from './film-stand-in.ts';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
@@ -22,19 +22,22 @@ const { buildApp } = await import('../src/app.ts');
 const { config } = await import('../src/config.ts');
 const { db } = await import('../src/db.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
-const { conversionsOn, jobLoad, otherConversion } = await import('../src/services/gpuSelect.ts');
+const { filmSpeed } = await import('../src/services/deviceSpeed.ts');
+const { atWorkOn, conversionsOn, jobLoad, otherConversion, softwareTarget, SOFTWARE_ENTRY } = await import('../src/services/gpuSelect.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { getSession, registerSession, stopAllSessions, warmSlots, warmTuning } = await import('../src/services/playback.ts');
 const live = await import('../src/services/livetv/livetv.ts');
 const renderers = await import('../src/services/renderers/index.ts');
 const { getSettings, onTranscodingChange, setKv, updateSettings } = await import('../src/services/settings.ts');
 const { buildLadder } = await import('../src/services/abr.ts');
-const { loadDetectReport, setDetectReport } = await import('../src/services/transcoder.ts');
+const { filmWork, loadDetectReport, setDetectReport } = await import('../src/services/transcoder.ts');
+const { setUse } = await import('../src/services/workers/helpers.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
-const { REMOVE, sleep, until } = await import('./film-fake.ts');
-const { FMP4, cleanup, onCard, said, workerJob } = await import('./film-jobs.ts');
-const { Hand, QUICKEST, allLook, asksFor, from, midFilm, pass, plays, playsOn, settled, sharedDisk, short, sizes, spare, standIns, watched } = await import('./film-stand-in.ts');
+const { card: theirCard, helper, processor, takesPlace, thisServer } = await import('./computers.ts');
+const { removeAll, sleep, until } = await import('./film-fake.ts');
+const { FMP4, cleanup, listOf, onCard, said, workerJob } = await import('./film-jobs.ts');
+const { Hand, QUICKEST, allLook, asksFor, atWork, from, getsOn, helping, midFilm, pass, plays, playsOn, settled, sharedDisk, short, sideBySide, sizes, spare, standIns, time, viewer, watchOn, watched } = await import('./film-stand-in.ts');
 
 const HD = { width: 1920, height: 1080 };
 const WIDE = { width: 1920, height: 800 };
@@ -100,6 +103,29 @@ test('a film with plenty to spare gives back one step above its own size, for as
   m.learn(CPU, KIND, { faster: true, height: 480 }, 2, 720);
   assert.equal(m.plenty(CPU, KIND, 2, 'height', 480), true);
   assert.deepEqual(m.level(CPU, KIND, 2), { faster: true, height: 720 });
+});
+
+test('a size counts from when it was last learned, each number of films by itself, and what else was learned since doesn\'t matter', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1e12 });
+  const m = new SpeedMemory();
+  const at = (hours: number) => t.mock.timers.setTime(1e12 + hours * 3_600_000);
+  const lately = (ms = 24 * 3_600_000) => [1, 2, 3].map((n) => m.sizeLearned(CPU, KIND, n, ms));
+  m.learn(CPU, KIND, { height: 480 }, 2, 720);
+  at(10);
+  m.learn(CPU, KIND, { faster: true, height: 720 }, 1, 1080);
+  assert.deepEqual([lately(), lately(3_600_000)], [[720, 480, 480], [720, 720, 720]]);
+  at(20);
+  m.learn(CPU, KIND, { faster: true }, 2, 1080);
+  m.plenty(CPU, KIND, 2, 'height', 480);
+  assert.deepEqual(lately(), [720, 720, 720]);
+  at(24);
+  assert.deepEqual(lately(), [720, 720, 720]);
+  at(34);
+  assert.deepEqual([lately(), m.level(CPU, KIND, 2)], [[null, null, null], { faster: true, height: 720 }]);
+  // It holds for whoever asks for all that is known, until it is forgotten.
+  m.learn(CPU, KIND, { height: 640 }, 3, 1080);
+  m.forgetSizes(CPU, KIND, 24 * 3_600_000);
+  assert.deepEqual([1, 2, 3].map((n) => m.level(CPU, KIND, n)), [{ faster: true, height: null }, { faster: true, height: null }, { faster: true, height: 640 }]);
 });
 
 test('each thing that is learned has a number of its own, also when all was forgotten in between', () => {
@@ -395,6 +421,7 @@ test('on a worker the faster setting is remembered for that worker', async () =>
     const part = w.job.waitForSegment(n);
     pass(4000 / 0.9);
     await w.put(n, 'a part'.padEnd(300));
+    await w.put('list', listOf(Object.fromEntries(Array.from({ length: n + 1 }, (_, i) => [i, 4]))));
     allLook();
     await part;
   }
@@ -415,25 +442,6 @@ test('with no-keep-up nothing is learned', async () => {
 
 /** So many parts show whether a film has plenty to spare. (Its first one isn't measured.) */
 const ENOUGH = PLENTY_S / 4 + 1;
-/** Films that are converted side by side: each makes its next `parts` parts at this speed, and its player gets them. */
-async function sideBySide(films: { job: Job; run: Converter; next: number }[], parts: number, speed: number, asks = true) {
-  for (let i = 0; i < parts; i++) {
-    pass(4000 / speed);
-    for (const f of films) f.run.part(f.job, f.next);
-    allLook();
-    for (const f of films) {
-      if (asks) await f.job.waitForSegment(f.next);
-      f.next++;
-    }
-  }
-}
-/** A film at work, that began with these options. */
-function atWork(runs: Converter[], o: Partial<TranscodeOptions>) {
-  const job = watched(new Hand(20), { maxHeight: null, bitrate: 8000, ...o });
-  job.start(0);
-  return { job, run: runs.at(-1)!, next: 0 };
-}
-
 test('three films with the faster setting: what one of them leaves to the others while it stands still is no reason to forget it', async () => {
   const runs = standIns();
   conversionTest.pause = 'signals';
@@ -466,29 +474,13 @@ test('a third film joins two that run at 2x: that says nothing about three', asy
   assert.equal(known(3).faster, false);
 });
 
-/**
- * Two viewers, the second one two minutes after the first. Their players keep a minute of film in hand, so each converter is paused
- * when it is far enough ahead of its player, and goes on when it is needed. `speed`: of each film, alone at work and with the other
- * one. This ends when something is given back.
- */
+/** Two viewers, the second one two minutes after the first. `speed`: of each film, alone at work and with the other one. This ends when something is given back. */
 async function watchedTogether(runs: Converter[], o: Partial<TranscodeOptions>, speed: [alone: number, together: number], minutes: number) {
-  const viewers: { job: Job; run: Converter; next: number; begun: number; asked: number; at: number }[] = [];
+  const viewers: Viewer[] = [];
   const before = known(2);
   for (let sec = 0; sec < minutes * 60 && isDeepStrictEqual(known(2), before); sec += 0.5) {
-    if (sec === 0 || sec === 120) viewers.push({ ...atWork(runs, o), begun: 0, asked: 0, at: 0 });
-    const working = viewers.filter(({ run }) => run.sent.at(-1) !== 'SIGSTOP');
-    for (const v of working) {
-      v.begun += speed[working.length - 1] / 2;
-      if (v.begun < 4) continue;
-      v.begun -= 4;
-      v.run.part(v.job, v.next++);
-    }
-    pass(500);
-    for (const v of viewers) {
-      if (v.at < v.next * 4) v.at += 0.5;
-      if (v.asked <= v.next && v.asked * 4 < v.at + 60) asksFor(v.job, v.asked++);
-    }
-    await sleep(0);
+    if (sec === 0 || sec === 120) viewers.push(viewer(runs, o));
+    await watchOn(viewers, (_, working) => speed[working - 1]);
   }
   return viewers;
 }
@@ -919,7 +911,7 @@ const app = await buildApp();
 after(async () => {
   stopAllSessions();
   await app.close();
-  fs.rmSync(tmp, REMOVE);
+  await removeAll(tmp);
 });
 const nothingPlays = () => {
   stopAllSessions();
@@ -994,6 +986,89 @@ test('a film alone learns, and the next one on that device, which takes its plac
   const said = recentLogLines(5000).filter((l) => l.includes(next.job.id) && /begins with/.test(l));
   assert.equal(said.length, 1);
   assert.match(said[0], new RegExp(`Conversion ${next.job.id}: begins with superfast and no larger than 720 \\(local:cpu, h264, 1 running\\)$`));
+});
+
+test('a film is too slow at another computer, and nobody would do better: the next one there begins smaller and says which computer that was, one here begins as ever', async (t) => {
+  const runs = standIns();
+  sharedDisk();
+  const pc = await helping('PC', [processor({ fullHd: 5 })]);
+  thisServer(t, [processor({ fullHd: 0.5 })]);
+  const d = device();
+  const first = await d.play(title(), { midFilmSize: true });
+  runsShort(first);
+  const n = await getsOn(first.job, runs, [pc], 0, 0.7);
+  await getsOn(first.job, runs, [pc], n, 0.7);
+  assert.deepEqual(pc.sizes(first.job).map(([, ...how]) => how), [['veryfast', 0], ['superfast', 0], ['superfast', 720]]);
+  const line = 'Starting at 720p: PC could not keep up at 1080p';
+  for (const adaptive of [false, true]) {
+    const next = await d.play(title(), { adaptive });
+    assert.deepEqual([pc.sizes(next.job), lines(next)], [[[0, 'superfast', 720]], [[line], [line]]], `Auto: ${adaptive}`);
+    assert.deepEqual(next.job.info!.notes, ['Faster setting used: PC could not keep up'], `Auto: ${adaptive}`);
+  }
+  setUse(pc.id, 'never');
+  const here = await d.play(title());
+  assert.deepEqual([sizes(runs), lines(here), here.job.info!.notes], [[[0, 'veryfast', 0]], [[], []], undefined]);
+});
+
+const WEEK = 7 * 86_400_000;
+for (const adaptive of [false, true]) {
+  for (const way of ['what everybody has to spare', 'a list'] as const) {
+    test(`a computer needed a smaller picture on an evening when nobody else had room for the film${adaptive ? ', in Auto' : ''}: ${way === 'a list' ? 'a list gives it further films all the same, and they begin smaller' : 'for a week it gets films of that size only when nobody else does them comfortably, and then one is tried there in its full size'}`, async (t) => {
+      const runs = standIns();
+      sharedDisk();
+      const pc = await helping('PC', [processor({ fullHd: 5 })]);
+      const targets = [{ id: 'pc', enabled: true, hwAccel: 'none', deviceKey: 'cpu', workerId: pc.id }, { id: 'here', enabled: true, hwAccel: 'none', deviceKey: 'cpu' }] as TranscodeTarget[];
+      thisServer(t, [processor({ fullHd: 2.5 })], { maxConcurrent: 6, ...(way === 'a list' ? { mode: 'advanced', balancing: 'priority', targets } : {}) });
+      /** Somebody else's films are converted here, so that nobody else has room. */
+      const fullHere = () => [1, 2, 3, 4, 5, 6].map(() => takesPlace(t, { ...softwareTarget(), ...(way === 'a list' ? { entryId: 'here' } : {}) }));
+      const others = fullHere();
+      const first = await device().play(title(), { midFilmSize: true });
+      runsShort(first);
+      const n = await getsOn(first.job, runs, [pc], 0, 0.6);
+      await getsOn(first.job, runs, [pc], n, 0.8);
+      assert.deepEqual(pc.sizes(first.job).map(([, ...how]) => how), [['veryfast', 0], ['superfast', 0], ['superfast', 720]]);
+      nothingPlays();
+      for (const id of others) jobLoad.delete(id);
+      assert.equal(filmSpeed(first.job.entry, filmWork({ ...first.job.opts, faster: undefined }, first.job.entry)), 5, 'its figure says nothing of that');
+      /** A film starts: where it goes, and the height that its picture is made smaller to. */
+      const goes = async (id = title()) => {
+        const next = await device().play(id, { adaptive });
+        const there = next.job.entry.workerId === pc.id;
+        assert.deepEqual([next.job.entry.workerId === null, lines(next)[0].length], [!there, there && pc.sizes(next.job)[0][2] === 720 ? 1 : 0]);
+        const [, , height] = there ? pc.sizes(next.job)[0] : sizes(runs).at(-1)!;
+        nothingPlays();
+        return `${there ? 'PC' : 'here'} ${height}`;
+      };
+      const small = () => title({ width: 1280, height: 720, bitrate: 4000 });
+      assert.deepEqual([await goes(), await goes(small())], way === 'a list' ? ['PC 720', 'PC 0'] : ['here 0', 'PC 0']);
+      const evening = fullHere();
+      assert.equal(await goes(), 'PC 720', 'nobody else has room');
+      for (const id of evening) jobLoad.delete(id);
+      time.jumped += WEEK - 60_000;
+      assert.equal(await goes(), way === 'a list' ? 'PC 720' : 'here 0', 'the week isn\'t over');
+      time.jumped += 120_000;
+      assert.deepEqual([await goes(), await goes()], way === 'a list' ? ['PC 720', 'PC 720'] : ['PC 0', 'PC 0'], 'after the week');
+    });
+  }
+}
+
+test('a computer does a film at three quarters of its speed, and just fast enough with the faster setting: the next one begins here, where there is plenty to spare', async (t) => {
+  const runs = standIns();
+  sharedDisk();
+  const pc = await helping('PC', [processor({ fullHd: 5 })]);
+  thisServer(t, [processor({ fullHd: 2.5 })]);
+  const first = await device().play(title());
+  runsShort(first);
+  const n = await getsOn(first.job, runs, [pc], 0, 0.75);
+  await getsOn(first.job, runs, [pc], n, 1.05, { most: 20 });
+  assert.deepEqual(pc.sizes(first.job), [[0, 'veryfast', 0], [n, 'superfast', 0]], 'there it stays');
+  nothingPlays();
+  const next = await device().play(title());
+  assert.deepEqual([next.job.entry.workerId, sizes(runs)], [null, [[0, 'veryfast', 0]]]);
+  // This server is at its limit: that computer still does it well enough.
+  for (let i = 0; i < getSettings().transcoding.maxConcurrent; i++) takesPlace(t, softwareTarget());
+  const third = await device().play(title());
+  assert.deepEqual([third.job.entry.workerId, pc.sizes(third.job)], [pc.id, [[0, 'superfast', 0]]]);
 });
 
 for (const adaptive of [false, true]) {
@@ -1106,6 +1181,63 @@ test('the remembered speed is looked up for the machine that gets the film', asy
       nothingPlays();
     }
   }
+});
+
+/** The list has a worker's device that can carry one film and no second, and after that this server's processor. Answers the device's key. */
+function oneAtTheAttic(t: TestContext, its = processor({ fullHd: 1.6 }), o: object = {}, conditions = {}) {
+  const { id, entries } = helper(t, 'Attic', [its]);
+  cleanup.push(() => updateSettings({ transcoding: { ...usualTranscoding, mode: 'basic', targets: [], preferredCodecs: ['h264'], allowHevcEncoding: false } }));
+  updateSettings({ transcoding: {
+    ...usualTranscoding, mode: 'advanced', balancing: 'priority', softwareFallback: true, ...o, targets: [{ id: 'attic', enabled: true, hwAccel: its.hwAccel, deviceKey: its.deviceKey, workerId: id, conditions }],
+  } });
+  return entries()[0].physicalKey;
+}
+const atTheAttic = () => jobLoad.view().entry('attic');
+
+for (const adaptive of [false, true]) {
+  test(`what a start replaces doesn't count at a worker that couldn't carry one more film${adaptive ? ', in Auto' : ''}`, async (t) => {
+    standIns();
+    oneAtTheAttic(t);
+    const [d, another] = [device(), device()];
+    const [one, two] = [title(), title()];
+    const at = async (who: typeof d, film: string, o: Partial<PlaybackRequest> = {}) => (await who.play(film, { adaptive, ...o })).job.entry.entryId;
+    assert.deepEqual([await at(d, one), await at(d, two), atTheAttic()], ['attic', 'attic', 1], 'the next film');
+    const smaller = { adaptive: false, deviceProfile: { ...deviceProfile, maxBitrate: 3000 } };
+    assert.deepEqual([await at(d, two, { startMs: 600_000 }), await at(d, two, smaller), atTheAttic()], ['attic', 'attic', 1], 'the same film from another place, and in another quality');
+    await d.prepare(one, { adaptive });
+    assert.deepEqual([await at(d, one), atTheAttic()], ['attic', 1], 'a prepared one');
+    // Another player's film replaces nothing there.
+    assert.deepEqual([await at(another, one), atTheAttic()], [SOFTWARE_ENTRY, 1]);
+    if (!adaptive) return;
+    const { session } = await d.play(two, { adaptive });
+    void session.abr!.segment(1, 0).catch(() => {});
+    assert.deepEqual([session.abr!.activeId, (session.abr!.activeJob as Job).entry.entryId], [1, 'attic'], 'the next quality');
+  });
+}
+
+test('the next film begins in the form and at the level of the worker that had the last one', async (t) => {
+  standIns();
+  const key = oneAtTheAttic(t, theirCard({ fullHd: 1.6 }), { preferredCodecs: ['hevc', 'h264'], allowHevcEncoding: true }, { codecs: ['hevc'] });
+  speedMemory.learn(key, { ...KIND, codec: 'hevc' }, { height: 720 }, 1, 1080);
+  const d = device();
+  for (const film of ['the first', 'the next']) {
+    const it = await d.play(title(), { deviceProfile: { ...deviceProfile, videoCodecs: ['hevc'] } });
+    const line = 'Starting at 720p: Attic could not keep up at 1080p';
+    assert.deepEqual([it.job.entry.entryId, it.job.opts.form, lines(it)], ['attic', { codec: 'hevc', segmentType: 'fmp4' }, [[line], [line]]], film);
+  }
+});
+
+test('a muted preview replaces no film, so what its device plays counts at a worker', async (t) => {
+  standIns();
+  oneAtTheAttic(t);
+  const d = device();
+  const trailer = title();
+  db.run("UPDATE items SET type = 'video', parent_id = ?, extra = ? WHERE id = ?", title(), JSON.stringify({ extraType: 'trailer' }), trailer);
+  const previewAt = async () => (await d.play(trailer, { preview: true })).job.entry.entryId;
+  assert.deepEqual([await previewAt(), await previewAt(), atTheAttic()], ['attic', 'attic', 1], 'it replaces the last preview');
+  stopAllSessions();
+  await d.play(title());
+  assert.deepEqual([await previewAt(), atTheAttic()], [SOFTWARE_ENTRY, 1]);
 });
 
 test('fMP4 with a slower setting, which can\'t change in the middle of a film: the next film begins with the faster one', async () => {
@@ -1390,6 +1522,7 @@ test('a channel that is converted counts once, however many watch it, and no mor
   cleanup.push(() => job.stop());
   const { shared } = getSession(sessionId)!;
   assert.deepEqual([shared?.jobId, shared?.viewers(), running()], [job.id, 1, 1]);
+  assert.deepEqual(atWorkOn(CPU), { count: 1, live: true });
   await b.watch('memory-channel');
   assert.deepEqual([shared?.viewers(), running()], [2, 1]);
 

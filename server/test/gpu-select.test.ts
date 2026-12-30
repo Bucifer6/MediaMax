@@ -1,12 +1,17 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HwDetectReport, HwMethodResult, ServerSettings, TranscodeTarget, TranscodeVideoCodec } from '@mediamax/shared';
+import type { ResolvedTarget } from '../src/services/gpuSelect.ts';
+import type { TranscodeOptions } from '../src/services/transcoder.ts';
 
 const sel = await import('../src/services/gpuSelect.ts');
-const { configuredTargets, conditionsMatch, resolveTarget, entryCodec, planChain, jobLoad, SOFTWARE_ENTRY, buildChain } = sel;
+const { atWorkHere, configuredTargets, conditionsMatch, resolveTarget, entryCodec, planChain, jobLoad, SOFTWARE_ENTRY, buildChain, devicesOf, mbpsOf, otherConversion, worksOn } = sel;
 const det = await import('../src/services/hwdetect.ts');
-const { encoderWorks, hasEncoder, setDetectReport } = await import('../src/services/transcoder.ts');
+const { anotherCardFor, chainFor, encoderWorks, ffmpegVersionString, firstTarget, hasEncoder, setDetectReport, settleForm } = await import('../src/services/transcoder.ts');
 const { getSettings, normaliseTargets, updateSettings } = await import('../src/services/settings.ts');
+const { usesRule } = await import('../src/services/placing.ts');
+const { setUse } = await import('../src/services/workers/helpers.ts');
+const { FULL_HD, UHD_HDR, card, helper, processor, report: madeReport, takesPlace, thisServer } = await import('./computers.ts');
 
 type T = ServerSettings['transcoding'];
 const base = (p: Partial<T> = {}): T => ({
@@ -206,6 +211,81 @@ test('job load registry counts running jobs per entry and per physical GPU', () 
   jobLoad.delete('j2');
   jobLoad.delete('j3');
   assert.equal(jobLoad.view().entry('a'), 0);
+});
+
+/* ------------------------- what a device has to do ------------------------- */
+
+/** Until the end of the test these conversions are there, on one card unless one says otherwise. Each has its number as the bitrate of its source. */
+function conversions(t: TestContext, jobs: Record<number, Partial<Parameters<typeof jobLoad.set>[1]>>) {
+  for (const [n, job] of Object.entries(jobs)) {
+    jobLoad.set(`job-${n}`, { entryId: 'a', physicalKey: 'local:pci:1', workerId: null, work: work(Number(n)), ...job });
+    t.after(() => jobLoad.delete(`job-${n}`));
+  }
+}
+const work = (sourceKbps: number) => ({ codec: 'h264' as const, above1080: false, hdr: false, burnIn: false, preset: 'veryfast', fast: false, size: 1080, sourceKbps });
+const numbers = (...of: Parameters<typeof worksOn>) => worksOn(...of).map((w) => w.sourceKbps);
+
+test('a card that is in the list twice has the films of both entries to do', (t) => {
+  conversions(t, { 1: { entryId: 'a' }, 2: { entryId: 'b' }, 3: { entryId: 'cpu', physicalKey: 'local:cpu' } });
+  assert.deepEqual([numbers('local:pci:1'), numbers('local:cpu'), numbers('local:pci:2')], [[1, 2], [3], []]);
+  assert.deepEqual(worksOn('local:cpu'), [work(3)]);
+});
+
+test('each quality of a film counts, also while it stands still; not one that its player has left, nor a film that waits for Play', (t) => {
+  const film = {};
+  let [wanted, waits] = [true, true];
+  conversions(t, {
+    1: { film, atWork: () => false, wanted: () => true },
+    2: { film, wanted: () => wanted },
+    3: { film: {}, prepared: () => waits },
+    4: {},
+  });
+  assert.deepEqual(numbers('local:pci:1'), [1, 2, 4]);
+  wanted = waits = false;
+  assert.deepEqual(numbers('local:pci:1'), [1, 3, 4]);
+});
+
+test('what a start leaves behind isn\'t there for it: all of its own film, and what ends with it', (t) => {
+  const film = {};
+  conversions(t, { 1: { film }, 2: { film }, 3: { film: {} }, 4: {} });
+  assert.deepEqual(numbers('local:pci:1', { film }), [3, 4]);
+  assert.deepEqual(numbers('local:pci:1', { ending: (id) => id === 'job-3' }), [1, 2, 4]);
+  assert.deepEqual(numbers('local:pci:1', { film, ending: (id) => id === 'job-4' }), [3]);
+  assert.deepEqual(numbers('local:pci:1', {}), [1, 2, 3, 4], 'a channel is nobody\'s film');
+});
+
+test('a converted download and Play To have their device for as long as they run, also while they stand still', () => {
+  const over = otherConversion('local:cpu', () => false, work(5));
+  assert.deepEqual([numbers('local:cpu'), numbers('local:pci:1')], [[5], []]);
+  over();
+  assert.deepEqual(numbers('local:cpu'), []);
+});
+
+test('whether something is converted here just now: not on a helper, nor what stands still', (t) => {
+  let [film, download] = [false, false];
+  conversions(t, { 1: { workerId: 'one', physicalKey: 'worker:one:cpu', atWork: () => true }, 2: { atWork: () => film } });
+  t.after(otherConversion('local:cpu', () => download, work(5)));
+  assert.equal(atWorkHere(), false);
+  film = true;
+  assert.equal(atWorkHere(), true);
+  [film, download] = [false, true];
+  assert.equal(atWorkHere(), true);
+  download = false;
+  assert.equal(atWorkHere(), false);
+});
+
+test('the lines: what the films of one helper need, and those of all of them; none of this server\'s', (t) => {
+  const film = {};
+  conversions(t, {
+    1: { workerId: 'one', physicalKey: 'worker:one:cpu', mbps: 20, film },
+    2: { workerId: 'one', physicalKey: 'worker:one:pci:1', mbps: 9.5 },
+    3: { workerId: 'two', physicalKey: 'worker:two:cpu', mbps: 60 },
+    4: { mbps: 100 },
+    5: { workerId: 'one', physicalKey: 'worker:one:cpu', mbps: 1000, prepared: () => true },
+    6: { workerId: 'one', physicalKey: 'worker:one:cpu', mbps: 1000, wanted: () => false },
+  });
+  assert.deepEqual([mbpsOf('one'), mbpsOf('two'), mbpsOf('three'), mbpsOf(null)], [29.5, 60, 0, 89.5]);
+  assert.deepEqual([mbpsOf('one', { film }), mbpsOf(null, { film, ending: (id) => id === 'job-3' })], [9.5, 9.5]);
 });
 
 /* --------------------------- device identity --------------------------- */
@@ -434,9 +514,31 @@ test('settings keep only valid transcoding entries', () => {
     assert.equal(t.balancing, 'priority');
     assert.equal(t.softwareFallback, false);
     assert.equal(t.targets?.length, 2);
+    updateSettings({ transcoding: { ...prev, balancing: 'automatic' } });
+    assert.equal(getSettings().transcoding.balancing, 'automatic');
   } finally {
     updateSettings({ transcoding: prev });
   }
+});
+
+test('the server says which ways of balancing it knows, for an app that is newer or older: each of them is stored as it is, any other one as the order of the list', async (t) => {
+  const { buildApp } = await import('../src/app.ts');
+  const { createUser, issueToken } = await import('../src/services/auth.ts');
+  const app = await buildApp();
+  const prev = getSettings().transcoding;
+  t.after(async () => {
+    updateSettings({ transcoding: prev });
+    await app.close();
+  });
+  const { id } = await createUser({ username: 'admin-of-the-list', password: 'pw-123456', isAdmin: true });
+  const { token } = issueToken(id, { deviceId: id, deviceName: 'Phone', platform: 'ios' });
+  const answer = (await app.inject({ url: '/api/v1/admin/transcoding/load', headers: { authorization: `Bearer ${token}` } })).json();
+  assert.deepEqual(answer, { counts: {}, balancings: ['automatic', 'priority', 'least-busy', 'proportional'] });
+  const stored = [...answer.balancings, 'random'].map((balancing) => {
+    updateSettings({ transcoding: { ...prev, balancing } });
+    return getSettings().transcoding.balancing;
+  });
+  assert.deepEqual(stored, [...answer.balancings, 'priority']);
 });
 
 test('CPU fallback off: when no entry\'s conditions match, the entries are used rather than this server\'s CPU', () => {
@@ -445,4 +547,616 @@ test('CPU fallback off: when no entry\'s conditions match, the entries are used 
   assert.deepEqual(buildChain(t, req(), deps as any).chain.map((e) => e.entryId), ['live']);
   // With CPU fallback on, unmatched transcodes still go to the CPU.
   assert.deepEqual(buildChain({ ...t, softwareFallback: true }, req(), deps as any).chain.map((e) => e.entryId), ['software']);
+});
+
+/* -------------------------- who stands for choice by the rule -------------------------- */
+
+/** The names of a chain's entries: "server nvenc", "A none", "last resort". */
+const named = (chain: ResolvedTarget[], names: Record<string, string> = {}) =>
+  chain.map((e) => (e.entryId === SOFTWARE_ENTRY ? 'last resort' : `${e.workerId ? names[e.workerId] ?? e.workerId : 'server'} ${e.hw}`));
+/** This server has a small card, which a helper's good one is faster than. */
+const SMALL = [card({ fullHd: 4 }), processor({ fullHd: 1.2 })];
+const GOOD = [card({ fullHd: 10 }), processor({ fullHd: 2.5 })];
+const BASIC = { mode: 'basic', hwAccel: 'nvenc', gpuIndex: 0 } as const;
+const transcoding = () => getSettings().transcoding;
+
+test('the devices of a computer: its processor, and each card that passed its test by the best of its methods', () => {
+  const its = madeReport([
+    card({ key: 'pci:nvidia' }), card({ key: 'pci:broken', gpuIndex: 1, works: false }),
+    card({ hw: 'vaapi', key: 'pci:intel', id: 'vaapi:/dev/dri/renderD128', device: '/dev/dri/renderD128' }), card({ hw: 'qsv', key: 'pci:intel', id: 'qsv:/dev/dri/renderD128', device: '/dev/dri/renderD128' }),
+    processor(),
+  ]);
+  assert.deepEqual(devicesOf(its, 'w1').map((x) => [x.id, x.workerId, x.deviceKey]), [['w1:nvenc:0', 'w1', 'pci:nvidia'], ['w1:qsv:/dev/dri/renderD128', 'w1', 'pci:intel'], ['w1:none:default', 'w1', 'cpu']]);
+  assert.deepEqual(devicesOf(its, null).map((x) => [x.id, x.workerId]), [['local:nvenc:0', null], ['local:qsv:/dev/dri/renderD128', null], ['local:none:default', null]]);
+  assert.deepEqual(devicesOf(its, 'w1').map((x) => resolveTarget(x, its, base(), 'linux').method?.id), ['nvenc:0', 'qsv:/dev/dri/renderD128', 'none:default'], 'each names the result that it was made of');
+  // One that nobody knows a key of goes by its place.
+  const keyless = madeReport([{ ...card({ gpuIndex: 1 }), deviceKey: null }]);
+  assert.deepEqual(devicesOf(keyless, 'w1').map((x) => resolveTarget(x, keyless, base(), 'linux').physicalKey), ['worker:w1:nvidia:1']);
+  assert.deepEqual(devicesOf(null, 'w1'), []);
+});
+
+test('Basic: films go by the rule only while a computer is there that somebody has chosen for it', (t) => {
+  thisServer(t, SMALL, BASIC);
+  const chain = () => chainFor(FULL_HD).chain;
+  const alone = chain();
+  assert.deepEqual(named(alone), ['server nvenc', 'last resort']);
+  const a = helper(t, 'A', GOOD);
+  const now = () => [usesRule(transcoding()), named(chain(), { [a.id]: 'A' })];
+  const asEver = [false, ['server nvenc', 'last resort']];
+  assert.deepEqual(now(), asEver, 'nobody has chosen anything for it');
+  setUse(a.id, 'never');
+  assert.deepEqual(now(), asEver, 'never');
+  setUse(a.id, 'auto');
+  assert.deepEqual(now(), [true, ['A nvenc', 'server nvenc', 'A none', 'last resort']]);
+  a.leaves();
+  assert.deepEqual(now(), asEver, 'it is away');
+  assert.deepEqual(chain(), alone, 'exactly as without it');
+  a.comes();
+  assert.equal(usesRule(transcoding()), true);
+  setUse(a.id, 'busy');
+  assert.deepEqual(now(), [true, ['server nvenc', 'A nvenc', 'A none', 'last resort']], 'only when nobody else does it comfortably');
+});
+
+test('Basic: while its only helper is away this server chooses as without it, also when that still has a film', (t) => {
+  thisServer(t, [card({ fullHd: 4 }), processor({ fullHd: 2.5 })], BASIC);
+  const a = helper(t, 'A', GOOD, { use: 'auto' });
+  takesPlace(t, a.entries()[0]);
+  const [own] = chainFor(FULL_HD).chain.filter((e) => e.entryId === 'basic');
+  for (let n = 0; n < 2; n++) takesPlace(t, own);
+  const now = () => [usesRule(transcoding()), named(chainFor(FULL_HD).chain, { [a.id]: 'A' })];
+  assert.deepEqual(now(), [true, ['A nvenc', 'A none', 'last resort', 'server nvenc']], 'the rule would give the third film to this server\'s processor');
+  a.leaves();
+  assert.deepEqual([now(), mbpsOf(a.id) > 0], [[false, ['server nvenc', 'last resort']], true]);
+});
+
+test('Basic: a helper that is paused, in use or on battery gets nothing new', (t) => {
+  thisServer(t, SMALL, BASIC);
+  const a = helper(t, 'A', GOOD, { use: 'auto' });
+  for (const guest of [{ paused: true }, { inUse: true, onlyWhenUnused: true }, { battery: true }]) {
+    a.is(guest);
+    const { chain, skipped } = chainFor(FULL_HD);
+    assert.deepEqual(named(chain), ['server nvenc', 'last resort'], JSON.stringify(guest));
+    assert.deepEqual(skipped, ['A · NVIDIA GeForce RTX 3060: takes no films just now', 'A · CPU (a processor, 4 threads): takes no films just now']);
+  }
+  a.is({});
+  assert.equal(firstTarget(FULL_HD).workerId, a.id);
+});
+
+test('two films in 4K HDR at the same moment, and a helper with 2 GB free: one of them goes there', (t) => {
+  thisServer(t, SMALL, BASIC);
+  const a = helper(t, 'A', GOOD, { use: 'auto', guest: { freeMemory: 2e9 } });
+  const first = firstTarget(UHD_HDR);
+  assert.equal(first.workerId, a.id);
+  takesPlace(t, first, UHD_HDR);
+  const { chain, skipped } = chainFor(UHD_HDR);
+  assert.deepEqual(named(chain), ['server nvenc', 'last resort']);
+  assert.deepEqual(skipped, ['A · NVIDIA GeForce RTX 3060: has too little free memory', 'A · CPU (a processor, 4 threads): has too little free memory']);
+});
+
+test('another quality of a film has its machine for itself, as far as that film goes', (t) => {
+  thisServer(t, [processor({ fullHd: 1.7 })], { mode: 'basic', hwAccel: 'none' });
+  const a = helper(t, 'A', [processor({ fullHd: 1.6 })], { use: 'auto' });
+  const film = { ...FULL_HD, film: {} as TranscodeOptions['film'] };
+  takesPlace(t, firstTarget(film), film);
+  assert.deepEqual([firstTarget(film).workerId, firstTarget(FULL_HD).workerId], [a.id, null], 'only another film finds one there');
+});
+
+test('what no worker could convert goes by the list, and in Basic to this server alone', (t) => {
+  thisServer(t, SMALL, BASIC);
+  const a = helper(t, 'A', GOOD, { use: 'auto' });
+  const only = (o: Partial<TranscodeOptions>) => named(chainFor({ ...FULL_HD, ...o }).chain, { [a.id]: 'A' });
+  const kinds: [string, Partial<TranscodeOptions>][] = [
+    ['Live TV', { mode: 'live', durationSec: null }], ['a film from an address', { input: 'http://provider/film.mkv' }], ['repackaged', { mode: 'remux', videoCopy: true }], ['with no known end', { durationSec: null }],
+    ['text subtitles drawn in', { burnSubtitle: { kind: 'external', file: '/films/film.srt' } }],
+  ];
+  assert.equal(only({})[0], 'A nvenc', 'any other film is for the helper');
+  for (const [what, o] of kinds) assert.deepEqual(only(o), ['server nvenc', 'last resort'], what);
+  // Automatic is the order of the list for them.
+  const list = [{ id: 'cpu', enabled: true, hwAccel: 'none' as const }, { id: 'theirs', enabled: true, hwAccel: 'nvenc' as const, deviceKey: 'pci:1', workerId: a.id }, { id: 'card', enabled: true, hwAccel: 'nvenc' as const, deviceKey: 'pci:1' }];
+  updateSettings({ transcoding: { ...transcoding(), mode: 'advanced', balancing: 'automatic', targets: list } });
+  assert.deepEqual(only({}), ['A nvenc', 'server nvenc', 'server none', 'last resort']);
+  for (const [what, o] of kinds) assert.deepEqual(only(o), ['server none', 'server nvenc', 'last resort'], what);
+  updateSettings({ transcoding: { ...transcoding(), softwareFallback: false, targets: [list[1]] } });
+  for (const [what, o] of kinds) assert.deepEqual(only(o), ['last resort'], `${what}, and only the helper is in the list`);
+  // With the other ways of balancing the list is all that counts, and a film with no known end can be converted elsewhere.
+  for (const balancing of ['priority', 'least-busy', 'proportional'] as const) {
+    updateSettings({ transcoding: { ...transcoding(), softwareFallback: true, balancing, targets: list } });
+    for (const [what, o] of kinds) assert.deepEqual(only(o), ['server none', ...(what === 'with no known end' ? ['A nvenc'] : []), 'server nvenc', 'last resort'], `${what}, ${balancing}`);
+  }
+});
+
+test('Basic with a helper: a film with text subtitles drawn in stays on this server\'s card, however many it has', (t) => {
+  thisServer(t, SMALL, BASIC);
+  helper(t, 'A', GOOD, { use: 'auto' });
+  const film = { ...FULL_HD, burnSubtitle: { kind: 'embedded-text' as const, relIndex: 0 } };
+  for (let n = 0; n < 3; n++) {
+    const first = firstTarget(film);
+    assert.deepEqual(named([first]), ['server nvenc'], `film ${n + 1}`);
+    takesPlace(t, first, film);
+  }
+});
+
+const automatic = (targets: Partial<TranscodeTarget>[], o: Partial<T> = {}): Partial<T> => ({ mode: 'advanced', balancing: 'automatic', softwareFallback: true, targets: targets.map((x) => ({ enabled: true, hwAccel: 'nvenc', deviceKey: 'pci:1', ...x }) as TranscodeTarget), ...o });
+
+test('Automatic: the entries of the list, but for those of a computer that is never to help, and this server\'s processor while CPU fallback is on', (t) => {
+  const [a, b] = [helper(t, 'A', GOOD), helper(t, 'B', GOOD)];
+  const names = { [a.id]: 'A', [b.id]: 'B' };
+  thisServer(t, SMALL, automatic([{ id: 'here' }, { id: 'a', workerId: a.id }, { id: 'b', workerId: b.id }, { id: 'off', enabled: false, workerId: b.id }]));
+  const now = () => named(chainFor(FULL_HD).chain, names);
+  assert.equal(usesRule(transcoding()), true);
+  assert.deepEqual(now(), ['A nvenc', 'B nvenc', 'server nvenc', 'last resort'], 'also when nobody has chosen anything for them');
+  setUse(a.id, 'never');
+  assert.deepEqual(now(), ['B nvenc', 'server nvenc', 'last resort']);
+  setUse(a.id, 'busy');
+  assert.deepEqual(now(), ['B nvenc', 'server nvenc', 'A nvenc', 'last resort']);
+  updateSettings({ transcoding: { ...transcoding(), softwareFallback: false } });
+  assert.deepEqual(now(), ['B nvenc', 'server nvenc', 'A nvenc']);
+  assert.equal(usesRule({ ...transcoding(), balancing: 'priority' }), false);
+});
+
+test('Automatic, CPU fallback off: this server\'s processor takes a film only when no computer of the list is there', (t) => {
+  const a = helper(t, 'A', [processor({ fullHd: 2.5 })]);
+  const cpu = { id: 'a', hwAccel: 'none' as const, deviceKey: 'cpu', workerId: a.id };
+  thisServer(t, SMALL, automatic([cpu], { softwareFallback: false }));
+  const now = (o: Partial<TranscodeOptions> = {}) => {
+    const { chain, refused } = chainFor({ ...FULL_HD, ...o });
+    return [named(chain, { [a.id]: 'A' }), refused];
+  };
+  assert.deepEqual(now(), [['A none'], false]);
+  a.leaves();
+  assert.deepEqual(now(), [['last resort'], false], 'it is off');
+  a.comes();
+  // It is there and could do it, but not now. (Nobody hears of that yet, and this server's processor is put in.)
+  a.is({ paused: true });
+  assert.deepEqual(now(), [['last resort'], true], 'paused');
+  a.is({ freeMemory: 1e8 });
+  assert.deepEqual(now(), [['last resort'], true], 'too little memory');
+  a.is({});
+  const [its] = a.entries();
+  const films = [takesPlace(t, { ...its, entryId: 'a' }), takesPlace(t, { ...its, entryId: 'a' })];
+  assert.deepEqual(now(), [['last resort'], true], 'with a third film it would be too slow');
+  jobLoad.delete(films[0]);
+  assert.deepEqual(now(), [['A none'], false]);
+  updateSettings({ transcoding: { ...transcoding(), targets: [{ ...transcoding().targets![0], maxJobs: 1 }] } });
+  assert.deepEqual(now(), [['last resort'], true], 'full');
+  // Nor is a film refused by those that aren't for films at all.
+  setUse(a.id, 'never');
+  assert.deepEqual(now(), [['last resort'], false], 'never');
+});
+
+/** The chain by a rule that takes everybody in the order in which they are offered, or whom it `takes`. */
+const wholeByRule = (t: T, o: Partial<Parameters<typeof buildChain>[2]> = {}, takes: (e: ResolvedTarget) => boolean = () => true, r: Partial<Parameters<typeof conditionsMatch>[1]> = {}) => {
+  const its = madeReport([card(), card({ key: 'pci:2', gpuIndex: 1 }), processor()]);
+  return buildChain(t, req({ remoteOk: true, ...r }), {
+    report: its, workerReport: () => its, workerOnline: () => true, workerName: () => 'A', codecWorks: (rt, c) => !!rt.method?.encode[c].works || rt.entryId === SOFTWARE_ENTRY, load: load({}), platform: 'linux',
+    byRule: (offered) => offered.filter(takes), ...o,
+  });
+};
+/** Who is in it, and whether a new film is refused. */
+const byRule = (...asked: Parameters<typeof wholeByRule>) => {
+  const { chain, refused } = wholeByRule(...asked);
+  return [chain.map((e) => e.entryId), refused];
+};
+const listed = (targets: Partial<TranscodeTarget>[], softwareFallback = true) => base(automatic(targets, { softwareFallback }) as Partial<T>);
+
+test('the rule chooses only among devices that have room, aren\'t set aside and aren\'t avoided by the film', () => {
+  const t = listed([{ id: 'one' }, { id: 'two', deviceKey: 'pci:2' }, { id: 'theirs', workerId: 'w1', maxJobs: 2 }]);
+  assert.deepEqual(byRule(t), [['one', 'two', 'theirs', 'software'], false]);
+  assert.deepEqual(byRule(t, { load: load({ theirs: 2 }) }), [['one', 'two', 'software'], false], 'an entry\'s own limit');
+  assert.deepEqual(byRule(t, { load: load({}, { 'local:nvenc': 12 }) }), [['theirs', 'software'], false], 'NVIDIA\'s limit for a PC');
+  const [there, twice] = [listed([{ id: 'cpu', hwAccel: 'none', deviceKey: 'cpu' }, { id: 'one' }]), ['cpu', 'software']];
+  for (const how of ['aside', 'avoided'] as const) {
+    assert.deepEqual(byRule(there, { [how]: (key: string) => key === 'local:pci:1' }), [twice, false], how);
+    // Its computer's processor stands in for a card, as in a list.
+    assert.deepEqual(byRule(t, { [how]: (key: string) => key === 'worker:w1:pci:1' }), [['one', 'two', 'theirs', 'software'], false], how);
+  }
+});
+
+test('what a film avoids it gets all the same when nobody else takes it, but never what is set aside', () => {
+  const t = listed([{ id: 'one' }, { id: 'two', deviceKey: 'pci:2' }], false);
+  const everywhere = { avoided: () => true };
+  assert.deepEqual(byRule(t, everywhere), [['one', 'two'], false]);
+  assert.deepEqual(byRule(t, { avoided: (key) => key === 'local:pci:1' }), [['two'], false]);
+  assert.deepEqual(byRule(t, { avoided: (key) => key === 'local:pci:1' }, (e) => e.entryId === 'one'), [['one'], false], 'the other one has too much to do');
+  assert.deepEqual(byRule(t, { ...everywhere, aside: (key) => key === 'local:pci:1' }), [['two'], false]);
+  assert.deepEqual(byRule(t, { aside: () => true }), [['software'], false], 'nobody is left that could do it');
+  // This server's processor is one of them.
+  const both = listed([{ id: 'one' }]);
+  assert.deepEqual([byRule(both, { avoided: (key) => key === 'local:cpu' }), byRule(both, everywhere)], [[['one'], false], [['one', 'software'], false]]);
+});
+
+test('where a film was only too slow it goes again when nobody else does it well enough, before it goes where it has failed', () => {
+  const t = listed([{ id: 'slow' }, { id: 'failed', deviceKey: 'pci:2' }, { id: 'theirs', workerId: 'w1' }], false);
+  const avoids = { avoided: (key: string) => key.startsWith('local:'), tooSlow: (key: string) => key === 'local:pci:1' };
+  assert.deepEqual(byRule(t, { ...avoids, wellEnough: () => true }), [['theirs'], false]);
+  assert.deepEqual(byRule(t, { ...avoids, wellEnough: () => false }), [['slow', 'theirs'], false]);
+  assert.deepEqual(byRule(t, avoids, (e) => !e.workerId), [['slow'], false], 'nobody else takes it');
+  assert.deepEqual(byRule(t, avoids, (e) => e.entryId === 'failed'), [['failed'], false], 'nor does that one');
+});
+
+test('a device that a film can\'t go on at isn\'t offered to it, not even when nobody else takes the film; and the others don\'t become any more fit for it by that', () => {
+  const t = listed([{ id: 'one' }, { id: 'two', deviceKey: 'pci:2' }], false);
+  const without = (...keys: string[]) => ({ without: (key: string) => keys.includes(key), avoided: () => true });
+  assert.deepEqual(byRule(t, without('local:pci:1')), [['two'], false]);
+  assert.deepEqual(byRule(t, without('local:pci:1', 'local:pci:2')), [['software'], false], 'this server\'s processor is put in');
+  const forHdr = listed([{ id: 'hdr', conditions: { range: 'hdr' as const } }]);
+  assert.deepEqual(byRule(forHdr, without('local:cpu')), [['software'], false], 'that entry isn\'t for this film');
+  assert.deepEqual(byRule(forHdr, without('local:cpu'), undefined, { hdr: true }), [['hdr'], false]);
+});
+
+test('the rule is asked a second time only when the film avoids something that could do it', () => {
+  const t = listed([{ id: 'one' }, { id: 'theirs', workerId: 'w1' }]);
+  const asked = (o: Partial<Parameters<typeof buildChain>[2]> = {}) => {
+    const times: string[][] = [];
+    byRule(t, { ...o, byRule: (offered) => {
+      times.push(offered.map((e) => `${e.entryId} ${e.hw}`));
+      return [];
+    } });
+    return times;
+  };
+  const all = ['one nvenc', 'theirs nvenc', 'software none'];
+  assert.deepEqual(asked(), [all]);
+  // (The processor of its computer stands in for a card.)
+  assert.deepEqual(asked({ avoided: (key) => key === 'worker:w1:pci:1' }), [['one nvenc', 'theirs none', 'software none'], all]);
+  assert.deepEqual(asked({ aside: (key) => key === 'worker:w1:pci:1' }), [['one nvenc', 'theirs none', 'software none']], 'what is set aside doesn\'t come in');
+  assert.deepEqual(asked({ avoided: (key) => key === 'local:cpu' }), [all.slice(0, 2), all]);
+  assert.deepEqual(asked({ avoided: (key) => key === 'worker:w2:pci:1' }), [all], 'nor what isn\'t in the list');
+});
+
+test('conditions hold for the rule as well, and are left aside when no entry is for a film and this server\'s processor isn\'t to do it', () => {
+  const targets = [{ id: 'hdr', conditions: { range: 'hdr' as const } }, { id: 'live', deviceKey: 'pci:2', conditions: { operations: ['live' as const] } }];
+  assert.deepEqual(byRule(listed(targets, false), {}, undefined, { hdr: true }), [['hdr'], false]);
+  assert.deepEqual(byRule(listed(targets, false)), [['hdr', 'live'], false]);
+  assert.deepEqual(byRule(listed(targets)), [['software'], false]);
+  // What the film avoids comes in only when nobody else is left, here too.
+  assert.deepEqual(byRule(listed(targets, false), { avoided: (key) => key === 'local:pci:1' }), [['live'], false]);
+  assert.deepEqual(byRule(listed(targets, false), { avoided: () => true }), [['hdr', 'live'], false]);
+  // The one that is for it has no room: that is no reason to take another.
+  assert.deepEqual(byRule(listed(targets.map((x) => ({ ...x, maxJobs: 1 })), false), { load: load({ hdr: 1 }) }, undefined, { hdr: true }), [['software'], true]);
+});
+
+test('the entry that wrote the header of a film gets it, whatever speaks against that, as long as it is there and not set aside', () => {
+  const t = listed([{ id: 'one', maxJobs: 1 }, { id: 'theirs', workerId: 'w1', maxJobs: 1 }]);
+  const wrote = (id: string) => ({ wroteHeader: (e: { entryId: string }) => e.entryId === id });
+  const busy = { load: load({ one: 1, theirs: 1 }), notNow: (e: ResolvedTarget) => (e.workerId ? 'takes no films just now' : null) };
+  assert.deepEqual(byRule(t, busy), [['software'], false]);
+  assert.deepEqual(byRule(t, { ...busy, ...wrote('theirs') }), [['theirs', 'software'], false], 'full and paused');
+  assert.deepEqual(byRule(t, { ...busy, ...wrote('one') }, () => false), [['one'], false], 'the rule gives it to nobody');
+  assert.deepEqual(byRule(t, wrote('one'), (e) => e.entryId !== 'one'), [['theirs', 'software', 'one'], false], 'or to others');
+  assert.deepEqual(byRule(t, { ...busy, ...wrote('theirs'), workerOnline: () => false }), [['software'], false], 'it is away');
+  assert.deepEqual(byRule(listed([{ id: 'one' }], false), { ...wrote('one'), aside: () => true }), [['software'], false], 'set aside');
+  // Where the film has just failed it goes on only when nobody else takes it.
+  const failed = { ...wrote('one'), avoided: (key: string) => key === 'local:pci:1' };
+  const two = listed([{ id: 'one' }, { id: 'two', deviceKey: 'pci:2' }], false);
+  assert.deepEqual([byRule(two, failed), byRule(two, { ...failed, load: load({}, { 'local:nvenc': 12 }) })], [[['two'], false], [['one'], false]]);
+});
+
+/* ------------------------- what a worker takes by the list ------------------------- */
+
+const WAYS = ['priority', 'least-busy', 'proportional'] as const;
+const CPU = { hwAccel: 'none', deviceKey: 'cpu' } as const;
+/** Until the end of the test this server has a small card, and this list. */
+const byList = (t: TestContext, targets: Partial<TranscodeTarget>[], o: Partial<T> = {}) => thisServer(t, SMALL, automatic(targets, { balancing: 'priority', ...o }));
+/** So many films begin one after the other: the entries that they go to. (They are all over then.) */
+const inTurn = (t: TestContext, n: number, o: TranscodeOptions = FULL_HD) => {
+  const films: string[] = [];
+  const to = Array.from({ length: n }, () => {
+    const [first] = chainFor(o).chain;
+    films.push(takesPlace(t, first, o));
+    return first.entryId;
+  });
+  for (const id of films) jobLoad.delete(id);
+  return to;
+};
+/** The list for one more film, and whether that is refused if it is a new one. `wrote`: the entry that wrote the header its player has. */
+const listFor = (o: TranscodeOptions = FULL_HD, wrote?: string) => {
+  const { chain, refused } = chainFor(o, (e) => e.entryId === wrote);
+  return [chain.map((e) => e.entryId), refused];
+};
+
+test('a worker\'s processor without a limit gets no film that it can\'t carry; with one, that alone counts', (t) => {
+  const a = helper(t, 'A', [processor({ fullHd: 2.5 })]);
+  const its = { id: 'a', workerId: a.id, ...CPU };
+  byList(t, [its, { id: 'here' }]);
+  assert.deepEqual(inTurn(t, 7), ['a', 'a', 'here', 'here', 'here', 'here', 'here']);
+  byList(t, [{ ...its, maxJobs: 5 }, { id: 'here' }]);
+  assert.deepEqual(inTurn(t, 7), ['a', 'a', 'a', 'a', 'a', 'here', 'here']);
+  for (const balancing of WAYS) {
+    byList(t, [its, { id: 'here' }], { balancing });
+    assert.equal(inTurn(t, 12).filter((id) => id === 'a').length, 2, balancing);
+  }
+  // Every entry of a device has the same films there.
+  byList(t, [its, { ...its, id: 'again' }, { id: 'here' }]);
+  assert.deepEqual(inTurn(t, 4), ['a', 'a', 'here', 'here']);
+});
+
+test('a worker\'s device gets its first film however slow it is, and a card no more than it can carry, also below NVIDIA\'s limit', (t) => {
+  const a = helper(t, 'A', [card({ fullHd: 11 }), processor({ fullHd: 0.4 })]);
+  byList(t, [{ id: 'slow', workerId: a.id, ...CPU }, { id: 'card', workerId: a.id }, { id: 'here' }]);
+  // (With eleven films it has 0.9999999999999998 to spare, which is enough.)
+  assert.deepEqual(inTurn(t, 13), ['slow', ...Array(11).fill('card'), 'here']);
+});
+
+test('this server\'s own entries get whatever the list gives them', (t) => {
+  for (const balancing of WAYS) {
+    thisServer(t, [card({ fullHd: 0.3 }), processor({ fullHd: 0.3 })], automatic([{ id: 'card', maxJobs: 3 }, { id: 'cpu', ...CPU }], { balancing, softwareFallback: false }));
+    const to = inTurn(t, 40);
+    assert.deepEqual([to.filter((id) => id === 'cpu').length, to.filter((id) => id === 'card').length], [37, 3], balancing);
+  }
+});
+
+for (const fullHd of [1.6, 0.7]) {
+  test(`the next quality of a film stays at a worker that couldn't carry another film (${fullHd})`, (t) => {
+    const a = helper(t, 'A', [processor({ fullHd })]);
+    byList(t, [{ id: 'a', workerId: a.id, ...CPU }, { id: 'here' }]);
+    const film = { ...FULL_HD, film: {} as TranscodeOptions['film'] };
+    takesPlace(t, chainFor(film).chain[0], film);
+    assert.deepEqual([listFor(film), listFor()], [[['a', 'here', SOFTWARE_ENTRY], false], [['here', SOFTWARE_ENTRY], false]]);
+    assert.deepEqual(listFor(FULL_HD, 'a'), [['a', 'here', SOFTWARE_ENTRY], false], 'another film whose header it wrote goes on there');
+  });
+}
+
+test('CPU fallback off: what is full at a worker is at the very end of the list, and a new film is refused when nothing stands before it', (t) => {
+  const a = helper(t, 'A', [card({ fullHd: 100 }), processor({ fullHd: 2.5 })]);
+  const [itsCard, itsCpu] = a.entries();
+  const off = { softwareFallback: false };
+  const cpu = { id: 'a', workerId: a.id, ...CPU };
+  byList(t, [cpu], off);
+  assert.deepEqual(listFor(), [['a'], false]);
+  const films = [1, 2].map(() => takesPlace(t, { ...itsCpu, entryId: 'a' }));
+  assert.deepEqual(listFor(), [['a'], true], 'it can\'t carry a third');
+  assert.deepEqual(listFor(FULL_HD, 'a'), [['a'], false], 'it wrote the header');
+  byList(t, [{ ...cpu, maxJobs: 2 }], off);
+  assert.deepEqual(listFor(), [['a'], true], 'its own limit');
+  byList(t, [cpu, { id: 'here', maxJobs: 1 }], off);
+  assert.deepEqual(listFor(), [['here', 'a'], false], 'this server has room');
+  const here = takesPlace(t, chainFor(FULL_HD).chain[0]);
+  assert.deepEqual(listFor(), [['here', 'a'], false], 'this server is full as well: it takes the film as ever');
+  jobLoad.delete(here);
+  // With the processor of this server as the last resort nobody needs what is full.
+  byList(t, [cpu]);
+  assert.deepEqual(listFor(), [[SOFTWARE_ENTRY], false]);
+  films.forEach((id) => jobLoad.delete(id));
+  for (let n = 0; n < 12; n++) takesPlace(t, { ...itsCard, entryId: 'card' });
+  byList(t, [{ id: 'card', workerId: a.id }], off);
+  assert.deepEqual(listFor(), [['card'], true], 'NVIDIA\'s limit');
+});
+
+test('a computer that was lost three times within an hour, or runs a full-screen program, comes last among those that have room', (t) => {
+  const [a, b, c] = ['A', 'B', 'C'].map((name) => helper(t, name, GOOD));
+  const targets = [{ id: 'a', workerId: a.id }, { id: 'b', workerId: b.id }, { id: 'c', workerId: c.id }, { id: 'here' }];
+  // By what they have to do C would be the first of the three.
+  for (const e of [{ ...b.entries()[0], entryId: 'b' }, { ...a.entries()[0], entryId: 'a' }]) takesPlace(t, e);
+  const now = () => WAYS.map((balancing) => {
+    byList(t, targets, { balancing });
+    return chainFor(FULL_HD).chain.map((e) => e.entryId).join(' ');
+  });
+  const usual = ['a b c here software', 'c here a b software', 'c here a b software'];
+  assert.deepEqual(now(), usual);
+  setUse(c.id, 'busy');
+  assert.deepEqual(now(), usual, 'that somebody has chosen "only when the server is busy" counts with Automatic alone');
+  for (let n = 0; n < 3; n++) {
+    c.leaves();
+    c.comes();
+  }
+  assert.deepEqual(now(), ['a b here c software', 'here a b c software', 'here a b c software'], 'lost three times');
+  a.is({ fullScreen: true });
+  assert.deepEqual(now(), ['b here a c software', 'here b a c software', 'here b a c software'], 'two of them: in the order of the list');
+  a.is({});
+  assert.deepEqual(now(), ['a b here c software', 'here a b c software', 'here a b c software']);
+  // Before those that have no room.
+  byList(t, targets.map((x) => (x.id === 'b' ? { ...x, maxJobs: 1 } : x)), { softwareFallback: false });
+  assert.deepEqual(listFor(), [['a', 'here', 'c', 'b'], false]);
+});
+
+test('a computer that is never to help, takes no films just now or has too little free memory is left out of the list', (t) => {
+  const a = helper(t, 'A', GOOD);
+  const targets = [{ id: 'a', workerId: a.id }, { id: 'cpu', workerId: a.id, ...CPU }, { id: 'here' }];
+  const cases: [string, () => void, string][] = [
+    ['never', () => setUse(a.id, 'never'), 'is never to help'], ['paused', () => a.is({ paused: true }), 'paused'], ['on battery', () => a.is({ battery: true }), 'takes no films just now'],
+    ['somebody uses it', () => a.is({ inUse: true, onlyWhenUnused: true }), 'takes no films just now'], ['memory', () => a.is({ freeMemory: 4e8 }), 'has too little free memory'],
+  ];
+  for (const [what, becomes, why] of cases) {
+    setUse(a.id, 'auto');
+    a.is({});
+    for (const balancing of WAYS) {
+      byList(t, targets, { balancing });
+      assert.deepEqual(new Set(chainFor(FULL_HD).chain.map((e) => e.entryId)), new Set(['a', 'cpu', 'here', SOFTWARE_ENTRY]), `before: ${what}`);
+    }
+    becomes();
+    for (const balancing of WAYS) {
+      byList(t, targets, { balancing });
+      const { chain, skipped, left, refused } = chainFor(FULL_HD);
+      assert.deepEqual([chain, left].map((l) => l.map((e) => e.entryId)), [['here', SOFTWARE_ENTRY], ['here']], `${what}, ${balancing}`);
+      assert.equal(anotherCardFor('cpu'), what !== 'never' && what !== 'paused', `${what}: what the pages say, whether its card gets its processor's films`);
+      assert.deepEqual([skipped, refused], [[`A · NVIDIA GeForce RTX 3060: ${why}`, `A · CPU (a processor, 4 threads): ${why}`], false], `${what}, ${balancing}`);
+    }
+    assert.deepEqual(listFor(FULL_HD, 'a'), [['a', 'here', SOFTWARE_ENTRY], false], `${what}: the entry that wrote the header takes the film all the same`);
+    // Nobody else is in the list, and CPU fallback is off: as when that computer is away.
+    byList(t, targets.slice(0, 2), { softwareFallback: false });
+    assert.deepEqual(listFor(), [[SOFTWARE_ENTRY], false], what);
+  }
+});
+
+/* ------------------------- this server at its limit ------------------------- */
+
+for (const [how, o] of [['a list', { byRule: undefined }], ['the rule', { byRule: (offered: ResolvedTarget[]) => offered.filter((e) => e.workerId) }]] as const) {
+  test(`no room below this server's limit, by ${how}: its devices stand behind everybody who has room, and a film that would begin there is refused`, () => {
+    const targets = [{ id: 'here' }, { id: 'theirs', workerId: 'w1', maxJobs: 1 }];
+    const [t, off] = [listed(targets), listed(targets, false)];
+    const full = { ...o, room: false };
+    assert.deepEqual(byRule(t, full), [['theirs', 'here', 'software'], false]);
+    assert.deepEqual(byRule(off, full), [['theirs', 'here'], false], 'CPU fallback off');
+    const busy = { ...full, load: load({ theirs: 1 }) };
+    assert.deepEqual(byRule(t, busy), [['here', 'software'], true], 'the other computer has none either');
+    assert.equal(byRule(off, busy)[1], true);
+    assert.deepEqual((byRule(off, busy)[0] as string[])[0], 'here');
+    assert.deepEqual(byRule(t, { ...busy, wroteHeader: (e) => e.entryId === 'here' }), [['here', 'software'], false], 'it wrote the header');
+    // Nobody in the list can be reached, or does this film at all.
+    const nobody = { ...full, workerOnline: () => false };
+    assert.deepEqual([byRule(listed(targets.slice(1), false), nobody), byRule(listed(targets.slice(1), false), { ...nobody, room: true })], [[['software'], true], [['software'], false]]);
+    assert.deepEqual(byRule(listed(targets.slice(1)), nobody), [['software'], true]);
+  });
+}
+
+test('what is out of the ordinary about the first of a chain: above the limit, full, nobody else, or only for the header', () => {
+  const t = listed([{ id: 'theirs', workerId: 'w1', maxJobs: 1 }, { id: 'here', maxJobs: 1 }], false);
+  const full = { load: load({ here: 1, theirs: 1 }) };
+  const wroteIt = (id: string) => ({ wroteHeader: (e: ResolvedTarget) => e.entryId === id });
+  const [away, wrote] = [{ workerOnline: () => false }, wroteIt('theirs')];
+  const theirs = listed([{ id: 'theirs', workerId: 'w1', maxJobs: 1 }], false);
+  const cases: [string, T, Partial<Parameters<typeof buildChain>[2]>, string | null, string | null][] = [
+    ['room for all', t, {}, null, null],
+    ['this server is at its limit, the other computer has room', t, { room: false }, null, null],
+    ['neither has any', t, { room: false, load: load({ theirs: 1 }) }, 'aboveLimit', 'aboveLimit'],
+    ['nobody can, and this server is at its limit', theirs, { room: false, ...away }, 'aboveLimit', 'aboveLimit'],
+    // (Full ones are at the end of a list. The rule isn't asked about them.)
+    ['all are full', t, full, 'full', 'nobody'],
+    ['the only one is full', theirs, full, 'full', 'nobody'],
+    ['nobody can', theirs, away, 'nobody', 'nobody'],
+    // (Here the rule gives the film to that one all the same.)
+    ['the entry that wrote the header is full', theirs, { ...full, ...wrote }, 'header', null],
+    ['it is full by what its device can carry', listed([{ id: 'theirs', workerId: 'w1' }], false), { ...wrote, toSpare: () => 0.5 }, 'header', null],
+    ['its computer takes no films just now', theirs, { ...wrote, notNow: () => 'takes no films just now' }, 'header', null],
+    ['it is this server\'s, which is at its limit', t, { room: false, load: load({ theirs: 1 }), ...wroteIt('here') }, 'header', null],
+    ['it has room as well', t, { room: true, ...wrote }, null, null],
+    ['the one that wrote it isn\'t the first', t, { room: false, ...wroteIt('here') }, null, null],
+  ];
+  for (const [what, list, o, byList, rule] of cases) {
+    assert.deepEqual([wholeByRule(list, { ...o, byRule: undefined }).odd, wholeByRule(list, o).odd], [byList, rule], what);
+  }
+  assert.equal(wholeByRule(theirs, { ...full, ...wrote }, () => false).odd, 'header', 'the rule gives it to nobody');
+});
+
+test('no room below this server\'s limit, by a list: the entry that wrote the header keeps its place, and the way of balancing holds among those with room and those without', () => {
+  const order = (o: Partial<Parameters<typeof buildChain>[2]>, balancing: T['balancing'] = 'priority') => {
+    const t = listed([{ id: 'one' }, { id: 'a', workerId: 'w1' }, { id: 'two', deviceKey: 'pci:2' }, { id: 'b', workerId: 'w2' }]);
+    return byRule({ ...t, balancing }, { byRule: undefined, room: false, ...o })[0];
+  };
+  assert.deepEqual(order({ room: undefined }), ['one', 'a', 'two', 'b', 'software']);
+  assert.deepEqual(order({}), ['a', 'b', 'one', 'two', 'software']);
+  assert.deepEqual(order({ wroteHeader: (e) => e.entryId === 'two' }), ['a', 'two', 'b', 'one', 'software']);
+  assert.deepEqual(order({ load: load({ one: 1, a: 1 }) }, 'least-busy'), ['b', 'a', 'two', 'one', 'software']);
+  assert.deepEqual(order({ comesLast: (e) => e.workerId === 'w1' }), ['b', 'a', 'one', 'two', 'software'], 'who comes last still has room');
+});
+
+/* ------------------------------ HEVC on a worker ------------------------------ */
+
+const HEVC = { ...FULL_HD, videoCodec: 'hevc' as const };
+/** What a computer would make of a film. */
+const madeAt = (id: string, o: Partial<TranscodeOptions> = {}) => chainFor({ ...HEVC, ...o }).chain.find((e) => e.workerId === id)?.codec;
+
+test('a worker makes HEVC only while another computer can go on with it: one that is to help, with the same encoder of the same FFmpeg', (t) => {
+  thisServer(t, [processor()], { mode: 'basic', hwAccel: 'none' });
+  const a = helper(t, 'A', GOOD, { use: 'auto' });
+  assert.equal(madeAt(a.id), 'h264', 'nobody else has such a card');
+  const others: [string, Parameters<typeof helper>[2], Parameters<typeof helper>[3], TranscodeVideoCodec][] = [
+    ['a twin', GOOD, {}, 'hevc'], ['another version', GOOD, { ffmpeg: 'ffmpeg version 7.1' }, 'h264'], ['a version that nobody knows', GOOD, { ffmpeg: null }, 'h264'],
+    ['a card of another kind', [card({ hw: 'qsv' })], {}, 'h264'], ['one that can\'t do that', [card({ makes: [] })], {}, 'h264'], ['no card', [processor()], {}, 'h264'],
+    ['a twin that nobody has chosen anything for', GOOD, { use: undefined }, 'h264'], ['one that is never to help', GOOD, { use: 'never' }, 'h264'], ['one that comes last', GOOD, { use: 'busy' }, 'hevc'],
+    // That changes by the minute.
+    ['one that is paused', GOOD, { guest: { paused: true } }, 'hevc'], ['one that is on battery', GOOD, { guest: { battery: true } }, 'hevc'], ['one with too little memory', GOOD, { guest: { freeMemory: 1e8 } }, 'hevc'],
+  ];
+  for (const [name, methods, o, codec] of others) {
+    const other = helper(t, name, methods, { use: 'auto', ...o });
+    assert.equal(madeAt(a.id), codec, name);
+    other.leaves();
+    assert.equal(madeAt(a.id), 'h264', `${name}, away`);
+    other.isRemoved();
+  }
+  // Two whose version nobody knows can have different ones.
+  a.isRemoved();
+  const [one] = [1, 2].map((n) => helper(t, `Old ${n}`, GOOD, { ffmpeg: null, use: 'auto' }));
+  assert.equal(madeAt(one.id), 'h264');
+});
+
+test('this server can be the other one, with a card that films go to', { skip: !hasEncoder('hevc_nvenc') && 'no hevc_nvenc' }, (t) => {
+  const [same, other] = [helper(t, 'A', GOOD, { use: 'auto', ffmpeg: ffmpegVersionString() }), helper(t, 'B', GOOD, { use: 'auto', ffmpeg: 'ffmpeg version 7.1' })];
+  const made = (settings: Partial<T>) => {
+    thisServer(t, SMALL, settings);
+    return [same, other].map(({ id }) => madeAt(id));
+  };
+  assert.deepEqual(made(BASIC), ['hevc', 'h264']);
+  assert.equal(chainFor(HEVC).chain.find((e) => !e.workerId)!.codec, 'hevc', 'its own card makes what it always does');
+  assert.deepEqual(made({ mode: 'basic', hwAccel: 'none' }), ['h264', 'h264'], 'that isn\'t switched on');
+  const helpers = [same, other].map(({ id }) => ({ id, workerId: id }));
+  for (const balancing of ['automatic', 'priority'] as const) {
+    assert.deepEqual(made(automatic([...helpers, { id: 'own' }], { balancing })), ['hevc', 'h264'], balancing);
+    assert.deepEqual(made(automatic([...helpers, { id: 'own', enabled: false }], { balancing })), ['h264', 'h264'], `${balancing}, switched off in the list`);
+  }
+});
+
+test('the same in a list: the other computer has to be in it; an entry that is there for HEVC alone keeps it', (t) => {
+  const [a, b] = [helper(t, 'A', GOOD), helper(t, 'B', GOOD)];
+  for (const balancing of ['automatic', 'priority'] as const) {
+    const made = (conditions?: TranscodeTarget['conditions'], ...others: Partial<TranscodeTarget>[]) => {
+      thisServer(t, [processor()], automatic([{ id: 'a', workerId: a.id, conditions }, ...others], { balancing }));
+      return madeAt(a.id);
+    };
+    assert.deepEqual([made(), made({ codecs: ['hevc', 'h264'] }), made({ codecs: ['hevc'] })], ['h264', 'h264', 'hevc'], balancing);
+    const its = { id: 'b', workerId: b.id };
+    assert.equal(made(undefined, its), 'hevc', balancing);
+    setUse(b.id, 'never');
+    assert.equal(made(undefined, its), 'h264', `${balancing}, never`);
+    setUse(b.id, 'auto');
+  }
+});
+
+test('the other computer has to be there for this film and make it in that codec; whether it takes one just now doesn\'t matter', () => {
+  const its = madeReport([card(), card({ key: 'pci:2', gpuIndex: 1 }), processor()]);
+  type Deps = Parameters<typeof buildChain>[2];
+  const made = (other: Partial<TranscodeTarget>, o: Partial<Deps> = {}, r: Partial<ReturnType<typeof req>> & { tenBit?: boolean } = {}, conditions?: TranscodeTarget['conditions'], fallback = true) =>
+    buildChain(listed([{ id: 'a', workerId: 'w1', conditions }, { id: 'b', workerId: 'w2', ...other }], fallback), { ...req({ remoteOk: true, ...r }), codec: 'hevc' }, {
+      report: its, workerReport: () => its, workerOnline: () => true, codecWorks: (rt) => rt.hw !== 'none', ffmpegVersion: () => '8.1.3', load: load({}), platform: 'linux', ...o,
+    }).chain.find((e) => e.entryId === 'a')?.codec;
+  const theirs = (key: string) => key.startsWith('worker:w2:');
+  const none = { ...its, methods: its.methods.map((m) => ({ ...m, tenBit: { works: false, error: 'no', fps: null } })) } as HwDetectReport;
+  const cases: [string, TranscodeVideoCodec | undefined, ...Parameters<typeof made>][] = [
+    ['it is there', 'hevc', {}],
+    ['this server is', 'hevc', { workerId: undefined }],
+    ['full', 'hevc', { maxJobs: 1 }, { load: load({ b: 1 }, { 'worker:w2:nvenc': 12 }) }],
+    ['set aside', 'hevc', {}, { aside: theirs }],
+    ['the film has just failed there', 'hevc', {}, { avoided: theirs }],
+    ['paused', 'hevc', {}, { workerPaused: (id) => id === 'w2' }],
+    ['another card of the same computer', 'h264', { workerId: 'w1', deviceKey: 'pci:2' }],
+    ['its processor', 'h264', { hwAccel: 'none', deviceKey: 'cpu' }],
+    ['it is away', 'h264', {}, { workerOnline: (id) => id === 'w1' }],
+    ['with another FFmpeg', 'h264', {}, { ffmpegVersion: (id) => `8.1.${id}` }],
+    ['nobody knows with which', 'h264', {}, { ffmpegVersion: () => null }],
+    ['only for HDR', 'h264', { conditions: { range: 'hdr' } }],
+    ['and this film is', 'hevc', { conditions: { range: 'hdr' } }, {}, { hdr: true }],
+    ['only for H.264', 'h264', { conditions: { codecs: ['h264'] } }],
+    ['it can\'t decode it', 'h264', { softwareDecode: false }, { workerReport: () => none }, { tenBit: true }],
+    ['its processor decodes it', 'hevc', {}, { workerReport: () => none }, { tenBit: true }],
+    ['nobody is for this film, so all are', 'hevc', { conditions: { range: 'hdr' } }, {}, {}, { operations: ['live'] }, false],
+  ];
+  for (const [what, codec, ...how] of cases) {
+    for (const rule of [{}, { byRule: (offered: ResolvedTarget[]) => offered }]) {
+      const [other, o, ...more] = how;
+      assert.equal(made(other, { ...o, ...rule }, ...more), codec, `${what}${'byRule' in rule ? ', by the rule' : ''}`);
+    }
+  }
+});
+
+test('once its form is settled a film keeps its codec on every device that makes it, also when the other computer has gone', (t) => {
+  thisServer(t, [processor()], { mode: 'basic', hwAccel: 'none' });
+  const [a, b, other] = [helper(t, 'A', GOOD, { use: 'auto' }), helper(t, 'B', GOOD, { use: 'auto' }), helper(t, 'Other', [card({ hw: 'qsv' }), processor()], { use: 'auto' })];
+  const form = settleForm(HEVC);
+  assert.deepEqual(form, { codec: 'hevc', segmentType: 'fmp4' });
+  a.leaves();
+  assert.equal(madeAt(b.id, { form }), 'hevc');
+  assert.equal(madeAt(b.id, { form, bitrate: 3000, maxHeight: 720 }), 'hevc', 'a further quality');
+  assert.equal(madeAt(other.id, { form }), 'hevc', 'whether it can go on there is for the film to say');
+  // A film that begins now.
+  assert.deepEqual([madeAt(b.id), settleForm(HEVC).codec], ['h264', 'h264']);
+  a.comes();
+  assert.equal(madeAt(b.id, { form: { codec: 'h264', segmentType: 'mpegts' } }), 'h264', 'one in H.264 stays in that');
+});
+
+test('with a header for each part a film can go on anywhere: AV1 needs no other computer then, HEVC still does', (t) => {
+  thisServer(t, [processor()], { mode: 'basic', hwAccel: 'none' });
+  const a = helper(t, 'A', [card({ makes: ['hevc', 'av1'] })], { use: 'auto' });
+  const film = (headerPerPart: boolean) => ({ film: { headerPerPart } as TranscodeOptions['film'] });
+  assert.deepEqual([true, false].map((each) => madeAt(a.id, { videoCodec: 'av1', ...film(each) })), ['av1', 'h264']);
+  assert.equal(madeAt(a.id, film(true)), 'h264');
 });

@@ -10,26 +10,41 @@
  * A worker whose hello names its runs keeps them while its line is gone. Its films are away then (RemoteProcess.away), and at
  * its return attach() says of each run whether it goes on. Everything else ends with the line, like all runs of an older worker.
  *
+ * What a worker says about its computer (workerGuest) is known while it is there; whether it is paused, and why it is gone, is stored.
+ * What follows from that for its films, whether it is to help at all and how often it was lost: helpers.ts.
+ *
  * A card of a worker that is set aside (cardsAside.ts) is tested there, when the server says so: requestCardTest.
+ *
+ * What a worker at home asks for its runs has to come from where its line comes from (fromItsLine), and so do its tickets (tickets.ts).
+ *
+ * How fast its line is: line.ts, which hears from here of every line that comes and goes, and of what the runs on it wait for.
  */
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { Readable } from 'node:stream';
 import { isDeepStrictEqual } from 'node:util';
-import type { HwAccel, HwDetectReport, HwMethodResult, TranscodeWorkerInfo } from '@mediamax/shared';
+import type { HwAccel, HwDetectReport, HwMethodResult, HwSpeed, SpeedFigure, TranscodeWorkerInfo } from '@mediamax/shared';
 import { cardTester, forgetCards, reportArrived, startedOn, type CardRecord, type CardTest } from '../cardsAside.js';
-import { methodDeviceKey, untilTested } from '../gpuSelect.js';
+import { forgetFigures } from '../deviceSpeed.js';
+import { filmsAt, methodDeviceKey, untilTested } from '../gpuSelect.js';
 import { speedMemory } from '../keepUp.js';
 import { getKv, setKv } from '../settings.js';
+import { HttpError } from '../../util/errors.js';
+import { objectOr } from '../../util/misc.js';
 import { noRoom } from '../../util/freeSpace.js';
 import { newId } from '../../util/ids.js';
 import { logger } from '../../util/log.js';
-import { rewriteArgsForWorker, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
+import { isLocalAddress, plainAddress } from '../../util/net.js';
+import { forgetHelper, helperNow, noteLoss, speaksAgainst } from './helpers.js';
+import { forgetLine, forgetSource, lineIsGone, lineIsNeeded, lineIsNew, lineMbps, lineTested, waitsForLine, type HelperLine } from './line.js';
+import { rewriteArgsForWorker, type GuestState, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
+import { endTickets, giveTicket } from './tickets.js';
 
 const log = logger('workers');
 const KV = 'transcodeWorkers';
 
 type Hello = Extract<WorkerToServer, { type: 'hello' }>;
+type Goodbye = Extract<WorkerToServer, { type: 'goodbye' }>;
 
 interface WorkerRecord {
   id: string;
@@ -39,12 +54,17 @@ interface WorkerRecord {
   lastSeenAt: string | null;
   hello: Hello | null;
   report: HwDetectReport | null;
+  /** Since its last goodbye or the loss of its line, until it is back. `why`: as it said itself. */
+  gone?: TranscodeWorkerInfo['gone'];
+  /** How fast its line is (line.ts). */
+  line?: HelperLine;
 }
 
 interface Connection {
   send: (m: ServerToWorker) => void;
   /** Ask the worker to close it (it has been replaced), or cut it `now`, whatever the worker does. */
   close: (now?: boolean) => void;
+  /** Its `guest` is what the worker has said last, or what an admin has set since (pauseWorker). */
   hello: Hello;
   detecting: boolean;
   /** Its hello says which runs it has: they go on there while the line is gone. */
@@ -54,6 +74,11 @@ interface Connection {
 }
 
 const connections = new Map<string, Connection>();
+/**
+ * By worker id: where its present line comes from, or its last one if that is gone (plainAddress). `silentProxy`: that is the address of a proxy, which hasn't
+ * said for whom the line is.
+ */
+const lineAddresses = new Map<string, { address: string; silentProxy: boolean }>();
 /** Running remote runs by run id. A job that restarts (seek, fallback) gets a new run id, so messages about an earlier
  * run (its exit after we killed it, late stderr) can never end or feed the current one. */
 const remoteJobs = new Map<string, RemoteProcess>();
@@ -67,19 +92,49 @@ const hashKey = (key: string) => crypto.createHash('sha256').update(key).digest(
 const records = (): WorkerRecord[] => getKv<WorkerRecord[]>(KV, []);
 const save = (list: WorkerRecord[]) => setKv(KV, list);
 const update = (id: string, patch: Partial<WorkerRecord>) => save(records().map((r) => (r.id === id ? { ...r, ...patch } : r)));
+/**
+ * The same for what this server notes by itself: that a line comes or goes, how fast it is, what a worker says about its computer. When it can't be written, as
+ * on a full disk, only the log says so: it counts all the same, the films there hear of the line, and what waits for it ends. (An error in the middle of a
+ * worker's message would also leave its line dead: nothing more is read from it, until it is cut because it is silent.)
+ */
+function note(id: string, patch: Partial<WorkerRecord>): void {
+  try {
+    update(id, patch);
+  } catch (e) {
+    log.warn(`Could not store what is new of worker ${workerName(id)}: ${(e as Error).message}`);
+  }
+}
+
+/** What a computer is doing, as Admin says it: the first that holds. `films`: how many are there. */
+function stateOf({ id, lastSeenAt, gone, report }: WorkerRecord, films: number): Pick<TranscodeWorkerInfo, 'state' | 'since'> {
+  if (!workerOnline(id)) {
+    if (!lastSeenAt) return { state: 'new' };
+    // (`lastSeenAt` is no answer: after a sudden end of this server it is when the worker came, not when it went.)
+    return { state: gone?.why === 'sleep' ? 'asleep' : 'away', ...(gone ? { since: gone.at } : {}) };
+  }
+  const against = speaksAgainst(id);
+  if (against) return { state: against };
+  if (!report) return { state: 'testing' };
+  return { state: films ? 'converting' : 'ready' };
+}
 
 function info(r: WorkerRecord): TranscodeWorkerInfo {
   const c = connections.get(r.id);
   const h = c?.hello ?? r.hello;
+  const { use, onlyWhenBusy } = helperNow(r.id);
+  const films = filmsAt(r.id);
   return {
     id: r.id, name: r.name, online: workerOnline(r.id), createdAt: r.createdAt, lastSeenAt: c ? new Date().toISOString() : r.lastSeenAt,
     host: h?.host || null, platform: h?.platform || null, arch: h?.arch || null, version: h?.version || null, ffmpegVersion: h?.ffmpegVersion ?? null,
     serverUrl: h?.serverUrl ?? null, report: r.report, detecting: !!c?.detecting,
     activeJobs: [...remoteJobs.values()].filter((j) => j.workerId === r.id && !j.exited).length,
+    ...(h?.guest ? { paused: h.guest.paused } : {}), ...(r.gone ? { gone: r.gone } : {}),
+    use, last: onlyWhenBusy === 'chosen' ? null : onlyWhenBusy, networkMbps: lineMbps(r.line), ...stateOf(r, films), films,
   };
 }
 
 export const listWorkers = (): TranscodeWorkerInfo[] => records().map(info);
+export const workerIds = (): string[] => records().map((r) => r.id);
 /** A worker's report, normalised (reports stored by 0.9.0/0.9.1 were saved as sent). */
 export const workerReport = (id: string): HwDetectReport | null => normaliseReport(records().find((r) => r.id === id)?.report ?? null);
 /** The FFmpeg that a worker has, in the words in which ffmpegVersionString says it here (its report has the number alone). null: unknown. */
@@ -92,6 +147,21 @@ const readyConnection = (id: string): Connection | null => {
 };
 /** Whether a run can be started there now (startRemoteJob asks the same). */
 export const workerOnline = (id: string): boolean => !!readyConnection(id);
+/** What a worker says about its computer now. null: it isn't connected, or doesn't say, as older ones do. */
+export const workerGuest = (id: string): GuestState | null => readyConnection(id)?.hello.guest ?? null;
+/** Whether all that a worker asks for its runs comes from the address of its line, also while that is gone. Older ones don't say so. */
+export const workerOneAddress = (id: string): boolean => (connections.get(id)?.hello ?? records().find((r) => r.id === id)?.hello)?.oneAddress === true;
+/**
+ * Whether a request from this address can be this worker's: it comes from where the worker's line does, or did last. That is only known of a
+ * worker at home that keeps to one address. Over the internet one computer can have several, so there every address will do.
+ * `through`: who has brought it here, by the address of its socket. That is another one only when it is a proxy which this server believes. When the worker's
+ * line has come through that one without a word for whom, nobody knows where the worker is: then what comes through it can be the worker's.
+ */
+export function fromItsLine(id: string, address: string, through = address): boolean {
+  const line = lineAddresses.get(id);
+  return !line || !isLocalAddress(line.address) || !workerOneAddress(id) || plainAddress(line.silentProxy ? through : address) === line.address;
+}
+
 /**
  * Whether a worker can pause its converters. On Windows a worker does that with keys, and before 1.0.57 not at all. (Whether
  * its converter knows the keys, only the worker finds out.)
@@ -102,6 +172,16 @@ export function workerPauses(id: string): boolean {
   const [major, minor, patch] = (/^(\d+)\.(\d+)\.(\d+)/.exec(String(hello.version)) ?? []).slice(1).map(Number);
   return !(major < 1 || (major === 1 && minor === 0 && patch < 57));
 }
+
+/** What is stored about how fast its line is (line.ts). */
+export const storedLine = (id: string): HelperLine | undefined => records().find((r) => r.id === id)?.line;
+export const storeLine = (id: string, line: HelperLine): void => note(id, { line });
+/** Ask a worker to test its line; it answers with `line.tested`. */
+export const requestLineTest = (id: string): void => readyConnection(id)?.send({ type: 'line.test' });
+/** Ask a worker to measure anew how fast these devices are (their keys there). Its next report says it. */
+export const requestSpeedTest = (id: string, devices: string[]): void => readyConnection(id)?.send({ type: 'speeds.test', devices });
+/** The runs that a worker has now. */
+export const runsAt = (id: string): RemoteProcess[] => [...remoteJobs.values()].filter((run) => run.workerId === id && !run.exited);
 
 /** Pair a new worker: returns its key (shown once). */
 export function createWorker(name: string): { worker: TranscodeWorkerInfo; key: string } {
@@ -117,6 +197,21 @@ export function renameWorker(id: string, name: string): TranscodeWorkerInfo | nu
   return r ? info(r) : null;
 }
 
+/**
+ * Pause a worker, or let it go on. That counts at once. The worker keeps it and answers with `guest`, and that is what counts then: somebody
+ * there can have said something else meanwhile. false: it isn't connected, or is an older one, which can't be paused. When it can't be stored this throws,
+ * and nothing has changed: whoever has pressed Pause is to hear of that.
+ */
+export function pauseWorker(id: string, on: boolean): boolean {
+  const c = readyConnection(id);
+  if (!c?.hello.guest) return false;
+  const guest = { ...c.hello.guest, paused: on };
+  if (on !== c.hello.guest.paused) update(id, { hello: { ...c.hello, guest } });
+  c.send({ type: 'pause', on });
+  guestIsNow(c, guest);
+  return true;
+}
+
 /** Whether a worker is paired: it can have been removed since it showed its key (deleteWorker). */
 export const workerPaired = (id: string): boolean => records().some((r) => r.id === id);
 
@@ -130,9 +225,12 @@ export function deleteWorker(id: string): boolean {
   if (!worker) return false;
   save(before.filter((r) => r !== worker));
   forgetCards(`worker:${id}:`);
+  forgetHelper(id);
   const c = connections.get(id);
   connections.delete(id);
+  lineAddresses.delete(id);
   endCardQuestions(id);
+  endTickets(id);
   // (A copy: the end of a run can start the film's next one at once.)
   for (const { workerId, run } of [...jobTokens.values()]) {
     if (workerId !== id) continue;
@@ -145,8 +243,13 @@ export function deleteWorker(id: string): boolean {
       run.release('its computer was removed');
     }
   }
+  speedMemory.clear(`worker:${id}:`);
+  forgetFigures(`worker:${id}:`);
+  // (Only now nothing comes in any more that would be counted.)
+  forgetLine(id);
   c?.close(true);
   if (c) log.info(`Worker ${worker.name} disconnected: it was removed`);
+  tellWatchers();
   return true;
 }
 
@@ -162,6 +265,23 @@ export function workerForKey(key: string | null | undefined): WorkerRecord | nul
 
 /* ----------------------------- connections ---------------------------- */
 
+const watchers = new Set<() => void>();
+/** Hear when a worker has come, gone or been removed, or something about its computer is new (workerGuest). Call what this answers to hear no more. */
+export function onWorkerChange(fn: () => void): () => void {
+  watchers.add(fn);
+  return () => void watchers.delete(fn);
+}
+/** What goes wrong when one of them hears it is its own affair: the others hear it as well, and the worker comes and goes as ever. */
+const tellWatchers = () => {
+  for (const hear of watchers) {
+    try {
+      hear();
+    } catch (e) {
+      log.warn(`Something about a worker has changed, and what goes by that could not follow: ${(e as Error).message}`);
+    }
+  }
+};
+
 /** Why a run is over whose worker has gone. (Its film's reason, which people read: it is translated by these words.) */
 const DISCONNECTED = 'the worker disconnected';
 /**
@@ -176,6 +296,31 @@ const LONGEST_RUN_ID = 200;
 const namedRuns = (runs: unknown): string[] | null =>
   (Array.isArray(runs) && runs.length <= MOST_RUNS && runs.every((r) => typeof r === 'string' && r.length <= LONGEST_RUN_ID) ? runs : null);
 
+/** What a worker says about its computer, each thing by itself: a yes, a figure that can be true, or not known. undefined: it says nothing. */
+function guestOf(said: unknown): GuestState | undefined {
+  if (!said || typeof said !== 'object') return undefined;
+  const g = said as Record<keyof GuestState, unknown>;
+  const figure = (v: unknown, most: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= most ? v : null);
+  return {
+    paused: g.paused === true, battery: g.battery === true, inUse: g.inUse === true, onlyWhenUnused: g.onlyWhenUnused === true, fullScreen: g.fullScreen === true,
+    free: figure(g.free, 1), freeMemory: figure(g.freeMemory, Infinity),
+  };
+}
+
+/**
+ * What a connected worker says about its computer is `guest` from now on. It is stored only when the worker is paused or goes on, which is
+ * shown while it is away as well: the rest changes often.
+ */
+function hearsOfGuest(id: string, c: Connection, guest: GuestState): void {
+  if (guest.paused !== c.hello.guest?.paused) note(id, { hello: { ...c.hello, guest } });
+  guestIsNow(c, guest);
+}
+function guestIsNow(c: Connection, guest: GuestState): void {
+  if (isDeepStrictEqual(guest, c.hello.guest)) return;
+  c.hello = { ...c.hello, guest };
+  tellWatchers();
+}
+
 /**
  * What a worker's hello says about it, in the shape in which the pages and this server read it, whatever the worker has sent: the fields that are
  * known, each as text or a yes. Empty: it hasn't said that as text.
@@ -183,6 +328,7 @@ const namedRuns = (runs: unknown): string[] | null =>
 const helloOf = (m: Hello): Hello => ({
   type: 'hello', version: str(m.version) ?? '', host: str(m.host) ?? '', platform: str(m.platform) ?? '', arch: str(m.arch) ?? '',
   ffmpegVersion: str(m.ffmpegVersion), serverUrl: m.serverUrl, detecting: m.detecting === true, startId: str(m.startId) ?? undefined, cardTests: m.cardTests === true,
+  guest: guestOf(m.guest), oneAddress: m.oneAddress === true || undefined,
 });
 
 /**
@@ -200,26 +346,43 @@ function tellRunsOf(id: string, tell: (run: RemoteProcess) => void): void {
   }
 }
 
-/** A worker's line is gone, or is about to be: the films of one that keeps its runs are away, everything else has ended for us. */
-function lineGone(id: string, why: 'line' | 'goodbye'): void {
+const REASONS: Goodbye['why'][] = ['sleep', 'shutdown', 'update', 'stop'];
+
+/**
+ * A worker's line is gone, or is about to be, after its `goodbye`: the films of one that keeps its runs are away, everything else has ended
+ * for us.
+ */
+function lineGone(id: string, goodbye?: Goodbye): void {
+  note(id, { gone: { why: REASONS.find((r) => r === goodbye?.why) ?? null, at: new Date().toISOString() } });
   endCardQuestions(id);
-  tellRunsOf(id, (run) => (run.outlivesLine ? run.goesAway(why) : run.finish(1, null, DISCONNECTED, true)));
+  endTickets(id);
+  lineIsGone(id);
+  tellRunsOf(id, (run) => (run.outlivesLine ? run.goesAway(goodbye ? 'goodbye' : 'line') : run.finish(1, null, DISCONNECTED, true)));
+  tellWatchers();
 }
 
 /**
  * A worker said hello on its socket: it can take jobs now. Replaces an older connection of the same worker, which may not have
  * closed here yet (its close is ignored then, see detach). Says welcome, and what becomes of the runs that the worker still has:
  * that must be the first word on the new line, so the runs hear of it only after that. Answers whether it keeps its runs.
+ * @param address where the line comes from.
+ * @param here the address of this server that it has reached, if that is known.
+ * @param silentProxy it comes through a proxy that hasn't said for whom: `address` is the proxy's.
  */
-export function attach(id: string, said: Hello, send: Connection['send'], close: Connection['close']): boolean {
+export function attach(id: string, said: Hello, send: Connection['send'], close: Connection['close'], address: string, here?: string, silentProxy = false): boolean {
   const named = namedRuns(said.runs);
   const hello = helloOf(said);
   // (Asked before this hello takes the place of its last one. An older worker doesn't say.)
   const started = !!hello.startId && hello.startId !== records().find((r) => r.id === id)?.hello?.startId;
-  connections.get(id)?.close();
+  const old = connections.get(id);
+  if (old && !old.leaving) noteLoss(id);
+  old?.close();
   endCardQuestions(id);
+  endTickets(id);
   connections.set(id, { send, close, hello, detecting: !!hello.detecting, keepsRuns: !!named, leaving: false });
-  update(id, { hello, lastSeenAt: new Date().toISOString() });
+  lineAddresses.set(id, { address: plainAddress(address), silentProxy });
+  lineIsNew(id, here);
+  note(id, { hello, lastSeenAt: new Date().toISOString(), gone: undefined });
   log.info(`Worker ${workerName(id)} connected from ${hello.host} (${hello.platform}/${hello.arch}, ffmpeg ${hello.ffmpegVersion ?? '?'})`);
   const answers = named?.map((jobId): RunAnswer => {
     const run = remoteJobs.get(jobId);
@@ -235,7 +398,16 @@ export function attach(id: string, said: Hello, send: Connection['send'], close:
     else run.finish(1, null, DISCONNECTED, true);
   });
   if (started) startedOn(id);
+  tellWatchers();
   return !!named;
+}
+
+/**
+ * Where a line comes from as this server sees it now: that changes with the list of trusted proxies, for its worker's requests at once.
+ * (An old line of the worker can still be open. Where it is now, the present one says.)
+ */
+export function lineComesFrom(id: string, send: Connection['send'], address: string): void {
+  if (connections.get(id)?.send === send) lineAddresses.set(id, { ...lineAddresses.get(id)!, address: plainAddress(address) });
 }
 
 /** The socket closed. */
@@ -243,9 +415,12 @@ export function detach(id: string, send: Connection['send']): void {
   const c = connections.get(id);
   if (!c || c.send !== send) return;
   connections.delete(id);
-  update(id, { lastSeenAt: new Date().toISOString() });
+  note(id, { lastSeenAt: new Date().toISOString() });
   // (After a goodbye they know.)
-  if (!c.leaving) lineGone(id, 'line');
+  if (!c.leaving) {
+    noteLoss(id);
+    lineGone(id);
+  }
   log.info(`Worker ${workerName(id)} disconnected`);
 }
 
@@ -259,10 +434,16 @@ export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection
   const c = !line || present?.send === line ? present : undefined;
   if (m.type === 'detecting' && c) c.detecting = m.running;
   if (m.type === 'card.tested' && c) cardAnswer(id, m);
+  if (m.type === 'guest' && c) {
+    const guest = guestOf(m.guest);
+    if (guest) hearsOfGuest(id, c, guest);
+  }
+  if (m.type === 'ticket' && m.for === 'network' && c && !c.leaving) c.send({ type: 'ticket', for: m.for, ticket: giveTicket(id, m.for) });
+  if (m.type === 'line.tested' && c) lineTested(id, m);
   if (m.type === 'goodbye' && c && !c.leaving) {
     c.leaving = true;
     log.info(`Worker ${workerName(id)} says goodbye`);
-    lineGone(id, 'goodbye');
+    lineGone(id, m);
   }
   if (m.type === 'job.stderr' || m.type === 'job.exit' || m.type === 'job.error' || m.type === 'job.started' || m.type === 'job.alive') {
     const j = remoteJobs.get(m.jobId);
@@ -270,7 +451,10 @@ export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection
     // (What is only said again after a break was heard before, or tells of that time: a converter that hangs mustn't live on by it.)
     if ((m.type === 'job.stderr' || m.type === 'job.alive') && !m.again) j.heard();
     if (m.type === 'job.stderr') j.stderr.emit('data', Buffer.from(String(m.data).slice(0, 8000)));
-    if (m.type === 'job.alive' && c && !c.leaving) j.waitsFor = m.waitsFor === 'network' || m.waitsFor === 'converter' ? m.waitsFor : null;
+    if (m.type === 'job.alive' && c && !c.leaving) {
+      j.waitsFor = m.waitsFor === 'network' || m.waitsFor === 'converter' ? m.waitsFor : null;
+      if (j.waitsFor === 'network') waitsForLine(id);
+    }
     if (m.type === 'job.exit') j.ended(m.code, m.signal);
     if (m.type === 'job.error') {
       j.notRun = true;
@@ -288,6 +472,18 @@ const test = (v: unknown) => {
   return { works: t.works === true, error: str(t.error), fps: typeof t.fps === 'number' && Number.isFinite(t.fps) ? t.fps : null, ...(t.skipped === true ? { skipped: true } : {}) };
 };
 const optTest = (v: unknown) => (v && typeof v === 'object' ? test(v) : null);
+const within = (v: unknown, least: number, most: number): v is number => typeof v === 'number' && v >= least && v <= most;
+/** How fast it converted a test film. null: it couldn't be measured, or it says something that can't be true. */
+const speedFigure = (v: unknown): SpeedFigure | null => {
+  const f = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const at = str(f.at);
+  return at && within(f.times, 0.01, 1000) && within(f.others, 0, 1) ? { times: f.times, at, others: f.others, ...(f.cutShort === true ? { cutShort: true } : {}) } : null;
+};
+/** undefined: it hasn't been measured. */
+const speeds = (v: unknown): HwSpeed | undefined => {
+  if (!v || typeof v !== 'object' || !('fullHd' in v)) return undefined;
+  return { fullHd: speedFigure(v.fullHd), ...('hdr4k' in v ? { hdr4k: speedFigure(v.hdr4k) } : {}) };
+};
 
 /**
  * A worker's Detect hardware report in the shape the selection code reads, whatever the worker sent (an older version,
@@ -298,6 +494,12 @@ const optTest = (v: unknown) => (v && typeof v === 'object' ? test(v) : null);
 export function normaliseReport(raw: unknown): HwDetectReport | null {
   const r = (raw && typeof raw === 'object' ? raw : null) as Record<string, any> | null;
   if (!r || !Array.isArray(r.methods) || !r.ffmpeg || typeof r.ffmpeg !== 'object') return null;
+  /** By device key: which model each card is, as the report's list of devices says. (On Windows the key itself says it.) */
+  const models = new Map((Array.isArray(r.devices) ? (r.devices as unknown[]) : []).slice(0, 64).flatMap((x): [string, string][] => {
+    const d = objectOr(x) as Record<string, unknown>;
+    const [pci, pciId] = [str(d.pci), str(d.pciId)];
+    return pci && pciId ? [[`pci:${pci}`, pciId]] : [];
+  }));
   const methods = (r.methods as unknown[]).slice(0, 64).flatMap((x) => {
     const m = (x && typeof x === 'object' ? x : null) as Record<string, any> | null;
     if (!m || !HW.includes(m.hwAccel)) return [];
@@ -308,16 +510,19 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
       return [c, { ...test(e), encoder: str(e.encoder), ...(e.lowPower === true ? { lowPower: true } : {}) }];
     })) as HwDetectReport['methods'][number]['encode'];
     const tm = (m.toneMapping && typeof m.toneMapping === 'object' ? m.toneMapping : {}) as Record<string, unknown>;
+    const speed = speeds(m.speed);
+    const pciId = models.get(str(m.deviceKey) ?? '') ?? str(m.pciId);
     const tried = (Array.isArray(tm.tried) ? tm.tried : []).flatMap((t: any) => (t && TONEMAP_PATHS.includes(t.path) ? [{ path: t.path, ...test(t) }] : []));
     return [{
       id: str(m.id) ?? m.hwAccel, hwAccel: m.hwAccel, label: str(m.label) ?? m.hwAccel, device: str(m.device),
       gpuIndex: Number.isInteger(m.gpuIndex) ? m.gpuIndex : null, deviceName: str(m.deviceName), deviceKey: str(m.deviceKey),
-      ...(str(m.driverVersion) ? { driverVersion: str(m.driverVersion) } : {}),
+      ...(str(m.driverVersion) ? { driverVersion: str(m.driverVersion) } : {}), ...(pciId ? { pciId } : {}),
       ...(m.qsvApi === 'dxva2' || m.qsvApi === 'd3d11' ? { qsvApi: m.qsvApi } : {}),
       available: m.available === true, works: m.works === true && encode.h264.works, error: str(m.error), encode,
       decode: optTest(m.decode), tenBit: optTest(m.tenBit), overlay: optTest(m.overlay),
       toneMapping: { path: TONEMAP_PATHS.includes(tm.path as string) ? (tm.path as HwDetectReport['methods'][number]['toneMapping']['path']) : null, tried },
-      fps: typeof m.fps === 'number' ? m.fps : null, recommended: m.recommended === true, notes: strs(m.notes, 20),
+      fps: typeof m.fps === 'number' ? m.fps : null, ...(speed ? { speed } : {}), ...(Number.isInteger(m.cores) && within(m.cores, 1, 1024) ? { cores: m.cores } : {}),
+      recommended: m.recommended === true, notes: strs(m.notes, 20),
       ...(incomplete ? { incomplete } : {}),
     }];
   });
@@ -336,16 +541,16 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
 }
 
 /**
- * By device: what a report says it can do, but not where it is, which number it has or whether another one is better. Its driver,
- * where one isn't known, is that of the `other` report: to learn it is no new result.
+ * By device: what a report says it can do, but not where it is, which number it has, how fast it is or whether another one is better.
+ * Its driver and its model, where one isn't known, are those of the `other` report: to learn them is no new result.
  */
 function resultsByDevice(r: HwDetectReport, other: HwDetectReport): Map<string, object[]> {
-  const drivers = new Map(other.methods.map((m) => [methodDeviceKey(m, other.platform), m.driverVersion]));
+  const there = new Map(other.methods.map((m) => [methodDeviceKey(m, other.platform), m]));
   const out = new Map<string, object[]>();
   for (const m of r.methods.filter((x) => x.available)) {
-    const { id: _id, device: _device, gpuIndex: _gpuIndex, deviceKey: _deviceKey, recommended: _recommended, driverVersion, ...result }: HwMethodResult = m;
+    const { id: _id, device: _device, gpuIndex: _gpuIndex, deviceKey: _deviceKey, recommended: _recommended, speed: _speed, cores: _cores, pciId, driverVersion, ...result }: HwMethodResult = m;
     const key = methodDeviceKey(m, r.platform);
-    out.set(key, [...(out.get(key) ?? []), { ...result, driver: driverVersion ?? drivers.get(key) }]);
+    out.set(key, [...(out.get(key) ?? []), { ...result, driver: driverVersion ?? there.get(key)?.driverVersion, model: pciId ?? there.get(key)?.pciId }]);
   }
   return out;
 }
@@ -523,6 +728,8 @@ export class RemoteProcess extends EventEmitter {
   private readonly uploads = new Set<Upload>();
   /** The film on its way to the converter there, once for each of its requests. */
   private readonly sending = new Set<Readable>();
+  /** Something was asked for it from another address than its worker's (onlyForItsWorker): that is said once. */
+  private refusalSaid = false;
   /** How its ffmpeg ended, as the worker says. */
   private last: { code: number | null; signal: string | null } | null = null;
   /** Looks after the uploads once its ffmpeg has ended. */
@@ -683,6 +890,13 @@ export class RemoteProcess extends EventEmitter {
     upload.body.destroy(new Error(why));
   }
 
+  /** A request for it from `address` was refused, for its worker's line comes from `line`. When that lasts nothing else shows why its film stands still. */
+  refused(address: string, line: string): void {
+    if (this.refusalSaid) return;
+    this.refusalSaid = true;
+    log.warn(`Worker ${workerName(this.workerId)} is connected from ${line}, and a request for its conversion ${this.job} came from ${address}: refused until both are the same address (said once for each run)`);
+  }
+
   /** The film is being sent to the converter there: that breaks off when nothing is left of the run (release). */
   sends(film: Readable): void {
     this.sending.add(film);
@@ -708,6 +922,7 @@ export class RemoteProcess extends EventEmitter {
     const sig = signal === 'SIGSTOP' || signal === 'SIGCONT' || signal === 'SIGKILL' ? signal : 'SIGTERM';
     if (sig === 'SIGSTOP' || sig === 'SIGCONT') this.toStandStill = sig === 'SIGSTOP';
     readyConnection(this.workerId)?.send({ type: 'job.signal', jobId: this.jobId, signal: sig, atWork: this.atWork });
+    if (sig === 'SIGCONT') lineIsNeeded(this.workerId);
     if (sig === 'SIGKILL' || sig === 'SIGTERM') this.finish(null, sig);
     return true;
   }
@@ -735,19 +950,30 @@ export class RemoteProcess extends EventEmitter {
   }
 }
 
-/** What a job token gives access to while its run is at work (routes/workers.ts). */
-export function jobAccess(token: string) {
+/**
+ * A run is only for the address of its worker (fromItsLine). Any other one hears "later" and not that there is no such run: it can be the
+ * worker itself, whose relay can't use that address for a moment (worker/relay.ts) or whose new line isn't here yet. This is thrown and not
+ * answered, so that nobody takes it for a film that can't be read.
+ */
+function onlyForItsWorker<T extends { workerId: string; run: RemoteProcess }>(job: T, address: string, through?: string): T {
+  if (fromItsLine(job.workerId, address, through)) return job;
+  job.run.refused(plainAddress(address), lineAddresses.get(job.workerId)!.address);
+  throw new HttpError(503, 'Not now: this address isn\'t the one that the worker is connected from', 'not_now');
+}
+/** What a job token gives access to while its run is at work (routes/workers.ts). `address`, `through`: where the request comes from (fromItsLine). */
+export function jobAccess(token: string, address: string, through?: string) {
   const job = jobTokens.get(token);
-  return job && !job.run.exited ? job : null;
+  return job && !job.run.exited ? onlyForItsWorker(job, address, through) : null;
 }
 /** The same for uploads, which are also taken from a film's run that has ended a moment ago (RemoteProcess.unwanted). */
-export function uploadAccess(token: string) {
+export function uploadAccess(token: string, address: string, through?: string) {
   const job = jobTokens.get(token);
-  return job && (!job.run.exited || job.run.film) ? job : null;
+  return job && (!job.run.exited || job.run.film) ? onlyForItsWorker(job, address, through) : null;
 }
 /** A job was stopped: nothing is left of its runs, the last one or those before it. */
 export function releaseRuns(jobId: string): void {
   for (const job of jobTokens.values()) if (job.jobId === jobId) job.run.release('its job was stopped');
+  forgetSource(jobId);
 }
 
 /**
@@ -769,5 +995,6 @@ export function startRemoteJob(workerId: string, jobId: string, args: string[], 
   remoteJobs.set(runId, p);
   currentRun.set(jobId, p);
   c.send({ type: 'job.start', jobId: runId, args: rewriteArgsForWorker(args, { input: o.input, outDir: o.outDir, base: c.hello.serverUrl, token }) });
+  lineIsNeeded(workerId);
   return p;
 }

@@ -11,7 +11,7 @@
  * When it is tested: at once, after a few minutes, then every hour (retestTiming), and whenever Vibe starts. One that fails in
  * another film within a day of passing has shown that its test says little: it is held, for an hour at first and then for twice as
  * long each time, and isn't tested before that is over. A whole hardware test in which it works brings it back as well, and a new
- * driver starts everything afresh.
+ * driver starts everything afresh. So does another card in its place, also with the same driver.
  *
  * The first half is pure. The second keeps the list, in memory and in the settings, and has the cards tested while they are watched
  * (watchCardsAside). Who tests them is said in cardTester: hwdetect.ts for this server's, workers/registry.ts for those of a worker,
@@ -22,7 +22,7 @@ import type { CardAsideInfo, HwAccel, HwDetectReport, TranscodeTarget } from '@m
 import { logger } from '../util/log.js';
 import { redactUrl } from '../util/redact.js';
 import { logActivity } from './activity.js';
-import { configuredTargets, methodDeviceKey, processorGetsFilms, processorStandsIn, resolveTarget, type ResolvedTarget } from './gpuSelect.js';
+import { anotherModel, configuredTargets, methodDeviceKey, modelOf, processorGetsFilms, processorStandsIn, resolveTarget, type ResolvedTarget } from './gpuSelect.js';
 import { HW_LABELS } from './hwaccel.js';
 import { speedMemory } from './keepUp.js';
 import { getKv, getSettings, setKv } from './settings.js';
@@ -40,6 +40,8 @@ export interface CardRecord {
   deviceKey: string | null;
   name: string;
   driverVersion: string | null;
+  /** Which model it is (gpuSelect.ts modelOf). null: not known. (What older versions have stored doesn't say.) */
+  pciId: string | null;
   /** The converter's words. */
   why: string;
   /** A file of this server; null: an address, which may hold a password. */
@@ -58,7 +60,7 @@ export interface CardRecord {
 }
 
 /** `film` can be an address here: that is only compared, never kept (setAside). `computer`: the name of the worker it is in (null: this server). */
-export type FailedCard = Pick<CardRecord, 'key' | 'hwAccel' | 'deviceKey' | 'name' | 'driverVersion' | 'why' | 'film' | 'reportRanAt'> & { computer: string | null };
+export type FailedCard = Pick<CardRecord, 'key' | 'hwAccel' | 'deviceKey' | 'name' | 'driverVersion' | 'pciId' | 'why' | 'film' | 'reportRanAt'> & { computer: string | null };
 
 /**
  * 'busy': it couldn't be tried just now, as when there is no free place on it. 'unreachable': its computer is offline. 'byReport': its
@@ -78,12 +80,12 @@ const anotherDriver = (a: string | null | undefined, b: string | null | undefine
 
 /** It has failed in a film. `was`: what is still known of it. null and null are the same film: that it is another one has to be known. */
 export function cardFailed(was: CardRecord | undefined, card: FailedCard, now: number): CardRecord {
-  const { key, hwAccel, deviceKey, name, driverVersion, why, film, reportRanAt } = card;
+  const { key, hwAccel, deviceKey, name, driverVersion, pciId, why, film, reportRanAt } = card;
   // (Some films are too much for a card for good: the same one says nothing new about it.)
-  const again = was?.passedAt != null && now - was.passedAt < retestTiming.dayMs && film !== was.film && !anotherDriver(driverVersion, was.driverVersion);
+  const again = was?.passedAt != null && now - was.passedAt < retestTiming.dayMs && film !== was.film && !anotherDriver(driverVersion, was.driverVersion) && !anotherModel(card, was);
   const holds = again ? was.holds + 1 : 0;
   const heldUntil = again ? now + Math.min(retestTiming.holdMs * 2 ** (holds - 1), retestTiming.maxHoldMs) : null;
-  return { key, hwAccel, deviceKey, name, driverVersion, why, film, reportRanAt, since: now, tests: 0, nextAt: heldUntil ?? now, passedAt: null, holds, heldUntil };
+  return { key, hwAccel, deviceKey, name, driverVersion, pciId, why, film, reportRanAt, since: now, tests: 0, nextAt: heldUntil ?? now, passedAt: null, holds, heldUntil };
 }
 
 /** It has been tested, or couldn't be. */
@@ -105,7 +107,7 @@ export function cardAtStart(was: CardRecord, now: number): CardRecord {
 
 /** How the keys of a computer's devices begin (null: this server's). */
 export const cardsOf = (workerId: string | null) => (workerId ? `worker:${workerId}:` : 'local:');
-const workerOf = (key: string): string | null => /^worker:([^:]+):/.exec(key)?.[1] ?? null;
+export const workerOf = (key: string): string | null => /^worker:([^:]+):/.exec(key)?.[1] ?? null;
 
 const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const number = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -116,7 +118,7 @@ function readRecord(stored: unknown): CardRecord | null {
   const [key, since, passedAt] = [text(r.key), number(r.since), number(r.passedAt)];
   if (!key || typeof r.hwAccel !== 'string' || !Object.hasOwn(HW_LABELS, r.hwAccel) || (since === null && passedAt === null)) return null;
   return {
-    key, hwAccel: r.hwAccel as HwAccel, deviceKey: text(r.deviceKey), name: text(r.name) ?? key, driverVersion: text(r.driverVersion), why: text(r.why) ?? '', film: text(r.film), reportRanAt: text(r.reportRanAt),
+    key, hwAccel: r.hwAccel as HwAccel, deviceKey: text(r.deviceKey), name: text(r.name) ?? key, driverVersion: text(r.driverVersion), pciId: text(r.pciId), why: text(r.why) ?? '', film: text(r.film), reportRanAt: text(r.reportRanAt),
     since, tests: number(r.tests) ?? 0, nextAt: since === null ? null : number(r.nextAt) ?? since, passedAt, holds: number(r.holds) ?? 0, heldUntil: number(r.heldUntil),
   };
 }
@@ -178,11 +180,11 @@ export const deviceAside = ({ physicalKey, placeOnly, workerId, hw }: Pick<Resol
 export const cardsAside = (workerId: string | null): CardRecord[] => [...cards().values()].filter((c) => c.since !== null && c.key.startsWith(cardsOf(workerId)));
 
 /**
- * What the admin pages say of them. `report`: that computer's. `canConvert`: its processor can be given a film now (a worker is online,
- * and the processor makes H.264 there). It goes on when it also has an entry of its own, or when it stands in for a card that has
+ * What the admin pages say of them. `report`: that computer's. `canConvert`: its processor can be given a film now (a worker is online and
+ * may help, and the processor makes H.264 there). It goes on when it also has an entry of its own, or when it stands in for a card that has
  * one, unless that entry leaves out what a processor makes. (This server's is the last resort for every film as long as CPU fallback is
  * on, whatever the entries are for.) Nor does it while another card of the list takes the films of that entry: `anotherCard` knows. In
- * Basic mode this server's does unless a card that works is switched on, and other computers get no films.
+ * Basic mode this server's does unless a card that works is switched on, and that of a computer that helps gets films like its card.
  */
 export function cardsAsideInfo(workerId: string | null, report: HwDetectReport | null, canConvert: boolean, anotherCard: (entryId: string) => boolean): CardAsideInfo[] {
   const aside = cardsAside(workerId);
@@ -193,7 +195,7 @@ export function cardsAsideInfo(workerId: string | null, report: HwDetectReport |
   const lastResort = workerId === null && t.softwareFallback !== false;
   const processor = canConvert && (t.mode === 'advanced'
     ? entries.some((x) => (lastResort || processorGetsFilms(x)) && (x.hwAccel === 'none' || (processorStandsIn(t, workerId) && failed(x))) && !anotherCard(x.id))
-    : workerId === null && entries.every(failed));
+    : workerId !== null || entries.every(failed));
   return aside.map(({ deviceKey, name, since }) => ({ deviceKey, name, since: new Date(since!).toISOString(), processor }));
 }
 
@@ -258,19 +260,20 @@ function learned(c: CardRecord, result: CardTest, test: string) {
  */
 export function reportArrived(workerId: string | null, report: HwDetectReport): void {
   const prefix = cardsOf(workerId);
-  /** What it says about a card, and the method with which that failed, if that works. */
-  const said = (c: Pick<FailedCard, 'key' | 'deviceKey' | 'hwAccel'>) => {
+  /** What it says about a card, the method with which that failed, if that works, and whether another model has its place now. */
+  const said = (c: Pick<FailedCard, 'key' | 'deviceKey' | 'hwAccel' | 'pciId'>) => {
     const device = c.deviceKey ?? c.key.slice(prefix.length);
     const its = report.methods.filter((m) => (m.deviceKey || m.available) && methodDeviceKey(m, report.platform) === device);
     // (Of a card that waits for its turn, or hangs, a report still tells what an earlier test has found.)
-    return { its, works: its.find((m) => m.hwAccel === c.hwAccel && m.works && !m.incomplete) };
+    return { its, works: its.find((m) => m.hwAccel === c.hwAccel && m.works && !m.incomplete), replaced: its.some((m) => anotherModel(c, { pciId: modelOf(m, report) })) };
   };
+  noSuspects(suspicions.filter(({ card }) => card.key.startsWith(prefix) && said(card).replaced), 'its computer has another card now');
   // (Those that are only suspected are in no list yet, or there as having passed before.)
   const passed = suspicions.filter(({ card }) => card.key.startsWith(prefix) && report.ranAt !== card.reportRanAt && !!said(card).works);
   noSuspects(passed, 'it has passed a new hardware test');
   for (const c of [...cards().values()].filter(({ key }) => key.startsWith(prefix))) {
-    const { its, works } = said(c);
-    if (!its.length && !report.incomplete) forget(c, 'is no longer set aside: its computer has another card now, or none');
+    const { its, works, replaced } = said(c);
+    if (replaced || (!its.length && !report.incomplete)) forget(c, 'is no longer set aside: its computer has another card now, or none');
     else if (works && anotherDriver(works.driverVersion, c.driverVersion)) forget(c, 'is used again: it works with another driver');
     else if (works && report.ranAt !== c.reportRanAt) learned(c, { works: true, error: null }, 'a new hardware test');
   }
@@ -295,7 +298,7 @@ export const suspectMs = 600_000;
 const recent = ({ at }: { at: number }) => Date.now() - at < suspectMs;
 
 /** The machines that films had to leave. A film is known by its input. In memory only, and never in the log: that may hold a password. */
-let avoided: { input: string; key: string; why: string; at: number }[] = [];
+let avoided: { input: string; key: string; why: string; slow: boolean; at: number }[] = [];
 /** The cards that failed in films, each with the place in the film (seconds) and the conversion: so far nobody has shown that it was the card. */
 let suspicions: { card: FailedCard; input: string; atSec: number; at: number; job?: string }[] = [];
 /** The computers ('local:' or 'worker:<id>:') whose processor has failed in a film. */
@@ -303,16 +306,26 @@ let failedProcessors: { input: string; computer: string; at: number }[] = [];
 
 /**
  * The film has left this machine, whoever is to blame: for `suspectMs` it isn't offered to this film while there is another. `key`: that of
- * a device, or what the keys of all devices of its computer begin with (cardsOf).
+ * a device, or what the keys of all devices of its computer begin with (cardsOf). `slow`: nothing has failed there, it was only too slow for the film.
  */
-export function avoid(input: string, key: string, why: string): void {
+export function avoid(input: string, key: string, why: string, o: { slow?: true } = {}): void {
   avoided = avoided.filter((a) => recent(a) && !(a.input === input && a.key === key));
-  avoided.push({ input, key, why, at: Date.now() });
+  avoided.push({ input, key, why, slow: !!o.slow, at: Date.now() });
 }
 
+/** A film is still open: the machines that were too slow for it go on being avoided, however long it plays. */
+export function keepAvoiding(input: string): void {
+  for (const a of avoided) if (a.slow && a.input === input && recent(a)) a.at = Date.now();
+}
+
+const reasons = (input: string, key: string) => avoided.filter((a) => a.input === input && (a.key === key || a.key === cardsOf(workerOf(key))) && recent(a));
 /** Why this film avoids a machine; null: it may use it. */
-export const avoidedIn = (input: string, key: string): string | null =>
-  avoided.find((a) => a.input === input && (a.key === key || a.key === cardsOf(workerOf(key))) && recent(a))?.why ?? null;
+export const avoidedIn = (input: string, key: string): string | null => reasons(input, key)[0]?.why ?? null;
+/** Whether it does so only because it was too slow there. */
+export function onlyTooSlowIn(input: string, key: string): boolean {
+  const why = reasons(input, key);
+  return why.length > 0 && why.every(({ slow }) => slow);
+}
 
 /**
  * It failed in this film at this place: for `suspectMs` this film isn't offered to it, and whoever makes that place proves that it was the

@@ -73,8 +73,9 @@ Când ceri ajutor, **Administrare → Activitate și jurnale → Descarcă diagn
 
 - versiunea, sistemul de operare, procesorul, memoria și spațiul pe disc;
 - versiunea ffmpeg și ultimul raport **Detectează hardware-ul**;
+- cât de repede convertesc filme acest server și alte calculatoare și unde au ajuns ultimele filme (fără titlurile lor);
 - modul de rețea, numărul de titluri din biblioteci și rezultatele sarcinilor programate;
 - setările, cu **fiecare parolă, cheie API, token și URL de webhook eliminate**;
 - jurnalele recente ale serverului, cu tokenurile și datele de autentificare eliminate.
 
-Uită-te prin el înainte să-l partajezi; poate conține totuși nume de biblioteci, căi de foldere și adrese IP.
+Uită-te prin el înainte să-l partajezi; poate conține totuși titluri de filme și nume de spectatori (jurnalele spun cine ce a văzut), nume de biblioteci și de calculatoare, căi de foldere și adrese IP.

@@ -61,6 +61,7 @@ is free, with no licence, no per-device unlocks and no playback time limits.
 | On-demand HLS segments (instant seek anywhere) | ✅ | ✅ | ✅ | ✅ |
 | Hardware transcoding (VAAPI Intel/AMD, QSV Linux/Windows, NVENC Linux/Windows, AMF, VideoToolbox, V4L2, Rockchip MPP) | Pass | ✅ | Premiere | ✅ (free, auto-fallback to software) |
 | Hardware detection with test transcodes and one-click setup | ❌ | ❌ | ❌ | ✅ |
+| Other computers help convert films, with or without a graphics card: each film goes to whoever has the most to spare, and goes on elsewhere when that one is too slow, paused or gone ([REMOTE_TRANSCODING.md](REMOTE_TRANSCODING.md)) | ❌ | 🟡 (third-party) | 🟡 (over SSH) | ✅ |
 | HEVC / AV1 transcode output for capable clients (fMP4 HLS) | ✅ | ✅ | Premiere | ✅ (hardware encoders) |
 | HDR → SDR tone mapping | Pass | ✅ | Premiere | ✅ |
 | Hardware HDR tone mapping (VA-API, QSV, CUDA, OpenCL) | Pass | ✅ | Premiere | ✅ (CPU fallback) |

@@ -229,4 +229,14 @@
 - Why: `selectList.ts` next to `SelectList.tsx` built on Linux and broke the build on macOS (Windows treats them alike too), where `./tv/SelectList` found the helper (2026-12-22).
 - Areas: all code | Added 2026-12-22 | Last confirmed 2026-12-22 | Enforced by CI's macOS build
 
+### L47: The sender of a large upload may never hear that it was refused
+- Do: in a test of a refused upload, count the tries that arrive at the server, not the answers that the sender gets; and never let the sender's next step depend on hearing the refusal.
+- Why: a server that refuses an upload before it has read all of it ends the connection, and the answer can be lost with that: with 3 MB between two programs on Linux in 31 of 40 tries. On Windows a test waited for that answer in vain (2026-12-29).
+- Areas: server/src/routes/workers.ts, server/src/worker/relay.ts, tests of uploads | Added 2026-12-29 | Last confirmed 2026-12-29 | Enforced by `server/test/worker-tickets.test.ts`
+
+### L48: A test's folder can still be in use at its end, and a clean-up that throws keeps the later ones from running
+- Do: take a test's folder away with `removeAll` (`server/test/film-fake.ts`: all of it is tried again, for 10 s at most) and wait for it, not with `fs.rmSync`, nor with `maxRetries`; and give an interval of a test helper `unref()`, so that the file ends also when the clean-up that stops it is never reached. A folder has one clean-up, which first ends everything that was started in it, also what a program that is ended hard leaves at work.
+- Why: `fs.rmSync` takes `maxRetries`, but doesn't use it for an empty folder in use: that is EBUSY at once. `fs.promises.rm` tries again at each level, 20 times 20 times: almost 8 minutes for something that stays in use. On Windows a converter that was just ending still worked in one; node:test then left out the other clean-ups of that test, an interval went on, and the checks stood still until their limit of 30 minutes (2026-12-29). The same again on 2026-12-30: three programs, one after the other in one folder, each with a clean-up that removed it. The first one's tried that while the third still had its database open.
+- Areas: server/test | Added 2026-12-30 | Last confirmed 2026-12-30 | Enforced by `server/test/worker-reconnect.test.ts`
+
 ## Retired

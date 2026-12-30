@@ -19,11 +19,16 @@ process.env.MEDIAMAX_WEB_DIR = webDir;
 const { createUser, issueToken, updateUser, authenticate, _resetLinks, LINK_LIMITS } = await import('../src/services/auth.ts');
 const { getSettings, updateSettings, publicSettings, SECRET_MASK } = await import('../src/services/settings.ts');
 const { buildApp, routeTable, webAppCsp } = await import('../src/app.ts');
-const { safeFetch, setResolverForTests, isPrivateAddress } = await import('../src/util/net.ts');
+const { safeFetch, setResolverForTests, isLocalAddress, isPrivateAddress, plainAddress } = await import('../src/util/net.ts');
+const { limitAddress } = await import('../src/util/lockout.ts');
+const { securityEvent } = await import('../src/util/securityLog.ts');
+const { config } = await import('../src/config.ts');
 const { lbFetch } = await import('../src/services/listenbrainz.ts');
 const { escapeFilterPath } = await import('../src/services/transcoder.ts');
 const { caddyfile, DEFAULT_NETWORK } = await import('../src/services/network.ts');
 const { deviceInputArgs } = await import('../src/routes/renderers.ts');
+const { createWorker, deleteWorker } = await import('../src/services/workers/registry.ts');
+const { useOf } = await import('../src/services/workers/helpers.ts');
 const { setWsRecheckMs } = await import('../src/routes/ws.ts');
 const { db } = await import('../src/db.ts');
 
@@ -106,6 +111,16 @@ test('remote worker endpoints refuse unknown keys and job tokens', async () => {
   assert.equal((await call('POST', '/api/v1/workers/report', { 'x-worker-key': 'vw_wrong' })).statusCode, 401);
   // Without the WebSocket upgrade the socket route is not served at all.
   assert.notEqual((await call('GET', '/api/v1/workers/connect?key=vw_wrong')).statusCode, 200);
+});
+
+test('whether a computer is to help convert is chosen by an admin alone', async () => {
+  const { worker: { id } } = createWorker('Sec PC');
+  const choose = async (headers = {}) => {
+    const { statusCode } = await app.inject({ method: 'PATCH', url: `/api/v1/admin/workers/${id}`, headers, payload: { use: 'auto' } });
+    return [statusCode, useOf(id)];
+  };
+  assert.deepEqual([await choose(), await choose(bearer(viewerTok)), await choose(bearer(adminTok))], [[401, null], [403, null], [200, 'auto']]);
+  deleteWorker(id);
 });
 
 test('route table: admin areas refuse a signed-in non-admin', async () => {
@@ -385,6 +400,21 @@ test('private address detection covers IPv4-compatible, site-local and NAT64 IPv
   for (const ip of ['2606:4700:4700::1111', '2001:4860:4860::8888', '8.8.4.4']) assert.ok(!isPrivateAddress(ip), ip);
 });
 
+test('an IPv4 client is one and the same, also in the form of an IPv6 address and with the port that a proxy writes behind it; nobody else counts as at home by that', () => {
+  const log = path.join(config.logDir, 'security.log');
+  const logged = (ip: string) => {
+    securityEvent('AUTH_FAIL', ip, { reason: 'password' });
+    return fs.readFileSync(log, 'utf8').trim().split('\n').at(-1)!.match(/ ip=(\S+)/)![1];
+  };
+  for (const ip of ['203.0.113.9', '::ffff:203.0.113.9', '::FFFF:203.0.113.9', '203.0.113.9:50001', '::ffff:203.0.113.9:50001']) {
+    assert.deepEqual([plainAddress(ip), limitAddress(ip), logged(ip)], ['203.0.113.9', '203.0.113.9', '203.0.113.9'], ip);
+  }
+  for (const ip of ['2001:db8::5', '::1', '::ffff:7f00:1', 'fe80::1%eth0', '[2001:db8::5]:50001', 'unknown', '']) assert.equal(plainAddress(ip), ip);
+  assert.equal(limitAddress('2001:db8:1:2::5'), '2001:db8:1:2::/64');
+  for (const ip of ['127.0.0.1', '::1', '192.168.1.5', '::ffff:192.168.1.5', '192.168.1.5:50001', 'fd00::5']) assert.ok(isLocalAddress(ip), ip);
+  for (const ip of ['203.0.113.9', '203.0.113.9:50001', '127.0.0.1:50001', '::FFFF:192.168.1.5', '2001:db8::5']) assert.ok(!isLocalAddress(ip), ip);
+});
+
 test("a non-admin's self-hosted ListenBrainz URL can't reach the LAN; an admin's can", async () => {
   const s = await localServer((_q, r) => r.writeHead(200, { 'content-type': 'application/json' }).end('{"valid":true,"user_name":"x"}'));
   try {
@@ -453,7 +483,7 @@ test('built-in HTTPS access log redacts every credential that can appear in a UR
   const c = caddyfile({ ...DEFAULT_NETWORK, mode: 'builtin', builtinHttps: { ...DEFAULT_NETWORK.builtinHttps, domain: 'media.example.com' } }, 8484, '/x.log');
   // Caddy matches a query name exactly as written, and header names in Go's spelling ("X-Mediabrowser-Token").
   const query = ['token', 'api_key', 'apiKey', 'ApiKey', 'pollToken', 'key', 'secret', 'tag', 'p', 't', 's'];
-  const headers = ['X-Api-Key', 'X-Kinora-Token', 'X-Mediamax-Token', 'X-Emby-Token', 'X-Emby-Authorization', 'X-Mediabrowser-Token', 'X-Worker-Key'];
+  const headers = ['X-Api-Key', 'X-Kinora-Token', 'X-Mediamax-Token', 'X-Emby-Token', 'X-Emby-Authorization', 'X-Mediabrowser-Token', 'X-Worker-Key', 'X-Worker-Ticket'];
   for (const k of query) assert.match(c, new RegExp(`replace ${k} REDACTED`));
   for (const h of headers) assert.match(c, new RegExp(`request>headers>${h} delete`));
   assert.match(c, /request>headers>X-Api-Key delete/);

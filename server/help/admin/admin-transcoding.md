@@ -1,9 +1,9 @@
 ---
 title: Hardware transcoding and Detect hardware
-summary: Use the GPU to convert video, find the right method with Detect hardware, and tune the transcoding settings.
+summary: Use the GPU or other computers to convert video, find the right method with Detect hardware, and tune the transcoding settings.
 section: admin
 audience: admin
-keywords: transcoding, hardware acceleration, gpu, intel, quick sync, qsv, vaapi, amd, nvidia, nvenc, videotoolbox, raspberry pi, detect hardware, hevc, av1, tone mapping, hdr, concurrent transcodes, preset, docker, /dev/dri
+keywords: transcoding, hardware acceleration, other computers, another pc, worker, load balancing, gpu, intel, quick sync, qsv, vaapi, amd, nvidia, nvenc, videotoolbox, raspberry pi, detect hardware, hevc, av1, tone mapping, hdr, concurrent transcodes, preset, docker, /dev/dri
 related: hwaccel-problems, admin-adaptive-streaming, why-transcoding
 order: 6
 ---
@@ -21,9 +21,9 @@ Results are kept until a GPU, its driver or ffmpeg changes. {{product}} looks fo
 
 ## Several GPUs: Advanced mode
 
-**Basic** mode uses one hardware method for every transcode, with the CPU as the fallback. Switch **Configuration mode** to **Advanced** to list several entries, in the order to try them. An entry is a GPU with its own settings; the same GPU can be listed more than once with different settings, for example a speed preset for some users or libraries and a quality preset for everything else. In **Detect hardware**, **Add to list** adds a working method as a new entry.
+**Basic** mode uses one hardware method for everything that this server converts, with the CPU as the fallback. Switch **Configuration mode** to **Advanced** to list several entries, in the order to try them. An entry is a GPU with its own settings; the same GPU can be listed more than once with different settings, for example a speed preset for some users or libraries and a quality preset for everything else. In **Detect hardware**, **Add to list** adds a working method as a new entry.
 
-Each new transcode goes to the first entry that matches and has room:
+Each new transcode goes to an entry that matches and has room; **Load balancing**, below the table, decides which:
 
 | Per entry | What it does |
 |---|---|
@@ -33,21 +33,38 @@ Each new transcode goes to the first entry that matches and has room:
 | **If it fails to start** | *Try the next entries*, or *Stop* to end the attempts there. |
 | **Conditions** | Use the entry only for some output codecs (H.264, HEVC, AV1), for HDR or SDR sources, above or below a source height, with or without burned-in subtitles, or for some users or libraries. |
 
-**Load balancing** decides which entry with room gets a new transcode: *Fill in list order*, *Least busy first*, or *By share of each limit*. **Fall back to the CPU** encodes on the CPU when no entry can take a transcode; when it is off, the entries are used anyway, even when they are full or their conditions don't match. Either way, a full entry can take one more than its limit for a while: when *Auto* goes back to an earlier quality of a film, often only the entry that made that quality can go on with it, and the film would otherwise stop and load again.
+**Load balancing** decides which entry with room gets a new transcode: *Automatic*, *Fill in list order*, *Least busy first*, or *By share of each limit*. With *Automatic* each film goes to the device that has the most to spare, by what {{product}} knows of every device's speed, its work and the network. Graphics cards come first. Whatever only this server can convert goes by the order of the list then.
+
+**Fall back to the CPU** encodes on the CPU when no entry can take a transcode. With *Automatic*, this server's CPU also takes a film that it does much better than the entries that have room. When it is off, the entries are used anyway, even when they are full or their conditions don't match. But then a new film is refused when only other computers could take it and none of them has room. With *Automatic*, full entries are not used even then, except for what only this server converts: a new film is refused when no entry on this server has room for it and no other computer is fast enough. When none of the entries can be used at all, for example because all of them are on other computers and these are off, this server's CPU takes the film all the same. With *Automatic*, a new film is refused instead when one of these computers is only paused. A film that is already playing is never refused. Either way, a full entry can take one more than its limit for a while: when *Auto* goes back to an earlier quality of a film, often only the entry that made that quality can go on with it, and the film would otherwise stop and load again.
 
 Entries remember the card by its PCI address, so they keep working when render nodes or adapter numbers change (a card added or moved to another slot). The dashboard shows which entry runs each transcode, and the list shows how many are running on each.
 
-## Other computers' GPUs: remote workers
+## Other computers
 
-In Advanced mode, **Remote workers** lets the GPUs of other Windows, Linux or Mac computers transcode for this server:
+Other Windows, Linux or Mac computers can convert films for this server, with or without a graphics card, in Basic mode and in Advanced mode. You find them under **Other computers** on the Transcoding page:
 
-1. Press **Pair a worker**, give it a name, and copy the command it shows (the key is shown only once).
+1. Under **Add another computer**, type a name, press **Pair** and copy the command it shows (the key is shown only once).
 2. On the other computer, install {{product}} and run that command: `vibe worker --server http://your-server:port --key …` (`vibe.exe` on Windows). Keep it running, for example as a service.
-3. The worker connects, tests its own hardware and appears as *Connected*. Its GPUs are then in the **GPU / method** list of an entry, named after the worker.
+3. The computer connects and tests its hardware, which takes about a minute.
+4. Choose under **Use it** when it is to help. In Advanced mode, also add its devices to your list: they are in the **GPU / method** list of an entry, under the computer's name.
 
-The worker reads films from this server and sends the stream back, so it needs no shared folders or copies of the library. Live TV, remote sources and text subtitles to burn in stay on this server.
+| **Use it** | What it means |
+|---|---|
+| **Automatically** | The computer gets a film whenever it does that best. |
+| **Only when the server is busy** | It gets a film only when nobody else does it comfortably. |
+| **Never** | It gets no films, in Advanced mode too, whatever is in the list. |
 
-When the connection to a worker breaks for a short time, the film goes on from what is ready and the worker carries on when it is back. If it stays away, the next entry or this server's CPU takes over. Not every film can change computers in the middle, for example many with surround sound or in HEVC: such a film stops once for a moment and starts again at the same place. In a Jellyfin app it may end with an error.
+In Basic mode a computer gets no films until you choose one of the first two. In Advanced mode those two only differ when **Load balancing** is set to *Automatic*: otherwise your list decides.
+
+- For each computer the page shows what it is doing, about how many films each of its devices manages at a time, and how fast the network to this server is.
+- **Pause** gives a computer a rest: it gets no new films until you press **Go on**. Films that can change computers without a stop go on elsewhere if there is room, the others finish there. If {{product}} on that computer is too old for this, update it there.
+- **Max concurrent transcodes** counts only what this server converts itself. When the server is at that limit, other computers can still take films.
+- The network counts too: a line of 100 Mbit/s carries about three Full HD films at once.
+- A computer that drops out three times within an hour gets a film only when nobody else does it comfortably, until it has held for an hour. Where your list decides, it comes after all other entries that have room.
+
+The other computer reads each film from this server and sends the converted one back, so it needs no shared folders or copies of the library. Live TV, remote sources and text subtitles to burn in stay on this server.
+
+When the connection to a computer breaks for a short time, the film goes on from what is ready and that computer carries on when it is back. If it stays away, another computer or this server takes over. Not every film can change computers in the middle, for example many with surround sound or in HEVC: such a film stops once for a moment and starts again at the same place. In a Jellyfin app it may end with an error.
 
 ## Burned-in subtitles
 
@@ -66,12 +83,13 @@ When a device can't show a subtitle track by itself, the server draws it into th
 
 ## When the server is too slow {#too-slow}
 
-{{product}} does what it can by itself; there is nothing to switch on. When a film is converted more slowly than it plays, films that are well ahead make room for it. Then it gets a faster setting, and after that a smaller picture. [Buffering and slow streams](help:buffering#faster-setting) says what viewers notice and what the notes on **Admin → Overview** mean.
+{{product}} does what it can by itself; there is nothing to switch on. When a film is converted more slowly than it plays, films that are well ahead make room for it. Then it gets a faster setting. If that isn't enough, it goes on at another computer that helps and is faster, or else gets a smaller picture. [Buffering and slow streams](help:buffering#faster-setting) says what viewers notice and what the notes on **Admin → Overview** mean.
 
 - Films begin with your **Encoder preset** (below). When the processor can't keep up, *superfast* takes its place, unless yours is as fast already. With a preset slower than *veryfast*, some films can't change it while they play, often those with surround sound: such a film goes on as it is to its end, and the next one like it begins with *superfast*.
 - What a film needed is remembered. Others like it (the same output codec, above 1080p or not, HDR or not, with or without burned-in subtitles) begin with that when at least as many conversions are running, live TV and downloads included. When one of them shows, over at least five minutes of film, that the server has plenty to spare, the next ones get a larger picture or your own preset back. With *Auto* the player often lowers the picture itself first. The server can then need a few minutes of a film to learn from it, and sometimes learns nothing.
-- It is forgotten when the server restarts, when you change the transcoding settings, and after a new hardware test.
-- Films that a remote worker converts and films from an IPTV provider get the faster setting as well, but their picture isn't made smaller when they are slow: a slow connection can look just like a slow conversion. A worker with {{product}} 1.0.64 or newer says when its connection is what is slow. Its film then doesn't get the faster setting, which wouldn't help. What a provider's film needed isn't remembered. It does begin with what the server's other films have needed, which can be a smaller picture.
+- It is forgotten when the server restarts, when you change the transcoding settings, and after a new hardware test. Where {{product}} chooses the computer itself (in Basic mode with other computers, or with *Automatic*), a device that needed a smaller picture gets films of the larger size only when no other device does them comfortably. That lasts a week, then a film is tried there in its full size again.
+- When a film is too slow on another computer, it goes to a faster one if there is one, else its picture gets smaller there too. That needs a worker of the last few versions: it says whether its connection or its conversion is what is slow.
+- Films from an IPTV provider get the faster setting as well, but their picture isn't made smaller when they are slow: a slow connection can look just like a slow conversion. What such a film needed isn't remembered. It does begin with what the server's other films have needed, which can be a smaller picture.
 
 ## Other settings
 
@@ -79,7 +97,7 @@ When a device can't show a subtitle track by itself, the server draws it into th
 |---|---|
 | **Enable transcoding** | When off, devices must play the original or a remux. |
 | **Preferred output codecs**, **Allow HEVC encoding**, **Allow AV1 encoding** | With a hardware encoder, devices that play HEVC or AV1 get it at about two-thirds of the H.264 bitrate. Never encoded on the CPU. |
-| **Max concurrent transcodes** | Further transcodes wait or are refused. |
+| **Max concurrent transcodes** | How many this server converts at once. What [other computers](help:admin-transcoding#other-computers) convert doesn't count. Further transcodes wait or are refused, but a film that is already playing goes on. |
 | **Encoder preset** | CPU encoding only: faster presets use less CPU but give a softer picture. When a film can't keep up with it, that film or the next one like it gets a faster one (see [above](help:admin-transcoding#too-slow)). |
 | **Tone-map HDR to SDR** and **Tone-map on the GPU when possible** | Keeps colours right on SDR screens. |
 | **Tone-mapping curve** | How HDR brightness is squeezed into SDR: BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094-40 and ST 2094-10, Hable, Reinhard, Möbius, Clip, Linear or Gamma. *Automatic* keeps each path's default. libplacebo (Vulkan) has every curve; the CPU and OpenCL paths have Hable, Reinhard, Möbius, Clip, Linear and Gamma (and BT.2390 with jellyfin-ffmpeg); VA-API and Quick Sync always use the driver's curve. A path without the chosen curve uses its default. **Curve per HDR format** sets a different one for HDR10, HDR10+, HLG or Dolby Vision. |

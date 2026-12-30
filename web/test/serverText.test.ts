@@ -45,6 +45,8 @@ const SESSION = [
     .map(([after, before]) => `Picture lowered to ${after}: this server could not convert ${before} as fast as it plays`),
   'Reading the file is slower than playback: check the disk or network share',
   '4K HDR is too much for this server\'s processor: turn on hardware conversion',
+  'Converted by Office: upstairs/2', 'Faster setting used: Office: upstairs/2 could not keep up',
+  'Picture lowered to 720p: Office: upstairs/2 could not convert 1080p as fast as it plays',
 ];
 
 const IMPORT = [
@@ -62,6 +64,8 @@ test('every server form of the session breakdown is translated', async () => {
   await i18n.ensureLocale('es');
   for (const s of SESSION) assert.notEqual(sessionText(s), s, s);
   assert.equal(sessionText('Hardware: QSV'), i18n.t('admin.sessionText.hardware' as never, { name: 'QSV' }));
+  // (People choose that name: whatever is in it, no other rule may take the line.)
+  assert.equal(sessionText('Converted by Office: upstairs/2'), i18n.t('admin.sessionText.convertedBy' as never, { computer: 'Office: upstairs/2' }));
   assert.match(sessionText('Romanian SRT (Forced, External)'), /^Rumano SRT \(/);
   assert.match(sessionText('English E-AC-3 5.1 (Default)'), /^Inglés E-AC-3 5\.1/);
   // A copy's reason is translated too, not only the line around it.
@@ -118,6 +122,26 @@ test('an *arr address that redirects elsewhere is explained in every language, w
   i18n.syncLocale('en');
   assert.equal(arrErrorText(text), text);
   assert.equal(arrErrorText('Radarr rejected the API key'), 'Radarr rejected the API key');
+});
+
+test('why another computer can\'t be changed, paused or tested is said in every language', async () => {
+  const says = {
+    en: ['That computer isn\'t connected right now. Try again when it is back.', 'Vibe on that computer is too old to be paused. Update it there.', 'That computer isn\'t paired any more: it has been removed.'],
+    es: ['Ese equipo no está conectado en este momento. Inténtalo de nuevo cuando vuelva a estarlo.', 'El Vibe de ese equipo es demasiado antiguo para ponerlo en pausa. Actualízalo allí.', 'Ese equipo ya no está vinculado: se ha quitado.'],
+    fr: ['Cet ordinateur n’est pas connecté pour le moment. Réessayez quand il le sera de nouveau.', 'Le Vibe de cet ordinateur est trop ancien pour être mis en pause. Mettez-le à jour sur cet ordinateur.', 'Cet ordinateur n’est plus associé : il a été supprimé.'],
+    it: ['Quel computer non è connesso in questo momento. Riprova quando lo sarà di nuovo.', 'Il Vibe di quel computer è troppo vecchio per essere messo in pausa. Aggiornalo lì.', 'Quel computer non è più abbinato: è stato rimosso.'],
+    ro: ['Acel calculator nu este conectat acum. Încearcă din nou când revine.', 'Vibe de pe acel calculator este prea vechi ca să poată fi pus în pauză. Actualizează-l acolo.', 'Acel calculator nu mai este asociat: a fost eliminat.'],
+  } as const;
+  for (const [locale, texts] of Object.entries(says)) {
+    i18n.syncLocale(locale);
+    await i18n.ensureLocale(locale as keyof typeof says);
+    assert.deepEqual([
+      errorMessage(new ApiRequestError(409, 'worker_offline', 'The worker is offline')),
+      errorMessage(new ApiRequestError(409, 'worker_too_old', 'This worker is too old to be paused: update Vibe on that computer')),
+      errorMessage(new ApiRequestError(404, 'worker_unknown', 'No such worker')),
+    ], texts, locale);
+  }
+  assert.equal(errorMessage(new ApiRequestError(404, 'not_found', 'No such job')), 'No such job', 'another error keeps the server\'s words');
 });
 
 test('unknown text and technical labels pass through', () => {

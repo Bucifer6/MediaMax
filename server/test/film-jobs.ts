@@ -12,6 +12,7 @@ import { buildApp } from '../src/app.ts';
 import { config } from '../src/config.ts';
 import { db } from '../src/db.ts';
 import { forgetCards } from '../src/services/cardsAside.ts';
+import { forgetFigures } from '../src/services/deviceSpeed.ts';
 import { FilmInHand } from '../src/services/filmInHand.ts';
 import { partLimits } from '../src/services/filmRuns.ts';
 import { jobLoad, softwareTarget, SOFTWARE_ENTRY } from '../src/services/gpuSelect.ts';
@@ -22,10 +23,10 @@ import * as reg from '../src/services/workers/registry.ts';
 import { freeSpace } from '../src/util/freeSpace.ts';
 import { recentLogLines } from '../src/util/log.ts';
 import { nowIso } from '../src/util/misc.ts';
-import { REMOVE, sleep, until } from './film-fake.ts';
+import { removeAll, sleep, until } from './film-fake.ts';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-jobs-'));
-after(() => fs.rmSync(tmp, REMOVE));
+after(() => removeAll(tmp));
 
 const usual = { ...filmTiming };
 const realBytes = freeSpace.bytes;
@@ -35,8 +36,9 @@ afterEach(async () => {
   for (const f of cleanup.splice(0).reverse()) await f();
   Object.assign(filmTiming, usual);
   freeSpace.bytes = realBytes;
-  // (Every film here is the same one, and so is its card.)
+  // (Every film here is the same one, and so are its card and what it has shown of a device's speed.)
   forgetCards('');
+  forgetFigures('');
 });
 /** For tests of what happens in the end, not of when: a second is over in a fifth of one. */
 export const hurry = () => {
@@ -191,6 +193,8 @@ export async function workerJob(name: string, o: Partial<TranscodeOptions> = {},
   if (!app) {
     app = await buildApp();
     await app.listen({ port: 0, host: '127.0.0.1' });
+    // (When a single test of a file is run, it can begin after that hook: nothing would close the server then.)
+    app.server.unref();
   }
   const { port } = app.server.address() as AddressInfo;
   const { worker } = reg.createWorker(name);

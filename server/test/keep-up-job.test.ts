@@ -1,29 +1,34 @@
-// A film's conversion that can't keep up, as a job: when it goes on with the faster setting or a smaller picture, where, and
-// what the player and the dashboard see of that. The converter is a stand-in here (film-stand-in.ts), but for the first test,
+// A film's conversion that can't keep up, as a job: when it goes on with the faster setting, at another machine or with a smaller
+// picture, where, and what the player and the dashboard see of that. The converter is a stand-in here (film-stand-in.ts), but for the first test,
 // which runs the fake one (fake-converter.mjs). The rule by itself: keep-up.test.ts.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { smallerHeight, speedMemory } from '../src/services/keepUp.ts';
+import type { HwMethodResult, ServerSettings, TranscodeTarget } from '@mediamax/shared';
+import { smallerHeight, speedMemory, type WorkKind } from '../src/services/keepUp.ts';
 import type { FilmFor } from '../src/services/room.ts';
 import type { TranscodeOptions } from '../src/services/transcoder.ts';
 import type { Job } from './film-jobs.ts';
-import type { Hand as PlayerHand } from './film-stand-in.ts';
+import type { Computer, Hand as PlayerHand } from './film-stand-in.ts';
 
 // The level is read once, when the server's modules load.
 process.env.MEDIAMAX_LOG_LEVEL = 'debug';
 const { createRenditionManager } = await import('../src/services/abr.ts');
-const { softwareTarget } = await import('../src/services/gpuSelect.ts');
+const { avoid, avoidedIn, isSuspected, setAside } = await import('../src/services/cardsAside.ts');
+const { conversionsHere } = await import('../src/services/conversionLimit.ts');
+const { jobLoad, softwareTarget, worksOn } = await import('../src/services/gpuSelect.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { disk } = await import('../src/services/readTest.ts');
 const { getSettings } = await import('../src/services/settings.ts');
-const { filmNotes, filmTiming } = await import('../src/services/transcoder.ts');
+const { chooseMachine, filmNotes, filmTiming, getDetectReport } = await import('../src/services/transcoder.ts');
+const { setUse } = await import('../src/services/workers/helpers.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { freeSpace } = await import('../src/util/freeSpace.ts');
-const { PAUSE_WORDS, fakeConverter, option, sleep, twice, until } = await import('./film-fake.ts');
-const { FILM, FMP4, ask, cleanup, filmJob, onCard, said, workerJob } = await import('./film-jobs.ts');
-const { BIG, Hand, QUICKEST, allLook, asksFor, filmOf, from, makes, meter, midFilm, near, pass, plays, playsOn, settled, sharedDisk, short, sizes, standIns, state, time, watched } = await import('./film-stand-in.ts');
+const { card, entriesOf, processor, takesPlace, thisServer } = await import('./computers.ts');
+const { PAUSE_WORDS, fakeConverter, lacking, option, sleep, twice, until } = await import('./film-fake.ts');
+const { FILM, FMP4, ask, cleanup, filmJob, listOf, onCard, said, workerJob } = await import('./film-jobs.ts');
+const { BIG, Hand, QUICKEST, allLook, asksFor, filmOf, finishes, from, getsOn, helping, makes, meter, meterOfAll, midFilm, near, pass, plays, playsOn, settled, sharedDisk, short, sizes, standIns, state, time, watched } = await import('./film-stand-in.ts');
 
 const NOTE = 'Faster setting used: this server could not keep up';
 const STEP = /faster setting from part/;
@@ -51,7 +56,7 @@ test('a converter at 0.9x that is 1.3x with the faster setting: one more run wit
   assert.deepEqual(twice(fake.parts), []);
   assert.deepEqual(fake.parts.slice(0, 15), Array.from({ length: 15 }, (_, n) => n));
   assert.deepEqual([job.info, told], [{ ...before, notes: [NOTE] }, 1], 'the picture has the size it had');
-  assert.equal(filmNotes.faster, NOTE);
+  assert.equal(filmNotes.faster(), NOTE);
   assert.equal(said(job, STEP).length, 1);
   assert.match(said(job, STEP)[0], new RegExp(`Conversion ${job.id}: faster setting from part ${at} on \\(0\\.\\d\\dx, \\d\\.\\d s behind\\)$`));
   assert.equal(said(job, RUN).length, 2);
@@ -721,6 +726,8 @@ for (const why of ['the player has settled on another one', 'a third one is aske
   });
 }
 
+/** A worker's run has finished these parts: with each comes its list, as from a real converter. */
+const listUpTo = (first: number, last: number) => listOf(Object.fromEntries(Array.from({ length: last + 1 - first }, (_, i) => [first + i, 4])));
 /** A film on a worker's processor that this server's would take over, 2.4 s behind. */
 async function slowWorker(name: string, encoderProfile: 'default' | 'speed' = 'default', { midFilm = false, ...o }: Partial<TranscodeOptions> & { midFilm?: boolean } = {}) {
   const runs = standIns();
@@ -732,6 +739,7 @@ async function slowWorker(name: string, encoderProfile: 'default' | 'speed' = 'd
     const part = w.job.waitForSegment(n);
     pass(4000 / 0.9);
     await w.put(n, 'by the first run'.padEnd(300));
+    await w.put('list', listUpTo(10, n));
     allLook();
     await part;
   }
@@ -782,6 +790,7 @@ async function talkingWorker(name: string) {
       const part = w.job.waitForSegment(n);
       pass(4000 / speed);
       await w.put(n, 'a part'.padEnd(300));
+      await w.put('list', listUpTo(w.first().at(-1)!, n));
       allLook();
       await part;
     }
@@ -802,16 +811,19 @@ test('the line to its worker is what is slow: no other run, no part is timed, an
   assert.equal(meter(w.job).averageUpTo(160), null);
 });
 
-test('its converter is: the faster setting, also for the next films there, and never a smaller picture', async () => {
+test('its converter is, and nobody would do better: the faster setting, and then a smaller picture; the next films there begin with both, and the notes name that computer', async () => {
   const w = await talkingWorker('Weak shed');
   w.says('converter');
   await w.sends(0, 2, 0.7);
   asksFor(w.job, 3);
-  assert.deepEqual([w.first(), w.presets(), w.job.info!.notes], [[0, 3], ['veryfast', 'superfast'], [NOTE]]);
+  assert.deepEqual([w.first(), w.presets(), w.job.info!.notes], [[0, 3], ['veryfast', 'superfast'], ['Faster setting used: Weak shed could not keep up']]);
+  assert.deepEqual(w.next(), { faster: true, height: null });
   w.says('converter');
   await w.sends(3, 14, 0.7);
-  assert.ok(meter(w.job).behind(1) > 5);
-  assert.deepEqual([w.first(), said(w.job, SMALLER), w.files.asked, w.next()], [[0, 3], [], 0, { faster: true, height: null }]);
+  const [, , third] = w.first();
+  assert.ok(third >= 8 && third <= 10, `from part ${third}`);
+  assert.deepEqual([w.first().length, w.job.info!.height, w.job.info!.notes], [3, 720, ['Picture lowered to 720p: Weak shed could not convert 1080p as fast as it plays']]);
+  assert.deepEqual([said(w.job, SMALLER).length, w.files.asked, w.next()], [1, 1, { faster: true, height: 720 }]);
 });
 
 test('the line gets slow just when the faster setting is due: that waits until it is fast again', async () => {
@@ -855,7 +867,7 @@ test('fMP4: from veryfast it goes on with the faster setting; from a slower one 
   const { job, runs } = await aboutToStep(false, fmp4('medium'));
   await plays(job, runs, 4, 9, 0.7);
   assert.deepEqual([from(runs), job.info!.notes], [[[0, 'medium']], undefined]);
-  assert.deepEqual((job as unknown as { film: { learned: unknown } }).film.learned, { faster: true, height: null });
+  assert.deepEqual(state(job).learned, { faster: true, height: null });
   const lines = said(job, /faster setting/);
   assert.equal(lines.length, 1);
   assert.match(lines[0], /: faster setting from the next film on \(0\.90x, 2\.4 s behind\): this one can't change/);
@@ -1299,7 +1311,7 @@ test('with no-keep-up neither', async () => {
   assert.deepEqual([runs.length, files.asked, job.info!.notes], [1, 0, undefined]);
 });
 
-test('on a worker neither, and nothing is held against it', async () => {
+test('on a worker that doesn\'t say what it waits for neither, and nothing is held against it', async () => {
   const w = await slowWorker('Small shed', 'speed', { ...BIG, midFilm: true });
   const files = sharedDisk();
   for (let n = 14; n <= 24; n++) {
@@ -1427,4 +1439,757 @@ test('the numbers in the note are those of the dashboard, and never the same twi
   // Of a source whose width isn't known. (With one: session-details.test.ts.)
   const numbers = (from: number) => smaller(from, smallerHeight(from)!, { width: null, height: from }).match(/\d\w+/g);
   assert.deepEqual([2160, 1080, 800, 576, 4320].map(numbers), [['1440p', '4K'], ['720p', '1080p'], ['480p', '720p'], ['384p', '576p'], ['2880p', '4320p']]);
+});
+
+/* ------------------------------ another machine ------------------------------ */
+
+const MOVED = 'Moved from PC: it was too slow for this film';
+const MOVED_FROM_HERE = 'Moved from this server: it was too slow for this film';
+type Transcoding = ServerSettings['transcoding'];
+/** How films get to a computer that helps: by what everybody has to spare, or by a list. */
+const WAYS = ['Basic', 'a list'] as const;
+type Way = typeof WAYS[number];
+/** This server has these devices, and room for as many films as anybody likes. `list`: the entries in their order; `null`: this server's. */
+function house(t: TestContext, way: Way, here: HwMethodResult[], list: [Computer | null, HwMethodResult, Partial<TranscodeTarget>?][], more: Partial<Transcoding> = {}) {
+  const card = here.find((m) => m.hwAccel !== 'none');
+  const targets = list.map(([pc, { hwAccel, deviceKey }, o], i) => ({ id: `entry-${i}`, enabled: true, hwAccel, deviceKey: deviceKey!, ...(pc ? { workerId: pc.id } : {}), ...o }) as TranscodeTarget);
+  thisServer(t, here, { maxConcurrent: 10, ...(way === 'Basic' ? { mode: 'basic', hwAccel: card?.hwAccel ?? 'none' } : { mode: 'advanced', balancing: 'priority', softwareFallback: true, targets }), ...more });
+}
+let titles = 0;
+/** A film that begins with the faster setting, and whose player runs short all the time and could take a smaller picture. Each is another one. */
+const film = (o: Partial<TranscodeOptions> = {}): Job => midFilm(short(), { ...QUICKEST, sourceWidth: 1920, input: path.resolve(`/films/too-slow-${++titles}.mkv`), ...o });
+const where = ({ entry: { workerId, hw } }: Job) => `${workerId ? reg.workerName(workerId) : 'here'} ${hw}`;
+/** What the log says about where the film goes. */
+const goes = (job: Job) => said(job, /: goes to /).map((l) => l.slice(l.indexOf(': goes to ') + 10));
+/** The player gets this part, which is there. (The last one of a run that has ended can be looked at for a second first.) */
+async function gets(job: Job, n: number) {
+  let part: string | undefined;
+  void job.waitForSegment(n).then((file) => (part = fs.readFileSync(file, 'utf8')));
+  await until(`part ${n}`, () => {
+    pass(100, 100);
+    return part !== undefined;
+  });
+  return part!;
+}
+
+for (const way of WAYS) {
+  test(`${way}: the converter of another computer is slower than the film: the film goes on here from the next part on, though this server is at its limit`, async (t) => {
+    const runs = standIns();
+    const files = sharedDisk();
+    const [cpu, its] = [processor({ fullHd: 2.5 }), processor({ fullHd: 5 })];
+    const pc = await helping('PC', [its]);
+    house(t, way, [cpu], [[pc, its], [null, cpu]], { maxConcurrent: 1 });
+    takesPlace(t, softwareTarget());
+    const job = film();
+    job.start(0);
+    assert.deepEqual([where(job), conversionsHere()], ['PC none', 1]);
+    const at = await getsOn(job, runs, [pc], 0, 0.7);
+    assert.equal(where(job), 'here none');
+    // Its first part, four that are measured, the 4 s in which nobody could make room, and the part that was in work by then.
+    assert.ok(at >= 5 && at <= 7, `from part ${at}`);
+    await settled(job);
+    assert.deepEqual([from(runs), pc.first(), pc.killed(), files.asked], [[[at, 'superfast']], [0], 1, 1]);
+    assert.match(said(job, RUN).at(-1)!, new RegExp(`run from part ${at} \\(move\\)$`));
+    assert.equal(conversionsHere(), 2, 'above the limit');
+    // No failure of anybody's.
+    assert.deepEqual([job.info!.notes, job.info!.hwFallback, job.failed, isSuspected(job.opts.input), said(job, /failed|WARN/)], [[MOVED], null, null, false, []]);
+    assert.equal(goes(job).length, 2);
+    assert.match(goes(job)[1], way === 'Basic' ? /^Software \(CPU\), 1\.46 to spare \(well enough, PC · CPU .* is too slow\)$/ : /^CPU [^,]*, 4 threads\), 1\.46 to spare \(by the settings, PC · CPU .* is too slow\)$/);
+    assert.equal(said(job, /goes on elsewhere from part \d+ on \(0\.70x over 16 s, 0\.70x in all, \d\.\d s behind\)/).length, 1);
+    // The player got every part of the first run, and gets those of the second.
+    assert.match(await gets(job, at - 1), /from PC/);
+    assert.equal(await getsOn(job, runs, [pc], at, 1.4, { most: 30 }), at + 30);
+    assert.match(await gets(job, at), /superfast 0/, 'in the size that it had');
+    assert.deepEqual([where(job), runs.length, job.info!.height, job.info!.notes], ['here none', 1, 1080, [MOVED]], 'and there it stays, also while that computer has nothing to do');
+  });
+
+  test(`${way}: the line to another computer is slower than the film: the film goes on here, and as long as it is open nothing takes it back to any device there, nor does a new session of it`, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    const cpu = processor({ fullHd: 2.5 });
+    const its = [card({ fullHd: 20 }), processor({ fullHd: 9 })];
+    const pc = await helping('PC', its);
+    house(t, way, [cpu], [[pc, its[0]], [pc, its[1]], [null, cpu]]);
+    const job = film();
+    job.start(0);
+    assert.equal(where(job), 'PC nvenc');
+    const at = await getsOn(job, runs, [pc], 0, 0.65, { waitsFor: 'network' });
+    assert.deepEqual([where(job), job.info!.notes], ['here none', [MOVED]], 'not on the processor there, which has the same line');
+    assert.match(goes(job)[1], /, the line to PC is too slow\)$/);
+    await getsOn(job, runs, [pc], at, 2, { most: 3 });
+    near(meterOfAll(job).averageUpTo(160), 2, 'what is measured here, but for the first part');
+    /** Where a new session of this film begins. */
+    const again = () => where(film({ input: job.opts.input }));
+    assert.equal(where(film()), 'PC nvenc', 'any other film goes there');
+    const failedAt = 'worker:another one:cpu';
+    avoid(job.opts.input, failedAt, 'it failed there');
+    for (const [far, minutes] of [[300, 0], [400, 8], [500, 8]]) {
+      time.jumped += minutes * 60_000;
+      pass(1000);
+      asksFor(job, far);
+      await settled(job);
+      assert.deepEqual([where(job), from(runs).at(-1)![0], again()], ['here none', far, 'here none'], `after a skip, ${minutes} minutes later`);
+    }
+    assert.equal(avoidedIn(job.opts.input, failedAt), null, 'where it has only failed it can go again after 10 minutes, as ever');
+    job.stop();
+    time.jumped += 11 * 60_000;
+    assert.equal(again(), 'PC nvenc', 'some time after it was closed');
+  });
+
+  test(`${way}: a film is too slow at another computer, but its file is read too slowly: it stays there, and that is said`, async (t) => {
+    const runs = standIns();
+    const files = sharedDisk();
+    files.mbps = 1.5;
+    const [cpu, its] = [processor({ fullHd: 2.5 }), processor({ fullHd: 5 })];
+    const pc = await helping('PC', [its]);
+    house(t, way, [cpu], [[pc, its], [null, cpu]]);
+    const job = film();
+    job.start(0);
+    assert.equal(await getsOn(job, runs, [pc], 0, 0.7, { most: 15 }), 15);
+    assert.deepEqual([where(job), job.info!.notes, pc.first(), files.asked], ['PC none', [SLOW_READING], [0], 1]);
+  });
+
+  test(`${way}: two films at another computer that is too slow for both: one goes, for then the other is fast enough`, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    const [cpu, its] = [processor({ fullHd: 5 }), processor({ fullHd: 9 })];
+    const pc = await helping('PC', [its]);
+    house(t, way, [cpu], [[pc, its], [null, cpu]]);
+    const both = [film(), film()];
+    for (const job of both) job.start(0);
+    assert.deepEqual(both.map(where), ['PC none', 'PC none']);
+    for (const job of both) pc.says(job, 'converter');
+    let n = 0;
+    for (; both.every((job) => job.entry.workerId) && n < 20; n++) {
+      for (const job of both) asksFor(job, n);
+      for (let gone = 0; gone < 4000 / 0.7; gone += 500) {
+        pass(Math.min(500, 4000 / 0.7 - gone));
+        await sleep(1);
+      }
+      for (const job of both) if (job.entry.workerId) await pc.part(job, n);
+      allLook();
+    }
+    assert.deepEqual(both.map(where).sort(), ['PC none', 'here none']);
+    const stays = both.find((job) => job.entry.workerId)!;
+    assert.equal(meter(stays).averageUpTo(160), null, 'it is measured anew: how slow it was beside the other one says nothing now');
+    assert.equal(await getsOn(stays, runs, [pc], n, 1.4, { most: 20 }), n + 20);
+    assert.deepEqual([where(stays), stays.info!.notes], ['PC none', undefined]);
+  });
+
+  test(`${way}: this server is too slow for a film, which goes on at another computer, and that goes away: the film is back here, and a second viewer of it isn't refused either`, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    const [cpu, its] = [processor({ fullHd: 2.5 }), processor({ fullHd: 5 })];
+    const pc = await helping('PC', [its]);
+    house(t, way, [cpu], [[null, cpu], [pc, its]], { softwareFallback: false });
+    if (way === 'Basic') pc.leaves();
+    const job = film();
+    job.start(0);
+    assert.equal(where(job), 'here none');
+    if (way === 'Basic') pc.returns([]);
+    const at = await getsOn(job, runs, [pc], 0, 0.7);
+    assert.deepEqual([where(job), job.info!.notes], ['PC none', [MOVED_FROM_HERE]]);
+    assert.deepEqual([pc.starts().length, conversionsHere(), worksOn(`worker:${pc.id}:cpu`).length], [0, 0, 1], 'it has its place there at once, also before the converter here is gone');
+    await settled(job);
+    assert.deepEqual([pc.first(), job.info!.computer], [[at], 'PC']);
+    await getsOn(job, runs, [pc], at, 2, { most: 2 });
+    pc.goodbye();
+    asksFor(job, at + 2);
+    pass(1000);
+    await settled(job);
+    assert.deepEqual([where(job), job.failed, job.info!.notes], ['here none', null, undefined], 'it is back here, so the dashboard doesn\'t say any more that it has left');
+    await finishes(job, runs, [pc], at + 2);
+    assert.match(await gets(job, at + 2), /superfast 0/);
+    const second = chooseMachine('a second viewer', { ...job.opts, film: filmOf(short()) });
+    assert.equal(second?.chain[0].physicalKey, 'local:cpu');
+  });
+
+  test(`${way}: this server's card is too slow for a film beside others, it goes on at another computer, and that goes away: the film is back at the card, for the processor here is far slower`, { skip: lacking('h264_nvenc') }, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    const [gpu, cpu, its] = [card({ fullHd: 3.5 }), processor({ fullHd: 0.2 }), processor({ fullHd: 5 })];
+    const pc = await helping('PC', [its]);
+    house(t, way, [gpu, cpu], [[null, gpu], [pc, its]]);
+    if (way === 'Basic') pc.leaves();
+    const job = film();
+    job.start(0);
+    assert.equal(where(job), 'here nvenc');
+    const [atCard] = entriesOf(getDetectReport(false)!).filter((e) => e.hw === 'nvenc');
+    for (let n = 0; n < 4; n++) takesPlace(t, atCard);
+    if (way === 'Basic') pc.returns([]);
+    const at = await getsOn(job, runs, [pc], 0, 0.7);
+    assert.equal(where(job), 'PC none');
+    await settled(job);
+    pc.goodbye();
+    asksFor(job, at);
+    pass(1000);
+    await settled(job);
+    assert.deepEqual([where(job), job.failed], ['here nvenc', null]);
+  });
+
+  test(`${way}: this server is too slow for a film with one stream header, and another computer would take it: it stays, for its player would have to start again`, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    const [cpu, its] = [processor({ fullHd: 2.5 }), processor({ fullHd: 5 })];
+    const pc = await helping('PC', [its]);
+    house(t, way, [cpu], [[null, cpu], [pc, its]]);
+    if (way === 'Basic') pc.leaves();
+    const job = film(FMP4);
+    job.start(0);
+    if (way === 'Basic') pc.returns([]);
+    assert.deepEqual([where(job), job.segmentExt], ['here none', 'm4s']);
+    assert.equal(await getsOn(job, runs, [pc], 0, 0.7, { most: 15 }), 15);
+    assert.deepEqual([where(job), runs.length, state(job).learned.height], ['here none', 1, 720]);
+  });
+}
+
+for (const [what, into, last] of [['almost done with a part: the player gets that first', 4000, true], ['only just at it: at once', 1000, false]] as const) {
+  test(`a film can go on elsewhere when the converter that is too slow is ${what}`, async (t) => {
+    const runs = standIns();
+    const files = sharedDisk();
+    let wake = () => {};
+    files.hang = new Promise((resolve) => (wake = resolve));
+    disk.ms = 60_000;
+    const [cpu, its] = [processor({ fullHd: 2.5 }), processor({ fullHd: 5 })];
+    const pc = await helping('PC', [its]);
+    house(t, 'Basic', [cpu], []);
+    const job = film();
+    job.start(0);
+    // The disk is being asked meanwhile, and answers so far into part 6.
+    assert.equal(await getsOn(job, runs, [pc], 0, 0.8, { most: 6 }), 6);
+    assert.equal(files.asked, 1);
+    asksFor(job, 6);
+    pass(into);
+    wake();
+    await sleep(20);
+    pass(500);
+    if (last) {
+      assert.equal(where(job), 'PC none');
+      await pc.part(job, 6);
+      allLook();
+      assert.match(await gets(job, 6), /from PC/);
+    }
+    await settled(job);
+    assert.deepEqual([where(job), from(runs)], ['here none', [[last ? 7 : 6, 'superfast']]]);
+  });
+}
+
+for (const [what, seconds, begins] of [['whole', 4, 7], ['cut short, for the converter there has ended in the middle of it', 1.5, 6], ['lost', null, 7]] as const) {
+  test(`a film leaves another computer right after a part, whose list comes a moment later and says how long that is: it is ${what}`, async (t) => {
+    const runs = standIns();
+    const files = sharedDisk();
+    let wake = () => {};
+    files.hang = new Promise((resolve) => (wake = resolve));
+    disk.ms = 60_000;
+    const its = processor({ fullHd: 5 });
+    const pc = await helping('PC', [its]);
+    house(t, 'Basic', [processor({ fullHd: 2.5 })], []);
+    const job = film();
+    job.start(0);
+    assert.equal(await getsOn(job, runs, [pc], 0, 0.8, { most: 6 }), 6);
+    // Part 6 is almost done when it is clear that the film has to go.
+    asksFor(job, 6);
+    pass(4000);
+    wake();
+    await sleep(20);
+    pass(500);
+    await pc.put(6, 'part 6 from PC'.padEnd(300, '.'));
+    allLook();
+    assert.equal(where(job), 'PC none', 'for a moment nobody can say whether that part is whole');
+    if (seconds === null) pass(1000);
+    else {
+      await pc.put('list', listOf({ 0: 4, 1: 4, 2: 4, 3: 4, 4: 4, 5: 4, 6: seconds }));
+      allLook();
+    }
+    await settled(job);
+    assert.deepEqual([where(job), from(runs)], ['here none', [[begins, 'superfast']]]);
+    // Now the player asks for part 6, and no time passes.
+    let part: string | null = null;
+    void job.waitForSegment(6).then((file) => (part = fs.readFileSync(file, 'utf8')));
+    if (begins === 6) await finishes(job, runs, [pc], 6);
+    await until('the part, at once', () => part !== null);
+    assert.match(part!, begins === 6 ? /superfast/ : /from PC/);
+  });
+}
+
+for (const [what, way, own, others, fromTo] of [
+  ['another computer\'s processor, and its card is next in the list', 'a list', [processor({ fullHd: 2.5 })], [processor({ fullHd: 5 }), card({ fullHd: 20 })], ['PC none', 'PC nvenc']],
+  ['this server\'s processor, and its card has room again', 'Basic', [card({ fullHd: 10 }), processor({ fullHd: 2.5 })], [processor({ fullHd: 0.5 })], ['here none', 'here nvenc']],
+] as const) {
+  test(`a film is too slow at ${what}: it goes there, and only the log says so, for its computer is the same`, way === 'Basic' ? { skip: lacking('h264_nvenc') } : {}, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    const pc = await helping('PC', [...others]);
+    house(t, way, [...own], [...others.map((m) => [pc, m] as [Computer, HwMethodResult]), [null, own.at(-1)!]]);
+    if (way === 'Basic') {
+      const [atCard] = entriesOf(getDetectReport(false)!).filter((e) => e.hw === 'nvenc');
+      for (let n = 0; n < 9; n++) takesPlace(t, atCard, undefined, { id: `beside-${n}` });
+    }
+    const job = film();
+    job.start(0);
+    assert.equal(where(job), fromTo[0]);
+    if (way === 'Basic') for (let n = 0; n < 9; n++) jobLoad.delete(`beside-${n}`);
+    await getsOn(job, runs, [pc], 0, 0.7);
+    await settled(job);
+    assert.deepEqual([where(job), job.info!.notes], [fromTo[1], undefined]);
+    assert.match(goes(job)[1], / is too slow\)$/);
+  });
+}
+
+test('the line to a computer is too slow for the films on both of its devices: one goes, and the other one is measured anew', async (t) => {
+  const runs = standIns();
+  sharedDisk();
+  const cpu = processor({ fullHd: 5 });
+  const its = [card({ fullHd: 20 }), processor({ fullHd: 9 })];
+  const pc = await helping('PC', its);
+  house(t, 'a list', [cpu], [[pc, its[0], { maxJobs: 1 }], [pc, its[1]], [null, cpu]]);
+  const both = [1, 2].map(() => {
+    const job = film();
+    job.start(0);
+    return job;
+  });
+  assert.deepEqual(both.map(where), ['PC nvenc', 'PC none']);
+  for (const job of both) pc.says(job, 'network');
+  let n = 0;
+  for (; both.every((job) => job.entry.workerId) && n < 20; n++) {
+    for (const job of both) asksFor(job, n);
+    for (let gone = 0; gone < 4000 / 0.7; gone += 500) {
+      pass(Math.min(500, 4000 / 0.7 - gone));
+      await sleep(1);
+    }
+    for (const job of both) if (job.entry.workerId) await pc.part(job, n);
+    allLook();
+  }
+  const stays = both.filter((job) => job.entry.workerId);
+  assert.equal(stays.length, 1);
+  assert.equal(await getsOn(stays[0], runs, [pc], n, 1.4, { most: 20, waitsFor: 'network' }), n + 20);
+});
+
+test('a list: a film leaves a computer that is too slow for it, and the next one is lost: it goes back to the first one only when nobody else does it well enough', async (t) => {
+  for (const [here, expected] of [[2.5, 'here none'], [0.5, 'PC none']] as const) {
+    const runs = standIns();
+    sharedDisk();
+    const [cpu, its] = [processor({ fullHd: here }), processor({ fullHd: 5 })];
+    const [pc, next] = [await helping('PC', [its]), await helping('Next', [its])];
+    house(t, 'a list', [cpu], [[pc, its], [next, its], [null, cpu]]);
+    const job = film();
+    job.start(0);
+    await getsOn(job, runs, [pc, next], 0, 0.7);
+    assert.equal(where(job), 'Next none');
+    next.goodbye();
+    pass(1000);
+    assert.equal(where(job), expected);
+    if (expected === 'here none') {
+      await settled(job);
+      asksFor(job, 20);
+      runs.at(-1)!.stderr.emit('data', Buffer.from('Conversion failed!\n'));
+      runs.at(-1)!.end(1);
+      await until('the film to leave this server', () => !!job.entry.workerId);
+      assert.equal(where(job), 'PC none', 'now it is the only one that is left');
+    }
+    job.stop();
+    pc.leaves();
+  }
+});
+
+test('a list: a film that is too slow goes to the next entry that has room and takes it, not to one that is full, never to help, set aside or avoided', { skip: lacking('h264_nvenc') }, async (t) => {
+  const runs = standIns();
+  sharedDisk();
+  const [cpu, its, gpu] = [processor({ fullHd: 9 }), processor({ fullHd: 5 }), card({ fullHd: 20 })];
+  const pcs: Computer[] = [];
+  for (const name of ['PC', 'Full', 'Never', 'Failed', 'Good']) pcs.push(await helping(name, [its]));
+  const [pc, full, never, failed] = pcs;
+  house(t, 'a list', [gpu, cpu], [[pc, its], [full, its, { maxJobs: 1 }], [never, its], [failed, its], [null, gpu], [pcs[4], its], [null, cpu]]);
+  const job = film();
+  job.start(0);
+  assert.equal(where(job), 'PC none');
+  takesPlace(t, { ...entriesOf(reg.workerReport(full.id)!, full.id)[0], entryId: 'entry-1' });
+  setUse(never.id, 'never');
+  avoid(job.opts.input, `worker:${failed.id}:cpu`, 'it failed in another session');
+  setAside({ key: 'local:pci:1', hwAccel: 'nvenc', deviceKey: 'pci:1', name: 'Card', driverVersion: null, why: 'failed', film: null, reportRanAt: null, computer: null });
+  await getsOn(job, runs, pcs, 0, 0.7);
+  assert.equal(where(job), 'Good none');
+});
+
+test('a list: a computer where the film has failed isn\'t the next one either when it has to leave another one that is too slow', async (t) => {
+  const runs = standIns();
+  sharedDisk();
+  const [cpu, its] = [processor({ fullHd: 2.5 }), processor({ fullHd: 5 })];
+  const [first, pc] = [await helping('First', [its]), await helping('PC', [its])];
+  house(t, 'a list', [cpu], [[first, its], [pc, its], [null, cpu]]);
+  const job = film();
+  job.start(0);
+  first.say('Conversion failed!\n');
+  first.exit(1);
+  assert.equal(where(job), 'PC none');
+  const at = await getsOn(job, runs, [first, pc], 0, 0.7);
+  assert.equal(where(job), 'here none');
+  // Now it fails here too: only the computer that was too slow is left, not the one where it has failed.
+  await settled(job);
+  asksFor(job, at);
+  runs.at(-1)!.stderr.emit('data', Buffer.from('Conversion failed!\n'));
+  runs.at(-1)!.end(1);
+  await until('the film to leave this server', () => !!job.entry.workerId);
+  assert.equal(where(job), 'PC none');
+});
+
+test('the line to a computer is slow and then gone for a while: how long it was away says nothing about how the film gets on there', async (t) => {
+  standIns();
+  sharedDisk();
+  const its = processor({ fullHd: 5 });
+  const pc = await helping('PC', [its]);
+  house(t, 'Basic', [processor({ fullHd: 2.5 })], []);
+  const job = film({ film: filmOf(new Hand(40)) });
+  job.start(0);
+  const all = meterOfAll(job);
+  await getsOn(job, [], [pc], 0, 0.9, { most: 4, waitsFor: 'network' });
+  near(all.averageUpTo(160), 0.9, 'before that');
+  asksFor(job, 4);
+  pass(1000);
+  pc.leaves();
+  pass(10_000);
+  pc.returns();
+  // What it has made meanwhile comes at once.
+  for (const n of [4, 5]) await finishes(job, [], [pc], n);
+  assert.equal(where(job), 'PC none');
+  assert.equal(all.measured.film, 12);
+  near(all.averageUpTo(160), 0.9, 'after it');
+});
+
+test('nobody takes a film that is too slow: that is asked again every 5 s, not at every look, and it goes as soon as somebody does', async (t) => {
+  const runs = standIns();
+  sharedDisk();
+  const its = processor({ fullHd: 5 });
+  const [pc, other] = [await helping('PC', [its]), await helping('Other', [its])];
+  house(t, 'a list', [processor()], [[pc, its], [other, its]], { softwareFallback: false });
+  // (With no smaller picture left, or it would go on with that first.)
+  const job = film({ maxHeight: 360 });
+  job.start(0);
+  other.leaves();
+  const at = await getsOn(job, runs, [pc], 0, 0.7, { most: 9 });
+  assert.equal(where(job), 'PC none');
+  const askedAt = () => (job as unknown as { film: { elsewhere: { askedAt: number } } }).film.elsewhere.askedAt;
+  const times = new Set([askedAt()]);
+  for (let n = at; n < at + 4; n++) {
+    asksFor(job, n);
+    for (let ms = 0; ms < 5500; ms += 500) {
+      pass(500);
+      times.add(askedAt());
+    }
+    await pc.part(job, n);
+    allLook();
+  }
+  const gaps = [...times].slice(1).map((x, i) => x - [...times][i]);
+  assert.ok(gaps.length >= 3 && gaps.every((ms) => ms >= 5000 && ms <= 6500), `${gaps} ms apart`);
+  other.returns([]);
+  const next = await getsOn(job, runs, [pc], at + 4, 0.7);
+  assert.deepEqual([where(job), next <= at + 7], ['Other none', true], `from part ${next}, not ${at + 7}`);
+});
+
+/** Nobody would do better: this server's processor is far slower, also with a smaller picture. */
+const TOO_WEAK = processor({ fullHd: 0.2 });
+const HD_FILMS = { codec: 'h264', above1080: false, hdr: false, burnIn: false } as const;
+for (const way of WAYS) {
+  test(`${way}: the converter of another computer is slower than the film, and nobody would do better: the picture gets smaller there, which is said with its name and remembered for it`, async (t) => {
+    const runs = standIns();
+    const files = sharedDisk();
+    const its = processor({ fullHd: 5 });
+    const pc = await helping('PC', [its]);
+    house(t, way, [TOO_WEAK], [[pc, its], [null, TOO_WEAK]]);
+    const job = film();
+    job.start(0);
+    const known = () => [job.entry.physicalKey, 'local:cpu'].map((device) => speedMemory.level(device, HD_FILMS, 1).height);
+    const at = await getsOn(job, runs, [pc], 0, 0.7);
+    // (As when it goes on elsewhere: see above.)
+    assert.ok(at >= 5 && at <= 7, `from part ${at}`);
+    assert.deepEqual([where(job), pc.sizes(job), files.asked], ['PC none', [[0, 'superfast', 0], [at, 'superfast', 720]], 1]);
+    assert.deepEqual([job.info!.height, job.info!.notes, known()], [720, ['Picture lowered to 720p: PC could not convert 1080p as fast as it plays'], [720, null]]);
+    // And once more, but no more than that.
+    const then = await getsOn(job, runs, [pc], at, 0.7);
+    assert.equal(await getsOn(job, runs, [pc], then, 0.7, { most: 12 }), then + 12);
+    assert.deepEqual([where(job), pc.sizes(job).slice(2), known()], ['PC none', [[then, 'superfast', 480]], [480, null]]);
+    assert.deepEqual(job.info!.notes, ['Picture lowered to 480p: PC could not convert 720p as fast as it plays']);
+    assert.deepEqual([runs, job.failed, isSuspected(job.opts.input)], [[], null, false]);
+  });
+}
+
+for (const [what, o, waitsFor, learned] of [
+  ['its player can\'t take another size now: only the next film gets a smaller picture', { film: filmOf(short()) }, 'converter', 720],
+  ['it is one of several qualities: only the next film gets a smaller picture', { adaptive: true }, 'converter', 720],
+  ['it is the line that is slow: no smaller picture, now or later', {}, 'network', null],
+] as [string, Partial<TranscodeOptions>, 'network' | 'converter', number | null][]) {
+  test(`a film is too slow at another computer, nobody would do better, and ${what}`, async (t) => {
+    const runs = standIns();
+    const files = sharedDisk();
+    const pc = await helping('PC', [processor({ fullHd: 5 })]);
+    house(t, 'Basic', [TOO_WEAK], []);
+    const job = film(o);
+    job.start(0);
+    assert.equal(await getsOn(job, runs, [pc], 0, 0.7, { most: 20, waitsFor }), 20);
+    assert.deepEqual([where(job), pc.sizes(job).length, job.info!.notes], ['PC none', 1, undefined]);
+    assert.deepEqual([files.asked, state(job).learned.height, speedMemory.level(job.entry.physicalKey, HD_FILMS, 1).height], [learned ? 1 : 0, learned, learned]);
+  });
+}
+
+/** 4K HDR in a Full HD picture. */
+const FROM_4K = { maxHeight: 1080, sourceHeight: 2160, sourceWidth: 3840, hdr: true, toneMap: true };
+for (const [from, to, what, o, kind] of [
+  ['PC', 'here', 'its player can\'t take another size now', {}, HD_FILMS],
+  ['PC', 'here', 'it is 4K HDR', FROM_4K, { ...HD_FILMS, above1080: true, hdr: true }],
+  ['here', 'PC', 'it is one of several qualities', { adaptive: true }, HD_FILMS],
+  ['PC', 'Other', 'its player can\'t take another size now', {}, HD_FILMS],
+] as [string, string, string, Partial<TranscodeOptions>, WorkKind][]) {
+  test(`a film is too slow at one machine (${from}), goes on at another one (${to}) and is too slow there as well, and ${what}: the next films begin smaller at both`, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    const pcs = [await helping('PC', [processor({ fullHd: 5 })]), await helping('Other', [processor({ fullHd: 5 })])];
+    house(t, 'Basic', [TOO_WEAK], []);
+    for (const pc of pcs) if (pc.name !== from) pc.leaves();
+    const job = film({ film: filmOf(short()), ...o });
+    job.start(0);
+    const known = () => [from, to].map((name) => speedMemory.level(name === 'here' ? 'local:cpu' : `worker:${pcs.find((pc) => pc.name === name)!.id}:cpu`, kind, 1).height);
+    assert.equal(await getsOn(job, runs, pcs, 0, 0.7, { most: 12 }), 12);
+    assert.deepEqual([where(job), known()], [`${from} none`, [720, null]]);
+    let n = 12;
+    if (to === 'here') {
+      pcs[0].goodbye();
+      asksFor(job, n);
+      pass(1000);
+    } else {
+      pcs.find((pc) => pc.name === to)!.returns([]);
+      n = await getsOn(job, runs, pcs, n, 0.7);
+    }
+    await settled(job);
+    assert.equal(where(job), `${to} none`);
+    assert.equal(await getsOn(job, runs, pcs, n, 0.7, { most: 15 }), n + 15);
+    assert.deepEqual([where(job), known()], [`${to} none`, [720, 720]]);
+    assert.equal(said(job, /smaller picture \(720p\) from the next film on/).length, 2, 'once at each');
+  });
+}
+
+test('fMP4 with a slower setting, too slow at another computer, which goes away, and then here: the next films begin with the faster setting at both', async (t) => {
+  const runs = standIns();
+  sharedDisk();
+  const pc = await helping('PC', [processor({ fullHd: 5 })]);
+  house(t, 'Basic', [TOO_WEAK], []);
+  const job = film({ ...FMP4, preset: 'medium' });
+  job.start(0);
+  await pc.put('init', 'header '.padEnd(200, '.'));
+  const known = () => [`worker:${pc.id}:cpu`, 'local:cpu'].map((device) => speedMemory.level(device, HD_FILMS, 1).faster);
+  assert.equal(await getsOn(job, runs, [pc], 0, 0.7, { most: 12 }), 12);
+  assert.deepEqual([where(job), known()], ['PC none', [true, false]]);
+  pc.goodbye();
+  asksFor(job, 12);
+  // (It is given 5 s to come back, for here the header could be another one.)
+  await until('this server', () => {
+    pass(500);
+    return !job.entry.workerId && !job.exited;
+  });
+  assert.equal(await getsOn(job, runs, [pc], 12, 0.7, { most: 8 }), 20);
+  assert.deepEqual([where(job), job.failed, known()], ['here none', null, [true, true]]);
+  assert.equal(said(job, /faster setting from the next film on/).length, 2, 'once at each');
+});
+
+for (const [what, way, more, processors] of [
+  ['this server is alone: that counts for its processor as well, as ever', 'Basic', {}, null],
+  ['with *Automatic*: the processor shows for itself what it needs', 'a list', { balancing: 'automatic' }, 720],
+] as [string, Way, Partial<Transcoding>, number | null][]) {
+  test(`a graphics card is too slow, so that the next films begin smaller, and then it fails; ${what}`, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    // (Its processor is too weak to take the film from the card, as long as that works.)
+    house(t, way, [TOO_WEAK], [], more);
+    const job = film({ film: filmOf(short()) });
+    onCard(job);
+    job.start(0);
+    const known = () => ['local:card', 'local:cpu'].map((device) => speedMemory.level(device, HD_FILMS, 1).height);
+    const n = await playsOn(job, runs, 0, 0.7, 12);
+    assert.deepEqual([where(job), runs.length, known()], ['here nvenc', 1, [720, null]]);
+    asksFor(job, n);
+    runs[0].stderr.emit('data', Buffer.from('No capable devices found\n'));
+    runs[0].end(1);
+    await until('the processor', () => {
+      pass(500);
+      return runs.length === 2;
+    });
+    await playsOn(job, runs, n, 0.7, 15);
+    assert.deepEqual([where(job), runs.length, known()], ['here none', 2, [720, processors]]);
+  });
+}
+
+test('the picture gets smaller at another computer right after a part, whose list comes a moment later: one that was cut short is made again', async (t) => {
+  const runs = standIns();
+  const files = sharedDisk();
+  let wake = () => {};
+  files.hang = new Promise((resolve) => (wake = resolve));
+  disk.ms = 60_000;
+  const pc = await helping('PC', [processor({ fullHd: 5 })]);
+  house(t, 'Basic', [TOO_WEAK], []);
+  const job = film();
+  job.start(0);
+  assert.equal(await getsOn(job, runs, [pc], 0, 0.8, { most: 6 }), 6);
+  // Part 6 is almost done when it is clear that the picture has to get smaller. The converter there ends in the middle of it.
+  asksFor(job, 6);
+  pass(4000);
+  wake();
+  await sleep(20);
+  pass(500);
+  await pc.put(6, 'part 6 from PC'.padEnd(300, '.'));
+  allLook();
+  assert.equal(pc.sizes(job).length, 1, 'for a moment nobody can say whether that part is whole');
+  await pc.put('list', listOf({ 0: 4, 1: 4, 2: 4, 3: 4, 4: 4, 5: 4, 6: 1.5 }));
+  allLook();
+  assert.deepEqual(pc.sizes(job).slice(1), [[6, 'superfast', 720]]);
+});
+
+for (const [what, seconds, begins] of [['whole', 4, 3], ['cut short, for the converter there has ended in the middle of it', 1.5, 2], ['lost', null, 3]] as const) {
+  test(`the faster setting comes at another computer right after a part, whose list comes a moment later and says how long that is: it is ${what}`, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    const pc = await helping('PC', [processor({ fullHd: 5 })]);
+    house(t, 'Basic', [TOO_WEAK], []);
+    const job = film({ preset: 'veryfast' });
+    job.start(0);
+    assert.equal(await getsOn(job, runs, [pc], 0, 0.7, { most: 2 }), 2);
+    asksFor(job, 2);
+    pass(4000 / 0.7);
+    await pc.put(2, 'part 2 from PC'.padEnd(300, '.'));
+    allLook();
+    // It is 2 s behind now, and its player waits for the next part.
+    asksFor(job, 3);
+    assert.equal(pc.sizes(job).length, 1, 'for a moment nobody can say whether that part is whole');
+    if (seconds === null) pass(1000);
+    else {
+      await pc.put('list', listOf({ 0: 4, 1: 4, 2: seconds }));
+      allLook();
+    }
+    assert.deepEqual([where(job), pc.sizes(job).slice(1)], ['PC none', [[begins, 'superfast', 0]]]);
+    if (begins === 2) await pc.part(job, 2);
+    assert.match(await gets(job, 2), /^part 2 from PC/);
+    assert.equal(job.info!.notes?.[0], 'Faster setting used: PC could not keep up');
+  });
+}
+
+test('the faster setting on this server comes at once, as ever: nobody waits there until the list has the newest part', async () => {
+  const runs = standIns();
+  const job = watched(short());
+  job.start(0);
+  await plays(job, runs, 0, 1, 0.7);
+  asksFor(job, 2);
+  pass(4000 / 0.7);
+  fs.writeFileSync(job.segmentPath(2), 'part 2'.padEnd(400, '.'));
+  allLook();
+  asksFor(job, 3);
+  assert.deepEqual([runs[0].sent, said(job, STEP).length], [['SIGKILL'], 1]);
+});
+
+for (const [what, isGone] of [['the converter here has yet to end', false], ['that computer is gone again before its first run', true]] as const) {
+  test(`Auto, and this server has shown that it is too slow for a film: it goes to another computer, and ${what}: a player that goes down a size then says nothing about that one`, async (t) => {
+    const runs = standIns();
+    sharedDisk();
+    const pc = await helping('PC', [processor({ fullHd: 5 })]);
+    house(t, 'Basic', [TOO_WEAK], []);
+    pc.leaves();
+    const job = film({ adaptive: true });
+    job.start(0);
+    const known = () => ['local:cpu', `worker:${pc.id}:cpu`].map((device) => speedMemory.level(device, HD_FILMS, 1).height);
+    assert.equal(await getsOn(job, runs, [pc], 0, 0.7, { most: 12 }), 12);
+    assert.deepEqual([where(job), known()], ['here none', [720, null]]);
+    pc.returns([]);
+    runs[0].lingers = true;
+    const at = await getsOn(job, runs, [pc], 12, 0.7);
+    assert.deepEqual([where(job), pc.starts().length], ['PC none', 0]);
+    if (isGone) {
+      pc.leaves();
+      runs[0].end(null, 'SIGKILL');
+    }
+    job.leftForSmaller();
+    await sleep(20);
+    assert.deepEqual([pc.starts().length, known()], [0, [720, null]], 'nothing has been made there yet');
+    if (isGone) return;
+    // Once it has shown that it is too slow as well, that counts.
+    runs[0].end(null, 'SIGKILL');
+    await getsOn(job, runs, [pc], at, 0.7, { most: 4 });
+    job.leftForSmaller();
+    await sleep(20);
+    assert.deepEqual([where(job), known()], ['PC none', [720, 720]]);
+  });
+}
+
+test('Auto, and a film has just gone to a faster computer, whose run begins once the converter here has ended: its player hears nothing of how slow this server was', async (t) => {
+  const runs = standIns();
+  sharedDisk();
+  const pc = await helping('PC', [processor({ fullHd: 5 })]);
+  house(t, 'Basic', [TOO_WEAK], []);
+  pc.leaves();
+  const job = film({ adaptive: true });
+  job.start(0);
+  await getsOn(job, runs, [pc], 0, 0.7, { most: 12 });
+  assert.deepEqual([where(job), job.converterWord(null)], ['here none', 'slow']);
+  pc.returns([]);
+  runs[0].lingers = true;
+  const at = await getsOn(job, runs, [pc], 12, 0.7);
+  assert.deepEqual([where(job), pc.starts().length, job.converterWord(null)], ['PC none', 0, null]);
+  runs[0].end(null, 'SIGKILL');
+  assert.equal(await getsOn(job, runs, [pc], at, 0.7, { most: 6 }), at + 6);
+  assert.deepEqual([where(job), job.converterWord(null)], ['PC none', 'slow'], 'that one is too slow as well');
+});
+
+test('Auto, and a film is about to go on with the faster setting, once its converter has ended: its player hears that help is on its way, before that and after it', async () => {
+  const runs = standIns();
+  const job = watched(short(), { adaptive: true });
+  job.start(0);
+  await plays(job, runs, 0, 3, 0.9);
+  runs[0].lingers = true;
+  asksFor(job, 4);
+  assert.deepEqual([said(job, STEP).length, runs.length, job.converterWord(null)], [1, 1, 'helping']);
+  runs[0].end(null, 'SIGKILL');
+  await settled(job);
+  assert.deepEqual([runs.length, job.converterWord(null)], [2, 'helping']);
+});
+
+test('the file of a film at another computer is read too slowly for a while: that note goes, and the one with the name of that computer is back', async (t) => {
+  const runs = standIns();
+  const files = sharedDisk();
+  files.mbps = 1.5;
+  const pc = await helping('PC', [processor({ fullHd: 5 })]);
+  house(t, 'Basic', [TOO_WEAK], []);
+  const job = film({ preset: 'veryfast', film: filmOf(short()) });
+  job.start(0);
+  const at = await getsOn(job, runs, [pc], 0, 0.7);
+  const atPc = 'Faster setting used: PC could not keep up';
+  assert.deepEqual([pc.sizes(job).map(([, preset]) => preset), job.info!.notes], [['veryfast', 'superfast'], [atPc]]);
+  const then = await getsOn(job, runs, [pc], at, 0.7, { most: 12 });
+  assert.deepEqual([files.asked, job.info!.notes], [1, [SLOW_READING]]);
+  files.mbps = 100;
+  await getsOn(job, runs, [pc], then, 0.7, { most: 70 });
+  assert.deepEqual([files.asked, job.info!.notes, state(job).learned.height], [2, [atPc], 720]);
+});
+
+test('only this server, with a slow card: the smaller picture, as ever, whatever its processor or a second card could do', { skip: lacking('h264_nvenc') }, async (t) => {
+  for (const way of WAYS) {
+    const runs = standIns();
+    const files = sharedDisk();
+    const here = [card({ fullHd: 10 }), card({ fullHd: 10, key: 'pci:2', gpuIndex: 1 }), processor({ fullHd: 20 })];
+    house(t, way, here, [[null, here[0]], [null, here[1]]]);
+    const job = film();
+    job.start(0);
+    assert.equal(where(job), 'here nvenc');
+    const at = await playsOn(job, runs, 0, 0.8);
+    assert.deepEqual([where(job), runs.map((r) => [r.from, r.height]), files.asked, job.info!.notes], ['here nvenc', [[0, 0], [at, 720]], 1, [TO_720]], way);
+    job.stop();
+  }
+});
+
+test('Automatic, and only this server, with two cards: a film that is too slow on one goes on at the other, in its size', { skip: lacking('h264_nvenc') }, async (t) => {
+  const runs = standIns();
+  sharedDisk();
+  const here = [card({ fullHd: 10 }), card({ fullHd: 9, key: 'pci:2', gpuIndex: 1 }), processor({ fullHd: 2.5 })];
+  house(t, 'a list', here, [[null, here[0]], [null, here[1]]], { balancing: 'automatic' });
+  const job = film();
+  job.start(0);
+  assert.deepEqual([where(job), job.entry.physicalKey], ['here nvenc', 'local:pci:1']);
+  const at = await getsOn(job, runs, [], 0, 0.7);
+  await settled(job);
+  assert.deepEqual([job.entry.physicalKey, sizes(runs).map(([n, , height]) => [n, height]), job.info!.notes], ['local:pci:2', [[0, 0], [at, 0]], undefined], 'the dashboard says nothing: it is still this server');
 });

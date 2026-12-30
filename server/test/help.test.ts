@@ -96,13 +96,17 @@ async function inEveryLanguage(slug: string) {
 
 test('what the player and the dashboard say about a slow server is quoted word for word, in every language', async () => {
   const { filmNotes } = await import('../src/services/transcoder.ts');
-  const { startsSmaller, smaller, ...plain } = filmNotes;
+  const { faster, startsSmaller, smaller, movedTooSlow, movedPaused, ...plain } = filmNotes;
   const line = startsSmaller({ tooMuch: 1080, size: 720 });
+  const pc = 'Garage PC';
   for (const { code, body, t } of await inEveryLanguage('buffering')) {
-    for (const note of [...Object.values(plain), smaller(1080, 720, {})]) {
+    for (const note of [...Object.values(plain), faster(), smaller(1080, 720, {}), movedTooSlow(pc)]) {
       const text = i18nCore.translateFilmNote(note, t);
       assert.ok(body.includes(text), `${code}/buffering: "${text}" is not explained`);
     }
+    // Those with the name of a computer each have a row in the table.
+    const texts = [...[faster(pc), smaller(1080, 720, {}, pc), movedPaused(pc)].map((note) => i18nCore.translateFilmNote(note, t)), i18nCore.translateReason(startsSmaller({ tooMuch: 1080, size: 720 }, pc), t)];
+    for (const text of texts) assert.ok(body.split('\n').some((l) => l.startsWith(`| *"${text}"* | `)), `${code}/buffering: no row for "${text}"`);
   }
   for (const slug of ['buffering', 'streaming-quality']) {
     for (const { code, body, t } of await inEveryLanguage(slug)) assert.ok(body.includes(`*"${i18nCore.translateReason(line, t)}"*`), `${code}/${slug}: "${line}" is not quoted`);
@@ -141,13 +145,30 @@ test('the help says what stays in use on Windows while a film is watched: its fi
 test('the help says with which presets the faster setting can wait until the next film', async () => {
   const { nextStep } = await import('../src/services/keepUp.ts');
   const slow = {
-    cpu: true, remote: false, fmp4: true, faster: false, behind11: 30, behind10: 30, average16s: 0.5, average160s: 0.5, short: true, asksWithoutReports: false,
+    cpu: true, worker: null, address: false, elsewhere: false, fmp4: true, faster: false, behind11: 30, behind10: 30, average16s: 0.5, average160s: 0.5, short: true, asksWithoutReports: false,
     roomTried: true, reading: 'fine', midFilm: true, adaptive: false, height: 1080, stepsDown: 0, learned: { faster: false, height: null },
   } as const;
   assert.deepEqual(['veryfast', 'faster', 'fast', 'medium'].map((preset) => nextStep({ ...slow, preset }).do), ['faster', 'faster-next-film', 'faster-next-film', 'faster-next-film']);
   for (const { code, body } of await inEveryLanguage('admin-transcoding')) {
     const [, section] = body.split('{#too-slow}');
     assert.ok(section.split('\n## ')[0].includes('*veryfast*'), `${code}: nothing about presets slower than veryfast`);
+  }
+});
+
+test('the help says that a picture gets smaller on another computer too, and no longer that it doesn\'t', async () => {
+  const words: Record<string, { too: RegExp; not: RegExp; worker: RegExp }> = {
+    en: { too: /picture gets smaller there too/, not: /isn't made smaller/, worker: /worker/ },
+    es: { too: /imagen se reduce también allí/, not: /no se reduce/, worker: /worker/ },
+    fr: { too: /image y est réduite aussi/, not: /n’est pas réduite/, worker: /machine/ },
+    it: { too: /immagine viene ridotta anche lì/, not: /non viene ridotta/, worker: /worker/ },
+    ro: { too: /imaginea este micșorată și acolo/, not: /nu este micșorată/, worker: /worker/ },
+  };
+  for (const { code, body } of await inEveryLanguage('admin-transcoding')) {
+    const { too, not, worker } = words[code];
+    const lines = body.split('{#too-slow}')[1].split('\n## ')[0].split('\n');
+    assert.ok(lines.some((l) => too.test(l) && worker.test(l)), `${code}: nothing about a smaller picture on another computer`);
+    // (It still holds for a provider's films.)
+    assert.deepEqual(lines.filter((l) => not.test(l)).map((l) => [/IPTV/.test(l), worker.test(l)]), [[true, false]], `${code}: whose picture isn't made smaller`);
   }
 });
 
@@ -185,6 +206,69 @@ test('the help and the scheduled task call the page with that line and "Detect h
     ...(await inEveryLanguage('admin-transcoding')).map(({ code, t }) => ({ at: `${code}, the task`, about: t('server.task.hardware-detection.description'), name: ` → ${t('player.method.transcode')})` })),
   ];
   assert.deepEqual(said.filter(({ about, name }) => !about?.includes(name)).map(({ at, name }) => `${at}: not "${name}"`), []);
+});
+
+test('the help calls the other computers that convert films, and what can be chosen and pressed there, what the page calls it, in every language', async () => {
+  const keys = ['use', 'use.auto', 'use.busy', 'use.never', 'pause', 'goOn', 'add', 'pair'].map((key) => `admin.workers.${key}`);
+  const said = (await inEveryLanguage('admin-transcoding')).map(({ code, body, t }) => {
+    const section = body.split(/^## /m).find((part) => part.split('\n')[0].replace(/ \{#[\w-]+\}$/, '') === t('admin.workers.title')) ?? '';
+    return { code, missing: [...(section ? [] : ['admin.workers.title']), ...[...keys, 'admin.targets.balancing.automatic'].filter((key) => !section.includes(`*${t(key)}*`))] };
+  });
+  assert.deepEqual(said, said.map(({ code }) => ({ code, missing: [] })));
+});
+
+test('the help says of a computer that is lost often what it says of "Only when the server is busy", in every language: the rule treats both alike', async () => {
+  const words: Record<string, string> = {
+    en: 'only when nobody else does it comfortably', es: 'solo cuando nadie más la convierte con holgura', fr: 'que si personne d’autre ne le convertit à l’aise',
+    it: 'solo quando nessun altro lo converte con un buon margine', ro: 'doar când nimeni altcineva nu îl convertește lejer',
+  };
+  for (const { code, body, t } of await inEveryLanguage('admin-transcoding')) {
+    const [row, line, ...more] = body.split('\n').filter((l) => l.includes(words[code]));
+    assert.ok(row?.startsWith(`| **${t('admin.workers.use.busy')}** | `), `${code}: the row says "${row}"`);
+    assert.ok(line?.startsWith('- ') && !more.length, `${code}: the line about a computer that is lost often says something else`);
+  }
+});
+
+test('with "Fall back to the CPU" off the CPU still takes a film when no entry can be used at all: the help says so, as the hint does, in every language', async () => {
+  const words: Record<string, RegExp> = {
+    en: /none (of the entries )?can be used at all/, es: /no se puede usar ninguna/, fr: /aucune (entrée )?n’est utilisable/, it: /nessuna (voce )?è utilizzabile/, ro: /nu se poate folosi nici(una|o intrare)/,
+  };
+  const without = (await inEveryLanguage('admin-transcoding')).flatMap(({ code, body, t }) => {
+    const about = body.split('\n\n').find((part) => part.startsWith(`**${t('admin.targets.softwareFallback')}**`)) ?? '';
+    return Object.entries({ help: about, hint: t('admin.targets.softwareFallbackHint') }).filter(([, text]) => !words[code].test(text)).map(([where]) => `${code}: ${where}`);
+  });
+  assert.deepEqual(without, []);
+});
+
+test('but not with Automatic when one of those computers is only paused: the help says that a new film is refused then, in every language', async () => {
+  const without = (await inEveryLanguage('admin-transcoding')).filter(({ body, t }) => {
+    const about = body.split('\n\n').find((part) => part.startsWith(`**${t('admin.targets.softwareFallback')}**`)) ?? '';
+    return !about.split('. ').some((sentence) => sentence.includes(`*${t('admin.targets.balancing.automatic')}*`) && sentence.includes(t('admin.workers.state.paused').toLowerCase()));
+  });
+  assert.deepEqual(without.map(({ code }) => code), []);
+});
+
+test('the help says what to look for before the diagnostics file is shared: also titles of films and who watched them, in every language', async () => {
+  const words: Record<string, RegExp> = {
+    en: /film titles.*names of viewers/, es: /títulos de películas.*nombres de espectadores/, fr: /titres de films.*noms de spectateurs/, it: /titoli di film.*nomi di spettatori/, ro: /titluri de filme.*nume de spectatori/,
+  };
+  const without = (await inEveryLanguage('admin-updates')).filter(({ code, body }) => !words[code].test(body.trimEnd().split('\n').at(-1)!));
+  assert.deepEqual(without.map(({ code }) => code), []);
+});
+
+test('the page says it too when the file has been downloaded, in every language', async () => {
+  const words: Record<string, RegExp> = { en: /logs.*films.*viewers/, es: /registros.*películas.*espectadores/, fr: /journaux.*films.*spectateurs/, it: /log.*film.*spettatori/, ro: /[Jj]urnalele.*filme.*spectatori/ };
+  const without = (await inEveryLanguage('admin-updates')).filter(({ code, t }) => !words[code].test(t('admin.activity.diagnosticsDownloadedPasswordsKeys')));
+  assert.deepEqual(without.map(({ code }) => code), []);
+});
+
+test('the help names every way of load balancing as the page does, in every language', async () => {
+  const { BALANCINGS } = await import('../src/services/settings.ts');
+  const missing = (await inEveryLanguage('admin-transcoding')).flatMap(({ code, body, t }) => {
+    const about = body.split('\n\n').find((part) => part.startsWith(`**${t('admin.targets.balancing')}**`)) ?? '';
+    return BALANCINGS.map((way) => t(`admin.targets.balancing.${way}`)).filter((name) => !about.includes(`*${name}*`)).map((name) => `${code}: ${name}`);
+  });
+  assert.deepEqual(missing, []);
 });
 
 test('release notes: every translation matches the English notes (version, sections, one bullet per bullet)', async () => {

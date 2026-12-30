@@ -12,7 +12,7 @@ import { initTrakt } from './services/trakt.js';
 import { initSimkl } from './services/simkl.js';
 import { initLastfm } from './services/lastfm.js';
 import { initListenBrainz } from './services/listenbrainz.js';
-import { serverId } from './services/settings.js';
+import { getSettings, serverId } from './services/settings.js';
 import { syncDlna, stopDlna } from './services/dlna.js';
 import { syncJellyfinDiscovery, stopJellyfinDiscovery } from './services/jellyfin/discovery.js';
 import { startRemoteAccess, stopRemoteAccess } from './services/remote.js';
@@ -25,8 +25,11 @@ import { stopAllSessions } from './services/playback.js';
 import { stopActiveRecordings } from './services/dvr.js';
 import { stopAllLive } from './services/livetv/livetv.js';
 import { stopNetwork } from './services/network.js';
-import { initHardwareDetection } from './services/hwdetect.js';
+import { atWorkHere } from './services/gpuSelect.js';
+import { initHardwareDetection, measureSpeeds } from './services/hwdetect.js';
 import { watchCardsAside } from './services/cardsAside.js';
+import { writeFigures } from './services/deviceSpeed.js';
+import { figuresMatter } from './services/placing.js';
 import { initUpdates } from './services/updates.js';
 import { rebuildMode, warmFeatureMap } from './services/music/featureMap.js';
 import { startWatchdog } from './util/watchdog.js';
@@ -55,16 +58,19 @@ async function main() {
   initStorage();
   const app = await buildApp();
   let shuttingDown = false;
+  let endSpeedTests = () => {};
   const shutdown = async (sig: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
     log.info(`${sig} received, shutting down`);
     // Don't hang on a stuck integration or a long-lived connection.
     setTimeout(() => process.exit(0), 10000).unref();
+    endSpeedTests(); // (ended hard in the middle of one, and the computer started again before Vibe is: the server would take it for one at which that went down)
     stopScheduler();
     stopBandwidthSampler();
     // Child processes (transcodes, recordings) are not killed with the server on every platform.
     stopAllSessions();
+    writeFigures(); // each film that was playing has just shown how fast its device is
     stopAllLive(); // channels kept warm after their last viewer left hold a tuner each
     stopActiveRecordings();
     stopDlna();
@@ -98,6 +104,7 @@ async function main() {
   initHomeAssistant();
   startRenderers();
   initHardwareDetection(); // loads the cached GPU report, or re-detects in the background
+  endSpeedTests = measureSpeeds({ idle: () => !atWorkHere(), wanted: () => figuresMatter(getSettings().transcoding), below: false });
   watchCardsAside(); // tests the graphics cards that have failed in a film, until they work again
   void initUpdates().catch((e) => log.warn(`Update set-up check failed: ${(e as Error).message}`)); // old downloads, the updater task
   await loadPlugins().catch((e) => log.error('Plugin loading failed', e));

@@ -1,0 +1,267 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { CreatedTranscodeWorker, ServerSettings, TranscodeWorkerInfo, UseIt } from '@mediamax/shared';
+import { ApiRequestError, errorMessage } from '../api/client';
+import { api } from '../api/endpoints';
+import { copyText } from '../pages/SecuritySettings';
+import { useToast } from '../state/toast';
+import { useConfirm, Badge, ErrorState, Field, Spinner } from '../components/ui';
+import { Icon, type IconName } from '../components/Icon';
+import { t as tr, type MessageKey } from '../i18n';
+import { asideSince, hwText } from '../utils/hwText';
+import { askAgain, type AskAgain } from './askAgain';
+import { CardsAside } from './CardsAside';
+import { changedElsewhere } from './computerCards';
+import { computerLines, lineText, listDecides, waitsFor, type Line } from './computerLines';
+import { oneAtATime } from './oneAtATime';
+
+const LOOPBACK = /^(localhost|127(\.\d+){3}|\[?::1\]?)$/i;
+
+const USES: { value: UseIt; label: () => string }[] = [
+  { value: 'auto', label: () => tr('admin.workers.use.auto') },
+  { value: 'busy', label: () => tr('admin.workers.use.busy') },
+  { value: 'never', label: () => tr('admin.workers.use.never') },
+];
+
+/** The command that starts Vibe's worker on the other computer. */
+function workerCommand(serverUrl: string, key: string, windows = false): string {
+  return `${windows ? 'vibe.exe' : 'vibe'} worker --server ${serverUrl} --key ${key}`;
+}
+
+function LineOf({ line }: { line: Line }) {
+  return (
+    <p className={`oc-line${line.tone ? ` oc-${line.tone}` : ''}`}>
+      {line.tone && <Icon name={line.tone === 'ok' ? 'check' : 'alert'} size={14} />}
+      <span>{lineText(line, (key, vars) => tr(key as MessageKey, vars), hwText)}</span>
+    </p>
+  );
+}
+
+/** What the server has been asked for about a computer. `use`: what was chosen. */
+interface Asked {
+  what: 'use' | 'pause' | 'rename' | 'test' | 'remove';
+  use?: UseIt;
+}
+
+/** Of several choices the last one counts, also when the first is still on its way. */
+const lastChoice = (now: Asked, onItsWay: Asked) => now.what === 'use' && onItsWay.what === 'use';
+
+/**
+ * One computer. Everything here is a request of its own and saved at once; an error is about that request alone. While one is on its way, nothing else
+ * can be pressed here, but a choice can be changed, and what was chosen is shown. (That is said with aria-disabled: an element that is really disabled loses the focus.)
+ * `onGone`: it isn't paired any more. `focusLost`: with its card the focus goes, or it is nowhere already, as after the question whether to remove it.
+ */
+function Computer({ c, transcoding, onChanged, onGone, reload }: {
+  c: TranscodeWorkerInfo; transcoding: ServerSettings['transcoding']; onChanged: (c: TranscodeWorkerInfo) => void; onGone: (id: string, focusLost: boolean) => void; reload: () => void;
+}) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const [one] = useState(() => oneAtATime<Asked>(setAsked, lastChoice));
+  /** The new name while somebody writes it; null: nobody does. */
+  const [newName, setNewName] = useState<string | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const renameButton = useRef<HTMLButtonElement>(null);
+
+  const waits = waitsFor(c, transcoding);
+  const hint = waits ?? listDecides(c, transcoding);
+  const [state, ...rest] = computerLines(c, { time: asideSince, waits });
+
+  const gone = () => onGone(c.id, document.activeElement === document.body || !!card.current?.contains(document.activeElement));
+  const ask = (what: Asked, request: () => Promise<void>) => one(what, async () => {
+    try {
+      await request();
+    } catch (e) {
+      toast.error(e);
+      if (e instanceof ApiRequestError && e.code === 'worker_unknown') gone();
+      else reload();
+    }
+  });
+  const change = (what: Asked, body: Parameters<typeof api.admin.updateWorker>[1], saved?: () => void) => void ask(what, async () => {
+    onChanged(await api.admin.updateWorker(c.id, body));
+    saved?.();
+  });
+  const openRename = () => {
+    if (asked) return;
+    if (newName === null) setNewName(c.name);
+    else nameField.current?.focus();
+  };
+  const endRename = () => {
+    setNewName(null);
+    renameButton.current?.focus();
+  };
+  const rename = (e: FormEvent) => {
+    e.preventDefault();
+    const name = newName?.trim();
+    if (name) change({ what: 'rename' }, { name }, endRename);
+  };
+  const testAgain = () => void ask({ what: 'test' }, async () => {
+    await api.admin.detectWorker(c.id);
+    toast.success(tr('admin.workers.detectStarted', { name: c.name }));
+    reload();
+  });
+  const remove = async () => {
+    if (asked || !(await confirm({ title: tr('admin.workers.removeTitle', { name: c.name }), message: tr('admin.workers.removeMessage'), confirmLabel: tr('admin.targets.remove'), danger: true }))) return;
+    void ask({ what: 'remove' }, async () => {
+      await api.admin.removeWorker(c.id);
+      gone();
+    });
+  };
+  const waiting = asked ? true : undefined;
+  const icon = (what: Asked['what'], name: IconName) => (asked?.what === what ? <Spinner size={16} /> : <Icon name={name} size={16} />);
+
+  const about = [c.host, c.platform && `${c.platform}/${c.arch}`, c.version && `Vibe ${c.version}`, c.ffmpegVersion?.replace(/^ffmpeg version (\S+).*/, 'ffmpeg $1')].filter(Boolean).join(' · ');
+  const use = asked?.use ?? c.use ?? '';
+  return (
+    <div ref={card} className="oc-card" role="group" aria-label={c.name}>
+      <div className="oc-head">
+        <strong className="oc-name">{c.name}</strong>
+        <LineOf line={state} />
+        {c.detecting && <Badge tone="primary">{tr('admin.workers.detecting')}</Badge>}
+      </div>
+      <div className="oc-lines">
+        {rest.map((line, i) => <LineOf key={i} line={line} />)}
+        <CardsAside cards={c.cardsAside} where="computer" />
+        {about && <p className="oc-line muted">{about}</p>}
+      </div>
+      {newName !== null && (
+        <form className="oc-form" onSubmit={rename}>
+          <Field label={tr('admin.workers.pairName')}>
+            <input ref={nameField} className="input" value={newName} readOnly={asked?.what === 'rename'} onChange={(e) => setNewName(e.target.value)} maxLength={60} autoFocus />
+          </Field>
+          <div className="oc-actions">
+            <button type="submit" className="btn" disabled={!newName.trim()} aria-disabled={waiting}>{asked?.what === 'rename' && <Spinner size={16} />} {tr('settings.audio.save')}</button>
+            <button type="button" className="btn" aria-disabled={waiting} onClick={() => !asked && endRename()}>{tr('player.cancel')}</button>
+          </div>
+        </form>
+      )}
+      <Field className="oc-use" label={tr('admin.workers.use')} hint={hint && tr(hint as MessageKey)}>
+        <select className="select" value={use} aria-disabled={asked && asked.what !== 'use' ? true : undefined} onChange={(e) => { const use = e.target.value as UseIt; change({ what: 'use', use }, { use }); }}>
+          {!use && <option value="">{tr('admin.workers.use.none')}</option>}
+          {USES.map((o) => <option key={o.value} value={o.value}>{o.label()}</option>)}
+        </select>
+      </Field>
+      <div className="oc-actions">
+        {c.paused !== undefined && (
+          <button type="button" className="btn" disabled={!c.online} aria-disabled={waiting} onClick={() => change({ what: 'pause' }, { paused: !c.paused })}>
+            {icon('pause', c.paused ? 'play' : 'pause')} {c.paused ? tr('admin.workers.goOn') : tr('admin.workers.pause')}
+          </button>
+        )}
+        <button ref={renameButton} type="button" className="btn" aria-disabled={waiting} aria-expanded={newName !== null} onClick={openRename}><Icon name="edit" size={16} /> {tr('web.playlist.rename')}</button>
+        <button type="button" className="btn" disabled={!c.online || c.detecting} aria-disabled={waiting} onClick={testAgain}>{icon('test', 'zap')} {tr('admin.workers.testAgain')}</button>
+        <button type="button" className="btn" aria-disabled={waiting} onClick={() => void remove()}>{icon('remove', 'trash')} {tr('admin.targets.remove')}</button>
+      </div>
+    </div>
+  );
+}
+
+/** Why there is no list of the computers: nobody answers, or what the server says. */
+const whyNot = (error: unknown) => (error instanceof ApiRequestError && error.code === 'network' ? tr('admin.workers.noAnswer') : errorMessage(error));
+
+/**
+ * Server settings → Transcoding → Other computers, in both modes: which other computers convert films for this server, what each is doing
+ * and what it manages, whether it is to help, and how another one is paired. Nothing here waits for "Save changes".
+ * `transcoding`: as it is set on the page. `onComputers`: what the rest of the page shows of them has changed.
+ */
+export function OtherComputers({ transcoding, onComputers }: { transcoding: ServerSettings['transcoding']; onComputers: (computers: TranscodeWorkerInfo[]) => void }) {
+  const toast = useToast();
+  const [computers, setComputers] = useState<TranscodeWorkerInfo[] | null>(null);
+  const [name, setName] = useState('');
+  const [created, setCreated] = useState<CreatedTranscodeWorker | null>(null);
+  const [busy, setBusy] = useState(false);
+  /** The server hasn't answered the last questions: so many, and why. */
+  const [failing, setFailing] = useState<{ times: number; error: unknown } | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const asks = useRef<AskAgain<TranscodeWorkerInfo[]> | null>(null);
+  const shown = useRef<TranscodeWorkerInfo[] | null>(null);
+
+  const show = (now: TranscodeWorkerInfo[]) => {
+    const before = shown.current;
+    shown.current = now;
+    setComputers(now);
+    setFailing(null);
+    if (changedElsewhere(before, now)) onComputers(now);
+  };
+  useEffect(() => {
+    asks.current = askAgain(api.admin.workers, show, 5000, (times, error) => setFailing({ times, error }));
+    return asks.current.stop;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const reload = () => asks.current?.again();
+  const changed = (c: TranscodeWorkerInfo) => asks.current?.newest((shown.current ?? []).map((x) => (x.id === c.id ? c : x)));
+  const gone = (id: string, focusLost: boolean) => {
+    asks.current?.newest((shown.current ?? []).filter((x) => x.id !== id));
+    // (Or the next Tab would begin at the top of the page.)
+    if (focusLost) heading.current?.focus({ preventScroll: true });
+  };
+  const done = () => {
+    setCreated(null);
+    nameField.current?.focus();
+  };
+
+  const pair = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      setCreated(await api.admin.pairWorker(name.trim() || tr('admin.workers.defaultName')));
+      setName('');
+      reload();
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  // copyText falls back to a hidden textarea where the clipboard API is missing (plain http on the LAN).
+  const copy = (text: string) => {
+    void copyText(text).then((ok) => (ok ? toast.success(tr('admin.workers.copied')) : toast.show(tr('settings.security.copyFailedSelectThe'), 'error')));
+  };
+  // The command runs on another computer: a dashboard opened as localhost (the Windows tray app, the installer) must not
+  // put "localhost" in it. Use this server's LAN address instead.
+  const [serverUrl, setServerUrl] = useState(window.location.origin);
+  useEffect(() => {
+    if (!LOOPBACK.test(window.location.hostname)) return;
+    let alive = true;
+    api.admin.remoteAccess().then((st) => {
+      if (alive && st.lanAddress && !LOOPBACK.test(st.lanAddress)) setServerUrl(`${window.location.protocol}//${st.lanAddress.includes(':') ? `[${st.lanAddress}]` : st.lanAddress}:${st.port}`);
+    }, () => {});
+    return () => { alive = false; };
+  }, []);
+
+  return (
+    <section className="oc">
+      <div>
+        <h3 ref={heading} tabIndex={-1} className="section-title">{tr('admin.workers.title')}</h3>
+        <p className="muted oc-intro">{tr('admin.workers.intro')}</p>
+      </div>
+      {computers !== null && failing && failing.times > 1 && (
+        <p className="oc-line oc-warn" role="status"><Icon name="alert" size={14} /> <span>{tr('admin.workers.noAnswer')}</span></p>
+      )}
+      {computers === null ? (failing ? <ErrorState message={whyNot(failing.error)} /> : <Spinner size={18} />) : computers.length === 0 ? <p className="muted">{tr('admin.workers.none')}</p>
+        : computers.map((c) => <Computer key={c.id} c={c} transcoding={transcoding} onChanged={changed} onGone={gone} reload={reload} />)}
+      <form className="oc-form" onSubmit={(e) => void pair(e)}>
+        <h4 className="oc-add">{tr('admin.workers.add')}</h4>
+        <Field label={tr('admin.workers.pairName')}>
+          <input ref={nameField} className="input" value={name} placeholder={tr('admin.workers.defaultName')} onChange={(e) => setName(e.target.value)} maxLength={60} />
+        </Field>
+        <div className="oc-actions">
+          <button type="submit" className="btn" disabled={busy}>{busy ? <Spinner size={16} /> : <Icon name="plus" size={16} />} {tr('admin.workers.pair')}</button>
+        </div>
+      </form>
+      {created && (
+        <div className="oc-card oc-created">
+          <p><strong>{tr('admin.workers.pairedTitle', { name: created.worker.name })}</strong> {tr('admin.workers.pairedHint')}</p>
+          <pre className="mono oc-command">{workerCommand(serverUrl, created.key)}</pre>
+          <p className="muted">{tr('admin.workers.onWindows')}</p>
+          <pre className="mono oc-command">{workerCommand(serverUrl, created.key, true)}</pre>
+          <div className="oc-actions">
+            <button type="button" className="btn" onClick={() => copy(workerCommand(serverUrl, created.key))}><Icon name="copy" size={16} /> {tr('admin.workers.copyCommand')}</button>
+            <button type="button" className="btn" onClick={() => copy(workerCommand(serverUrl, created.key, true))}><Icon name="copy" size={16} /> {tr('admin.workers.copyWindows')}</button>
+            <button type="button" className="btn" onClick={done}>{tr('admin.workers.done')}</button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

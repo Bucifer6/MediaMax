@@ -6,7 +6,8 @@ import { db, type Row } from '../../db.js';
 import { config } from '../../config.js';
 import { getKv, getSettings, setKv } from '../settings.js';
 import { assertCanSee, getChildren, getItem } from '../items.js';
-import { countEncoders, encoderLoad, getSession, listSessions, registerSession, sessionProgress, stopSession, touchSession, usualAudio, type PlaySession } from '../playback.js';
+import { countEncoders } from '../conversionLimit.js';
+import { encoderLoad, getSession, listSessions, registerSession, sessionProgress, stopSession, touchSession, usualAudio, type PlaySession } from '../playback.js';
 import { matchAudio, matchSubtitle } from '../fileChoice.js';
 import { pickSubtitle } from '../playerPrefs.js';
 import type { AuthContext } from '../auth.js';
@@ -310,6 +311,8 @@ interface QueueEntry {
   posterUrl: string | null;
   durationMs: number | null;
   format: StreamFormat;
+  /** The device has had a conversion of it in this session: it gets the next one too, at a skip or when it connects again. */
+  converted?: boolean;
 }
 
 interface RendererSession {

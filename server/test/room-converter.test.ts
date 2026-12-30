@@ -16,12 +16,12 @@ const { FilmInHand } = await import('../src/services/filmInHand.ts');
 const { partLimits } = await import('../src/services/filmRuns.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { filmTiming } = await import('../src/services/transcoder.ts');
-const { REMOVE, until } = await import('./film-fake.ts');
+const { removeAll, until } = await import('./film-fake.ts');
 const { filmJob, play } = await import('./film-jobs.ts');
 type Control = import('../src/services/pauseControl.ts').PauseControl;
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-room-converter-'));
-after(() => fs.rmSync(dir, REMOVE));
+after(() => removeAll(dir));
 afterEach(() => {
   Object.assign(conversionTest, { pause: null, room: true });
 });

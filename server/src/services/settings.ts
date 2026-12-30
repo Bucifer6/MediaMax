@@ -1,4 +1,4 @@
-import type { DjAnalysisSettings, ArrInstance, ArrKind, ArrService, ServerSettings, RatingPosterSettings, SignInScreenSettings, SkipSegmentSettings, SubtitleOcrSettings, SubtitleSettings, ToneMapAlgorithm, ToneMapFormat, TranscodeTarget, TranscodeTargetConditions } from '@mediamax/shared';
+import type { DjAnalysisSettings, ArrInstance, ArrKind, ArrService, ServerSettings, RatingPosterSettings, SignInScreenSettings, SkipSegmentSettings, SubtitleOcrSettings, SubtitleSettings, ToneMapAlgorithm, ToneMapFormat, TranscodeBalancing, TranscodeTarget, TranscodeTargetConditions } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { newId } from '../util/ids.js';
@@ -312,8 +312,8 @@ export function onTranscodingChange(fn: () => void): void {
 
 export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   const cur = getSettings();
-  // The settings pages send every field on each save: only new or changed values are checked, so one saved before a
-  // check existed doesn't block saving the rest.
+  // A settings page sends a changed part whole, and an older one every field on each save: only new or changed values are
+  // checked, so one saved before a check existed doesn't block saving the rest.
   // The public URL is shown before sign-in (/system/info) and starts invite and app links.
   if (patch.publicUrl != null) {
     const u = String(patch.publicUrl).trim();
@@ -416,7 +416,7 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   normaliseNumbers(next);
   setKv('server', next);
   cache = next;
-  // (The settings pages send every field on each save.)
+  // (Older settings pages send every field on each save.)
   if (!transcodingUnchanged(cur.transcoding)) for (const changed of transcodingListeners) changed();
   return next;
 }
@@ -588,6 +588,9 @@ export function normaliseTargets(list: unknown): TranscodeTarget[] {
   return out;
 }
 
+/** The ways of balancing that this server knows. It tells the app (routes/transcoding.ts), which can be newer or older and offers only these. */
+export const BALANCINGS: readonly TranscodeBalancing[] = ['automatic', 'priority', 'least-busy', 'proportional'];
+
 function normaliseTranscoding(t: ServerSettings['transcoding']): ServerSettings['transcoding'] {
   const codecs = Array.isArray(t.preferredCodecs) ? t.preferredCodecs.filter((c) => OUT_CODECS.includes(c)) : DEFAULT_SETTINGS.transcoding.preferredCodecs;
   return {
@@ -604,7 +607,7 @@ function normaliseTranscoding(t: ServerSettings['transcoding']): ServerSettings[
     toneMapImages: t.toneMapImages !== false,
     mode: t.mode === 'advanced' ? 'advanced' : 'basic',
     targets: normaliseTargets(t.targets),
-    balancing: oneOf(t.balancing, ['priority', 'least-busy', 'proportional'] as const, 'priority'),
+    balancing: oneOf(t.balancing, BALANCINGS, 'priority'),
     softwareFallback: t.softwareFallback !== false,
   };
 }

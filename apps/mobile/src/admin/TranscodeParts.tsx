@@ -1,6 +1,6 @@
 /**
- * Pieces of Admin → Transcoding (mirrors web/src/admin/{HardwareDetect,TranscodeTargets,ToneMapSettings,RemoteWorkers}):
- * hardware detection with "use this", the Advanced-mode entry list, tone mapping and paired remote workers.
+ * Pieces of Admin → Transcoding (mirrors web/src/admin/{HardwareDetect,TranscodeTargets,ToneMapSettings,OtherComputers}):
+ * hardware detection with "use this", the Advanced-mode entry list, tone mapping and the other computers that convert films.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Share, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
@@ -20,33 +20,46 @@ import type {
   TranscodeTargetConditions,
   TranscodeVideoCodec,
   TranscodeWorkerInfo,
+  UseIt,
   User,
 } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
+import { ApiError, isNetworkError } from '@/api/client';
 import { Button } from '@/components/Button';
 import { Icon } from '@/components/Icon';
+import { Input } from '@/components/Input';
 import { SettingSection } from '@/components/SettingRow';
+import { Sheet } from '@/components/Sheet';
+import { ErrorState } from '@/components/States';
 import { T } from '@/components/Text';
 import { moveItem } from './form';
-import { asideSince, cardAsideText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwReason, hwRecommended, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
-import { Actions, Badge, Badges, Card, confirmAction, Heading, MultiSelectField, Note, notify, NumberField, SelectField, showError, SwitchField, TextField, type Choice } from './ui';
+import { oneAtATime } from './oneAtATime';
+import { aboutComputer, asideSince, balancingsFor, cardAsideText, computerErrorText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwReason, hwRecommended, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
+import { Actions, Badge, Badges, Card, confirmAction, errorText, Heading, MultiSelectField, Note, notify, NumberField, SelectField, showError, SwitchField, TextField, type Choice } from './ui';
 import { useTheme } from '@/theme';
 import { t as tr, type MessageKey } from '@/i18n';
 
 type Transcoding = ServerSettings['transcoding'];
 
+/** A line about a computer or a card. `tone`: whether that is good, or something is wrong there: then a sign stands before it. */
+function Line({ text, tone, style }: { text: string; tone?: 'ok' | 'warn'; style?: StyleProp<ViewStyle> }) {
+  const t = useTheme();
+  return (
+    <View style={[{ flexDirection: 'row', gap: 6, alignItems: 'flex-start' }, style]}>
+      {tone ? <Icon name={tone === 'ok' ? 'checkmark' : 'alert-circle-outline'} size={15} color={tone === 'ok' ? t.colors.success : t.colors.warning} /> : null}
+      <T variant="small" style={{ flex: 1 }}>
+        {text}
+      </T>
+    </View>
+  );
+}
+
 /** The graphics cards of a computer, or of this server, that are set aside: a line for each. */
 function CardsAside({ cards = [], where, style }: { cards?: CardAsideInfo[]; where: 'computer' | 'server'; style?: StyleProp<ViewStyle> }) {
-  const t = useTheme();
   return (
     <>
       {cards.map((c, i) => (
-        <View key={i} style={[{ flexDirection: 'row', gap: 6, alignItems: 'flex-start' }, style]}>
-          <Icon name="alert-circle-outline" size={15} color={t.colors.warning} />
-          <T variant="small" style={{ flex: 1 }}>
-            {cardAsideText(c, asideSince(c.since), where)}
-          </T>
-        </View>
+        <Line key={i} text={cardAsideText(c, asideSince(c.since), where)} tone="warn" style={style} />
       ))}
     </>
   );
@@ -341,23 +354,25 @@ function EntryCard({ x, index, count, options, running, users, libraries, onChan
   );
 }
 
-/** Advanced mode: the ordered entry list (GPUs, remote workers, the CPU), balancing and the CPU fallback. */
+/** Advanced mode: the ordered entry list (GPUs, other computers, the CPU), balancing and the CPU fallback. */
 export function TargetsEditor({ value: tc, report, workers, onChange, users, libraries }: { value: Transcoding; report: HwDetectReport | null; workers: TranscodeWorkerInfo[]; onChange: (p: Partial<Transcoding>) => void; users: User[]; libraries: Library[] }) {
   const admin = useAdminApi();
   const t = useTheme();
-  const [load, setLoad] = useState<Record<string, number>>({});
+  const [{ counts: load, balancings }, setLoad] = useState<Awaited<ReturnType<typeof admin.transcodeLoad>>>({ counts: {} });
   useEffect(() => {
     let alive = true;
     const poll = () =>
       admin
         .transcodeLoad()
-        .then((r) => alive && setLoad(r.counts))
+        .then((r) => alive && setLoad(r))
         .catch(() => undefined);
     void poll();
     const id = setInterval(poll, 5000);
     return () => {
       alive = false;
       clearInterval(id);
+      // (With another server it begins anew.)
+      setLoad({ counts: {} });
     };
   }, [admin]);
   const options = useMemo(
@@ -379,7 +394,7 @@ export function TargetsEditor({ value: tc, report, workers, onChange, users, lib
           label={tr('admin.targets.balancing')}
           hint={tr(`admin.targets.balancing.${balancing}.hint` as MessageKey)}
           value={balancing}
-          options={(['priority', 'least-busy', 'proportional'] as TranscodeBalancing[]).map((b) => ({ value: b, label: tr(`admin.targets.balancing.${b}` as MessageKey) }))}
+          options={balancingsFor(balancings, balancing).map((b) => ({ value: b, label: tr(`admin.targets.balancing.${b}` as MessageKey) }))}
           onChange={(b) => onChange({ balancing: b })}
         />
         <SwitchField label={tr('admin.targets.softwareFallback')} hint={tr('admin.targets.softwareFallbackHint')} value={tc.softwareFallback !== false} onChange={(softwareFallback) => onChange({ softwareFallback })} />
@@ -473,13 +488,130 @@ export function ToneMapFields({ value: tc, onChange }: { value: Transcoding; onC
 }
 
 /* ------------------------------------------------------------------ */
-/* Remote workers                                                      */
+/* Other computers                                                     */
 /* ------------------------------------------------------------------ */
 
 const LOOPBACK = /^(localhost|127(\.\d+){3}|\[?::1\]?)$/i;
 
-/** Pair other computers whose GPUs transcode for this server; see whether they are connected and what works. */
-export function RemoteWorkersPanel({ workers, reload }: { workers: TranscodeWorkerInfo[] | null; reload: () => void }) {
+/** What the server has been asked for about a computer. `use`: what was chosen. */
+interface Asked {
+  what: 'use' | 'pause' | 'rename' | 'test' | 'remove';
+  use?: UseIt;
+}
+
+/**
+ * One computer. Everything here is a request of its own and saved at once; an error is about that request alone. While one is on its way, nothing else
+ * can be pressed here, and what was chosen is shown. `onGone`: it isn't paired any more.
+ */
+function Computer({ c, transcoding, onChanged, onGone, reload }: { c: TranscodeWorkerInfo; transcoding: Transcoding; onChanged: (c: TranscodeWorkerInfo) => void; onGone: (id: string) => void; reload: () => void }) {
+  const admin = useAdminApi();
+  const t = useTheme();
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const [one] = useState(() => oneAtATime<Asked>(setAsked));
+  const [renaming, setRenaming] = useState(false);
+  const [newName, setNewName] = useState('');
+  const { lines, hint, uses, pause } = aboutComputer(c, transcoding);
+  const about = [c.host, c.platform && `${c.platform}/${c.arch}`, c.version && `Vibe ${c.version}`, c.ffmpegVersion?.replace(/^ffmpeg version (\S+).*/, 'ffmpeg $1')].filter(Boolean).join(' · ');
+  const use = asked?.use ?? c.use ?? '';
+
+  const ask = <A,>(what: Asked, request: () => Promise<A>, done: (answer: A) => void) =>
+    void one(what, async () => {
+      try {
+        done(await request());
+      } catch (e) {
+        showError(computerErrorText(e) ?? e);
+        if (e instanceof ApiError && e.code === 'worker_unknown') onGone(c.id);
+        else reload();
+      }
+    });
+  const choose = (value: UseIt | '') => {
+    const choice = uses.find((u) => u.value === value);
+    if (choice && value !== use) ask({ what: 'use', use: choice.value }, () => admin.updateWorker(c.id, choice.sends), onChanged);
+  };
+  const openRename = () => {
+    setNewName(c.name);
+    setRenaming(true);
+  };
+  const closeRename = () => {
+    if (!asked) setRenaming(false);
+  };
+  const rename = () => {
+    const name = newName.trim();
+    if (!name) return;
+    ask({ what: 'rename' }, () => admin.updateWorker(c.id, { name }), (now) => {
+      onChanged(now);
+      setRenaming(false);
+    });
+  };
+  const testAgain = () =>
+    ask({ what: 'test' }, () => admin.detectWorker(c.id), () => {
+      notify(tr('admin.workers.detectStarted', { name: c.name }));
+      reload();
+    });
+  const remove = async () => {
+    if (await confirmAction(tr('admin.workers.removeTitle', { name: c.name }), tr('admin.workers.removeMessage'), tr('admin.targets.remove'))) ask({ what: 'remove' }, () => admin.removeWorker(c.id), () => onGone(c.id));
+  };
+  /** (A screen reader says whose it is: these buttons are the same on every card.) */
+  const button = (what: Asked['what'], possible = true) => ({
+    size: 'sm' as const, variant: 'secondary' as const, accessibilityHint: c.name, loading: asked?.what === what, disabled: !possible || (!!asked && asked.what !== what),
+  });
+  return (
+    <Card>
+      <T weight="700" numberOfLines={2}>
+        {c.name}
+      </T>
+      {c.detecting ? (
+        <Badges>
+          <Badge label={tr('admin.workers.detecting')} tone="primary" />
+        </Badges>
+      ) : null}
+      {lines.map((line, i) => (
+        <Line key={i} {...line} />
+      ))}
+      <CardsAside cards={c.cardsAside} where="computer" />
+      {about ? (
+        <T variant="small" tone="muted">
+          {about}
+        </T>
+      ) : null}
+      {uses.length ? (
+        <View style={{ marginHorizontal: -t.space.md }}>
+          <SelectField<UseIt | ''> label={tr('admin.workers.use')} belongsTo={c.name} hint={hint ?? undefined} disabled={!!asked} value={use} options={[...(use ? [] : [{ value: '' as const, label: tr('admin.workers.use.none') }]), ...uses]} onChange={choose} />
+        </View>
+      ) : hint ? (
+        <T variant="small" tone="muted">
+          {hint}
+        </T>
+      ) : null}
+      <Actions>
+        {pause ? <Button icon={c.paused ? 'play' : 'pause'} label={pause.label} {...button('pause', c.online)} onPress={() => ask({ what: 'pause' }, () => admin.updateWorker(c.id, pause.sends), onChanged)} /> : null}
+        <Button icon="create-outline" label={tr('web.playlist.rename')} {...button('rename')} onPress={openRename} />
+        <Button icon="flash-outline" label={tr('admin.workers.testAgain')} {...button('test', c.online && !c.detecting)} onPress={testAgain} />
+        <Button icon="trash-outline" label={tr('admin.targets.remove')} {...button('remove')} onPress={() => void remove()} />
+      </Actions>
+      <Sheet visible={renaming} title={tr('web.playlist.rename')} onClose={closeRename}>
+        <Input label={tr('admin.workers.pairName')} value={newName} onChangeText={setNewName} editable={asked?.what !== 'rename'} maxLength={60} autoCapitalize="words" autoFocus returnKeyType="done" onSubmitEditing={rename} />
+        <View style={{ flexDirection: 'row', gap: t.space.sm, justifyContent: 'flex-end' }}>
+          <Button label={tr('player.cancel')} variant="secondary" onPress={closeRename} disabled={!!asked} />
+          <Button label={tr('settings.audio.save')} onPress={rename} loading={asked?.what === 'rename'} disabled={!newName.trim()} />
+        </View>
+      </Sheet>
+    </Card>
+  );
+}
+
+/**
+ * Which other computers convert films for this server, in both modes: what each is doing and what it manages, whether it is to help, and how another one is
+ * paired. Nothing here waits for Save. `computers` null: there has been no answer yet. `failing`: the server hasn't answered the last questions for them, so many,
+ * and why. `onComputers`: what a request has changed about them.
+ */
+export function OtherComputersPanel({ transcoding, computers, failing, onComputers, reload }: {
+  transcoding: Transcoding;
+  computers: TranscodeWorkerInfo[] | null;
+  failing: { times: number; error: unknown } | null;
+  onComputers: (change: (computers: TranscodeWorkerInfo[]) => TranscodeWorkerInfo[]) => void;
+  reload: () => void;
+}) {
   const admin = useAdminApi();
   const t = useTheme();
   const [name, setName] = useState('');
@@ -518,62 +650,31 @@ export function RemoteWorkersPanel({ workers, reload }: { workers: TranscodeWork
       setBusy(false);
     }
   };
-  const detect = async (w: TranscodeWorkerInfo) => {
-    try {
-      await admin.detectWorker(w.id);
-      notify(tr('admin.workers.detectStarted', { name: w.name }));
-      reload();
-    } catch (e) {
-      showError(e);
-    }
-  };
-  const remove = async (w: TranscodeWorkerInfo) => {
-    if (!(await confirmAction(tr('admin.workers.removeTitle', { name: w.name }), tr('admin.workers.removeMessage'), tr('admin.targets.remove')))) return;
-    try {
-      await admin.removeWorker(w.id);
-      reload();
-    } catch (e) {
-      showError(e);
-    }
-  };
   const share = (text: string) => void Share.share({ message: text }).catch(() => undefined);
   return (
     <View style={{ gap: t.space.sm, marginBottom: t.space.lg }}>
       <Heading>{tr('admin.workers.title')}</Heading>
       <Note>{tr('admin.workers.intro')}</Note>
-      {workers === null ? (
-        <ActivityIndicator color={t.colors.primary} />
-      ) : workers.length === 0 ? (
+      {computers && failing && failing.times > 1 ? <Line text={tr('admin.workers.noAnswer')} tone="warn" style={{ paddingHorizontal: t.space.sm }} /> : null}
+      {computers === null ? (
+        failing ? (
+          <ErrorState error={isNetworkError(failing.error) ? tr('admin.workers.noAnswer') : errorText(failing.error)} onRetry={reload} />
+        ) : (
+          <ActivityIndicator color={t.colors.primary} />
+        )
+      ) : computers.length === 0 ? (
         <Note>{tr('admin.workers.none')}</Note>
       ) : (
-        workers.map((w) => {
-          const working = (w.report?.methods ?? []).filter((m) => m.works && !hwAside(m, w.cardsAside));
-          return (
-            <Card key={w.id}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm }}>
-                <T weight="700" style={{ flex: 1 }} numberOfLines={1}>
-                  {w.name}
-                </T>
-                <Button icon="flash-outline" size="sm" variant="ghost" disabled={!w.online || w.detecting} accessibilityLabel={tr('admin.hardwareDetect.detectHardware')} onPress={() => void detect(w)} />
-                <Button icon="trash-outline" size="sm" variant="ghost" accessibilityLabel={tr('admin.targets.remove')} onPress={() => void remove(w)} />
-              </View>
-              <Badges>
-                <Badge label={w.online ? tr('admin.workers.online') : tr('admin.workers.offline')} tone={w.online ? 'success' : 'muted'} />
-                {w.activeJobs > 0 ? <Badge label={tr('admin.targets.running', { count: w.activeJobs })} tone="primary" /> : null}
-                {w.detecting ? <Badge label={tr('admin.workers.detecting')} tone="primary" /> : null}
-              </Badges>
-              <T variant="small" tone="muted">
-                {[w.host, w.platform && `${w.platform}/${w.arch}`, w.version && `Vibe ${w.version}`, w.ffmpegVersion?.replace(/^ffmpeg version (\S+).*/, 'ffmpeg $1')].filter(Boolean).join(' · ') || tr('admin.workers.neverConnected')}
-              </T>
-              <T variant="small">
-                {w.report
-                  ? tr('admin.workers.works', { list: working.map((m) => `${hwLabel(m.label)}${m.deviceName && m.hwAccel !== 'none' ? ` (${m.deviceName})` : ''}`).join(', ') || tr('admin.hardwareDetect.none') })
-                  : tr('admin.workers.noReport')}
-              </T>
-              <CardsAside cards={w.cardsAside} where="computer" />
-            </Card>
-          );
-        })
+        computers.map((c) => (
+          <Computer
+            key={c.id}
+            c={c}
+            transcoding={transcoding}
+            onChanged={(now) => onComputers((all) => all.map((x) => (x.id === now.id ? now : x)))}
+            onGone={(id) => onComputers((all) => all.filter((x) => x.id !== id))}
+            reload={reload}
+          />
+        ))
       )}
       {created ? (
         <Card>
@@ -593,7 +694,7 @@ export function RemoteWorkersPanel({ workers, reload }: { workers: TranscodeWork
           </Actions>
         </Card>
       ) : null}
-      <SettingSection>
+      <SettingSection title={tr('admin.workers.add')}>
         <TextField label={tr('admin.workers.pairName')} placeholder={tr('admin.workers.defaultName')} value={name} onChange={setName} maxLength={60} autoCapitalize="words" />
       </SettingSection>
       <Actions>

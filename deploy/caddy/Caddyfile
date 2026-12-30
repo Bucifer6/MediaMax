@@ -123,6 +123,7 @@
 			request>headers>X-Emby-Authorization delete
 			request>headers>X-Mediabrowser-Token delete
 			request>headers>X-Worker-Key delete
+			request>headers>X-Worker-Ticket delete
 			wrap json
 		}
 	}

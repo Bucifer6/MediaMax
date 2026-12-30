@@ -1,7 +1,20 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.66
+version: 1.0.67
 ---
+
+**Filmele merg la calculatorul cu cea mai mare rezervă · 1.0.67**
+
+- **Este vorba de casele în care mai multe calculatoare convertesc filme.** Cu un singur server și fără ajutoare, filmele se convertesc ca înainte.
+- **Vibe știe cât de rapid este fiecare calculator.** Vibe testează fiecare calculator care ajută, cu plăcile lui video și cu procesorul, și la fel rețeaua până la el. Apoi învață din filme. Un film nou merge la calculatorul care îl convertește cel mai bine, iar la unul prea lent pentru el doar când niciunul nu este destul de rapid.
+- **Un film care merge prea încet se mută, dacă poate.** Când un calculator rămâne în urmă, unul mai rapid continuă filmul. Nu orice film poate schimba calculatorul la mijloc, de exemplu multe dintre cele cu sunet surround sau în HEVC: un astfel de film rămâne unde este.
+- **Merge și în modul De bază.** Deschide **Administrare → Setări server → Transcodare** și caută **Alte calculatoare** (înainte se numea *Workeri la distanță*). La **Folosește-l**, alege când să ajute fiecare calculator: *Automat*, *Doar când serverul e ocupat* sau *Niciodată*. În modul De bază, un calculator nu primește filme până când nu alegi.
+- **În modul Avansat hotărăște lista ta, ca înainte.** Dacă vrei să aleagă Vibe, pune **Echilibrarea încărcării** pe *Automat*.
+- **Pune în pauză** lasă un calculator să se odihnească, de exemplu cât timp cineva se joacă pe el. Nu primește filme noi până când apeși **Continuă**.
+- **Transcodări simultane maxime** numără acum doar ce convertește chiar serverul. Când a ajuns la limita aceasta, alte calculatoare pot prelua în continuare filme.
+- **Actualizează și celelalte calculatoare.** Cele cu o versiune mai veche ajută în continuare, dar Vibe nu poate testa cât de rapide sunt și nu le poți pune în pauză.
+- **Aplicația de telefon 1.0.55** arată aceleași lucruri: ce face fiecare calculator, *Folosește-l* și *Pune în pauză*.
+- **Ce nu am putut încerca.** Am testat cu trei programe pe un singur calculator Linux și cu o rețea pe care am încetinit-o noi, nu cu plăci video adevărate sau cu două PC-uri adevărate. Dacă filmele pe care le convertește unul dintre calculatoarele tale sacadează, pune acel calculator pe *Niciodată* și spune-ne.
 
 **Subtitrări imediat după un salt · 1.0.66**
 

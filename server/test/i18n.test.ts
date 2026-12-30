@@ -54,6 +54,81 @@ test('server text (notifications, Wrapped, tasks…) is in every catalogue', () 
   }
 });
 
+/**
+ * Texts of the pages that have to be in every catalogue. A gap is shown in English, and for most texts nothing else notices it, so a new
+ * text is listed here, and its key itself is looked up. The reasons for a conversion are all listed: their own test below only sees that
+ * a line reads differently from the server's words, and some still do when a language lacks the text. (The notes about a film's conversion
+ * have a test of their own below that notices a gap.)
+ */
+const IN_EVERY_CATALOGUE = [
+  'admin.sessionText.convertedBy', 'admin.sessionText.fasterSettingOn', 'admin.sessionText.smallerPictureOn', 'admin.sessionText.movedTooSlow', 'admin.sessionText.movedTooSlowHere',
+  'admin.sessionText.movedPaused', 'admin.targets.balancing.automatic', 'admin.targets.balancing.automatic.hint', 'admin.targets.intro',
+  'admin.workers.online', 'admin.workers.offline', ...['new', 'asleep', 'away', 'paused', 'battery', 'inUse', 'testing', 'converting', 'ready'].map((state) => `admin.workers.state.${state}`),
+  'admin.workers.processor', 'admin.workers.processorCores', 'admin.workers.card', 'admin.workers.cardFails', 'admin.workers.films', 'admin.workers.filmWhenBusy', 'admin.workers.smallerFilms',
+  'admin.workers.films4k', 'admin.workers.network', 'admin.workers.lostOften', 'admin.workers.fullScreen',
+  'admin.workers.title', 'admin.workers.intro', 'admin.workers.none', 'admin.workers.add', 'admin.workers.pair', 'admin.workers.removeMessage', 'admin.targets.modeBasicHint',
+  'admin.workers.use', ...['none', 'auto', 'busy', 'never'].map((use) => `admin.workers.use.${use}`), 'admin.workers.chooseFirst', 'admin.workers.listFirst', 'admin.workers.listDecides', 'admin.workers.advancedOnly',
+  'admin.workers.pause', 'admin.workers.goOn', 'admin.workers.testAgain', 'admin.workers.notConnected', 'admin.workers.tooOldToPause', 'admin.workers.notPaired', 'admin.workers.noAnswer', 'admin.workers.defaultName',
+  ...Object.keys(en).filter((k) => k.startsWith('player.reason.')),
+];
+test('texts that must be in every catalogue', () => {
+  for (const key of ['bitrate', 'startsSmallerOn']) assert.ok(IN_EVERY_CATALOGUE.includes(`player.reason.${key}`), `found the reasons: ${key}`);
+  for (const [code, cat] of Object.entries({ en, ...CATALOGS })) {
+    const missing = IN_EVERY_CATALOGUE.filter((k) => !(k in cat));
+    assert.deepEqual(missing, [], `${code}: texts missing`);
+  }
+});
+
+test('the hint of the switch for CPU fallback says what it means with Automatic, on and off, by the name that this has in each language', () => {
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    const hint = cat['admin.targets.softwareFallbackHint'] as string;
+    const name = cat['admin.targets.balancing.automatic'] as string;
+    const inIt = hint.lastIndexOf(name);
+    assert.ok(inIt > 0, `${code}: ${hint}`);
+    // (On: this server's processor isn't only what is left. That is said before the first word about "off".)
+    assert.ok(/^[^()]+\([^()]+\)[^()]+\. /.exec(hint)![0].includes(name), `${code}: ${hint}`);
+    // (For what only this server converts it isn't so: that must not read like what comes after the colon.)
+    assert.match(hint.slice(inIt), /^[^()]+\([^()]+\)\s?: [^()]+$/, code);
+  }
+});
+
+test('what a computer waits for in Basic mode names the choice by the name that this has in each language', () => {
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    const hint = cat['admin.workers.chooseFirst'] as string;
+    assert.ok(hint.includes(cat['admin.workers.use.auto'] as string), `${code}: ${hint}`);
+  }
+});
+
+test('the text above the list says that the way of balancing decides, by the name that this has in each language, and not that the first entry gets every film', () => {
+  const first = { en: /first/, es: /primera/, fr: /première/, it: /prima/, ro: /prima/ };
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    const intro = cat['admin.targets.intro'] as string;
+    assert.ok(intro.includes(cat['admin.targets.balancing'] as string), `${code}: ${intro}`);
+    assert.doesNotMatch(intro, first[code as keyof typeof first], code);
+  }
+});
+
+test('what an older server lacks for other computers in Basic mode names the other mode as each language calls it', () => {
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    const hint = cat['admin.workers.advancedOnly'] as string;
+    assert.ok(hint?.includes(cat['admin.targets.modeAdvanced'] as string), `${code}: ${hint}`);
+  }
+});
+
+test('where the list decides, the hint under a computer\'s choice names the setting and its value by the names that these have in each language', () => {
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    const hint = cat['admin.workers.listDecides'] as string;
+    for (const key of ['admin.targets.balancing', 'admin.targets.balancing.automatic']) assert.ok(hint?.includes(cat[key] as string), `${code}: ${hint}`);
+  }
+});
+
+test('a computer that gets no name is called what the field for it calls it, in every language', () => {
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    const [field, name] = ['admin.workers.pairName', 'admin.workers.defaultName'].map((key) => String(cat[key]));
+    assert.ok(field!.toLowerCase().includes(name!.toLowerCase()), `${code}: "${name}" for "${field}"`);
+  }
+});
+
 test('Romanian uses comma-below ș ț, never cedilla ş ţ', () => {
   const text = JSON.stringify(ro);
   assert.ok(!/[şţŞŢ]/.test(text), 'cedilla diacritics in ro.ts');
@@ -219,30 +294,38 @@ test('transcode reasons: every form the server writes is translated; unknown tex
 
 test('every note a film\'s conversion can have is translated', async () => {
   const { filmNotes } = await import('../src/services/transcoder.ts');
-  const { startsSmaller, smaller, ...plain } = filmNotes;
-  const from4k = smaller(2160, 1440, { width: 3840, height: 2160 });
-  const notes = [...Object.values(plain), smaller(1080, 720, {}), from4k];
-  const line = startsSmaller({ tooMuch: 1080, size: 720 });
+  const { faster, startsSmaller, smaller, movedTooSlow, movedPaused, ...plain } = filmNotes;
+  const uhd = { width: 3840, height: 2160 };
+  // (Who converts it is written in sessionDetails.ts. People choose their computers' names.)
+  const computers = ['Garage PC', 'Office: upstairs/2'];
+  const named = computers.map((name) => ({ name, notes: [`Converted by ${name}`, faster(name), smaller(1080, 720, {}, name), smaller(2160, 1440, uhd, name), movedTooSlow(name), movedPaused(name)], line: startsSmaller({ tooMuch: 1080, size: 720 }, name) }));
+  const notes = [...Object.values(plain), faster(), smaller(1080, 720, {}), smaller(2160, 1440, uhd), ...named.flatMap((n) => n.notes)];
+  const lines = [startsSmaller({ tooMuch: 1080, size: 720 }), ...named.map((n) => n.line)];
   // (One with sizes in it needs a line of its own above.)
   assert.ok(notes.every((n) => typeof n === 'string'), 'a new note is written with values in it: add it to this test');
   const tEn = core.createTranslator('en', en, en);
   for (const [code, cat] of Object.entries(CATALOGS)) {
     const t = core.createTranslator(code, cat as core.Catalog, en);
-    for (const n of notes) assert.notEqual(core.translateFilmNote(n, t), n, `${code}: "${n}" not translated`);
-    const out = core.translateReason(line, t);
-    assert.notEqual(out, line, `${code}: "${line}" not translated`);
+    const said = [...notes.map((n) => [n, core.translateFilmNote(n, t)]), ...lines.map((l) => [l, core.translateReason(l, t)])];
+    for (const [n, text] of said) {
+      assert.notEqual(text, n, `${code}: "${n}" not translated`);
+      assert.doesNotMatch(text, /this server/, `${code}: this server taken for the name of a computer`);
+    }
     // Every language names the new size first. The other way round it would say the opposite.
-    for (const text of [out, core.translateFilmNote(smaller(1080, 720, {}), t)]) assert.match(text, /720p.*1080p/, `${code}: a size is missing or in the wrong place`);
+    const sizes = [undefined, ...computers].flatMap((name) => [core.translateReason(startsSmaller({ tooMuch: 1080, size: 720 }, name), t), core.translateFilmNote(smaller(1080, 720, {}, name), t)]);
+    for (const text of sizes) assert.match(text, /720p.*1080p/, `${code}: a size is missing or in the wrong place`);
     // It is "le 1080p" in French but "la 4K", and "a 1080p" in Italian but "in 4K": one text has to fit both.
     const wrong = ({ fr: /\ble 4K/, it: /\ba 4K/ } as Partial<Record<string, RegExp>>)[code];
-    for (const text of [core.translateFilmNote(from4k, t), core.translateReason('Starting at 1440p: this server could not keep up at 4K', t)]) {
+    const from4k = [undefined, ...computers].flatMap((name) => [core.translateFilmNote(smaller(2160, 1440, uhd, name), t), core.translateReason(`Starting at 1440p: ${name ?? 'this server'} could not keep up at 4K`, t)]);
+    for (const text of from4k) {
       assert.match(text, /1440p.*4K/, `${code}: a size is missing or in the wrong place`);
       if (wrong) assert.doesNotMatch(text, wrong, `${code}: 4K reads wrong`);
     }
+    for (const { name, notes: its, line } of named) for (const text of [...its.map((n) => core.translateFilmNote(n, t)), core.translateReason(line, t)]) assert.ok(text.includes(name), `${code}: "${name}" isn't whole in "${text}"`);
     assert.equal(core.translateFilmNote('something new', t), 'something new');
   }
   for (const n of notes) assert.equal(core.translateFilmNote(n, tEn), n, 'English reads exactly as the server wrote it');
-  assert.equal(core.translateReason(line, tEn), line, 'and so does the viewer\'s line');
+  for (const l of lines) assert.equal(core.translateReason(l, tEn), l, 'and so does the viewer\'s line');
 });
 
 test('the reasons the server writes are the ones translateReason knows', () => {

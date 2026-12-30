@@ -6,7 +6,8 @@
  *   1. runs the playback decision now and caches it (PlanCache, per user + device + item + request, short TTL), and
  *   2. for remux / transcode, starts the job early in a pending slot (WarmSlots): ffmpeg produces the first segments
  *      while no session exists, so nothing is recorded in history, no stream limit is used and nobody sees a session.
- * startPlayback (playback.ts) then reuses the cached decision and adopts a matching warm job instantly.
+ * startPlayback (playback.ts) then reuses the cached decision and adopts a matching warm job instantly, unless its machine is gone or has too much to do
+ * by now.
  *
  * Both classes are generic over what they hold, take an injectable clock and know nothing about ffmpeg, so they are
  * unit-tested with fakes (test/instant-play.test.ts). The wiring lives in playback.ts (preparePlayback, startPlayback).
@@ -20,6 +21,8 @@ export interface WarmJobHandle {
   stop(): void;
   /** The job died (ffmpeg failed / exited without output): not worth adopting. */
   dead?(): boolean;
+  /** Another computer makes it, so it takes no place on this server. */
+  elsewhere?(): boolean;
 }
 
 export interface WarmEntry<J extends WarmJobHandle = WarmJobHandle> {
@@ -30,7 +33,7 @@ export interface WarmEntry<J extends WarmJobHandle = WarmJobHandle> {
   /** Account the user belongs to (itself, or the owner of a profile). */
   ownerId?: string;
   itemId: string;
-  /** 'transcode' entries count against the transcoder budget. */
+  /** 'transcode' entries that this server makes count against the transcoder budget. */
   kind: 'remux' | 'transcode';
   job: J;
   createdAt: number;
@@ -54,6 +57,8 @@ const defaultSchedule = (fn: () => void, ms: number) => {
   return { cancel: () => clearTimeout(t) };
 };
 
+const oldestFirst = <E extends { createdAt: number }>(entries: E[]): E[] => [...entries].sort((a, b) => a.createdAt - b.createdAt);
+
 export class WarmSlots<J extends WarmJobHandle = WarmJobHandle> {
   private readonly byDevice = new Map<string, { entry: WarmEntry<J>; timer: { cancel(): void } }>();
 
@@ -71,8 +76,13 @@ export class WarmSlots<J extends WarmJobHandle = WarmJobHandle> {
     return [...this.byDevice.values()].map((x) => x.entry);
   }
 
-  transcodeCount() {
-    return this.entries().filter((e) => e.kind === 'transcode').length;
+  /** The transcodes that this server makes itself, leaving out one device's. */
+  private madeHere(exceptDevice?: string): WarmEntry<J>[] {
+    return this.entries().filter((e) => e.kind === 'transcode' && e.device !== exceptDevice && !e.job.elsewhere?.());
+  }
+
+  transcodeCount(exceptDevice?: string) {
+    return this.madeHere(exceptDevice).length;
   }
 
   /** The device's warm entry, if it is for `key` and still usable. */
@@ -149,17 +159,26 @@ export class WarmSlots<J extends WarmJobHandle = WarmJobHandle> {
   }
 
   /**
-   * Free transcoder capacity for real playback: stop warm transcodes (oldest first, never `exceptDevice`'s) until
-   * `busy` (encoders running once the new one has started) + warm transcodes is at most `max`. Returns how many were stopped.
+   * The warm transcodes that are in the way of real playback: the oldest ones (never `exceptDevice`'s), as many as it takes until
+   * `busy` (encoders running on this server once the new one has started) + the warm transcodes that it makes is at most `max`.
    */
+  overLimit(busy: number, max: number, exceptDevice?: string): WarmEntry<J>[] {
+    return oldestFirst(this.madeHere(exceptDevice)).slice(0, Math.max(0, busy + this.transcodeCount() - max));
+  }
+
+  /** Free transcoder capacity for real playback: stop those (overLimit). Returns how many were stopped. */
   reclaim(busy: number, max: number, exceptDevice?: string): number {
-    let n = 0;
-    const victims = this.entries().filter((e) => e.kind === 'transcode' && e.device !== exceptDevice).sort((a, b) => a.createdAt - b.createdAt);
-    while (victims.length && busy + this.transcodeCount() > max) {
-      this.drop(victims.shift()!.device, 'reclaimed');
-      n++;
+    const over = this.overLimit(busy, max, exceptDevice);
+    for (const e of over) this.drop(e.device, 'reclaimed');
+    return over.length;
+  }
+
+  /** Stop these warm jobs, oldest first, as long as something that really starts `needs` what they have. */
+  giveUp(among: WarmEntry<J>[], needs: () => boolean) {
+    for (const e of oldestFirst(among)) {
+      if (!needs()) break;
+      this.drop(e.device, 'reclaimed');
     }
-    return n;
   }
 
   /** Stop warm jobs of a user (account deleted / signed out everywhere), or all of them (shutdown). */
@@ -170,11 +189,16 @@ export class WarmSlots<J extends WarmJobHandle = WarmJobHandle> {
 
 /**
  * May a warm job of `kind` start now? Remuxes only need a free warm slot; a transcode also needs the transcoder to be
- * idle enough that real playback (running transcodes) plus every warm transcode stays below the concurrency limit.
+ * idle enough that real playback (running transcodes) plus every warm transcode stays below the concurrency limit. Both are those that this
+ * server makes itself, and one that another computer would make (`elsewhere`) needs no room here. `comfortable`: whether its machine would do it
+ * comfortably beside all that goes on there until Play; missing: nobody has asked that.
  */
-export function canWarm(kind: 'remux' | 'transcode', s: { runningTranscodes: number; warmTranscodes: number; maxConcurrent: number; slotFree: boolean }): { ok: boolean; reason?: 'busy' | 'capacity' } {
+export function canWarm(
+  kind: 'remux' | 'transcode', s: { runningTranscodes: number; warmTranscodes: number; maxConcurrent: number; slotFree: boolean; elsewhere?: boolean; comfortable?: boolean },
+): { ok: boolean; reason?: 'busy' | 'capacity' } {
   if (!s.slotFree) return { ok: false, reason: 'capacity' };
-  if (kind === 'transcode' && s.runningTranscodes + s.warmTranscodes + 1 > s.maxConcurrent) return { ok: false, reason: 'busy' };
+  if (s.comfortable === false) return { ok: false, reason: 'busy' };
+  if (kind === 'transcode' && !s.elsewhere && s.runningTranscodes + s.warmTranscodes + 1 > s.maxConcurrent) return { ok: false, reason: 'busy' };
   return { ok: true };
 }
 

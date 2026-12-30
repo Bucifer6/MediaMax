@@ -23,7 +23,7 @@ const { filmTiming } = await import('../src/services/transcoder.ts');
 const { bus, events } = await import('../src/services/events.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { buildApp } = await import('../src/app.ts');
-const { REMOVE, fakeConverter, until } = await import('./film-fake.ts');
+const { fakeConverter, removeAll, until } = await import('./film-fake.ts');
 
 /* --------------------------------- a server --------------------------------- */
 
@@ -42,7 +42,7 @@ app.server.on('request', (req, res) => res.on('close', () => answered.push({ wha
 after(async () => {
   stopAllSessions();
   await app.close();
-  fs.rmSync(root, REMOVE);
+  await removeAll(root);
 });
 const clock = filmTiming.now;
 const { createReadStream } = fs;

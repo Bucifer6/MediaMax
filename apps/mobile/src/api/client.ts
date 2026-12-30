@@ -272,20 +272,13 @@ export function candidateBaseUrls(input: string, opts: ConnectOptions = {}): str
   return opts.allowHttp && isLocalHost(secure.host) && !appleRefusesHttp(secure.host, opts) ? [secure.url, base(`http://${s}`).url] : [secure.url];
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
-  const ctrl = new AbortController();
+/** `timeoutMs` holds until the answer begins. `ctrl` ends the request at any time, also while its answer is being read. */
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number, ctrl = new AbortController()): Promise<Response> {
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  const outer = init.signal;
-  const onAbort = () => ctrl.abort();
-  if (outer) {
-    if (outer.aborted) ctrl.abort();
-    else outer.addEventListener('abort', onAbort, { once: true });
-  }
   try {
     return await fetch(url, { ...init, signal: ctrl.signal });
   } finally {
     clearTimeout(timer);
-    outer?.removeEventListener('abort', onAbort);
   }
 }
 
@@ -486,27 +479,38 @@ export class MediaMaxClient {
   async request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
     if (this.beforeAi && isAiRequest(method, path, opts.body)) await this.beforeAi(this);
     const url = `${this.baseUrl}${API_PREFIX}${path}${buildQuery(opts.query)}`;
-    const init: RequestInit = { method, headers: this.headers(opts.body !== undefined), signal: opts.signal };
+    const init: RequestInit = { method, headers: this.headers(opts.body !== undefined) };
     if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
     // Reads are retried on a network failure. After a device has been idle (TV sticks and phones that
     // slept, Wi-Fi that is still reconnecting, a keep-alive connection the server or a proxy closed) the
     // first request often fails although the server is fine; the next attempt reconnects.
     const retryDelays = method === 'GET' || method === 'HEAD' ? NETWORK_RETRY_DELAYS_MS : [];
     let res!: Response;
-    for (let attempt = 0; ; attempt++) {
-      try {
-        res = await fetchWithTimeout(url, init, opts.timeoutMs ?? 20000);
-        break;
-      } catch (e) {
-        if (opts.signal?.aborted) throw e;
-        const delay = retryDelays[attempt];
-        if (delay === undefined) throw new ApiError(0, 'network', tr('app.api.networkError'));
-        await sleep(delay, opts.signal);
-        if (opts.signal?.aborted) throw e;
+    let text = '';
+    let ctrl = new AbortController();
+    // `signal` counts until the whole answer is there: one that breaks off half-way would be read for good.
+    const onAbort = () => ctrl.abort();
+    opts.signal?.addEventListener('abort', onAbort);
+    try {
+      for (let attempt = 0; ; attempt++) {
+        ctrl = new AbortController();
+        if (opts.signal?.aborted) ctrl.abort();
+        try {
+          res = await fetchWithTimeout(url, init, opts.timeoutMs ?? 20000, ctrl);
+          break;
+        } catch (e) {
+          if (opts.signal?.aborted) throw e;
+          const delay = retryDelays[attempt];
+          if (delay === undefined) throw new ApiError(0, 'network', tr('app.api.networkError'));
+          await sleep(delay, opts.signal);
+          if (opts.signal?.aborted) throw e;
+        }
       }
+      if (res.status !== 204) text = await res.text();
+    } finally {
+      opts.signal?.removeEventListener('abort', onAbort);
     }
     if (res.status === 204) return undefined as T;
-    const text = await res.text();
     let data: unknown = null;
     if (text) {
       try {

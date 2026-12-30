@@ -1,9 +1,9 @@
 ---
 title: Transcodarea hardware și detectarea hardware-ului
-summary: Folosește placa video (GPU) ca să convertești videoclipuri, găsește metoda potrivită cu Detectează hardware-ul și ajustează setările de transcodare.
+summary: Folosește placa video (GPU) sau alte calculatoare ca să convertești videoclipuri, găsește metoda potrivită cu Detectează hardware-ul și ajustează setările de transcodare.
 section: admin
 audience: admin
-keywords: transcodare, transcoding, accelerare hardware, hardware acceleration, placă video, gpu, intel, quick sync, qsv, vaapi, amd, nvidia, nvenc, videotoolbox, raspberry pi, detectează hardware-ul, detect hardware, hevc, av1, tone mapping, hdr, transcodări simultane, presetare, preset, docker, /dev/dri
+keywords: transcodare, transcoding, accelerare hardware, hardware acceleration, alte calculatoare, alt pc, worker, echilibrarea încărcării, placă video, gpu, intel, quick sync, qsv, vaapi, amd, nvidia, nvenc, videotoolbox, raspberry pi, detectează hardware-ul, detect hardware, hevc, av1, tone mapping, hdr, transcodări simultane, presetare, preset, docker, /dev/dri
 related: hwaccel-problems, admin-adaptive-streaming, why-transcoding
 order: 6
 ---
@@ -21,9 +21,9 @@ Rezultatele sunt păstrate până când se schimbă o placă video, driverul ei 
 
 ## Mai multe plăci video: modul Avansat {#several-gpus-advanced-mode}
 
-Modul **De bază** folosește o singură metodă hardware pentru toate transcodările, cu procesorul ca rezervă. Schimbă **Mod de configurare** la **Avansat** ca să afișezi mai multe intrări, în ordinea în care să fie încercate. O intrare este o placă video cu propriile setări; aceeași placă poate apărea de mai multe ori cu setări diferite, de exemplu o presetare de viteză pentru unii utilizatori sau unele biblioteci și o presetare de calitate pentru restul. În **Detectează hardware-ul**, **Adaugă în listă** adaugă o metodă funcțională ca intrare nouă.
+Modul **De bază** folosește o singură metodă hardware pentru tot ce convertește acest server, cu procesorul ca rezervă. Schimbă **Mod de configurare** la **Avansat** ca să afișezi mai multe intrări, în ordinea în care să fie încercate. O intrare este o placă video cu propriile setări; aceeași placă poate apărea de mai multe ori cu setări diferite, de exemplu o presetare de viteză pentru unii utilizatori sau unele biblioteci și o presetare de calitate pentru restul. În **Detectează hardware-ul**, **Adaugă în listă** adaugă o metodă funcțională ca intrare nouă.
 
-Fiecare transcodare nouă merge la prima intrare care se potrivește și are loc:
+Fiecare transcodare nouă merge la o intrare care se potrivește și are loc; **Echilibrarea încărcării**, sub tabel, decide la care:
 
 | Pentru fiecare intrare | Ce face |
 |---|---|
@@ -33,21 +33,38 @@ Fiecare transcodare nouă merge la prima intrare care se potrivește și are loc
 | **Dacă nu pornește** | *Încearcă intrările următoare* sau *Oprește* ca să închei încercările acolo. |
 | **Condiții** | Folosește intrarea doar pentru anumite codecuri de ieșire (H.264, HEVC, AV1), pentru surse HDR sau SDR, peste sau sub o anumită înălțime a sursei, cu sau fără subtitrări încorporate ori pentru anumiți utilizatori sau anumite biblioteci. |
 
-**Echilibrarea încărcării** decide ce intrare cu loc primește o transcodare nouă: *Umple în ordinea listei*, *Întâi cea mai puțin ocupată* sau *După procentul din fiecare limită*. **Revino la procesor** codează pe procesor când nicio intrare nu poate prelua o transcodare; când e dezactivat, intrările sunt folosite oricum, chiar dacă sunt pline sau condițiile lor nu se potrivesc. În ambele cazuri, o intrare plină poate prelua pentru un timp o transcodare peste limita ei: când *Auto* revine la o calitate anterioară a unui film, adesea doar intrarea care a creat-o o poate continua; altfel, filmul s-ar opri și s-ar încărca din nou.
+**Echilibrarea încărcării** decide ce intrare cu loc primește o transcodare nouă: *Automat*, *Umple în ordinea listei*, *Întâi cea mai puțin ocupată* sau *După procentul din fiecare limită*. Cu *Automat*, fiecare film merge la dispozitivul cu cea mai mare rezervă, după ce știe {{product}} despre viteza fiecărui dispozitiv, despre ce are de lucru și despre rețea. Plăcile video au prioritate. Ce poate converti doar acest server urmează atunci ordinea listei.
+
+**Revino la procesor** codează pe procesor când nicio intrare nu poate prelua o transcodare. Cu echilibrarea pe *Automat*, procesorul acestui server preia și un film pe care îl convertește mult mai bine decât intrările care au loc. Când e dezactivat, intrările sunt folosite oricum, chiar dacă sunt pline sau condițiile lor nu se potrivesc. Atunci însă un film nou este refuzat când numai alte calculatoare l-ar putea prelua și niciunul nu are loc. Cu echilibrarea pe *Automat*, intrările pline nu sunt folosite nici atunci, în afară de ceea ce convertește doar acest server: un film nou este refuzat când nicio intrare de pe acest server nu are loc pentru el și niciun alt calculator nu e destul de rapid. Când nu se poate folosi nicio intrare, de exemplu fiindcă toate sunt pe alte calculatoare, iar acestea sunt oprite, procesorul acestui server preia totuși filmul. Cu *Automat*, un film nou este însă refuzat când unul dintre aceste calculatoare este doar în pauză. Un film care rulează deja nu este refuzat niciodată. În ambele cazuri, o intrare plină poate prelua pentru un timp o transcodare peste limita ei: când *Auto* revine la o calitate anterioară a unui film, adesea doar intrarea care a creat-o o poate continua; altfel, filmul s-ar opri și s-ar încărca din nou.
 
 Intrările țin minte placa după adresa PCI, așa că funcționează în continuare când se schimbă nodurile de randare sau numerele adaptoarelor (o placă adăugată sau mutată în alt slot). Panoul de administrare arată ce intrare rulează fiecare transcodare, iar lista arată câte rulează pe fiecare.
 
-## Plăcile video ale altor computere: workeri la distanță {#other-computers-gpus-remote-workers}
+## Alte calculatoare {#other-computers}
 
-În modul Avansat, **Workeri la distanță** permite plăcilor video ale altor computere cu Windows, Linux sau Mac să transcodeze pentru acest server:
+Alte calculatoare cu Windows, Linux sau Mac pot converti filme pentru acest server, cu sau fără placă video, atât în modul De bază, cât și în modul Avansat. Le găsești la **Alte calculatoare**, pe pagina de transcodare:
 
-1. Apasă **Asociază un worker**, dă-i un nume și copiază comanda afișată (cheia apare o singură dată).
-2. Pe celălalt computer, instalează {{product}} și rulează acea comandă: `vibe worker --server http://your-server:port --key …` (`vibe.exe` pe Windows). Las-o să ruleze, de exemplu ca serviciu.
-3. Workerul se conectează, își testează propriul hardware și apare ca *Conectat*. Plăcile lui video apar apoi în lista **Placă video / metodă** a unei intrări, cu numele workerului.
+1. La **Adaugă alt calculator**, scrie un nume, apasă **Asociază** și copiază comanda afișată (cheia apare o singură dată).
+2. Pe celălalt calculator, instalează {{product}} și rulează acea comandă: `vibe worker --server http://your-server:port --key …` (`vibe.exe` pe Windows). Las-o să ruleze, de exemplu ca serviciu.
+3. Calculatorul se conectează și își testează hardware-ul, ceea ce durează cam un minut.
+4. Alege la **Folosește-l** când să ajute. În modul Avansat, adaugă și dispozitivele lui în lista ta: sunt în lista **Placă video / metodă** a unei intrări, sub numele calculatorului.
 
-Workerul citește filmele de pe acest server și trimite fluxul înapoi, așa că nu are nevoie de foldere partajate sau de copii ale bibliotecii. TV-ul live, sursele la distanță și subtitrările text de încorporat rămân pe acest server.
+| **Folosește-l** | Ce înseamnă |
+|---|---|
+| **Automat** | Calculatorul primește un film ori de câte ori el îl convertește cel mai bine. |
+| **Doar când serverul e ocupat** | Primește un film doar când nimeni altcineva nu îl convertește lejer. |
+| **Niciodată** | Nu primește filme, nici în modul Avansat, orice ar fi în listă. |
 
-Când conexiunea cu un worker se întrerupe pentru scurt timp, filmul continuă cu ce este deja gata, iar workerul își reia lucrul când revine. Dacă nu revine, preia următoarea intrare sau procesorul acestui server. Nu orice film poate schimba computerul la mijloc, de exemplu multe dintre cele cu sunet surround sau în HEVC: un astfel de film se oprește o dată pentru un moment și pornește din nou din același loc. Într-o aplicație Jellyfin se poate încheia cu o eroare.
+În modul De bază, un calculator nu primește filme până nu alegi una dintre primele două opțiuni. În modul Avansat, cele două diferă doar când **Echilibrarea încărcării** este pe *Automat*: altfel decide lista ta.
+
+- Pentru fiecare calculator, pagina arată ce face, cam câte filme poate converti simultan fiecare dintre dispozitivele lui și cât de rapidă este rețeaua până la acest server.
+- **Pune în pauză** lasă un calculator să se odihnească: nu mai primește filme noi până nu apeși **Continuă**. Filmele care pot schimba calculatorul fără oprire continuă în altă parte, dacă există loc, iar celelalte se termină acolo. Dacă {{product}} de pe acel calculator e prea vechi pentru asta, actualizează-l acolo.
+- **Transcodări simultane maxime** numără doar ce convertește acest server. Când serverul a ajuns la această limită, alte calculatoare pot prelua în continuare filme.
+- Contează și rețeaua: o linie de 100 Mbit/s duce cam trei filme Full HD simultan.
+- Un calculator a cărui conexiune se pierde de trei ori într-o oră primește un film doar când nimeni altcineva nu îl convertește lejer, până când rezistă o oră. Când decide lista ta, vine după toate celelalte intrări care au loc.
+
+Celălalt calculator citește fiecare film de pe acest server și trimite înapoi varianta convertită, așa că nu are nevoie de foldere partajate sau de copii ale bibliotecii. TV-ul live, sursele la distanță și subtitrările text de încorporat rămân pe acest server.
+
+Când conexiunea cu un calculator se întrerupe pentru scurt timp, filmul continuă cu ce este deja gata, iar acel calculator își reia lucrul când revine. Dacă nu revine, preia alt calculator sau acest server. Nu orice film poate schimba computerul la mijloc, de exemplu multe dintre cele cu sunet surround sau în HEVC: un astfel de film se oprește o dată pentru un moment și pornește din nou din același loc. Într-o aplicație Jellyfin se poate încheia cu o eroare.
 
 ## Subtitrări încorporate în imagine {#burned-in-subtitles}
 
@@ -66,12 +83,13 @@ Când un dispozitiv nu poate afișa singur o pistă de subtitrare, serverul o de
 
 ## Când serverul este prea lent {#too-slow}
 
-{{product}} face singur tot ce poate; nu trebuie să activezi nimic. Când un film este convertit mai încet decât se redă, filmele care au un avans mare îi fac loc. Apoi primește o setare mai rapidă și, după aceea, o imagine mai mică. [Buffering și redare lentă](help:buffering#faster-setting) explică ce observă cei care se uită și ce înseamnă notele din **Administrare → Prezentare generală**.
+{{product}} face singur tot ce poate; nu trebuie să activezi nimic. Când un film este convertit mai încet decât se redă, filmele care au un avans mare îi fac loc. Apoi primește o setare mai rapidă. Dacă nu ajunge, continuă pe alt calculator care ajută și e mai rapid sau, dacă nu există, primește o imagine mai mică. [Buffering și redare lentă](help:buffering#faster-setting) explică ce observă cei care se uită și ce înseamnă notele din **Administrare → Prezentare generală**.
 
 - Filmele încep cu setarea ta **Presetare encoder** (mai jos). Când procesorul nu ține pasul, se folosește *superfast*, dacă nu ai ales deja o presetare la fel de rapidă. Cu o presetare mai lentă decât *veryfast*, unele filme nu o pot schimba în timpul redării, de multe ori cele cu sunet surround: un astfel de film continuă așa cum este până la sfârșit, iar următorul de același fel începe cu *superfast*.
 - Serverul ține minte de ce a avut nevoie un film. Altele de același fel (același codec de ieșire, peste 1080p sau nu, HDR sau nu, cu sau fără subtitrări încorporate în imagine) încep cu asta când rulează cel puțin la fel de multe conversii, inclusiv cele pentru TV live și descărcări. Când unul dintre ele arată, pe cel puțin cinci minute de film, că serverul are putere din plin, următoarele primesc înapoi o imagine mai mare sau presetarea ta. Cu *Automat*, playerul scade adesea singur rezoluția înainte. Serverul poate avea atunci nevoie de câteva minute dintr-un film ca să învețe ceva din el, iar uneori nu învață nimic.
-- Serverul uită toate acestea când repornește, când schimbi setările de transcodare și după un nou test al hardware-ului.
-- Filmele convertite de un worker la distanță și cele care vin de la un furnizor IPTV primesc și ele setarea mai rapidă, dar imaginea lor nu este micșorată când merg încet: o conexiune lentă poate arăta ca o conversie lentă. Un worker cu {{product}} 1.0.64 sau mai nou anunță când conexiunea lui este cea lentă. Filmul lui nu primește atunci setarea mai rapidă, care nu ar ajuta. Serverul nu reține ce i-a trebuit unui film de la un furnizor. În schimb, un astfel de film începe cu ce le-a trebuit celorlalte filme ale serverului, adică uneori cu o imagine mai mică.
+- Serverul uită toate acestea când repornește, când schimbi setările de transcodare și după un nou test al hardware-ului. Când {{product}} alege singur calculatorul (în modul De bază cu alte calculatoare sau cu *Automat*), un dispozitiv care a avut nevoie de o imagine mai mică primește filme de dimensiunea mai mare doar când niciun altul nu le convertește lejer. Asta ține o săptămână; apoi se încearcă din nou acolo un film în dimensiunea lui completă.
+- Când un film merge prea încet pe alt computer, trece pe unul mai rapid, dacă există; altfel, imaginea este micșorată și acolo. Pentru asta e nevoie de un worker cu una dintre ultimele versiuni: el spune dacă lentă este conexiunea sau conversia lui.
+- Filmele care vin de la un furnizor IPTV primesc și ele setarea mai rapidă, dar imaginea lor nu este micșorată când merg încet: o conexiune lentă poate arăta ca o conversie lentă. Serverul nu reține ce i-a trebuit unui astfel de film. În schimb, un astfel de film începe cu ce le-a trebuit celorlalte filme ale serverului, adică uneori cu o imagine mai mică.
 
 ## Alte setări {#other-settings}
 
@@ -79,7 +97,7 @@ Când un dispozitiv nu poate afișa singur o pistă de subtitrare, serverul o de
 |---|---|
 | **Activează transcodarea** | Când e dezactivată, dispozitivele trebuie să redea originalul sau un remux. |
 | **Codecuri de ieșire preferate**, **Permite codarea HEVC**, **Permite codarea AV1** | Cu un encoder hardware, dispozitivele care redau HEVC sau AV1 le primesc la aproximativ două treimi din bitrate-ul H.264. Nu se codează niciodată pe procesor. |
-| **Transcodări simultane maxime** | Transcodările în plus așteaptă sau sunt refuzate. |
+| **Transcodări simultane maxime** | Câte convertește acest server simultan. Ce convertesc [alte calculatoare](help:admin-transcoding#other-computers) nu contează. Transcodările în plus așteaptă sau sunt refuzate, dar un film care rulează deja continuă. |
 | **Presetare encoder** | Doar pentru codarea pe procesor: presetările mai rapide folosesc mai puțin procesorul, dar dau o imagine mai puțin clară. Când conversia unui film nu ține pasul, filmul acela sau următorul de același fel primește o presetare mai rapidă (vezi [mai sus](help:admin-transcoding#too-slow)). |
 | **Tone mapping HDR la SDR** și **Tone mapping pe GPU când e posibil** | Păstrează culorile corecte pe ecranele SDR. |
 | **Curbă de tone mapping** | Cum e comprimată luminozitatea HDR în SDR: BT.2390, BT.2446 Method A, Spline, SMPTE ST 2094-40 și ST 2094-10, Hable, Reinhard, Möbius, Clip, Linear sau Gamma. *Automat* păstrează valoarea implicită a fiecărei căi. libplacebo (Vulkan) are toate curbele; căile CPU și OpenCL au Hable, Reinhard, Möbius, Clip, Linear și Gamma (și BT.2390 cu jellyfin-ffmpeg); VA-API și Quick Sync folosesc întotdeauna curba driverului. O cale care nu are curba aleasă o folosește pe cea implicită. **Curbă pentru fiecare format HDR** setează una diferită pentru HDR10, HDR10+, HLG sau Dolby Vision. |

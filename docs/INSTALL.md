@@ -443,6 +443,12 @@ step and logs why: CPU tone mapping instead of GPU tone mapping; CPU decoding wi
 instead of HEVC/AV1 on the same GPU, whose decoder is tried again then (only before anything was sent to the player);
 and finally the next device in the list, or software. The admin dashboard shows the reason on the session.
 
+**Other computers.** Any other PC can convert films for Vibe too, with or without a graphics card. Install Vibe on it as on a
+server, then open **Admin → Server settings → Transcoding → Other computers** on your server, pair the PC and run the command
+that is shown there. It needs no shared folders and no open port. Connect it by cable if you can: a line of 100 Mbit/s carries
+about three Full HD films at once. Update the server first, then the other computers. Everything else is in
+[REMOTE_TRANSCODING.md](REMOTE_TRANSCODING.md).
+
 ### Docker (Intel / AMD)
 
 ```yaml

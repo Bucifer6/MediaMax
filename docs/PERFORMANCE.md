@@ -8,7 +8,7 @@ app, so the client numbers below are taken with the CPU slowed down 4× to stand
 
 ## Measuring it yourself
 
-The tools live in `scripts/perf/`, except the last one, and use the built server (`npm run build` first).
+The tools live in `scripts/perf/`, except the last two, and use the built server (`npm run build` first).
 
 | Command | What it does |
 |---|---|
@@ -17,7 +17,8 @@ The tools live in `scripts/perf/`, except the last one, and use the built server
 | `node scripts/perf/web.mjs` | Playwright and Chromium against the seeded server, CPU throttled 4×: Home first paint and time to the first rows, bytes downloaded, library grid and TV guide scroll frame rate and long tasks, Home → title → player, and in TV mode the time per D-pad press on Home and on a library grid of about 3,000 cards. |
 | `node scripts/perf/playback.mjs` | Generates short test files with ffmpeg and measures `POST /playback` → first media bytes for direct play, remux and transcode. |
 | `node scripts/perf/trace.mjs /home` | Every SQLite statement one request runs, with timings (cold, then warm). |
-| `node scripts/conversion-rig.mjs <check>` | How long viewers wait when films are converted, one alone and several at once: see [Conversions, measured](#conversions-measured). `--help` lists the checks; `--root` takes another build or an unpacked release. Needs ffmpeg and about 5 GB for its test films. |
+| `node scripts/conversion-rig.mjs <check>` | How long viewers wait when films are converted, one alone and several at once: see [Conversions, measured](#conversions-measured). `speed`: how fast this computer converts each kind of film: see [Who converts a film, measured](#who-converts-a-film-measured). `--help` lists the checks; `--root` takes another build or an unpacked release. Needs ffmpeg and about 5 GB for its test films. |
+| `node scripts/sharing-evening.mjs` | One evening of ten films with three computers, and whether anybody had to wait, as one JSON verdict: see [Who converts a film, measured](#who-converts-a-film-measured). Linux with 4 cores, under 8 minutes, after up to 2 minutes of waiting until nothing else is at work. |
 
 Useful options: `--label=name`, `--repo=<other checkout>` (benchmark an older build side by side, which is how the
 "before" numbers below were taken), `--scale=0.25` (smaller seed), `--quick`, `--only=home,search`.
@@ -231,18 +232,19 @@ and not shown yet, as far as the server can tell. Both are seconds of film, what
 |---|---|
 | A film asks for room | less than 8 s ahead in the first 20 s after a start, a skip or a change of quality (once it has had 8 s: less than 4 s), or its player runs short |
 | Running short | a player waits for a part that isn't finished and has less than 10 s in hand |
-| A film gives room | with 16 s ahead, until that is down to 8 s; or with 30 s in its player's hands, until that is down to 16 s (not in *Auto* in the phone and TV apps); one that is prepared and not started always does. Only on the same machine |
+| A film gives room | with 16 s ahead, until that is down to 8 s; or with 30 s in its player's hands, until that is down to 16 s (not in *Auto* in the phone and TV apps); one that is prepared and not started always does. Only on the same device: one graphics card, or the processor of one computer |
 | Limits of that | for one viewer others stand still at most 20 s in any minute, counted only while a converter really stands still; a film let go is left alone for 2 s |
 | Faster setting | processor only: 2 s behind 1.1 times the film's speed, and the player runs short (or has never said where it is). `superfast` is about 1.4 times as fast as `veryfast` at 1080p. In fMP4 only `veryfast` can change in the middle of a film; slower presets change with the next one |
-| Smaller picture | not on a remote worker, nor for a film from an IPTV provider; no faster setting left; the player runs short; for 4 s on end nobody could make room, or the film has asked for 60 s; 2 s behind the film's speed; and slower than the film both over its latest 16 s and over its latest 160 s (or all since the last step). In the middle of a film only in MPEG-TS, when the app sent `midFilmSize` and the quality isn't *Auto*; otherwise, and always in fMP4 (HEVC, AV1, or sound such as AC-3 and E-AC-3), only from the next film on |
+| Another machine | only when another computer could take films; not for a film from an IPTV provider, nor on a worker that doesn't say what it waits for; no faster setting left, or the line is what is slow; the player runs short; making room was tried and the film is too slow, both as for the smaller picture; somebody else does it well enough and at least 1.25 times as fast as it gets on now; and it can go on there without a stop. Somebody is asked every 5 s at most |
+| Smaller picture | nobody else would take the film; not for a film from an IPTV provider, nor on a worker that doesn't say that its converter is what is slow; no faster setting left; the player runs short; for 4 s on end nobody could make room, or the film has asked for 60 s; 2 s behind the film's speed; and slower than the film both over its latest 16 s and over its latest 160 s (or all since the last step). In the middle of a film only in MPEG-TS, when the app sent `midFilmSize` and the quality isn't *Auto*; otherwise, and always in fMP4 (HEVC, AV1, or sound such as AC-3 and E-AC-3), only from the next film on |
 | Size of a step | two thirds of the height, at most two steps below the film's own size, never below 360 |
 | What counts as delay | at most 1 s for one look at the finished parts (every 0.5 s); not pauses, nor a run's first part |
-| Test of the file | before the picture gets smaller: up to 64 MB in at most 1.5 s, at a place the converter hasn't read yet; it must come twice as fast as the film plays. A file that was too slow is tested again after 5 minutes at the earliest; one that was fast enough isn't tested again by the same conversion (another quality is another conversion) |
+| Test of the file | before a film moves or its picture gets smaller: up to 64 MB in at most 1.5 s, at a place the converter hasn't read yet; it must come twice as fast as the film plays. A file that was too slow is tested again after 5 minutes at the earliest; one that was fast enough isn't tested again by the same conversion (another quality is another conversion) |
 | Slower than the film, in *Auto* | this run has made at least 8 s of film that could be timed, at least two of its parts took longer than they play, and it is behind: by 0.3 s for what the player is told, by half a second for what the next films learn |
-| What a player in *Auto* is told | with each part: *helping* when it is slower than the film and the faster setting is still to come in this film, or came less than 8 s of film ago; *slow* when nothing is left that would make it faster at this size (never on a remote worker or for a film from an IPTV provider); *free* when nothing is remembered against the next larger size, and it wasn't too much in this film. Nothing while it is slower but two or more finished parts lie ahead of the player: then it waits for something else |
+| What a player in *Auto* is told | with each part: *helping* when it is slower than the film and the faster setting is still to come in this film, or came less than 8 s of film ago, or when the film is about to go on at a faster machine; *slow* when nothing is left that would make it faster at this size (never for a film from an IPTV provider, or on a worker that doesn't say that its converter is what is slow); *free* when nothing is remembered against the next larger size, and it wasn't too much in this film. Nothing while it is slower but two or more finished parts lie ahead of the player: then it waits for something else |
 | What the web app does with that | when it would go down because of an empty buffer: with *helping* it waits, 20 s at most; with *slow* it goes down one size after the part on its way, keeps what is loaded, and goes back up only with *free*. An estimate that is too low for the size, or a part that is coming in too slowly, counts as the connection, and nothing of this holds |
 | Learned from a size that is left | in *Auto*, when the player goes to a smaller size while the converter is slower than the film, no more than one finished part lies ahead, and it had less than 10 s in hand before that, or nobody knows how much: the faster setting if that was still to come, else one step smaller, after the test of the file. In this film a larger size than that is *free* again once there is plenty to spare |
-| Remembered | for a device, a kind of work (output codec, source above 1080p, HDR, burned-in subtitles) and as many conversions at once, or more; not what a film from an IPTV provider needed |
+| Remembered | for a device, a kind of work (output codec, source above 1080p, HDR, burned-in subtitles) and as many conversions at once, or more; not what a film from an IPTV provider needed. Where films go to whoever has the most to spare, a size for a week |
 | Given back | on average over at least 300 s of film: 2.5 times the film's speed gives the next films a picture half as high again. The preset comes back when the film ran with `superfast` at 1.6 times (`veryfast`), 2.4 (`faster`), 3 (`fast`), 3.8 (`medium`), up to 11.8 (`veryslow`). One thing for each film |
 
 A film whose speed swings strongly around real time can still be lowered: a slow stretch is enough that brings both averages below
@@ -306,6 +308,86 @@ repository, with a 1080p HEVC film and the converter of `encoder-09`.
 - While a film is held for another, its player can wait more than 10 s for the next part. hls.js then asks for it again; the picture
   goes on, since only a film with at least 16 s in its player's hands is held for so long.
 - Not measured here: graphics cards, Windows itself, phones and TVs.
+
+#### Who converts a film, measured
+
+When other computers help, a film goes to whoever has the most to spare, by how fast each device is with such a film (see
+[REMOTE_TRANSCODING.md](REMOTE_TRANSCODING.md#who-gets-a-film)). A device is tested with one kind of film, or two; the figures
+for all other kinds are worked out from that, until films have shown better ones. `node scripts/conversion-rig.mjs speed` holds
+each of these figures against a film: a minute of a noisy test picture, made like that of the test, converted by the server
+alone with its own command (`veryfast` unless it says otherwise, 1080p with 8 Mbit/s, 720p with 4, 4K with 20). Two runs on
+2026-12-29, on a shared cloud machine with 4 cores (Intel Xeon at 2.1 GHz), Linux, without a graphics card, with the FFmpeg that
+comes with Vibe. Its speed test said 2.61 and 2.67. All numbers are times the film's playing speed.
+
+| Film | Figure | Film | Film ÷ figure |
+|---|---|---|---|
+| Full HD | 2.61 and 2.67 | 2.87 and 2.89 | 1.10 and 1.08 |
+| Full HD, faster setting (`superfast`) | 3.66 and 3.73 | 4.55 and 4.51 | 1.24 and 1.21 |
+| Full HD to 720p | 4.18 and 4.26 | 4.47 and 4.82 | 1.07 and 1.13 |
+| Full HD, 40 Mbit/s | 2.09 and 2.13 | 2.15 and 2.11 | 1.03 and 0.99 |
+| Full HD, 50 pictures a second | 1.31 and 1.33 | 1.89 and 2.00 | **1.45 and 1.51** |
+| Full HD in HDR | 1.44 and 1.47 | 1.57 and 1.65 | 1.09 and 1.12 |
+| 4K to Full HD | 1.10 and 1.12 | 1.34 and 1.32 | 1.22 and 1.18 |
+| 4K HDR to Full HD | 0.89 and 0.91 | 1.07 and 1.07 | 1.20 and 1.17 |
+| 4K HDR to 720p | 1.07 and 1.09 | 1.38 and 1.36 | **1.29** and 1.25 |
+| 4K HDR to 4K | 0.40 and 0.41 | 0.46 and 0.47 | 1.15 and 1.15 |
+
+- The rule counts on figures and films being no further apart than a quarter: that is why a device is only *comfortable* with
+  1.5 times what its films need. Films with 50 pictures a second are further off, and 4K HDR to 720p was just over it once. Both
+  are faster than their figure. A device that is said to be slower than it is gets fewer films than it could, until films have
+  shown better; one that is said to be faster would get too many, and their viewers would have to wait.
+- So the check fails when a film is slower than three quarters of its figure, and names one that is more than 1.25 times as fast
+  without failing. Beyond twice the figure it fails too: then the figure says less than half of what the computer does, and
+  something is wrong with it. Both runs pass by that, and name the films in bold. When a speed test gave no figure, the check
+  stops and says so.
+- Two more runs on 2026-12-30, with 2.49 and 2.53 from the speed test: the film with 50 pictures a second was 1.63 and 1.60 times as
+  fast as its figure. Both runs pass, and name it. The film was made as fast as before (2.02 and 2.04). Its figure is half of the
+  speed test's, and that was lower. The other films were 1.04 to 1.41 times as fast as their figures.
+- No film was slower than its figure by more than a hundredth. A film just like the test's is about a tenth faster than the figure:
+  the start of the converter is in that, and ten seconds are short.
+- Films differ, too: one of the other checks, whose picture is easier to read, was made 1.4 times as fast as the figure (3.8 for
+  2.77, once).
+- Not measured here: graphics cards, for which `speed` tests each one that works, and other processors.
+
+`node scripts/sharing-evening.mjs` plays an evening by these figures: ten films of 360 lines, five at once, with this server and two
+workers. Each of the three has a core of its own, and the server may convert one film at a time. One worker is shut down and comes
+back, and is paused in Admin; the line of the other one carries 16 Mbit/s each way and later half of that, but for its last film as
+much as before. Three runs in a row on 2026-12-30, on the same kind of machine:
+
+| | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Longest start, of ten | 2.8 s | 2.8 s | 2.8 s |
+| Longest stop in the middle of a film | 1.7 s | 1.1 s | 0.5 s |
+| Longest wait after a skip, of six | 5.1 s | 5.2 s | 5.8 s |
+| Films that left the worker when it was shut down, and when it was paused | 2 and 1 | 2 and 1 | 2 and 1 |
+| Films at once on this server | 1 | 1 | 1 |
+| What the server counted on for the line that got slower: the least before, and in the end | 22.3 and 11.7 Mbit/s | 22.7 and 12.0 Mbit/s | 21.3 and 11.7 Mbit/s |
+| Film alone ÷ its computer's figure, afterwards: this server | 1.05 | 1.01 | 1.06 |
+| The same: the first worker | 1.11 | 0.99 | 1.04 |
+| The same: the worker whose line had got slower, over the line as fast as before | 1.06 | 0.99 | 0.99 |
+| Memory of the server, after the first films and at the end | 298 and 319 MB | 293 and 307 MB | 304 and 312 MB |
+| Memory of the first worker, just after it came back and at the end | 116 and 127 MB | 113 and 131 MB | 111 and 121 MB |
+| The whole script, without the 5 s until it knew that the machine was quiet | 340 s | 348 s | 349 s |
+
+- By the speed test the three can do 1.6 to 1.8 of such small films, by the first film on each 5.9 to 6.9. It takes seven minutes
+  of film until a figure goes up: here a bit more than a minute. (The day before it was 1.2 to 1.4 and 4.5 to 5.6 on this kind
+  of machine, which is a shared one.)
+- The longest start is at the worker that has four films just then, each made 1.5 to 1.7 times as fast as it plays. A skip there
+  takes longer still, since the film has to be opened at another place: tried by itself 5.3 and 5.8 s, where a start took 3.9 s. From
+  1.5 times on whoever skips stays there, and waits 3.6 to 4.7 s; with less, as the day before, the film goes back to the other
+  worker with the skip. The longest skip is over the line that has just got slower. The script allows a stop 2 s more than the longest
+  start of the evening, and a skip 4 s more.
+- After the evening a computer can be faster than its figure. What a film shows counts from one minute of film on when it is less
+  than the figure, and from seven on when it is more; most films of an evening like this are in between.
+- The figure of the worker with the slow line stayed right, though its films waited for that line: what a film shows then only counts
+  when it is more than the figure. The last film there got 4.4 to 4.5 to spare and not 6.5 to 6.8, because the server still went by
+  the slow line, whose figure changes only while films wait for it.
+- Each figure is about the time when it was measured. Another run failed for that reason: all three computers made their last film 25
+  to 35 % slower than the same kind of film three minutes earlier, with nothing else at work here. So the machine itself, which is a
+  shared one, had become slower. When all three are off in the same direction, look there first.
+- A line that gets slower is noticed only while films wait for it, and its figure is the middle one of the last ten looks, one every
+  five seconds. So it took about 20 s until it went down at all, and 40 to 55 s until it was right.
+- Afterwards no converter, no file and no connection was left.
 
 ### Web client (`web/src/`)
 

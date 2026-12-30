@@ -6,11 +6,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { disk, readingOrGone, testFilmReading, testReading } from '../src/services/readTest.ts';
-import { until } from './film-fake.ts';
+import { removeAll, until } from './film-fake.ts';
 
 const MB = 1024 ** 2;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-read-test-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+after(() => removeAll(tmp));
 const usual = { ...disk };
 afterEach(() => void Object.assign(disk, usual));
 
@@ -81,7 +81,7 @@ test('after 1.5 s it has seen enough', async () => {
 test('less than 1 MB left there, or none: nothing to test', async () => {
   for (const at of [100 * MB - MB + 1, 100 * MB, 200 * MB, NaN, Infinity]) {
     const it = share({ mbps: 0.01, size: 100 * MB });
-    assert.equal(await testReading(it.file, at, 4 * MB), 'fine', `from ${at} on`);
+    assert.equal(await testReading(it.file, at, 4 * MB), 'end', `from ${at} on`);
     assert.deepEqual(it.reads, []);
     closed(it);
   }
@@ -112,18 +112,27 @@ test('a place in a film: by its time, and by what a second of it takes', async (
 });
 
 test('a file that can\'t be opened, or read, is left to the converter', async () => {
-  assert.equal(await testReading(path.join(tmp, 'gone.mkv'), 0, MB), 'fine');
-  const it = share();
+  assert.equal(await testFilmReading(path.join(tmp, 'gone.mkv'), 600, 7200), 'fine');
+  const it = share({ size: 7200 * MB });
   const { open } = disk;
   disk.open = async (file) => ({ ...(await open(file)), read: () => Promise.reject(Object.assign(new Error('i/o error'), { code: 'EIO' })) });
-  assert.equal(await testReading(it.file, 0, MB), 'fine');
+  assert.equal(await testFilmReading(it.file, 600, 7200), 'fine');
   closed(it);
   // Who has to know that can ask: then everything else is as ever.
-  assert.equal(await readingOrGone(it.file, 600, 7200), 'gone');
+  assert.deepEqual([await readingOrGone(it.file, 600, 7200), await testReading(it.file, 0, MB)], ['gone', 'gone']);
   disk.open = open;
   for (const [mbps, expected] of [[3, 'fine'], [1.5, 'slow']] as const) assert.equal(await readingOrGone(share({ mbps, size: 7200 * MB }).file, 600, 7200), expected);
   Object.assign(disk, usual);
   assert.equal(await readingOrGone(path.join(tmp, 'gone.mkv'), 600, 7200), 'gone');
+});
+
+test('who has to know can also ask whether there was nothing to test', async () => {
+  for (const [size, second, length] of [[7200 * MB, 7199.5, 7200], [7200 * MB, 7300, 7200], [7200 * MB, 600, 0], [0, 600, 7200]]) {
+    const it = share({ mbps: 0.01, size });
+    assert.equal(await readingOrGone(it.file, second, length), 'end', `${size} bytes, at ${second} of ${length} s`);
+    assert.deepEqual(it.reads, []);
+    closed(it);
+  }
 });
 
 for (const [what, hangsAt] of [['open', 1], ['stat', 2], ['read', 3], ['read', 5]] as const) {

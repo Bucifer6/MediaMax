@@ -30,6 +30,21 @@ for (const dest of ['web/src/admin/askAgain.ts', 'apps/mobile/src/admin/askAgain
   copyFileSync('shared/src/askAgain.ts', dest);
   console.log(`Synced shared/src/askAgain.ts -> ${dest}`);
 }
+// What a settings page sends when it is saved, web and phone.
+for (const dest of ['web/src/admin/settingsPatch.ts', 'apps/mobile/src/admin/settingsPatch.ts']) {
+  copyFileSync('shared/src/settingsPatch.ts', dest);
+  console.log(`Synced shared/src/settingsPatch.ts -> ${dest}`);
+}
+// What Admin says of another computer that helps convert films, web and phone.
+for (const dest of ['web/src/admin/computerLines.ts', 'apps/mobile/src/admin/computerLines.ts']) {
+  copyFileSync('shared/src/computerLines.ts', dest);
+  console.log(`Synced shared/src/computerLines.ts -> ${dest}`);
+}
+// One request at a time about something that an admin page shows, web and phone.
+for (const dest of ['web/src/admin/oneAtATime.ts', 'apps/mobile/src/admin/oneAtATime.ts']) {
+  copyFileSync('shared/src/oneAtATime.ts', dest);
+  console.log(`Synced shared/src/oneAtATime.ts -> ${dest}`);
+}
 // A paused Chromecast and a skip that needs a new stream.
 for (const dest of ['web/src/player/castPause.ts', 'apps/mobile/src/cast/pause.ts']) {
   copyFileSync('shared/src/castPause.ts', dest);

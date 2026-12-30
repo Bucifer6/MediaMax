@@ -1,7 +1,7 @@
 // Hardware tests let the converter work for a moment on each card. Such a test is over when its time is up, whatever its program
 // does: one that hangs in a driver must hold up neither the tests after it nor whoever waits for them. The processor comes first, and
 // what has been found is stored at once: until a card's turn comes, what is known of it still holds. At every start Vibe compares the
-// cards with those of its last test, and tests only what has changed.
+// cards with those of its last test, and tests only what has changed. What works is measured after that, when nothing else is converted.
 import { test, after, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -9,22 +9,27 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { HwDetectReport, HwDevice } from '@mediamax/shared';
+import type { HwDetectReport, HwDevice, HwMethodResult, SpeedFigure } from '@mediamax/shared';
 import type { CardList, RunResult } from '../src/services/hwdetect.ts';
 import type { WorkKind } from '../src/services/keepUp.ts';
 
-const { REMOVE, lacking, sleep, until } = await import('./film-fake.ts');
+const { lacking, removeAll, sleep, until } = await import('./film-fake.ts');
 const { config } = await import('../src/config.ts');
 const { untested } = await import('../src/services/gpuSelect.ts');
-const { compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, onHardwareTest, runFfmpeg, testDevices, watchHardware, watchTiming } = await import('../src/services/hwdetect.ts');
+const { cmd, compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, measureAgain, measureSpeeds, onHardwareTest, parseCores, parseCpuinfo, parseRunsIn, parseWindowsAdapters, runFfmpeg, speedTestRunning, speedWatch, testCard, testDevices, watchHardware, watchTiming, windowsQuestion } = await import('../src/services/hwdetect.ts');
+const { forgetCards, isAside, setAside } = await import('../src/services/cardsAside.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
+const { conversionTest } = await import('../src/services/pauseControl.ts');
+const { cpuTimes, speedPictures, speedTiming } = await import('../src/services/speedTest.ts');
 const { getSettings, setKv, updateSettings } = await import('../src/services/settings.ts');
 const { getDetectReport, hasEncoder, hasFilter, pickToneMap, setDetectReport, workerEncoderWorks } = await import('../src/services/transcoder.ts');
 const { withCudaIndex } = await import('../src/services/workers/protocol.ts');
+const reg = await import('../src/services/workers/registry.ts');
+const { freeMemory } = await import('../src/util/freeMemory.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-hardware-test-'));
-after(() => fs.rmSync(dir, REMOVE));
+after(() => removeAll(dir));
 const script = (name: string, text: string) => {
   fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
   return path.join(dir, name);
@@ -72,6 +77,35 @@ test('a program that says a great deal, as some drivers do, passes or fails as a
     const bad = await runFfmpeg([], 10_000, script('talks', 'yes "a word from the driver" | head -c 3000000 >&2\necho >&2\necho "No such encoder" >&2\nexit 1'));
     assert.deepEqual([bad.ok, bad.timedOut, bad.error?.split(' | ').at(-1)], [false, false, 'No such encoder']);
   }
+});
+
+/** What FFmpeg 8.1.3 says of NVIDIA's encoder without the driver of its card, each with what has said it. */
+const NO_DRIVER = [
+  ['h264_nvenc @ 0x5574be7fc9c0', 'Cannot load libcuda.so.1'],
+  ['vost#0:0/h264_nvenc @ 0x5574be7fc480] [enc:h264_nvenc @ 0x5574be7fc940', 'Error while opening encoder - maybe incorrect parameters such as bit_rate, rate, width or height.'],
+  ['vf#0:0 @ 0x5574be817bc0', 'Error sending frames to consumers: Operation not permitted'],
+  ['vf#0:0 @ 0x5574be817bc0', 'Task finished with error code: -1 (Operation not permitted)'],
+  ['vf#0:0 @ 0x5574be817bc0', 'Terminating thread with return code -1 (Operation not permitted)'],
+  ['vost#0:0/h264_nvenc @ 0x5574be7fc480] [enc:h264_nvenc @ 0x5574be7fc940', 'Could not open encoder before EOF'],
+  ['vost#0:0/h264_nvenc @ 0x5574be7fc480', 'Task finished with error code: -22 (Invalid argument)'],
+  ['vost#0:0/h264_nvenc @ 0x5574be7fc480', 'Terminating thread with return code -22 (Invalid argument)'],
+  ['out#0/null @ 0x5574be7fc100', 'Nothing was written into output file, because at least one of its streams received no packets.'],
+];
+
+test('a test that fails says why, in the converter\'s first words: neither what only comes of that, nor what a driver has said before it, nor who has said it', { skip: lacking('h264_nvenc') }, async () => {
+  if (scripts) {
+    // (Like FFmpeg it marks its lines with their level when it is asked to.)
+    const says = (words: string) => `case "$*" in *+level+*) l='[error] ';; esac\n${words}\nexit 1`;
+    const driver = ['libva info: VA-API version 1.22.0', 'MESA: warning: something'].map((l) => `echo '${l}' >&2`);
+    const bad = await runFfmpeg([], 10_000, script('no-driver', says([...driver, ...NO_DRIVER.map(([who, what]) => `echo "[${who}] \${l}${what}" >&2`)].join('\n'))));
+    assert.deepEqual([bad.ok, bad.error], [false, NO_DRIVER.slice(0, 4).map(([, what]) => what).join(' | ')]);
+    // One that marks none of its lines keeps its own words.
+    const other = await runFfmpeg([], 10_000, script('other', 'echo "[drm] No card" >&2\necho "Aborted" >&2\nexit 1'));
+    assert.equal(other.error, '[drm] No card | Aborted');
+  }
+  // The real one, unless this computer has such a card.
+  const { ok, error } = await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30', '-t', '1', '-c:v', 'h264_nvenc', '-f', 'null', '-']);
+  assert.ok(ok || /^(Cannot load \S+|No capable devices found|OpenEncodeSessionEx failed|dl_fn->)/.test(error!), error!);
 });
 
 const fine: RunResult = { ok: true, error: null, fps: 100, timedOut: false };
@@ -565,6 +599,850 @@ if (process.platform === 'linux') {
   });
 }
 
+/* -------------------------------- how fast ------------------------------- */
+
+const FIGURE_AT = '2026-12-28T05:00:00.000Z';
+const figure = (times: number, others = 0): SpeedFigure => ({ times, at: FIGURE_AT, others });
+/** What a hardware test has found out about a device: everything works. */
+const found = (hwAccel: HwMethodResult['hwAccel'], more: Partial<HwMethodResult> = {}): HwMethodResult => {
+  const works = { works: true, error: null, fps: 100 };
+  return {
+    id: `${hwAccel}:${more.gpuIndex ?? 'default'}`, hwAccel, label: hwAccel, device: null, gpuIndex: null, deviceName: null, available: true, works: true, error: null,
+    encode: { h264: { ...works, encoder: `h264_${hwAccel}` }, hevc: { ...works, encoder: null }, av1: { ...works, encoder: null } }, decode: works, tenBit: works,
+    toneMapping: { path: null, tried: [] }, fps: 100, recommended: false, notes: [], ...more,
+  };
+};
+const foundProcessor = (more: Partial<HwMethodResult> = {}) => found('none', { deviceKey: 'cpu', decode: null, tenBit: null, toneMapping: { path: 'software', tried: [] }, ...more });
+/** NVIDIA's n-th card, which also maps the tones. */
+const foundCard = (n: number, more: Partial<HwMethodResult> = {}) => found('nvenc', { gpuIndex: n, deviceKey: `pci:0000:0${n}:00.0`, deviceName: `RTX 306${n}`, toneMapping: { path: 'cuda', tried: [] }, ...more });
+const reportOf = (...methods: HwMethodResult[]): HwDetectReport => ({
+  ranAt: '2026-12-27T05:00:00.000Z', durationMs: 1000, platform: process.platform, arch: process.arch, ffmpeg: { path: 'ffmpeg', version: '8', hwaccels: [], encoders: [], filters: [] }, devices: [], methods,
+  recommendation: { id: 'none:default', hwAccel: 'none', device: null, gpuIndex: null, reason: '' },
+});
+
+type SpeedRun = Awaited<ReturnType<typeof hardwareTest.speed>>;
+/** This computer's converter, with a command that it refuses: what it really says of that. */
+const refusedRun = () => usual.speed(['-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=24', '-pix_fmt', 'yuv444p', '-c:v', 'libx264', '-profile:v', 'baseline', '-f', 'null', '-']);
+const [usualSpeeds, usualTimes, usualMemory] = [{ ...speedWatch }, { ...cpuTimes }, { ...freeMemory }];
+/** This computer's clock, also where a test puts that of the server forward. */
+const clock = performance.now.bind(performance);
+/**
+ * Other programs use this part of the processor from now on, whatever else is at work on this computer. `forMs`: and have done so for that long already. (It has so
+ * many threads that what this program itself uses is next to nothing.)
+ */
+function othersUse(share: number, forMs = 0) {
+  const [threads, since, before] = [1000, clock() - forMs, cpuTimes.busy()];
+  Object.assign(cpuTimes, { threads: () => threads, busy: () => before + (clock() - since) * share * threads });
+}
+/**
+ * Until the end of the test the speed of this computer's devices is measured, and looked at every 10 ms. `run` stands for the
+ * converter: it hears what is tested ("processor", "on 0", "4K on 0") and the command. Without it each has a figure of 2. `others`: what other
+ * programs use of the processor (othersUse); without it that is nothing. Gives what has been tried, in order, and when.
+ */
+function measuring(t: TestContext, o: { run?: (what: string, args: string[]) => Partial<SpeedRun> | void | Promise<Partial<SpeedRun> | void>; idle?: () => boolean; wanted?: () => boolean; below?: boolean; watch?: Partial<typeof speedWatch>; others?: number } = {}) {
+  const tried: string[] = [];
+  const times: number[] = [];
+  Object.assign(speedWatch, { lookMs: 10, ...o.watch });
+  othersUse(o.others ?? 0);
+  // (Whatever this computer has: as on macOS, where nobody knows how much is free. Then all is measured.)
+  freeMemory.bytes = () => null;
+  hardwareTest.picture = async (kind) => `list of ${kind}`;
+  hardwareTest.speed = async (args) => {
+    const card = args.join(' ').match(/cuda=cu:(\d)/)?.[1];
+    const what = `${args.includes('list of hdr4k') ? '4K ' : ''}${card === undefined ? 'processor' : `on ${card}`}`;
+    tried.push(what);
+    times.push(performance.now());
+    return { figure: figure(2), ended: 'ok', stderr: '', maxMb: 100, ...(await o.run?.(what, args)) };
+  };
+  const end = measureSpeeds({ idle: o.idle ?? (() => true), wanted: o.wanted ?? (() => true), below: o.below ?? false });
+  t.after(async () => {
+    end();
+    await until('the last speed test', () => !speedTestRunning());
+    Object.assign(hardwareTest, usual);
+    Object.assign(speedWatch, usualSpeeds);
+    Object.assign(cpuTimes, usualTimes);
+    Object.assign(freeMemory, usualMemory);
+    asNew();
+  });
+  return { tried, times, end };
+}
+/** The figures that the stored report has: Full HD, and 4K HDR where that was tested. */
+const figuresOf = (m: HwMethodResult | undefined) => (m?.speed && Object.fromEntries(Object.entries(m.speed).map(([kind, f]) => [kind, f && f.times])));
+/** Nothing more is tested: so many looks have come to nothing. */
+const LOOKS_MS = 200;
+const speedLines = () => recentLogLines(2000).filter((l) => / hwdetect: The speed of /.test(l));
+
+test('the processor is measured first, then each card, with 4K HDR where it can map the tones; each figure is stored at once, and nobody hears of a hardware test', async (t) => {
+  const { methods, ...rest } = reportOf(foundCard(0), foundCard(1, { toneMapping: { path: null, tried: [] } }), foundCard(2, { works: false }), foundProcessor());
+  setDetectReport({ ...rest, methods, incomplete: true, part: true });
+  const heard: unknown[] = [];
+  t.after(onHardwareTest({ running: (on) => void heard.push(on), stored: (r) => {
+    assert.equal(stored(), r);
+    heard.push(r.methods.map(figuresOf));
+  } }));
+  const speeds: Record<string, number> = { processor: 2.4, 'on 0': 14, '4K on 0': 5, 'on 1': 12 };
+  const { tried } = measuring(t, { run: (what) => {
+    assert.equal(speedTestRunning(), true);
+    return { figure: figure(speeds[what]) };
+  } });
+  assert.equal(speedTestRunning(), false);
+  await until('all four', () => heard.length === 4);
+  await sleep(LOOKS_MS);
+  assert.deepEqual(tried, ['processor', 'on 0', '4K on 0', 'on 1']);
+  assert.deepEqual(heard, [
+    [undefined, undefined, undefined, { fullHd: 2.4 }], [{ fullHd: 14 }, undefined, undefined, { fullHd: 2.4 }],
+    [{ fullHd: 14, hdr4k: 5 }, undefined, undefined, { fullHd: 2.4 }], [{ fullHd: 14, hdr4k: 5 }, { fullHd: 12 }, undefined, { fullHd: 2.4 }],
+  ]);
+  // Everything else in the report is as it was, its notes too.
+  const now = stored()!;
+  assert.deepEqual({ ...now, methods: now.methods.map(({ speed: _speed, ...m }) => m) }, { ...rest, methods, incomplete: true, part: true });
+  assert.deepEqual([now.methods[3].speed, speedTestRunning()], [{ fullHd: figure(2.4) }, false]);
+});
+
+test('the command of a speed test is that of a film: Full HD on the processor and on a card, 4K HDR on a card', async (t) => {
+  t.after(() => void updateSettings({ transcoding }));
+  updateSettings({ transcoding: { ...transcoding, threads: 3, preset: 'medium' } });
+  const film = (kbps: number) => ['-b:v', `${kbps}k`, '-maxrate', `${kbps}k`, '-bufsize', `${2 * kbps}k`, '-force_key_frames', 'expr:gte(t,n_forced*4)', '-sc_threshold', '0', '-g', '96', '-keyint_min', '96', '-f', 'null', '-'];
+  const reads = (kind: string) => ['-f', 'concat', '-i', `list of ${kind}`, '-an', '-vf'];
+  const onCard = ['-init_hw_device', 'cuda=cu:0', '-filter_hw_device', 'cu'];
+  const decodes = ['-hwaccel', 'cuda', '-hwaccel_device', 'cu'];
+  const encodes = ['-c:v', 'h264_nvenc', '-preset', 'p4', '-forced-idr', '1'];
+  const x264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high', '-level', '4.1'];
+  const kept = 'format=nv12|p010le|cuda,hwupload';
+  const commands = async (o: { below: boolean; card?: Partial<HwMethodResult> }) => {
+    // (The number that NVIDIA gives it is another one than its place.)
+    setDetectReport(reportOf(foundCard(1, { cudaIndex: 0, ...o.card }), foundProcessor()));
+    const said: string[][] = [];
+    const { end } = measuring(t, { below: o.below, run: (_, args) => void said.push(args) });
+    await until('its three tests', () => said.length === 3);
+    end();
+    await until('the last of them', () => !speedTestRunning());
+    return said;
+  };
+  // This server, whose processor has a limit.
+  assert.deepEqual(await commands({ below: false }), [
+    [...reads('fullHd'), 'format=yuv420p', ...x264, '-threads', '3', ...film(8000)],
+    [...onCard, ...decodes, '-hwaccel_output_format', 'cuda', ...reads('fullHd'), `${kept},scale_cuda=format=nv12`, ...encodes, ...film(8000)],
+    [...onCard, ...decodes, '-hwaccel_output_format', 'cuda', ...reads('hdr4k'), `${kept},tonemap_cuda=format=nv12:p=bt709:t=bt709:m=bt709:tonemap=bt2390,scale_cuda=format=nv12`, ...encodes, ...film(20_000)],
+  ]);
+  // A worker, whose card doesn't decode 10 bit: the processor does that, and maps the tones.
+  const tenBit = { works: false, error: 'No', fps: null };
+  const [own, card, hdr] = await commands({ below: true, card: { tenBit } });
+  assert.deepEqual(own, [...reads('fullHd'), 'format=yuv420p', ...x264, ...film(8000)]);
+  assert.ok(card.includes('-hwaccel'));
+  assert.deepEqual([hdr.includes('-hwaccel'), /tonemap=/.test(hdr.join(' ')), /tonemap_cuda/.test(hdr.join(' ')), hdr.slice(-film(1).length)], [false, true, false, film(20_000)]);
+  const [, full, hdrToo] = await commands({ below: true, card: { decode: tenBit } });
+  assert.deepEqual([full.includes('-hwaccel'), hdrToo.includes('-hwaccel')], [false, true]);
+});
+
+test('a card that only works with its low-power encoder is measured with that', async (t) => {
+  const works = { works: true, error: null, fps: 100, encoder: 'h264_vaapi' };
+  setDetectReport(reportOf(found('vaapi', { device: '/dev/dri/renderD129', deviceKey: 'pci:0000:00:02.0', encode: { h264: { ...works, lowPower: true } as typeof works, hevc: works, av1: works } })));
+  const said: string[] = [];
+  measuring(t, { run: (_, args) => void said.push(args.join(' ')) });
+  await until('its test', () => said.length === 1);
+  assert.match(said[0], /vaapi=va:\/dev\/dri\/renderD129 .* -c:v h264_vaapi -low_power 1 /);
+});
+
+test('a speed test waits until no film is converted here, and one that a film has ended says nothing: again when it is over', async (t) => {
+  setDetectReport(reportOf(foundCard(0), foundProcessor({ speed: { fullHd: figure(2.4) } })));
+  let film = true;
+  /** How the test ends when a film begins. (One whose program can't be ended at once doesn't say that it had to give way.) */
+  let ends: SpeedRun['ended'] | null = 'stopped';
+  const { tried } = measuring(t, { idle: () => !film, run: () => {
+    if (!ends) return;
+    film = true;
+    return { figure: null, ended: ends, stderr: 'It was at work' };
+  } });
+  await sleep(LOOKS_MS);
+  assert.deepEqual(tried, [], 'while a film runs');
+  for (ends of ['stopped', 'stillThere'] as const) {
+    tried.length = 0;
+    film = false;
+    await until('its test', () => tried.length > 0);
+    await sleep(LOOKS_MS);
+    assert.deepEqual([tried, method('nvenc')!.speed], [['on 0'], undefined], ends);
+  }
+  tried.length = 0;
+  film = false;
+  ends = null;
+  await until('both figures', () => method('nvenc')?.speed?.hdr4k !== undefined);
+  assert.deepEqual([tried, figuresOf(method('nvenc')), speedLines()], [['on 0', '4K on 0'], { fullHd: 2, hdr4k: 2 }, []]);
+});
+
+test('the setting for the threads has changed: this server\'s processor is measured anew with the new number, also on a busy computer and after a restart, and its old figure is no better one. The encoder\'s preset changes nothing, nor do the threads at a worker', async (t) => {
+  t.after(() => void updateSettings({ transcoding }));
+  const set = (o: Partial<typeof transcoding>) => updateSettings({ transcoding: { ...transcoding, ...o } });
+  setDetectReport(reportOf(foundCard(0, { speed: { fullHd: figure(14), hdr4k: figure(5) } }), foundProcessor({ speed: { fullHd: figure(4.8) } })));
+  const threads: string[] = [];
+  const run = (what: string, args: string[]) => {
+    threads.push(args.includes('-threads') ? args[args.indexOf('-threads') + 1] : 'all');
+    return { figure: figure(what === 'processor' ? 1.5 : 14, 0.3) };
+  };
+  const watch = { soonMs: 60_000, hourMs: 60_000 };
+  const { tried, end } = measuring(t, { others: 0.3, run, watch });
+  const fullHd = () => method('none')!.speed!.fullHd;
+  set({ preset: 'medium' });
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried, fullHd()], [[], figure(4.8)]);
+  set({ threads: 2 });
+  await until('its test', () => tried.length === 1 && !speedTestRunning());
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried, threads, fullHd()], [['processor'], ['2'], { ...figure(1.5, 0.3), threads: 2 }]);
+  // (All of them again: a figure from before the setting was there counts for that.)
+  set({ threads: 0 });
+  await until('the next one', () => tried.length === 2 && !speedTestRunning());
+  assert.deepEqual([threads.at(-1), fullHd()], ['all', figure(1.5, 0.3)]);
+  end();
+
+  // While the server is started again.
+  set({ threads: 4 });
+  const next = measuring(t, { run });
+  await until('its test', () => next.tried.length === 1 && !speedTestRunning());
+  assert.deepEqual([next.tried, fullHd()!.threads], [['processor'], 4]);
+  next.end();
+  // A worker uses all that its processor has.
+  setDetectReport(reportOf(foundProcessor({ speed: { fullHd: figure(4.8) } })));
+  const worker = measuring(t, { below: true, run });
+  await sleep(LOOKS_MS);
+  assert.deepEqual(worker.tried, []);
+  worker.end();
+
+  // (Nothing of these is left for the next tests.)
+  set({});
+  const last = measuring(t);
+  measureAgain();
+  await until('the last test', () => last.tried.length === 1 && !speedTestRunning());
+});
+
+test('that setting changes while the processor is tested: what comes out of that test doesn\'t count, and another one follows', async (t) => {
+  t.after(() => void updateSettings({ transcoding }));
+  setDetectReport(reportOf(foundProcessor()));
+  const { tried } = measuring(t, { run: async () => {
+    if (tried.length > 1) return { figure: figure(1.5) };
+    updateSettings({ transcoding: { ...transcoding, threads: 2 } });
+    return { figure: figure(4.8) };
+  } });
+  const heard: unknown[] = [];
+  t.after(onHardwareTest({ stored: () => void heard.push(method('none')!.speed!.fullHd) }));
+  await until('its figure', () => heard.length > 0);
+  await sleep(LOOKS_MS);
+  assert.deepEqual([heard, tried.length], [[{ ...figure(1.5), threads: 2 }], 2]);
+});
+
+test('nothing is measured while nobody wants the figures', async (t) => {
+  setDetectReport(reportOf(foundProcessor()));
+  let wanted = false;
+  const { tried } = measuring(t, { wanted: () => wanted });
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried, stored()!.methods[0].speed], [[], undefined]);
+  wanted = true;
+  await until('its test', () => tried.length === 1);
+});
+
+test('nor with VIBE_CONVERSION_TEST=no-speed', async (t) => {
+  t.after(() => void (conversionTest.speeds = true));
+  conversionTest.speeds = false;
+  setDetectReport(reportOf(foundProcessor()));
+  const { tried } = measuring(t);
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried, stored()!.methods[0].speed], [[], undefined]);
+});
+
+test('nor after whoever wanted them has gone; the test that runs then ends without a figure', async (t) => {
+  setDetectReport(reportOf(foundProcessor()));
+  let stop: AbortSignal | undefined;
+  const { tried, end } = measuring(t);
+  hardwareTest.speed = (_, o) => new Promise((done) => {
+    stop = o!.stop!;
+    stop.addEventListener('abort', () => done({ figure: null, ended: 'stopped', stderr: '', maxMb: null }));
+  });
+  await until('its test', () => !!stop);
+  end();
+  await until('its end', () => !speedTestRunning());
+  await sleep(LOOKS_MS);
+  assert.deepEqual([stop!.aborted, tried, stored()!.methods[0].speed], [true, [], undefined]);
+});
+
+test('a figure that other programs have disturbed is measured again, after 10 minutes and then every hour, until they use a tenth at most; the higher one counts meanwhile', async (t) => {
+  assert.deepEqual(usualSpeeds, { lookMs: 60_000, soonMs: 600_000, hourMs: 3_600_000, quiet: 0.1, memory: 2e9 });
+  const answers = [figure(1.6, 0.2), figure(1.9, 0.3), figure(1.5, 0.11), figure(1.8, 0.1)];
+  setDetectReport(reportOf(foundProcessor()));
+  const counted: (number | undefined)[] = [];
+  t.after(onHardwareTest({ stored: (r) => void counted.push(r.methods[0].speed?.fullHd?.times) }));
+  const { tried, times } = measuring(t, { watch: { soonMs: 200, hourMs: 1500 }, run: () => ({ figure: answers[tried.length - 1] }) });
+  await until('four tests', () => counted.length === 4, 20_000);
+  await sleep(1700);
+  assert.equal(tried.length, 4, 'and not after that');
+  const [soon, hour, next] = times.slice(1).map((at, i) => at - times[i]);
+  assert.ok(soon >= 200 && soon < 1400 && hour >= 1500 && next >= 1500, `${[soon, hour, next].map(Math.round)}`);
+  assert.deepEqual([counted, stored()!.methods[0].speed], [[1.6, 1.9, 1.9, 1.8], { fullHd: figure(1.8, 0.1) }]);
+});
+
+test('it is measured again only while the computer is quiet: however long others keep it busy, no test begins. Once it is quiet there is one, and none after that', async (t) => {
+  setDetectReport(reportOf(foundProcessor()));
+  const answers = [figure(1.6, 0.2), figure(1.9, 0.05)];
+  const { tried } = measuring(t, { others: 0.2, watch: { soonMs: 50, hourMs: 100 }, run: () => ({ figure: answers[tried.length - 1] }) });
+  await until('the first test, which waits for nothing', () => tried.length === 1);
+  await sleep(1500);
+  assert.equal(tried.length, 1, 'after some hours');
+  othersUse(0.05);
+  await until('the next one', () => tried.length === 2);
+  await sleep(500);
+  assert.deepEqual([tried.length, stored()!.methods[0].speed], [2, { fullHd: figure(1.9, 0.05) }]);
+});
+
+test('a first test begins on a busy computer all the same, also when its picture couldn\'t be written at first, and so does one that somebody has asked for', async (t) => {
+  setDetectReport(reportOf(foundProcessor(), foundCard(0, { toneMapping: { path: null, tried: [] }, speed: { fullHd: figure(14) } })));
+  const { tried } = measuring(t, { others: 0.5, watch: { soonMs: 50, hourMs: 100 } });
+  let full = true;
+  hardwareTest.picture = async () => {
+    if (full) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    return 'list of fullHd';
+  };
+  await sleep(300);
+  assert.deepEqual(tried, []);
+  full = false;
+  await until('the first test', () => tried.length === 1);
+  await sleep(300);
+  assert.deepEqual(tried, ['processor']);
+  measureAgain(['pci:0000:00:00.0']);
+  await until('that one', () => tried.length === 2);
+  await sleep(300);
+  assert.deepEqual(tried, ['processor', 'on 0']);
+});
+
+test('somebody begins to use the computer during the first of several repeats: the others wait until it is quiet again', async (t) => {
+  setDetectReport(reportOf(foundProcessor({ speed: { fullHd: figure(1.6, 0.2) } }), foundCard(0, { speed: { fullHd: figure(9, 0.2), hdr4k: figure(3, 0.2) } })));
+  const { tried } = measuring(t, { watch: { soonMs: 100, hourMs: 1000 }, run: () => {
+    if (tried.length > 1) return { figure: figure(20) };
+    othersUse(0.4, 10_000);
+    return { figure: figure(20, 0.4) };
+  } });
+  await until('the first one', () => tried.length === 1);
+  await sleep(500);
+  assert.deepEqual(tried, ['processor']);
+  othersUse(0);
+  await until('the others, and an hour later that one', () => tried.length === 4);
+  assert.deepEqual(tried, ['processor', 'on 0', '4K on 0', 'processor']);
+});
+
+test('a computer that has just woken up doesn\'t count as quiet for the time it was asleep', async (t) => {
+  setDetectReport(reportOf(foundProcessor({ speed: { fullHd: figure(1.6, 0.2) } })));
+  const { tried } = measuring(t, { others: 0.4 });
+  await sleep(LOOKS_MS);
+  // (As on Windows, where the clock goes on meanwhile.)
+  t.mock.method(performance, 'now', () => clock() + 8 * 3_600_000);
+  await sleep(LOOKS_MS);
+  assert.deepEqual(tried, [], 'somebody uses it again');
+  othersUse(0);
+  await until('its test', () => tried.length === 1);
+});
+
+test('a disturbed figure from before a restart is measured again as well, but not at once', async (t) => {
+  setDetectReport(reportOf(foundProcessor({ speed: { fullHd: figure(1.6, 0.2) } })));
+  const from = performance.now();
+  const { tried, times } = measuring(t, { watch: { soonMs: 300 } });
+  await until('its test', () => tried.length === 1);
+  assert.ok(times[0] - from >= 300, `after ${times[0] - from} ms`);
+});
+
+test('a speed test that fails says so once, and isn\'t tried again until its device is to be measured anew; the device still works', async (t) => {
+  setDetectReport(reportOf(foundCard(0), foundProcessor({ speed: { fullHd: figure(2.4) } })));
+  let fails = true;
+  const lines = speedLines().length;
+  const { tried } = measuring(t, { run: (what) => (fails && what === '4K on 0' ? refusedRun() : undefined) });
+  await until('both tests', () => tried.length === 2 && !speedTestRunning());
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried, method('nvenc')!.speed, method('nvenc')!.works], [['on 0', '4K on 0'], { fullHd: figure(2), hdr4k: null }, true]);
+  const said = speedLines().slice(lines);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /RTX 3060.*4K HDR.* can't be measured: .*Error setting profile baseline/);
+  fails = false;
+  measureAgain(['cpu']);
+  await until('the processor', () => tried.length === 3);
+  await sleep(LOOKS_MS);
+  assert.deepEqual(tried.slice(2), ['processor'], 'only what was named');
+  measureAgain(['pci:0000:00:00.0']);
+  await until('the card', () => tried.length === 5);
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried.slice(3), figuresOf(method('nvenc'))], [['on 0', '4K on 0'], { fullHd: 2, hdr4k: 2 }]);
+  measureAgain();
+  await until('all of them', () => tried.length === 8);
+});
+
+test('a repeat that fails leaves the figure that is there, and comes again after 10 minutes and then every hour; a first test that fails leaves none and isn\'t tried again', async (t) => {
+  // (A game that has filled the card's memory.)
+  const full: Partial<SpeedRun> = { figure: null, ended: 'failed', stderr: '[AVHWDeviceContext @ 0x5566] [error] cu->cuCtxCreate failed -> CUDA_ERROR_OUT_OF_MEMORY: out of memory\n' };
+  const card = (n: number, last: SpeedFigure) => foundCard(n, { toneMapping: { path: null, tried: [] }, speed: { fullHd: last } });
+  setDetectReport(reportOf(foundProcessor(), card(0, figure(12, 0.2)), card(1, figure(9))));
+  const fullHd = () => stored()!.methods.map((m) => m.speed && figuresOf(m)!.fullHd);
+  const counted: unknown[][] = [];
+  t.after(onHardwareTest({ stored: () => void counted.push(fullHd()) }));
+  const { tried, times } = measuring(t, { watch: { soonMs: 200, hourMs: 1500 }, run: (what) => (tried.filter((x) => x === what).length < 3 ? full : { figure: figure(13) }) });
+  // Somebody has asked for the second card's, whose figure nobody has disturbed.
+  measureAgain(['pci:0000:01:00.0']);
+  await until('their new figures', () => fullHd().slice(1).join() === '13,13', 10_000);
+  await sleep(1700);
+  assert.deepEqual([fullHd(), tried.length], [[null, 13, 13], 7], 'and no more of them');
+  assert.ok(counted.every(([processor, first, second]) => !processor && [12, 13].includes(first as number) && [9, 13].includes(second as number)), JSON.stringify(counted));
+  const pauses = (what: string) => times.filter((_, i) => tried[i] === what).map((at, i, all) => at - all[i - 1]).slice(1);
+  const [soon, ...hours] = [...pauses('on 1'), ...pauses('on 0')];
+  assert.ok(soon >= 200 && soon < 1400 && hours.length === 3 && hours.every((ms) => ms >= 1500), `${[soon, ...hours].map(Math.round)}`);
+
+  // The same when its picture can't be made.
+  hardwareTest.picture = async () => null;
+  measureAgain();
+  await sleep(LOOKS_MS);
+  assert.deepEqual([fullHd(), tried.length], [[null, 13, 13], 7]);
+});
+
+test('the converter can\'t make the picture for it: that is a failed test. Broken off it says nothing', async (t) => {
+  const { tried } = measuring(t);
+  let asked = 0;
+  const gives = (picture: () => Promise<string | null>) => {
+    hardwareTest.picture = () => {
+      asked++;
+      return picture();
+    };
+    asked = 0;
+    setDetectReport(reportOf(foundProcessor()));
+    measureAgain();
+  };
+  const figureNow = () => stored()!.methods[0].speed;
+  const lines = speedLines().length;
+  gives(async () => null);
+  await until('its end', () => figureNow() !== undefined);
+  await sleep(LOOKS_MS);
+  // (The one who made it has said why.)
+  assert.deepEqual([figureNow(), asked, speedLines().length - lines], [{ fullHd: null }, 1, 0]);
+  gives(async () => Promise.reject(new DOMException('The making of the picture was broken off', 'AbortError')));
+  await until('some looks', () => asked > 2);
+  assert.deepEqual([figureNow(), tried, speedLines().length - lines], [undefined, [], 0]);
+  gives(async () => 'list of fullHd');
+  await until('its test', () => tried.length === 1);
+});
+
+test('the picture can\'t be written, or something holds it: that says nothing about the device, whose figure stays. It is tried again after 10 minutes and then every hour', async (t) => {
+  const lines = speedLines().length;
+  setDetectReport(reportOf(foundProcessor(), foundCard(0, { toneMapping: { path: null, tried: [] }, speed: { fullHd: figure(14) } })));
+  const { tried } = measuring(t, { watch: { soonMs: 200, hourMs: 1500 } });
+  const asked: number[] = [];
+  let full = true;
+  hardwareTest.picture = async () => {
+    asked.push(performance.now());
+    if (full) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    return 'list of fullHd';
+  };
+  const speeds = () => stored()!.methods.map(figuresOf);
+  measureAgain();
+  await until('three tries for both', () => asked.length === 6, 10_000);
+  const [soon, hour] = [asked[2] - asked[0], asked[4] - asked[2]];
+  assert.ok(soon >= 200 && soon < 1400 && hour >= 1500, `${[soon, hour].map(Math.round)}`);
+  assert.deepEqual([tried, speeds()], [[], [undefined, { fullHd: 14 }]]);
+  const said = speedLines().slice(lines);
+  assert.equal(said.length, 6);
+  for (const line of said) assert.match(line, /Full HD.*ENOSPC: no space left on device/);
+  full = false;
+  await until('both tests', () => speeds().every((speed) => speed?.fullHd === 2), 5000);
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried, asked.length], [['processor', 'on 0'], 8]);
+});
+
+test('the computer hasn\'t so much memory free as a film in 4K takes: its picture isn\'t made and its test doesn\'t begin, but Full HD is measured, and 4K has no figure. Later, when there is enough, it is measured', async (t) => {
+  setDetectReport(reportOf(foundProcessor(), foundCard(0)));
+  const { tried } = measuring(t, { watch: { soonMs: 300, hourMs: 600 } });
+  const said = () => recentLogLines(2000).filter((l) => l.includes(' hwdetect: The speed of ') && l.includes('memory')).length;
+  const before = said();
+  let free = 1.9e9;
+  const asked: number[] = [];
+  freeMemory.bytes = () => {
+    asked.push(performance.now());
+    return free;
+  };
+  const pictures: string[] = [];
+  hardwareTest.picture = async (kind) => {
+    pictures.push(kind);
+    // (Something else takes it while the picture is made.)
+    if (kind === 'hdr4k') free = 1.9e9;
+    return `list of ${kind}`;
+  };
+  const speeds = () => stored()!.methods.map(figuresOf);
+  await until('two looks for the memory', () => asked.length === 2);
+  assert.ok(asked[1] - asked[0] >= 300, `after ${Math.round(asked[1] - asked[0])} ms`);
+  assert.deepEqual([tried, pictures, speeds(), Object.keys(notes())], [['processor', 'on 0'], ['fullHd', 'fullHd'], [{ fullHd: 2 }, { fullHd: 2 }], []]);
+  free = 2e9;
+  await until('the picture', () => pictures.length === 3);
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried.length, speeds()[1]], [2, { fullHd: 2 }]);
+  assert.equal(said() - before, 1, 'that is said once');
+  hardwareTest.picture = async (kind) => `list of ${kind}`;
+  free = 2e9;
+  await until('its figure', () => speeds()[1]?.hdr4k === 2);
+  assert.deepEqual(tried, ['processor', 'on 0', '4K on 0']);
+});
+
+test('the data folder has # or ? in its path, which ends an address: the speed test there has its figure all the same', async (t) => {
+  const { cacheDir } = config;
+  const [make, timing] = [speedPictures.fullHd.make, { ...speedTiming }];
+  t.after(() => {
+    config.cacheDir = cacheDir;
+    speedPictures.fullHd.make = make;
+    Object.assign(speedTiming, timing);
+  });
+  speedPictures.fullHd.make = make.map((a) => a.replace('size=1920x1080', 'size=128x72'));
+  Object.assign(speedTiming, { film: 1, leastMs: 0 });
+  measuring(t);
+  // The real ones, with the processor.
+  Object.assign(hardwareTest, { picture: usual.picture, speed: usual.speed });
+  // (Windows has no ? in a name.)
+  for (const name of ['a #1 dir', ...(process.platform === 'win32' ? [] : ['q?dir'])]) {
+    config.cacheDir = path.join(dir, name);
+    setDetectReport(reportOf(foundProcessor()));
+    measureAgain();
+    await until(`its figure in ${name}`, () => (method('none')!.speed?.fullHd?.times ?? 0) > 0, 15_000);
+  }
+});
+
+test('one that has made nothing, and one that was given up, say that', async (t) => {
+  setDetectReport(reportOf(foundProcessor()));
+  const lines = speedLines().length;
+  const stillThere = () => false;
+  const runs: Partial<SpeedRun>[] = [{ stderr: '[info] bench: maxrss=32932KiB\n' }, { stillThere }, { stillThere, stderr: '[error] No answer from the driver\n[info] Press [q] to stop\n' }];
+  const { tried } = measuring(t, { run: () => (tried.length > runs.length ? undefined : { figure: null, ended: 'failed', ...runs[tried.length - 1] }) });
+  for (const i of runs.keys()) {
+    await until('its line', () => speedLines().length > lines + i);
+    measureAgain();
+  }
+  await until('its figure', () => !!method('none')!.speed!.fullHd);
+  assert.deepEqual(speedLines().slice(lines).map((l) => l.split('can\'t be measured: ')[1]), ['the test made nothing', 'Timed out after 18s', 'Timed out after 18s | No answer from the driver']);
+});
+
+/** The notes of speed tests that haven't come to their end, by the names of their files. */
+const notes = () => Object.fromEntries(fs.readdirSync(config.dataDir).filter((f) => f.startsWith('speed-test-')).map((f) => [f, fs.readFileSync(path.join(config.dataDir, f), 'utf8')]));
+/** The computer went down in the middle of a test: it has just started, the program starts, and these are still there. */
+function wentDown(t: TestContext, left: ReturnType<typeof notes>) {
+  t.mock.method(os, 'uptime', () => 0);
+  Object.entries(left).forEach(([f, text]) => fs.writeFileSync(path.join(config.dataDir, f), text));
+}
+const aboutThat = () => recentLogLines(2000).filter((l) => l.includes('This computer went down'));
+
+test('the computer goes down during a speed test: at the next start that device isn\'t tested by itself, whoever asks for its figure, and the log says so once. The others are, and so is this one with another driver', async (t) => {
+  const report = (driverVersion: string) => reportOf(foundProcessor(), foundCard(0, { driverVersion }), foundCard(1, { driverVersion: '1' }));
+  setDetectReport(report('1'));
+  let left: ReturnType<typeof notes> = {};
+  const first = measuring(t, { run: (what) => {
+    if (what === 'on 0') left = notes();
+  } });
+  await until('all tests', () => first.tried.length === 5 && !speedTestRunning());
+  first.end();
+  assert.deepEqual([Object.keys(left).length, notes()], [1, {}], 'it is there only during the test');
+
+  for (let start = 0; start < 2; start++) {
+    // (It is still there after a second start.)
+    if (!start) wentDown(t, left);
+    setDetectReport(report('1'));
+    const lines = aboutThat().length;
+    const { tried, end } = measuring(t);
+    await until('the others', () => tried.length === 3);
+    measureAgain(['pci:0000:00:00.0']);
+    await sleep(LOOKS_MS);
+    assert.deepEqual([tried, method('nvenc')!.speed, notes()], [['processor', 'on 1', '4K on 1'], undefined, left]);
+    const said = aboutThat().slice(lines);
+    assert.equal(said.length, 1);
+    assert.match(said[0], /RTX 3060/);
+    end();
+  }
+  setDetectReport(report('2'));
+  const lines = aboutThat().length;
+  const { tried } = measuring(t);
+  await until('all tests', () => tried.length === 5 && !speedTestRunning());
+  assert.deepEqual([figuresOf(method('nvenc')), notes(), aboutThat().length], [{ fullHd: 2, hdr4k: 2 }, {}, lines]);
+});
+
+test('such a device is tested again when somebody has the hardware tested, not after a test of everything that begins by itself', async (t) => {
+  computer(t, { cards: [] });
+  await detectHardware(undefined, { asked: false });
+  let left: ReturnType<typeof notes> = {};
+  const first = measuring(t, { run: () => void (left = notes()) });
+  await until('its test', () => first.tried.length === 1 && !speedTestRunning());
+  first.end();
+  wentDown(t, left);
+  const { tried } = measuring(t);
+  await detectHardware(undefined, { asked: false });
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried, notes()], [[], left]);
+  await detectHardware();
+  await until('its test', () => tried.length === 1 && !speedTestRunning());
+  assert.deepEqual(notes(), {});
+});
+
+for (const [what, { up, ago }, counts] of [
+  ['the computer has started since', { up: 60, ago: 90 }, true],
+  ['the computer has been on all the time, so only the program was ended hard', { up: 3600, ago: 90 }, false],
+  ['it had been on for a minute then, and its clock was set forward by some seconds meanwhile', { up: 160, ago: 120 }, false],
+  ['a build that didn\'t write the time has left it', { up: 3600, ago: null }, true],
+  ['the computer has started since, and its clock was set back by some seconds', { up: 60, ago: 55 }, true],
+  ['the clock was set back to before it was written, so nobody can tell', { up: 3600, ago: -600 }, true],
+] as [string, { up: number; ago: number | null }, boolean][]) {
+  test(`a note of a speed test is there at the start, and ${what}: that device ${counts ? 'isn\'t tested by itself' : 'is tested like any other, and the note is gone'}`, async (t) => {
+    setDetectReport(reportOf(foundProcessor()));
+    let left: ReturnType<typeof notes> = {};
+    const first = measuring(t, { run: () => void (left = notes()) });
+    measureAgain();
+    await until('its test', () => first.tried.length === 1 && !speedTestRunning());
+    first.end();
+    const [[file, text]] = Object.entries(left);
+    const { at, ...device } = JSON.parse(text) as { at: string };
+    assert.ok(Math.abs(Date.now() - Date.parse(at)) < 60_000, at);
+    t.mock.method(os, 'uptime', () => up);
+    fs.writeFileSync(path.join(config.dataDir, file), JSON.stringify({ ...device, ...(ago === null ? {} : { at: new Date(Date.now() - ago * 1000).toISOString() }) }));
+    t.after(() => removeAll(path.join(config.dataDir, file)));
+
+    const lines = aboutThat().length;
+    const { tried } = measuring(t);
+    measureAgain();
+    if (!counts) await until('its test', () => tried.length === 1 && !speedTestRunning());
+    await sleep(LOOKS_MS);
+    assert.deepEqual([tried.length, Object.keys(notes()).length, aboutThat().length - lines], counts ? [0, 1, 1] : [1, 0, 0]);
+  });
+}
+
+/**
+ * The program starts, on a computer that has been on for so many seconds, and its processor is to be tested. `what`: what becomes of that test: the program is
+ * ended hard in the middle (its note is still there then), it ends by itself like this, or a film is playing or begins. Answers how often it was tested. `none`: no
+ * test may come, which shows after a while; else that is waited for.
+ */
+async function aStart(t: TestContext, what: 'ended hard' | 'a film is playing' | 'a film begins' | Partial<SpeedRun>, { up = 3600, none = false } = {}): Promise<number> {
+  const uptime = t.mock.method(os, 'uptime', () => up);
+  let film = what === 'a film is playing';
+  let left: ReturnType<typeof notes> = {};
+  const { tried, end } = measuring(t, { idle: () => !film, run: () => {
+    left = notes();
+    if (typeof what === 'object') return what;
+    film = what === 'a film begins';
+    return film ? { figure: null, ended: 'stopped' } : undefined;
+  } });
+  uptime.mock.restore();
+  measureAgain();
+  if (none) await sleep(LOOKS_MS);
+  else await until('its test', () => tried.length === 1 && !speedTestRunning());
+  end();
+  await until('the end of its test', () => !speedTestRunning());
+  if (what === 'ended hard') Object.entries(left).forEach(([f, text]) => fs.writeFileSync(path.join(config.dataDir, f), text));
+  return tried.length;
+}
+const twiceInARow = () => recentLogLines(2000).filter((l) => l.includes('Vibe was ended hard twice in a row'));
+
+test('Vibe is ended hard in the middle of a speed test, and the computer stays on: the device is tested at the next start. The second time in a row it isn\'t any more, also when the computer is started anew, and the log says so once at each start; until somebody has the hardware tested', async (t) => {
+  computer(t, { cards: [] });
+  await detectHardware(undefined, { asked: false });
+  const [down, twice] = [aboutThat().length, twiceInARow().length];
+  assert.deepEqual([await aStart(t, 'ended hard'), await aStart(t, 'ended hard'), twiceInARow().length - twice], [1, 1, 0]);
+  const left = Object.keys(notes());
+  assert.equal(left.length, 1);
+  for (const [n, up] of [3600, 0, 3600].entries()) {
+    assert.deepEqual([await aStart(t, {}, { up, none: true }), Object.keys(notes()), twiceInARow().length - twice, aboutThat().length - down], [0, left, n + 1, 0], `start ${n + 1}`);
+  }
+  // Not a test of everything that begins by itself.
+  const { tried } = measuring(t);
+  await detectHardware(undefined, { asked: false });
+  await sleep(LOOKS_MS);
+  assert.deepEqual(tried, []);
+  await detectHardware();
+  await until('its test', () => tried.length === 1 && !speedTestRunning());
+  assert.deepEqual(notes(), {});
+});
+
+for (const [what, ends] of [['has a figure', {}], ['fails', { figure: null, ended: 'failed', stderr: '[error] No' }], ['gives way to a film', 'a film begins']] as [string, Partial<SpeedRun> | 'a film begins'][]) {
+  test(`Vibe is ended hard in the middle of a speed test, the next one ${what}, and then it is ended hard again: that isn't twice in a row, so the device is tested`, async (t) => {
+    setDetectReport(reportOf(foundProcessor()));
+    assert.deepEqual([await aStart(t, 'ended hard'), await aStart(t, ends), Object.keys(notes()).length], [1, 1, 0]);
+    assert.deepEqual([await aStart(t, 'ended hard'), await aStart(t, {}), Object.keys(notes()).length], [1, 1, 0]);
+  });
+}
+
+test('Vibe is ended hard in the middle of a speed test. What comes before the next test counts for nothing: neither that Vibe or the computer is started again, nor another driver', async (t) => {
+  const report = (driverVersion: string) => reportOf(foundProcessor({ driverVersion }));
+  setDetectReport(report('1'));
+  assert.equal(await aStart(t, 'ended hard'), 1);
+  for (const up of [3600, 0]) assert.deepEqual([await aStart(t, 'a film is playing', { up, none: true }), Object.keys(notes()).length], [0, 1]);
+  setDetectReport(report('2'));
+  assert.deepEqual([await aStart(t, 'ended hard'), await aStart(t, 'ended hard')], [1, 1], 'it is another device now');
+  assert.deepEqual([await aStart(t, {}, { none: true }), Object.keys(notes()).length], [0, 1]);
+  t.after(() => Object.keys(notes()).forEach((f) => fs.rmSync(path.join(config.dataDir, f))));
+});
+
+test('no note is left of a speed test, however it ends', async (t) => {
+  setDetectReport(reportOf(foundProcessor()));
+  let film = false;
+  const during: number[] = [];
+  const ways: [string, () => Partial<SpeedRun> | Promise<never>][] = [
+    ['it has a figure', () => ({})], ['it fails', () => ({ figure: null, ended: 'failed', stderr: '[error] No' })], ['its program is stuck', () => ({ figure: null, ended: 'stillThere', stillThere: () => false })],
+    ['a film begins', () => ((film = true), { figure: null, ended: 'stopped' })], ['something goes wrong', () => Promise.reject(new Error('Something is wrong'))],
+  ];
+  for (const [way, ends] of ways) {
+    film = false;
+    const { tried, end } = measuring(t, { idle: () => !film, watch: { lookMs: 50 }, run: () => {
+      during.push(Object.keys(notes()).length);
+      return ends();
+    } });
+    measureAgain();
+    // (Where nothing comes of it the next one can follow before this sees the first.)
+    await until('its test', () => tried.length > 0);
+    end();
+    await until('its end', () => !speedTestRunning());
+    assert.deepEqual([[...new Set(during.splice(0))], notes()], [[1], {}], way);
+  }
+  // Its picture is made with all the processor has as well.
+  film = false;
+  for (const picture of [async () => null, async () => Promise.reject(new DOMException('It was broken off', 'AbortError')), async () => Promise.reject(new Error('ENOSPC'))]) {
+    const { end } = measuring(t, { watch: { lookMs: 50 } });
+    hardwareTest.picture = async () => {
+      during.push(Object.keys(notes()).length);
+      return picture();
+    };
+    measureAgain();
+    await until('its picture', () => during.length > 0);
+    end();
+    await until('its end', () => !speedTestRunning());
+    assert.deepEqual([[...new Set(during.splice(0))], notes()], [[1], {}], String(picture));
+  }
+});
+
+test('a speed test is over as soon as its figure is there: whoever hears of it can begin another test right away', async (t) => {
+  setDetectReport(reportOf(foundProcessor()));
+  const after: unknown[] = [];
+  t.after(onHardwareTest({ stored: () => void setImmediate(() => after.push(speedTestRunning(), Object.keys(notes()))) }));
+  measuring(t);
+  measureAgain();
+  await until('its figure', () => after.length > 0);
+  assert.deepEqual(after, [false, []]);
+});
+
+test('a speed test that can\'t be noted doesn\'t begin just now, as when the disk is full, but later', async (t) => {
+  setDetectReport(reportOf(foundProcessor()));
+  const lines = speedLines().length;
+  const { tried } = measuring(t, { watch: { soonMs: 500, hourMs: 500 } });
+  // (Nothing can be written where a folder is.)
+  const note = path.join(config.dataDir, 'speed-test-cpu.json');
+  fs.mkdirSync(note);
+  t.after(() => removeAll(note));
+  measureAgain();
+  await until('its word', () => speedLines().length > lines);
+  assert.match(speedLines().at(-1)!, /can't be measured now: EISDIR|EPERM|EACCES/);
+  assert.deepEqual(tried, []);
+  await removeAll(note);
+  await until('its test', () => tried.length === 1);
+  assert.equal(speedLines().length, lines + 1);
+});
+
+test('while a speed test\'s program is stuck on a card, no other test begins there; the others go on', async (t) => {
+  const lines = speedLines().length;
+  let there = true;
+  t.after(() => void (there = false));
+  setDetectReport(reportOf(foundCard(5, { deviceName: 'RTX Stuck' }), foundCard(1), foundProcessor()));
+  const said = () => recentLogLines(2000).filter((l) => l.includes('RTX Stuck is stuck'));
+  const { tried } = measuring(t, { run: (what) => (there && what === 'on 5' ? { figure: null, ended: 'stillThere', stillThere: () => there } : undefined) });
+  await until('the other card', () => method('nvenc', 1)?.speed?.hdr4k !== undefined);
+  assert.deepEqual([tried, said().length], [['processor', 'on 5', 'on 1', '4K on 1'], 1]);
+  assert.deepEqual(method('nvenc')!.speed, { fullHd: null });
+  assert.deepEqual(speedLines().slice(lines).map((l) => l.split('speed of ')[1]), ['RTX Stuck with a Full HD film can\'t be measured: Timed out after 18s']);
+  // A test of that card for something else doesn't join it either.
+  hardwareTest.run = async () => assert.fail('it has begun');
+  assert.deepEqual(await testCard({ hwAccel: 'nvenc', deviceKey: 'pci:0000:05:00.0' }), { works: false, error: 'Timed out after 18s' });
+  there = false;
+  await until('its turn', () => method('nvenc')?.speed?.hdr4k !== undefined);
+  assert.deepEqual([tried.slice(4), method('nvenc')!.speed], [['4K on 5'], { fullHd: null, hdr4k: figure(2) }]);
+});
+
+test('NVIDIA has no free place: that is no fault of the card, and it is tried again', async (t) => {
+  setDetectReport(reportOf(foundCard(0, { toneMapping: { path: null, tried: [] } })));
+  const lines = speedLines().length;
+  let taken = true;
+  const { tried } = measuring(t, { run: () => (taken ? { figure: null, ended: 'failed', stderr: '[h264_nvenc @ 0x5566] OpenEncodeSessionEx failed: out of memory (10): (no details)\nConversion failed!' } : undefined) });
+  await until('some tests', () => tried.length > 2);
+  assert.deepEqual([method('nvenc')!.speed, speedLines().length - lines], [undefined, 0]);
+  taken = false;
+  await until('its figure', () => method('nvenc')!.speed !== undefined);
+  assert.deepEqual(method('nvenc')!.speed, { fullHd: figure(2) });
+});
+
+test('a card that is set aside is tried between two speed tests, not after all of them', async (t) => {
+  setDetectReport(reportOf(foundCard(0), foundProcessor()));
+  const order: string[] = [];
+  let letGo = () => {};
+  const waiting = new Promise<void>((r) => (letGo = r));
+  t.after(() => letGo());
+  measuring(t, { run: async (what) => {
+    order.push(what);
+    if (what === 'processor') await waiting;
+  } });
+  hardwareTest.run = async () => {
+    order.push('the card');
+    return fine;
+  };
+  await until('the first test', () => order.length === 1);
+  const asked = testCard({ hwAccel: 'nvenc', deviceKey: 'pci:0000:00:00.0' });
+  await sleep(50);
+  assert.deepEqual(order, ['processor'], 'one after the other');
+  letGo();
+  assert.deepEqual(await asked, { works: true, error: null });
+  await until('the others', () => order.length === 4);
+  assert.deepEqual(order, ['processor', 'the card', 'on 0', '4K on 0']);
+});
+
+test('a new figure of this server\'s processor forgets nothing that films have shown, here or on a worker', async (t) => {
+  setDetectReport(reportOf(foundProcessor()));
+  const keys = ['local:cpu', 'worker:a:cpu'];
+  t.after(() => keys.forEach((key) => speedMemory.clear(`${key}|`)));
+  const known = () => keys.map((key) => speedMemory.level(key, FILM, 1).faster);
+  for (const key of keys) speedMemory.learn(key, FILM, { faster: true }, 1, 1080);
+  const { tried } = measuring(t);
+  await until('its figure', () => !!stored()!.methods[0].speed);
+  measureAgain();
+  await until('the next one', () => tried.length === 2 && !speedTestRunning());
+  assert.deepEqual(known(), [true, true]);
+  setDetectReport(stored());
+  assert.deepEqual(known(), [false, false], 'a new hardware test does');
+});
+
+test('the cores of a processor come with its first figure, and a line about them is no card', async (t) => {
+  assert.deepEqual([parseCores('session|0\r\nNVIDIA GeForce RTX 3060|PCI\\X|1\r\ncores|6\r\n'), parseCores('cores|\r\n'), parseCores('NVIDIA GeForce RTX 3060\r\n')], [6, null, null]);
+  const cards = 'Intel(R) UHD Graphics 770|PCI\\VEN_8086&DEV_4680\\3&11|1\r\nNVIDIA GeForce RTX 3060|PCI\\VEN_10DE&DEV_2504\\4&22|2\r\n';
+  assert.deepEqual(parseWindowsAdapters(`session|1\r\ncores|6\r\n${cards}cores|\r\n`), parseWindowsAdapters(cards));
+  assert.deepEqual(parseWindowsAdapters(cards).map((d) => d.index), [0, 1]);
+
+  // Two processors with two cores of two threads each, one with a core less, and a computer that doesn't say.
+  const thread = (processor: number, core: number) => `processor\t: 0\nphysical id\t: ${processor}\nsiblings\t: 4\ncore id\t\t: ${core}\ncpu cores\t: 2\n`;
+  const all = [[0, 0], [0, 1], [1, 0], [1, 1]].map(([processor, core]) => thread(processor, core));
+  assert.deepEqual([parseCpuinfo([...all, ...all].join('\n')), parseCpuinfo(all.slice(1).join('\n')), parseCpuinfo('processor\t: 0\nBogoMIPS\t: 50.00\n\nprocessor\t: 1\n')], [4, 3, null]);
+
+  setDetectReport(reportOf(foundProcessor({ deviceName: null }), foundCard(0)));
+  hardwareTest.cards = async () => answer({ cores: 6 });
+  assert.equal(await detectIfChanged(), false);
+  assert.equal('cores' in method('none')!, false, 'the report is as it was');
+  measuring(t);
+  await until('all figures', () => method('nvenc')?.speed?.hdr4k !== undefined);
+  assert.deepEqual([method('none')!.cores, 'cores' in method('nvenc')!], [6, false]);
+  // Nobody says it this time: it stays, also in a new test of the processor.
+  hardwareTest.cards = async () => answer({});
+  hardwareTest.run = async (args) => {
+    if (args.at(-1)!.endsWith('.mp4')) fs.writeFileSync(args.at(-1)!, '');
+    return fine;
+  };
+  assert.deepEqual([(await testDevices(['cpu'])).methods.find((m) => m.hwAccel === 'none')!.cores], [6]);
+});
+
+if (process.platform === 'win32') {
+  test('Windows says how many cores there are; when that question fails, what it has said of its cards still counts', async () => {
+    const said = (await cmd('powershell', windowsQuestion(), 60_000)) ?? '';
+    assert.ok(parseCores(said)! >= 1, said);
+    const without = (await cmd('powershell', windowsQuestion(undefined, 'Win32_NoSuchClass'), 60_000)) ?? '';
+    assert.deepEqual([parseCores(without), parseRunsIn(without), parseWindowsAdapters(without)], [null, parseRunsIn(said), parseWindowsAdapters(said)]);
+  });
+}
+
 /* ------------------------------- what has changed ------------------------------ */
 
 /** An answer to the question which cards there are. */
@@ -572,6 +1450,11 @@ const answer = (more: Partial<CardList>): CardList => ({ devices: [], unanswered
 /** A card as Windows lists it, with this driver. */
 const rtx = (driverVersion: string | null, index = 0): HwDevice => ({ ...nvidia(0, index, true), driverVersion });
 const KEY = deviceKeyOf(rtx(null))!;
+/** An Intel card as Linux lists it: its name is what its driver says of itself, so another model in the same slot has the same one. */
+const arc = (pciId: string | null, more: Partial<HwDevice> = {}): HwDevice => ({
+  kind: 'dri', path: '/dev/dri/renderD128', name: 'Intel iHD driver 25.2', driver: 'i915 / Intel iHD driver 25.2', vendor: 'intel', index: null, pci: '0000:03:00.0', pciId, driverVersion: 'Intel iHD driver 25.2', ...more,
+});
+const [A380, B580] = ['8086:56a5', '8086:e20b'];
 
 test('compareCards', () => {
   const diff = (before: HwDevice[], now: HwDevice[] | Partial<CardList>) => {
@@ -587,6 +1470,9 @@ test('compareCards', () => {
   assert.deepEqual(diff([rtx('1')], [{ ...rtx('1'), name: 'NVIDIA GeForce RTX 3060 Ti' }]), { test: [], gone: [] }, 'only its name');
   assert.deepEqual(diff([rtx('1')], [nvidia(1, 0, true), rtx('1', 1)]), { test: [deviceKeyOf(nvidia(1, 0, true))], gone: [] }, 'a second one');
   assert.deepEqual(diff([rtx('1')], [nvidia(1, 0, true)]), { test: [deviceKeyOf(nvidia(1, 0, true))], gone: [KEY] }, 'another one in its place');
+  assert.deepEqual(diff([arc(A380)], [arc(A380)]), { test: [], gone: [] });
+  assert.deepEqual(diff([arc(A380)], [arc(B580)]), { test: [deviceKeyOf(arc(null))], gone: [] }, 'another model in the same slot, with the same driver');
+  assert.deepEqual([diff([arc(null)], [arc(B580)]), diff([arc(A380)], [arc(null)])], Array(2).fill({ test: [], gone: [] }), 'a model that isn\'t known says nothing');
   // Another driver, and this time nobody has said the address: it is to be tested under the key that the list has.
   const { test, devices } = compareCards({ devices: [rtx('1')] }, answer({ devices: [{ ...rtx('2'), pci: null }] }));
   assert.deepEqual([test, devices], [[KEY], [rtx('2')]]);
@@ -601,6 +1487,10 @@ test('what nobody has said of a card this time is as it was', () => {
   // On Linux the name of an Intel or AMD card is what its driver says of itself.
   const intel: HwDevice = { kind: 'dri', path: '/dev/dri/renderD128', name: 'Intel iHD driver 24.1', driver: 'i915 / Intel iHD driver 24.1', vendor: 'intel', index: null, pci: '0000:00:02.0', pciId: '8086:4680', driverVersion: 'Intel iHD driver 24.1' };
   assert.deepEqual(now([intel], { devices: [{ ...intel, name: 'INTEL (i915)', driver: 'i915', driverVersion: null }] }), [intel]);
+  // Its model too: so another one is noticed also when nobody could say it in between. (Of that one the last list says nothing.)
+  assert.deepEqual(now([arc(A380)], { devices: [arc(null)] }), [arc(A380)]);
+  const another = arc(B580, { name: 'INTEL (xe)', driver: 'xe', driverVersion: null });
+  assert.deepEqual(now([arc(A380)], { devices: [another] }), [another]);
   // Each question by itself: nvidia-smi hasn't answered, and an Intel card has been put in.
   assert.deepEqual(now([nvidia(0, 0, false)], { devices: [intel], unanswered: ['nvidia'] }), [intel, nvidia(0, 0, false)]);
   assert.deepEqual(now([nvidia(0, 0, false)], { devices: [intel] }), [intel]);
@@ -608,6 +1498,88 @@ test('what nobody has said of a card this time is as it was', () => {
   const twice = [{ ...intel, vendor: 'nvidia' as const, pci: '0000:01:00.0' }, { ...nvidia(0, 0, false), pci: '0000:01:00.0', driverVersion: '560.35' }];
   assert.deepEqual(compareCards({ devices: twice }, answer({ devices: twice })), { devices: twice, runsIn: null, test: [], gone: [] });
 });
+
+// (On Windows a card's key names its model as well.)
+if (process.platform === 'linux') {
+  test('another Intel card in the same slot, with the same driver and so with the same name: it is tested and measured anew, and what was known of the last one\'s speed says nothing about it, here or at the server that this computer helps', { skip: lacking('h264_vaapi', 'h264_qsv') }, async (t) => {
+    /** Two cards; the second one is this model. */
+    const cards = (pciId: string | null) => [arc('8086:4680', { path: '/dev/dri/renderD128', pci: '0000:00:02.0' }), arc(pciId, { path: '/dev/dri/renderD129' })];
+    const keys = cards(null).map((d) => deviceKeyOf(d)!);
+    const cardIn = (args: string[]) => args.join(' ').match(/renderD\d+/)?.[0];
+    /** On which cards something is tested, and by which method. */
+    const tested = new Set<string>();
+    const has = (pciId: string | null) => {
+      tested.clear();
+      computer(t, { cards: cards(pciId), run: (what, _, args) => {
+        const by = what.match(/_(vaapi|qsv)$/)?.[1];
+        if (by && cardIn(args)) tested.add(`${by} on ${cardIn(args)}`);
+        return fine;
+      } });
+    };
+    // The same computer as a worker: its server gets each report that it stores, as it comes there.
+    const { worker: { id } } = reg.createWorker('This one');
+    const reports: HwDetectReport[] = [];
+    const deaf = onHardwareTest({ stored: (r) => {
+      reports.push(r);
+      reg.saveReport(id, reg.normaliseReport(JSON.parse(JSON.stringify(r)))!);
+    } });
+    t.after(() => {
+      deaf();
+      reg.deleteWorker(id);
+    });
+    const computers = ['local', `worker:${id}`];
+    const learn = () => computers.forEach((computer) => keys.forEach((key) => speedMemory.learn(`${computer}:${key}`, FILM, { faster: true }, 1, 1080)));
+    /** The figure of each method, VA-API of both cards first, and whether films have shown something about the speed of each card: here, and at the server. */
+    const known = () => [stored()!, reg.workerReport(id)!].map((r, i) => [
+      r.methods.filter((m) => m.works && m.hwAccel !== 'none').map((m) => m.speed?.fullHd?.times), keys.map((key) => speedMemory.level(`${computers[i]}:${key}`, FILM, 1).faster),
+    ]);
+
+    has(A380);
+    await detectHardware();
+    const run = (figures: Record<string, number>) => measuring(t, { run: (_, args) => ({ figure: figure(figures[cardIn(args) ?? ''] ?? 2.4) }) });
+    const measured = run({ renderD128: 14, renderD129: 9 });
+    await until('the first figures', () => stored()!.methods.every((m) => !m.works || (m.speed?.fullHd && (m.speed.hdr4k || !m.toneMapping.path || m.hwAccel === 'none'))) && !speedTestRunning());
+    measured.end();
+    learn();
+    const before = known();
+    assert.deepEqual(before, Array(2).fill([[14, 9, 14, 9], [true, true]]));
+
+    // Both cards have failed in a film, here and at the server.
+    for (const computer of computers) for (const [i, key] of keys.entries()) {
+      setAside({
+        key: `${computer}:${key}`, hwAccel: 'vaapi', deviceKey: key, name: 'Intel Graphics', driverVersion: null, pciId: ['8086:4680', A380][i], why: 'It hangs', film: path.resolve('/films/one.mkv'),
+        reportRanAt: stored()!.ranAt, computer: null,
+      });
+    }
+    t.after(() => forgetCards(''));
+    const aside = () => computers.map((computer) => keys.map((key) => isAside(`${computer}:${key}`)));
+
+    // Nobody knows its model this time: that says nothing.
+    has(null);
+    assert.deepEqual([await detectIfChanged(), [...tested], known(), aside()], [false, [], before, Array(2).fill([true, true])]);
+
+    has(B580);
+    reports.length = 0;
+    assert.equal(await detectIfChanged(), true);
+    assert.deepEqual([[...tested], stored()!.devices], [['vaapi on renderD129', 'qsv on renderD129'], cards(B580)]);
+    assert.deepEqual(known(), Array(2).fill([[14, undefined, 14, undefined], [true, false]]));
+    assert.deepEqual(aside(), Array(2).fill([true, false]), 'it was the last one that failed');
+    forgetCards('');
+    // (One that is broken off there must not leave the last one's figure for this one.)
+    assert.ok(reports.length > 1 && reports.every((r) => !r.methods.some((m) => m.deviceKey === keys[1] && m.speed)));
+    tested.clear();
+    assert.deepEqual([await detectIfChanged(), [...tested]], [false, []], 'that was all');
+    const again = run({ renderD128: 15, renderD129: 20 });
+    await until('its figures', () => known()[0][0].join() === '14,20,14,20' && !speedTestRunning());
+    again.end();
+    assert.deepEqual(known()[1][0], [14, 20, 14, 20]);
+
+    // Somebody presses Detect before Vibe has seen that the first one is back.
+    has(A380);
+    await detectHardware();
+    assert.deepEqual(known()[0][0], [14, undefined, 14, undefined]);
+  });
+}
 
 // (macOS has no cards to choose from.)
 if (process.platform !== 'darwin') {
@@ -713,6 +1685,16 @@ if (process.platform !== 'darwin') {
     // From now on another one is news.
     const next = computer(t, { cards: cards('2') });
     assert.deepEqual([await detectIfChanged(), triedOn(next.tried)], [true, ['on 1']]);
+  });
+
+
+  test('another model with the same name and driver in the same place is in the stored list at once', NVENC, async (t) => {
+    const card = (pciId: string) => [{ ...nvidia(0), driverVersion: '1', pciId }];
+    computer(t, { cards: card('10de:2504') });
+    await detectHardware();
+    computer(t, { cards: card('10de:2487') });
+    await detectIfChanged();
+    assert.deepEqual(devices(), card('10de:2487'));
   });
 
   test('no answer is no "none": the last list still holds, in a whole test too', NVENC, async (t) => {
@@ -1019,6 +2001,181 @@ if (process.platform !== 'darwin') {
     const back = computer(t, { cards: cards() });
     assert.equal(await detectIfChanged(), true);
     assert.deepEqual([triedOn(back.tried), method('nvenc', 0)!.works], [['on 0'], true], 'also when it is the same one again');
+  });
+
+  /** The last report, but with these figures for each device. */
+  const withFigures = (processor: number, card: number) => setDetectReport({
+    ...stored()!, methods: stored()!.methods.map((m) => ({ ...m, speed: { fullHd: figure(m.hwAccel === 'none' ? processor : card) }, ...(m.hwAccel === 'none' ? { cores: 4 } : {}) })),
+  });
+  const fullHd = () => [method('nvenc', 0)!, method('nvenc', 1)!, method('none')!].map((m) => m.speed?.fullHd?.times);
+  /** What was measured, whatever the film. */
+  const measuredOn = (tried: string[]) => [...new Set(tried.map((x) => x.replace('4K ', '')))];
+
+  test('while a card is tested again its figures stay, and they hold after that; after a test of everything all are measured anew, and with another driver they are gone at once', NVENC, async (t) => {
+    computer(t, { cards: answer({ devices: cards(), cores: 4 }) });
+    await detectHardware();
+    const before = measuring(t, { run: (what) => ({ figure: figure(what === 'processor' ? 2.4 : 14) }) });
+    // (The second card's film in 4K comes after them.)
+    await until('the first figures', () => fullHd().join() === '14,14,2.4' && !speedTestRunning());
+    await sleep(LOOKS_MS);
+    before.end();
+    const one = computer(t, { cards: cards(), waits: 1 });
+    const test = testDevices([keys[2]]);
+    await until('its turn', () => one.tried.includes('h264_nvenc on 1'));
+    assert.deepEqual(fullHd(), [14, 14, 2.4]);
+    one.letGo();
+    await test;
+    assert.deepEqual(fullHd(), [14, 14, 2.4]);
+    const first = measuring(t, { run: () => ({ figure: figure(15) }) });
+    await sleep(LOOKS_MS);
+    assert.deepEqual([first.tried, fullHd()], [[], [14, 14, 2.4]]);
+    first.end();
+
+    // A test of everything.
+    await detectHardware();
+    assert.deepEqual([fullHd(), method('none')!.cores], [[14, 14, 2.4], 4]);
+    const all = measuring(t, { run: () => ({ figure: figure(16) }) });
+    await until('all of them', () => fullHd().join() === '16,16,16' && !speedTestRunning());
+    await sleep(LOOKS_MS);
+    assert.deepEqual(measuredOn(all.tried), ['processor', 'on 0', 'on 1']);
+    all.end();
+
+    computer(t, { cards: cards('2') });
+    assert.equal(await detectIfChanged(), true);
+    assert.deepEqual(fullHd(), [16, undefined, 16]);
+    // One that can't map the tones any more keeps what is about something else.
+    setDetectReport({ ...stored()!, methods: stored()!.methods.map((m) => (m.gpuIndex === 0 ? { ...m, speed: { fullHd: figure(16), hdr4k: figure(6) } } : m)) });
+    computer(t, { cards: cards('2'), run: (what, card) => (card === 0 && /tonemap|libplacebo/.test(what) ? fails : fine) });
+    await testDevices([keys[1]]);
+    assert.deepEqual(method('nvenc')!.speed, { fullHd: figure(16) });
+    // And a card that doesn't work has none.
+    computer(t, { cards: cards('2'), run: (_, card) => (card === 0 ? fails : fine) });
+    await testDevices([keys[1]]);
+    assert.deepEqual(fullHd(), [undefined, undefined, 16]);
+  });
+
+  test('a card that never gets through its hardware test is tested again at each look, but its speed isn\'t: neither a good figure nor one that can\'t be had. That comes when it gets through, or with another driver', NVENC, async (t) => {
+    let hangs = true;
+    const has = (list: HwDevice[]) => computer(t, { cards: list, run: (what, card) => (hangs && card === 1 && what === 'decode' ? late() : fine) });
+    has(cards());
+    await detectHardware();
+    assert.deepEqual([method('nvenc', 1)!.works, method('nvenc', 1)!.incomplete], [true, true]);
+    for (const good of [true, false]) {
+      const { tried, end } = measuring(t, { run: (what) => (what === 'on 1' ? { figure: good ? figure(9) : null, ended: good ? 'ok' : 'failed', stderr: '[error] No such thing' } : { figure: figure(14) }) });
+      measureAgain();
+      const its = () => method('nvenc', 1)!.speed?.fullHd;
+      await until('all tests', () => its() !== undefined && !speedTestRunning());
+      await sleep(LOOKS_MS);
+      tried.length = 0;
+      for (let n = 0; n < 2; n++) assert.equal(await detectIfChanged(), true, 'it is incomplete');
+      await sleep(LOOKS_MS);
+      assert.deepEqual([tried, its()], [[], good ? figure(9) : null]);
+      end();
+      // (What the first of the two has shown is no figure for the second.)
+      if (good) setDetectReport({ ...stored()!, methods: stored()!.methods.map((m) => (m.gpuIndex === 1 ? { ...m, speed: undefined } : m)) });
+    }
+    const { tried } = measuring(t, { run: () => ({ figure: figure(15) }) });
+    hangs = false;
+    assert.equal(await detectIfChanged(), true);
+    await until('its figure', () => fullHd()[1] === 15 && !speedTestRunning());
+    has(cards('2'));
+    assert.equal(await detectIfChanged(), true);
+    await until('the new driver\'s', () => tried.filter((x) => x === 'on 1').length === 2 && fullHd()[1] === 15 && !speedTestRunning());
+    assert.deepEqual([measuredOn(tried), fullHd()], [['on 1'], [14, 15, 14]]);
+  });
+
+  test('a card has a good figure from when its decoding test hung, so that the processor decoded for it: as soon as that test passes it is measured once more, as it converts from then on', NVENC, async (t) => {
+    let hangs = true;
+    computer(t, { cards: cards(), run: (what, card) => (hangs && card === 1 && what === 'decode' ? late() : fine) });
+    await detectHardware();
+    const { tried } = measuring(t, { run: (what, args) => ({ figure: figure(what === 'on 1' && !args.includes('-hwaccel') ? 4 : 12) }) });
+    const settled = async () => {
+      await until('all tests', () => fullHd().every((times) => times !== undefined) && !speedTestRunning());
+      await sleep(LOOKS_MS);
+    };
+    await settled();
+    assert.deepEqual(fullHd(), [12, 4, 12]);
+    tried.length = 0;
+    assert.equal(await detectIfChanged(), true, 'it is incomplete');
+    await sleep(LOOKS_MS);
+    assert.deepEqual([tried, fullHd()], [[], [12, 4, 12]], 'as incomplete as before');
+    hangs = false;
+    assert.equal(await detectIfChanged(), true);
+    await settled();
+    assert.deepEqual([measuredOn(tried), tried.filter((x) => x === 'on 1').length, fullHd()], [['on 1'], 1, [12, 12, 12]]);
+    tried.length = 0;
+    await testDevices([keys[2]]);
+    await sleep(LOOKS_MS);
+    assert.deepEqual(tried, []);
+  });
+
+  test('a test of one card finds that it converts in another way by now: a figure from before doesn\'t hold any more, neither until it is measured nor when that fails; what only concerns 4K leaves the one for Full HD', NVENC, async (t) => {
+    computer(t, { cards: cards() });
+    await detectHardware();
+    const all = stored()!;
+    const another = method('nvenc', 1)!.toneMapping.path === 'software' ? 'libplacebo' : 'software';
+    const no = { works: false, error: 'No', fps: null };
+    const before = (more: (m: HwMethodResult) => Partial<HwMethodResult>, speed = { fullHd: figure(14), hdr4k: figure(5) }) =>
+      setDetectReport({ ...all, methods: all.methods.map((m) => (m.gpuIndex === 1 ? { ...m, speed, ...more(m) } : { ...m, speed: { fullHd: figure(14) } })) });
+    const holds = async () => {
+      await testDevices([keys[2]]);
+      return figuresOf(method('nvenc', 1));
+    };
+    // (An NVIDIA card has only some of these ways. Every card is looked at alike.)
+    for (const [what, more, expected] of [
+      ['nothing', () => ({}), { fullHd: 14, hdr4k: 5 }],
+      ['what a film isn\'t converted by', () => ({ fps: 1, notes: ['Another'], overlay: no }), { fullHd: 14, hdr4k: 5 }],
+      ['decoding', () => ({ decode: no }), undefined],
+      ['decoding of 10 bit', () => ({ tenBit: no }), { fullHd: 14 }],
+      ['the way of tone mapping', () => ({ toneMapping: { path: another, tried: [] } }), { fullHd: 14 }],
+      ['the interface', () => ({ qsvApi: 'dxva2' }), undefined],
+      ['the encoder\'s low-power mode', (m) => ({ encode: { ...m.encode, h264: { ...m.encode.h264, lowPower: true } } }), undefined],
+    ] as [string, (m: HwMethodResult) => Partial<HwMethodResult>, object | undefined][]) {
+      before(more);
+      assert.deepEqual(await holds(), expected, what);
+    }
+    // It can't be measured in its new way: how fast it was in the old one says nothing.
+    before(() => ({ decode: no }));
+    await holds();
+    measuring(t, { run: (what) => (what === 'on 1' ? { figure: null, ended: 'failed', stderr: '[error] No such thing' } : undefined) });
+    await until('its tests', () => method('nvenc', 1)!.speed?.hdr4k?.times === 2);
+    assert.deepEqual(figuresOf(method('nvenc', 1)), { fullHd: null, hdr4k: 2 });
+  });
+
+  test('another processor than in the last report is tested and measured anew, whichever device is tested; a report that names none says nothing', NVENC, async (t) => {
+    const { tried } = computer(t, { cards: cards() });
+    await detectHardware();
+    const { deviceName } = method('none')!;
+    const before = (name: string | null | undefined) => {
+      withFigures(2.4, 14);
+      setDetectReport({ ...stored()!, methods: stored()!.methods.map((m) => (m.hwAccel === 'none' ? { ...m, deviceName: name as string | null } : m)) });
+      learnAll();
+      tried.length = 0;
+    };
+    for (const name of [deviceName, null, undefined]) {
+      before(name);
+      assert.deepEqual([await detectIfChanged(), tried, fullHd()], [false, [], [14, 14, 2.4]], String(name));
+    }
+    const all = stored()!;
+    setDetectReport({ ...all, methods: all.methods.filter((m) => m.hwAccel !== 'none') });
+    assert.deepEqual([await detectIfChanged(), tried], [false, []], 'no processor in it');
+    setDetectReport(all);
+
+    const reports: HwDetectReport[] = [];
+    t.after(onHardwareTest({ stored: (r) => void reports.push(r) }));
+    for (const [what, look] of [['a look', () => detectIfChanged()], ['a test of a card', () => testDevices([keys[1]])]] as const) {
+      before('CPU (Another one, 2 threads)');
+      reports.length = 0;
+      await look();
+      assert.deepEqual(triedOn(tried), what === 'a look' ? ['processor'] : ['processor', 'on 0'], what);
+      assert.deepEqual([method('none')!.deviceName, method('none')!.cores, fullHd()], [deviceName, undefined, [14, 14, undefined]], what);
+      assert.deepEqual(keys.map(speeds), [false, what === 'a look', true], what);
+      // (One that is broken off there must not leave the old one's figure under the new one's name.)
+      assert.ok(reports.length > 1 && reports.every((r) => !r.methods.some((m) => m.hwAccel === 'none' && m.speed)), what);
+    }
+    const speed = measuring(t);
+    await until('its figure', () => fullHd()[2] === 2);
+    assert.equal(speed.tried[0], 'processor');
   });
 
   test('looking again: after 10 minutes and then every hour, for as long as something is open; then as often as asked', NVENC, async (t) => {

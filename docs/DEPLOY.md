@@ -163,17 +163,28 @@ services:
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
       MEDIAMAX_SITE_ADDRESS: media.example.com
-      MEDIAMAX_UPSTREAM: mediamax:8484
+      MEDIAMAX_UPSTREAM: vibe:8484     # the name of the Vibe service, and its port
     volumes:
       - ./caddy:/etc/caddy:ro          # deploy/caddy/Caddyfile (+ an empty conf.d/)
       - ./logs/caddy:/var/log/caddy
       - caddy-data:/data
+    networks:
+      mediamax:
+        ipv4_address: 172.30.84.250    # always the same, for VIBE_TRUSTED_PROXIES
 volumes:
   caddy-data:
+networks:
+  mediamax:
+    ipam:
+      config:
+        - subnet: 172.30.84.0/24
 ```
 
-Remove the `ports:` of the Vibe service (or bind it to `127.0.0.1`) so the only way in is through Caddy, and
-set `VIBE_TRUSTED_PROXIES` on Vibe to the Docker network (see [Hardening defaults](#hardening-defaults)).
+Remove the `ports:` of the Vibe service (or bind it to `127.0.0.1`) so the only way in is through Caddy. Add
+`networks: [mediamax]` to it, and set `VIBE_TRUSTED_PROXIES` there to Caddy's own address, `172.30.84.250` (see
+[Hardening defaults](#hardening-defaults)). If Caddy can't have a fixed address, put it and Vibe on a network that
+nothing else is on, and set it to that network's address range: its `subnet`, here `172.30.84.0/24`. (The network's
+name doesn't work there.)
 For the e-mail address, put `email you@example.com` in `caddy/conf.d/acme.global`.
 
 **Behind Cloudflare (orange cloud)?** Uncomment the `servers { trusted_proxies ... }` block in the global options
@@ -226,7 +237,8 @@ installer prints the settings. Whatever the proxy, it must:
 - accept 64 MB request bodies;
 - send `X-Forwarded-For`, `X-Forwarded-Proto` and `Host`;
 - connect from an address Vibe trusts. Vibe only believes `X-Forwarded-For` from the addresses in
-  `MEDIAMAX_TRUSTED_PROXIES` (in `.env`; the installer sets loopback and the `mediamax` Docker network). If every
+  `MEDIAMAX_TRUSTED_PROXIES` (in `.env`; the installer sets loopback and the `mediamax` Docker network). When you
+  change that list, or the one under Admin → Network & HTTPS, name only the address of your own proxy. If every
   user shows up with the proxy's address, Vibe's per-address protections and your bans hit everyone at once.
 - keep Vibe's `Cache-Control` headers (don't cache `/sw.js` or `/offline.html` at the proxy). The web app's
   service worker shows a branded "Server offline — retrying…" page when the proxy can't reach Vibe (a network

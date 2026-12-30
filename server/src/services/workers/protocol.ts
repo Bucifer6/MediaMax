@@ -20,6 +20,21 @@ export interface RunAnswer { jobId: string; do: 'keep' | 'pause' | 'end' }
 /** One card, by the names that its computer's own hardware report has for it. */
 export interface NamedCard { hwAccel: HwAccel; deviceKey: string }
 
+/**
+ * How a worker's computer is doing, as far as the worker can tell. `paused`: somebody has paused it, there or in Admin. `battery`: it runs
+ * on that. `inUse`: somebody is at it, which counts when it converts `onlyWhenUnused`. `fullScreen`: a game or a film fills its screen.
+ * `free`: what other programs leave of its processor, 0 to 1. `freeMemory`: in bytes. null: it can't tell.
+ */
+export interface GuestState {
+  paused: boolean;
+  battery: boolean;
+  inUse: boolean;
+  onlyWhenUnused: boolean;
+  fullScreen: boolean;
+  free: number | null;
+  freeMemory: number | null;
+}
+
 /** Server → worker. */
 export type ServerToWorker =
   /**
@@ -36,6 +51,20 @@ export type ServerToWorker =
    * An older one doesn't know it, and runs its whole test.)
    */
   | { type: 'detect'; card?: NamedCard }
+  /** Somebody has paused this worker in Admin, or lets it go on. It keeps that and answers with `guest`. (Older ones don't know it, and don't.) */
+  | { type: 'pause'; on: boolean }
+  /** The ticket that the worker has asked for. */
+  | { type: 'ticket'; for: 'network'; ticket: string }
+  /**
+   * Test how fast this line is (line.ts), unless something is converted there just now, and answer with `line.tested`. (Older ones don't know it, and
+   * don't.)
+   */
+  | { type: 'line.test' }
+  /**
+   * Measure anew how fast these devices are (their keys, as in the worker's report), as soon as nothing is converted there; the next report says it. (Older
+   * ones don't know it, and don't.)
+   */
+  | { type: 'speeds.test'; devices: string[] }
   | { type: 'ping' };
 
 /** Worker → server. The detect report is large, so it goes by HTTP POST (/workers/report), not over the socket. */
@@ -44,8 +73,14 @@ export type WorkerToServer =
    * `runs`: this worker's runs go on while its line is gone, and these (their `jobId`) it still has, also those whose converter has
    * ended meanwhile. Missing: an older worker, whose runs all end with the line.
    * `startId`: another one at each start of the program, the same when it only connects again. `cardTests`: it can test a single card.
+   * `guest`: how its computer is doing. Missing: an older worker, of which that isn't known.
+   * `oneAddress`: all it asks for its runs comes from the address that this line has at its computer. The exception: when a request can't go
+   * out from that one, the system chooses the address for some seconds (relay.ts `withoutMs`). Older ones always leave it to the system.
+   * When this line comes from the home network, the server gives a run's film to that address only, and takes its uploads only from there
+   * (registry.ts jobAccess). To any other one it says "not now", so that a run gets over those seconds.
+   * `port`: the one that this line has at its computer. When the server sees another one, somebody stands between them (routes/workers.ts).
    */
-  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean }
+  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: true; port?: number }
   | { type: 'job.started'; jobId: string }
   /**
    * What its converter says. After `keep` and `pause` its last words come once more, since nobody knows what of them has arrived: always
@@ -61,11 +96,26 @@ export type WorkerToServer =
    * waits for when its line goes, so after `keep` and `pause` the worker says that `again`, unless it can't tell or the run is over.
    */
   | { type: 'job.alive'; jobId: string; waitsFor: 'network' | 'converter' | null; again?: true }
-  /** The worker leaves on purpose, and is about to close its line. Older ones only close it. */
-  | { type: 'goodbye' }
+  /** What the hello has said about its computer has changed, or this answers `pause`. */
+  | { type: 'guest'; guest: GuestState }
+  /**
+   * The worker leaves on purpose, and is about to close its line. Older ones only close it. `why`: its computer goes to sleep or is shut
+   * down, or the worker is updated or stopped. Missing: an older worker.
+   */
+  | { type: 'goodbye'; why?: 'sleep' | 'shutdown' | 'update' | 'stop' }
   | { type: 'detecting'; running: boolean }
   /** What has come of the test of one card. 'busy': it couldn't be tried just now. */
   | { type: 'card.tested'; card: NamedCard; result: 'works' | 'fails' | 'busy'; error: string | null }
+  /**
+   * It wants a ticket (tickets.ts) for one request that is no run's: a test of the network between the two. The answer is a `ticket` too, and
+   * the worker sends that in the header `x-worker-ticket`, never in an address. Older servers don't answer.
+   */
+  | { type: 'ticket'; for: 'network' }
+  /**
+   * What has come of the test of its line, in Mbit/s: `down` from the server, as this worker has counted it, `up` to it, as the server has. null: that
+   * way couldn't be measured. Both null: the test was broken off by a run, or couldn't be just now.
+   */
+  | { type: 'line.tested'; down: number | null; up: number | null }
   | { type: 'pong' };
 
 /** API paths under the server's base URL. */
@@ -74,6 +124,8 @@ export const WORKER_API = {
   report: '/api/v1/workers/report',
   media: (token: string) => `/api/v1/workers/media/${token}`,
   out: (token: string) => `/api/v1/workers/out/${token}`,
+  /** Both ways of a test of the line: GET and PUT, each with a ticket. */
+  line: '/api/v1/workers/line',
 };
 
 /** File names a worker may upload into a job folder (and the HLS muxer may delete in live mode). */

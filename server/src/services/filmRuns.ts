@@ -292,6 +292,11 @@ export class RetryRule {
     return this.count > 0;
   }
 
+  /** Whether it is given up when the run at work fails like this as well. (Never for a source: that goes by the clock.) */
+  isLast(message: string): boolean {
+    return this.kind === `run: ${withoutNumbers(message)}` && this.count >= SAME_FAILURES - 1;
+  }
+
   state(now: number): 'try' | 'wait' | 'given-up' {
     if (!this.count) return 'try';
     if (this.kind === 'source' ? this.lastAt - this.firstAt >= SOURCE_AWAY_MS : this.count >= SAME_FAILURES) return 'given-up';

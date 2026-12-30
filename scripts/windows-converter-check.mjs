@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Checks what Vibe expects of the ffmpeg it ships, on a real machine: that a conversion can be paused and resumed with
- * keys on its standard input (Windows has no SIGSTOP), ended while paused, and stopped exactly at a finished part. Runs
- * on GitHub's Windows machine (ci.yml, "Windows converter checks"), because a pass on Linux says nothing about Windows.
+ * keys on its standard input (Windows has no SIGSTOP), ended while paused, and stopped exactly at a finished part, and
+ * that a speed test ends with a key and says what it has used. Runs on GitHub's Windows machine (ci.yml, "Windows
+ * converter checks"), because a pass on Linux says nothing about Windows.
  *
  *   node scripts/windows-converter-check.mjs --ffmpeg build/ffmpeg/ffmpeg.exe
  *
@@ -47,20 +48,27 @@ async function waitFor(test, limit, every = 20) {
 
 /* ------------------------------ the converter ------------------------------ */
 
+/** What buildArgs (server/src/services/transcoder.ts) writes for the picture of a 1080p H.264 film: libx264 veryfast. */
+function videoArgs(fps) {
+  const gop = String(Math.round(fps * PART_SECONDS));
+  return [
+    '-vf', 'format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high', '-level', '4.1',
+    '-b:v', '8000k', '-maxrate', '8000k', '-bufsize', '16000k',
+    '-force_key_frames', `expr:gte(t,n_forced*${PART_SECONDS})`, '-sc_threshold', '0', '-g', gop, '-keyint_min', gop,
+  ];
+}
+
 /**
- * The arguments buildArgs (server/src/services/transcoder.ts) writes for a 1080p H.264 film: libx264 veryfast, MPEG-TS
- * parts. Without -nostdin, which would switch the keys off. `parts` ends the run after that many parts.
+ * The whole command for such a film, in MPEG-TS parts. Without -nostdin, which would switch the keys off. `parts` ends the
+ * run after that many parts.
  */
 function converterArgs(film, folder, { from = 0, parts = null, fps = 24 }) {
-  const gop = String(Math.round(fps * PART_SECONDS));
   const start = (from * PART_SECONDS).toFixed(3);
   return [
     '-hide_banner', '-loglevel', 'error', '-y',
     ...(from ? ['-ss', start] : []),
     '-i', film, '-map', '0:v:0', '-map', '0:1', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
-    '-vf', 'format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high', '-level', '4.1',
-    '-b:v', '8000k', '-maxrate', '8000k', '-bufsize', '16000k',
-    '-force_key_frames', `expr:gte(t,n_forced*${PART_SECONDS})`, '-sc_threshold', '0', '-g', gop, '-keyint_min', gop,
+    ...videoArgs(fps),
     '-c:a', 'aac', '-ac', '2', '-b:a', '192k',
     ...(parts ? ['-t', String(parts * PART_SECONDS)] : []),
     ...(from ? ['-output_ts_offset', start] : []),
@@ -71,7 +79,7 @@ function converterArgs(film, folder, { from = 0, parts = null, fps = 24 }) {
   ];
 }
 
-/** Converters started here and not ended yet: whatever stops this script, none is left behind. */
+/** Programs started here and not ended yet: whatever stops this script, none is left behind. */
 const running = new Set();
 process.on('exit', () => {
   for (const child of running) child.kill('SIGKILL');
@@ -205,9 +213,11 @@ async function withConverter(found, film, use, options) {
 
 /* ------------------------------- test films ------------------------------- */
 
+/** Runs the converter to its end. Answers what it has said: only errors, unless `args` ask for more. */
 function runToEnd(what, args) {
   const r = spawnSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args], { stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8', timeout: 120_000, killSignal: 'SIGKILL' });
   if (r.status !== 0) throw new Error(`Could not make ${what}: ${r.error?.message ?? r.signal ?? `exit ${r.status}`} ${r.stderr?.trim().split('\n').slice(-5).join(' | ') ?? ''}`);
+  return r.stderr;
 }
 
 const films = new Map();
@@ -526,6 +536,115 @@ async function checkReplaceSource(found) {
   }
 }
 
+/* --------------------------- check 8: a speed test --------------------------- */
+
+/** The recipes of server/src/services/speedTest.ts (speedPictures), by their names there. */
+const PICTURES = {
+  'speed-fullhd-1': ['-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=24,noise=alls=8:allf=t', '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', 'faster', '-b:v', '10M', '-maxrate', '20M', '-bufsize', '20M', '-g', '48', '-sc_threshold', '0'],
+  'speed-4khdr-1': ['-f', 'lavfi', '-i', 'testsrc2=size=3840x2160:rate=24,noise=alls=16:allf=t,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc', '-pix_fmt', 'yuv420p10le',
+    '-c:v', 'libx265', '-preset', 'ultrafast', '-b:v', '40M', '-tag:v', 'hvc1',
+    '-x265-params', 'log-level=error:frame-threads=1:rc-lookahead=0:bframes=0:b-adapt=0:keyint=48:vbv-maxrate=52000:vbv-bufsize=40000:hdr10=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400'],
+};
+
+/** All threads together, in ms: what the computer has done so far, and what this script has. */
+const busyMs = () => os.cpus().reduce((sum, { times }) => sum + times.user + times.nice + times.sys, 0);
+const ownMs = () => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};
+
+/** A program that keeps a thread busy, as far as the others let it, and says all the time how many ms of the processor it has had. */
+const BUSY = `const fs = require('fs'); const fd = fs.openSync(process.argv[1], 'w');
+for (let next = 0; ;) {
+  const now = performance.now();
+  if (now < next) continue;
+  next = now + 50;
+  const { user, system } = process.cpuUsage();
+  fs.writeSync(fd, String(Math.round((user + system) / 1000)).padStart(12), 0);
+}`;
+
+/**
+ * One test as runSpeed there does it: `q` once 10 s of film are made and 5 s are over, or after 15 s. `besideMs`: what a busy program beside it has had
+ * so far. The answer: what others have had, as a share of the computer and in ms, and what that program has had of it.
+ */
+async function speedTest(found, what, list, besideMs = () => 0) {
+  const [begun, busy, own, beside] = [performance.now(), busyMs(), ownMs(), besideMs()];
+  const passed = () => performance.now() - begun;
+  const child = spawn(ffmpeg, ['-hide_banner', '-loglevel', '+level+info', '-benchmark', '-nostats', '-progress', 'pipe:1', '-f', 'concat', '-i', list, '-an', ...videoArgs(24), '-f', 'null', '-'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  running.add(child);
+  let [output, words, ended] = ['', '', null];
+  child.stdout.setEncoding('utf8').on('data', (text) => { words += text; });
+  child.stderr.setEncoding('utf8').on('data', (text) => { output += text; });
+  child.stdin.on('error', () => {}); // it ended before it read the key: `ended` tells
+  child.on('error', (e) => { output += `${e.message}\n`; ended ??= e.code ?? 'error'; running.delete(child); });
+  child.on('close', (code, signal) => { ended ??= code ?? signal; running.delete(child); });
+  try {
+    let [film, at] = [0, 0];
+    await waitFor(() => {
+      const now = Number([...words.matchAll(/^out_time_us=(\d+)\r?\n/gm)].at(-1)?.[1] ?? 0) / 1e6;
+      if (now > film) [film, at] = [now, passed()];
+      return ended !== null || (film >= 10 && passed() >= 5000);
+    }, 15_000);
+    if (ended !== null) {
+      found.problem(`${what}: it ended before q: ${ended}`);
+      found.detail(`${what}, last output`, output || '(nothing)');
+      return { others: NaN, othersMs: NaN, busyMs: NaN };
+    }
+    child.stdin.write('q');
+    const quit = await waitFor(() => ended !== null, 10_000);
+    const [whole, used, busyHad] = [passed(), busyMs() - busy - (ownMs() - own), besideMs() - beside];
+    const its = /bench: utime=([\d.]+)s stime=([\d.]+)s/.exec(output);
+    const memory = /bench: maxrss=(\d+)/.exec(output)?.[1];
+    if (quit === null || quit > 3000) found.problem(`${what}: it did not end within 3 s of q`);
+    else if (ended !== 0) found.problem(`${what}: it ended with ${ended}`);
+    if (!film) found.problem(`${what}: it made nothing`);
+    if (!its || !memory) found.problem(`${what}: it did not say what it has used`);
+    if (found.problems.length) found.detail(`${what}, last output`, output || '(nothing)');
+    const othersMs = its ? used - (Number(its[1]) + Number(its[2])) * 1000 : NaN;
+    const others = othersMs / (whole * os.cpus().length);
+    found.note(`${what}: ${film.toFixed(1)} s of film in ${(at / 1000).toFixed(1)} s, so ${(film / (at / 1000)).toFixed(2)} times; end ${ms(quit)} after q; others ${others.toFixed(3)}, ${ms(Math.round(othersMs))}${busyHad ? `, the busy program ${ms(busyHad)}` : ''}; ${Math.round(memory / 1024)} MB`);
+    return { others, othersMs, busyMs: busyHad };
+  } finally {
+    if (ended === null) child.kill('SIGKILL');
+    await waitFor(() => ended !== null, 10_000);
+  }
+}
+
+async function checkSpeedTest(found) {
+  const lists = {};
+  for (const [name, recipe] of Object.entries(PICTURES)) {
+    const file = path.join(work, `${name}.mp4`);
+    const start = performance.now();
+    const said = runToEnd(name, ['-loglevel', 'info', '-nostats', '-benchmark', ...recipe, '-frames:v', '48', file]);
+    const seconds = (performance.now() - start) / 1000;
+    const memory = Number(/bench: maxrss=(\d+)/.exec(said)?.[1] ?? NaN) / 1024 ** 2;
+    found.note(`${name}: ${(fs.statSync(file).size / 1e6).toFixed(1)} MB, made in ${seconds.toFixed(1)} s with ${memory.toFixed(2)} GB of memory`);
+    // (Vibe begins with it when 2 GB are free.)
+    if (!(memory < 1.2)) found.problem(`${name}: making it takes more memory than it may`);
+    lists[name] = path.join(work, `${name}.txt`);
+    fs.writeFileSync(lists[name], `file '${name}.mp4'\n`.repeat(200));
+  }
+  // (Where a test has gone wrong it has said so, and there is no figure to go by.)
+  const alone = await speedTest(found, 'alone', lists['speed-fullhd-1']);
+  // (With nothing taken off for the converter it would be nearly all. Some of it is always others: the system checks new files or updates itself.)
+  if (alone.others >= 0.5) found.problem('what the converter has used itself counts as used by others');
+  const says = path.join(work, 'busy.txt');
+  const loop = spawn(process.execPath, ['-e', BUSY, says], { stdio: 'ignore' });
+  running.add(loop);
+  const hasHad = () => Number(fs.readFileSync(says, 'utf8'));
+  try {
+    if ((await waitFor(() => fs.existsSync(says) && hasHad() > 0, 10_000)) === null) return found.problem('the busy program did not start');
+    // By what that program says itself, not by the test alone: on GitHub's machine something else can be at work in one of the two and not in the other.
+    const beside = await speedTest(found, 'beside a busy program', lists['speed-fullhd-1'], hasHad);
+    if (beside.busyMs < 1000) found.problem('the busy program had nearly nothing of the processor, so this says nothing');
+    else if (beside.othersMs < beside.busyMs / 2) found.problem('the busy program does not show in what others have used');
+  } finally {
+    loop.kill('SIGKILL');
+    running.delete(loop);
+  }
+}
+
 /* ----------------------------------- main ----------------------------------- */
 
 async function main() {
@@ -551,6 +670,7 @@ async function main() {
   else info(5, 'Vibe killed while paused', 'skipped, Windows only');
   await check(6, 'A run that ends at a finished part', checkStopAtPart);
   await check(7, 'Replacing the source while paused', checkReplaceSource, { required: false });
+  await check(8, 'A speed test', checkSpeedTest);
   console.log(failures ? `${failures} failed` : 'All required checks passed');
   process.exitCode = failures ? 1 : 0;
 }

@@ -7,7 +7,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { CONVERTER_HEADER, type DownloadQuality, type PlaybackPrepareRequest, type PlaybackRequest, type ProgressReport } from '@mediamax/shared';
 import { db } from '../db.js';
 import { clientHints, requireAdmin, requireUser, remoteAddr, requireActingUser } from '../http.js';
-import { assertRemoteAllowed, preparePlayback, remoteInputArgs, reclaimWarmTranscodes, countEncoders, encoderLoad, getSession, listSessions, partAsked, sessionProgress, sessionSeeked, startPlayback, stopSession, touchSession, type AskedPart, type PlaySession } from '../services/playback.js';
+import { countEncoders } from '../services/conversionLimit.js';
+import { assertRemoteAllowed, preparePlayback, remoteInputArgs, reclaimWarmTranscodes, encoderLoad, getSession, listSessions, partAsked, sessionProgress, sessionSeeked, startPlayback, stopSession, touchSession, type AskedPart, type PlaySession } from '../services/playback.js';
 import { revokeSourceSession, sourceHeartbeat } from '../services/sourceSessions.js';
 import { assertCanSee } from '../services/items.js';
 import { liveChannelStillAllowed, liveJobBySession } from '../services/livetv/livetv.js';
@@ -21,8 +22,8 @@ import { REMOTE_PROTOCOLS, parseJson } from '../util/misc.js';
 import { logActivity } from '../services/activity.js';
 import { events } from '../services/events.js';
 import { renditionRequest, segmentName, type SegmentName } from '../services/abr.js';
-import { pollDelay } from '../services/transcoder.js';
-import { otherConversion } from '../services/gpuSelect.js';
+import { filmWork, pollDelay } from '../services/transcoder.js';
+import { otherConversion, softwareTarget } from '../services/gpuSelect.js';
 import { confinedPath } from '../util/servablePaths.js';
 import { doviMasterForJob } from '../services/dovi.js';
 import { serveSubtitle } from './streaming.js';
@@ -234,8 +235,12 @@ async function convertedDownload(req: FastifyRequest, reply: FastifyReply, m: Re
   const out = new PassThrough();
   p.stdout.pipe(out, { end: false });
   if (!copyVideo) {
+    // (HDR isn't tone-mapped here, and that is what makes it more work. Nor is an interlaced film deinterlaced: it keeps as many pictures as it has.)
+    const work = filmWork({
+      sourceWidth: m.width, sourceHeight: m.height, sourceKbps: m.bitrate, videoRange: parseJson(m.video_range, null), fieldOrder: 'progressive', hdr: false, maxHeight: q.height, preset: 'veryfast',
+    }, softwareTarget());
     // (It stands still while the app takes nothing.)
-    const over = otherConversion('local:cpu', () => !out.writableNeedDrain);
+    const over = otherConversion('local:cpu', () => !out.writableNeedDrain, work);
     p.once('exit', over).once('error', over);
   }
   p.on('close', (code, signal) => (code === 0 ? out.end() : out.destroy(new Error(`The conversion stopped (ffmpeg ${code ?? signal})`))));

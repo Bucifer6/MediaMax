@@ -154,6 +154,10 @@ export function throughputOf(sessionId: string, now = Date.now()): Throughput {
   return { rateKbps, connectionKbps };
 }
 
+/** In Mbit/s: what goes out to all sessions together (rateKbps), but for these. */
+export const sentMbps = (without?: ReadonlySet<string>): number =>
+  [...meters.keys()].reduce((sum, id) => sum + (without?.has(id) ? 0 : throughputOf(id).rateKbps ?? 0), 0) / 1000;
+
 export function forgetThroughput(sessionId: string) {
   meters.delete(sessionId);
 }

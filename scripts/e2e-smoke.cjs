@@ -136,6 +136,198 @@ async function tvDropdownInPlayer(page, url) {
   must((await value()) === 'credits', `a click picked ${await value()}`);
 }
 
+/**
+ * Server settings → Transcoding → Other computers, in Basic mode: what is chosen for a computer is saved at once, and it stays so when the page is
+ * loaded again and when settings are saved on it.
+ */
+async function otherComputers(page, url) {
+  const must = (ok, what) => {
+    if (!ok) throw new Error(what);
+  };
+  const section = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Other computers', exact: true }) });
+  const use = section.getByLabel('Use it');
+  const saveChanges = page.getByRole('button', { name: 'Save changes', exact: true });
+  const atOnce = page.getByLabel('Max concurrent transcodes');
+  const answered = (method, path) => page.waitForResponse((r) => r.request().method() === method && new URL(r.url()).pathname.startsWith(`/api/v1${path}`), { timeout: 5000 });
+  const open = async () => {
+    await page.goto(url, { waitUntil: 'networkidle' });
+    must((await page.getByRole('radiogroup', { name: 'Configuration mode' }).locator('[aria-checked="true"]').textContent({ timeout: 3000 })) === 'Basic', 'the page is not in Basic mode');
+    await section.waitFor({ timeout: 3000 }).catch(() => must(false, 'there is no section "Other computers" in Basic mode'));
+  };
+  const choice = () => use.locator('option:checked').textContent();
+  const choose = async (label) => {
+    const saved = answered('PATCH', '/admin/workers/');
+    await use.selectOption({ label });
+    must((await saved).ok(), `"${label}" was refused`);
+    must(await saveChanges.isDisabled(), 'the choice waits for "Save changes"');
+  };
+  const still = async (label, when) => {
+    await use.waitFor({ timeout: 3000 }).catch(() => must(false, `${when}: the computer is gone`));
+    must((await choice()) === label, `${when}: "Use it" is "${await choice()}", not "${label}"`);
+    must(await section.getByText('Garage PC', { exact: true }).isVisible(), `${when}: the computer has another name`);
+  };
+  await open();
+  await section.getByLabel('Name of the computer').fill('Garage PC');
+  await section.getByRole('button', { name: 'Pair', exact: true }).click();
+  await section.getByText(/^vibe worker --server \S+ --key \S+$/).waitFor({ timeout: 5000 }).catch(() => must(false, 'the command for that computer is not shown'));
+  must((await choice()) === 'Not chosen yet', `"Use it" is "${await choice()}" before anybody has chosen`);
+  await choose('Automatically');
+  await open();
+  await still('Automatically', 'after a reload');
+  // Chosen after the page has loaded its settings: saving those must not bring the choice of before back.
+  await choose('Only when the server is busy');
+  await atOnce.fill('7');
+  const stored = answered('PUT', '/settings');
+  await saveChanges.click();
+  must((await stored).ok(), 'the settings were refused');
+  await open();
+  must((await atOnce.inputValue()) === '7', 'the changed setting was not saved');
+  await still('Only when the server is busy', 'after saving other settings');
+}
+
+/**
+ * The same section when the server is slow or silent. One request at a time for a computer: what is pressed meanwhile does nothing, but of several choices
+ * the last is sent once the first is answered, what was chosen stays to be seen, and when nobody answers the card can be used again. The keyboard keeps its place. And the page says that it gets no answer, only until it
+ * gets one. (The computer is made up, and this decides when the server answers. The page asks every 5 s: its clock stands still, but for what `askNow`
+ * lets go by.)
+ */
+async function otherComputersWithoutAnswers(page, url) {
+  const must = (ok, what) => {
+    if (!ok) throw new Error(what);
+  };
+  const until = async (is, what) => {
+    for (const end = Date.now() + 3000; !(await is()); await page.waitForTimeout(25)) if (Date.now() > end) throw new Error(what);
+  };
+  const garage = { id: 'garage', name: 'Garage PC', online: true, state: 'ready', use: 'auto', paused: false, report: null, detecting: false, activeJobs: 0, createdAt: '2026-12-29T10:00:00.000Z', lastSeenAt: null };
+  let [computers, silent] = [[garage], true];
+  let asked = 0;
+  /** The requests that wait for their answer. */
+  const waiting = [];
+  await page.route('**/api/v1/admin/workers', (route) => {
+    if (route.request().method() === 'POST') return route.fulfill({ json: { worker: { ...garage, id: 'attic', name: 'Attic' }, key: 'smoke-key' } });
+    asked++;
+    return silent ? route.abort() : route.fulfill({ json: computers });
+  });
+  let sent = 0;
+  await page.route('**/api/v1/admin/workers/**', (route) => {
+    sent++;
+    waiting.push(route);
+  });
+  const answer = async (json, status = 200) => {
+    await until(() => waiting.length > 0, 'nothing was sent');
+    await waiting.shift().fulfill({ status, json });
+  };
+  /** The next question of the page is asked now. */
+  const askNow = async () => {
+    const before = asked;
+    await page.clock.fastForward(5000);
+    await until(() => asked > before, 'the page no longer asks');
+  };
+  const section = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Other computers', exact: true }) });
+  const card = section.getByRole('group', { name: 'Garage PC' });
+  const button = (name) => card.getByRole('button', { name });
+  const use = card.getByLabel('Use it');
+  const choice = () => use.locator('option:checked').textContent();
+  const noAnswer = section.getByText('The server doesn\'t answer just now.');
+  const focused = (locator) => locator.evaluate((el) => el === document.activeElement);
+  const press = async (locator, key) => {
+    await locator.focus();
+    await page.keyboard.press(key);
+  };
+
+  await page.clock.install();
+  await page.goto(url);
+  await noAnswer.waitFor({ timeout: 5000 }).catch(() => must(false, 'nothing says that the list of computers can\'t be loaded'));
+  must((await section.locator('.spinner').count()) === 0, 'the wheel turns beside the error');
+  await page.clock.pauseAt(Date.now() + 60_000);
+  silent = false;
+  await askNow();
+  await card.waitFor({ timeout: 3000 }).catch(() => must(false, 'it no longer asks after an error'));
+  must((await noAnswer.count()) === 0, 'the error stays when the answer is there');
+
+  silent = true;
+  await askNow();
+  await page.waitForTimeout(100);
+  must((await noAnswer.count()) === 0, 'one question that fails is no reason for a word');
+  await askNow();
+  await noAnswer.waitFor({ timeout: 3000 }).catch(() => must(false, 'the last states stand there as if they were those of now'));
+  must(await card.isVisible(), 'the last known states are gone');
+  silent = false;
+  await askNow();
+  await noAnswer.waitFor({ state: 'detached', timeout: 3000 }).catch(() => must(false, 'the server answers again, and the page says it doesn\'t'));
+
+  // Pause, and more keys than one while it is on its way.
+  await press(button('Pause'), 'Enter');
+  await until(() => sent === 1, 'Pause sends nothing');
+  await page.keyboard.press('Enter');
+  must(await focused(button('Pause')), 'the button that was pressed has lost the focus');
+  await press(use, 'ArrowDown');
+  must((await choice()) === 'Automatically', 'a choice is shown that isn\'t sent');
+  await press(button('Test hardware again'), 'Enter');
+  // (A request that is sent all the same takes a moment to get here.)
+  await page.waitForTimeout(100);
+  must(sent === 1, `${sent} requests for one computer at the same time`);
+  computers = [{ ...garage, state: 'paused', paused: true }];
+  await answer(computers[0]);
+  await button('Go on').waitFor({ timeout: 3000 });
+
+  // Choices, step by step with the arrow keys: each is to be seen at once, and the last is sent when the first is answered. When it is refused, what the
+  // server has comes back.
+  await press(use, 'ArrowDown');
+  await until(() => sent === 2, 'the choice isn\'t sent');
+  must((await choice()) === 'Only when the server is busy', `"Use it" shows "${await choice()}" while the choice is on its way`);
+  await page.keyboard.press('ArrowDown');
+  must((await choice()) === 'Never', `"Use it" shows "${await choice()}" after a second choice`);
+  await page.waitForTimeout(100);
+  must(sent === 2 && (await focused(use)), 'a second choice is sent meanwhile, or the select has lost the focus');
+  await answer({ ...computers[0], use: 'busy' });
+  await until(() => sent === 3, 'the last choice is never sent');
+  must((await choice()) === 'Never', `"Use it" shows "${await choice()}" while the last choice is on its way`);
+  must(waiting[0].request().postData() === '{"use":"never"}', `what is sent last is ${waiting[0].request().postData()}`);
+  await answer({ error: 'error', message: 'smoke' }, 500);
+  await until(async () => (await choice()) === 'Automatically', 'a choice that was refused stays');
+
+  // Nobody answers: the card can be used again all the same.
+  await press(button('Go on'), 'Enter');
+  await until(() => sent === 4, 'a request that failed blocks the next one');
+  await page.clock.fastForward(20_000);
+  await page.getByText('Server unreachable').waitFor({ timeout: 3000 }).catch(() => must(false, 'a request that nobody answers never ends'));
+  waiting.length = 0;
+  await press(button('Go on'), 'Enter');
+  computers = [garage];
+  await answer(garage);
+  await button('Pause').waitFor({ timeout: 3000 });
+
+  // Rename, pressed again while its field is open.
+  const field = card.getByLabel('Name of the computer');
+  await button('Rename').click();
+  await field.fill('Worksh');
+  await button('Rename').click();
+  must((await field.inputValue()) === 'Worksh' && (await focused(field)), 'Rename pressed again throws the new name away, or doesn\'t go to its field');
+  must((await button('Rename').getAttribute('aria-expanded')) === 'true', 'Rename doesn\'t say that its field is open');
+  await button('Cancel').click();
+  must((await button('Rename').getAttribute('aria-expanded')) === 'false', 'Rename still says that its field is open');
+
+  // Removed meanwhile in another window: that is said, and the card goes at once.
+  await press(button('Pause'), 'Enter');
+  await answer({ error: 'worker_unknown', message: 'No such worker' }, 404);
+  await page.getByText('That computer isn\'t paired any more: it has been removed.').waitFor({ timeout: 3000 });
+  await card.waitFor({ state: 'detached', timeout: 3000 }).catch(() => must(false, 'a computer that was removed in another window stays on the page'));
+  await askNow();
+  await card.waitFor({ timeout: 3000 });
+
+  // What had the focus goes away: the next Tab must not begin at the top of the page.
+  await section.getByRole('button', { name: 'Pair', exact: true }).click();
+  await press(section.getByRole('button', { name: 'Done' }), 'Enter');
+  must(await focused(section.locator('form').getByLabel('Name of the computer')), 'after Done nothing has the focus');
+  await press(button('Remove'), 'Enter');
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  computers = [];
+  await answer({ ok: true });
+  await card.waitFor({ state: 'detached', timeout: 3000 });
+  must(await focused(section.getByRole('heading', { name: 'Other computers', exact: true })), 'after Remove nothing has the focus');
+}
+
 (async () => {
   makeMedia();
   const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/dist/index.js'], {
@@ -221,6 +413,13 @@ async function tvDropdownInPlayer(page, url) {
     current = 'TV dropdown in the player';
     await tvDropdownInPlayer(page, `${B}/play/${movie}?start=0`).catch((e) => failures.push(`TV dropdown in the player: ${e.message.split('\n')[0]}`));
     await page.goto(`${B}/?tv=0`);
+    current = 'Other computers';
+    await otherComputers(page, `${B}/admin/settings?tab=transcoding`).catch((e) => failures.push(`Other computers: ${e.message.split('\n')[0]}`));
+    // (A page of its own: requests that fail are no mistake there.)
+    const withoutAnswers = await page.context().newPage();
+    withoutAnswers.on('pageerror', (e) => failures.push(`Other computers without answers: page error: ${e.message}`));
+    await otherComputersWithoutAnswers(withoutAnswers, `${B}/admin/settings?tab=transcoding`).catch((e) => failures.push(`Other computers without answers: ${e.message.split('\n')[0]}`));
+    await withoutAnswers.close();
     // Help Centre API: index, search, an article, and admin-only articles hidden from signed-out readers.
     const helpIdx = await (await fetch(`${B}/api/v1/help`)).json();
     if (!helpIdx.sections?.length) failures.push('help: empty index');

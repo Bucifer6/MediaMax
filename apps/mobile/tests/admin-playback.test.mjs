@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { syncLocale } from '../src/i18n/index.ts';
 import {
   asideSince,
+  BALANCING,
+  balancingsFor,
   cardAsideText,
   codecOrderValue,
   conditionCount,
@@ -27,6 +29,11 @@ import {
   workerCommand,
 } from '../src/admin/playback.ts';
 import { formatTime } from '../src/utils/format.ts';
+import { en } from '../src/i18n/locales/en.ts';
+import { es } from '../src/i18n/locales/es.ts';
+import { fr } from '../src/i18n/locales/fr.ts';
+import { it } from '../src/i18n/locales/it.ts';
+import { ro } from '../src/i18n/locales/ro.ts';
 
 syncLocale('en');
 
@@ -167,6 +174,23 @@ test('methodOptions lists working methods with stable keys; workers get a prefix
   assert.equal(w[0].patch.workerId, 'w1');
   assert.notEqual(w[0].key, opts[0].key);
   assert.deepEqual(methodOptions(null), []);
+});
+
+test('load balancing: Automatic is offered first, then the ways of before, each with a name and a hint in every language', () => {
+  assert.deepEqual(BALANCING, ['automatic', 'priority', 'least-busy', 'proportional']);
+  for (const [code, texts] of Object.entries({ en, es, fr, it, ro })) {
+    const missing = BALANCING.flatMap((b) => [`admin.targets.balancing.${b}`, `admin.targets.balancing.${b}.hint`]).filter((key) => !(key in texts));
+    assert.deepEqual(missing, [], `${code}: texts missing`);
+  }
+});
+
+test('load balancing: only the ways that the server knows are offered, in the app\'s order, and always the one that is set', () => {
+  const before = ['priority', 'least-busy', 'proportional'];
+  assert.deepEqual(balancingsFor(['proportional', 'priority', 'automatic', 'least-busy'], 'priority'), BALANCING);
+  assert.deepEqual(balancingsFor(undefined, 'least-busy'), before, 'an older server, or one that hasn\'t answered yet');
+  assert.deepEqual(balancingsFor(undefined, 'automatic'), BALANCING, 'it is set');
+  assert.deepEqual(balancingsFor([...BALANCING, 'by-the-moon'], 'priority'), BALANCING, 'a newer server: one that this app has no name for');
+  assert.deepEqual(balancingsFor(['priority'], 'proportional'), ['priority', 'proportional']);
 });
 
 test('codec order keeps H.264 last; condition count ignores empty values', () => {

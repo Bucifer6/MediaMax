@@ -2,13 +2,15 @@ import { KaraokeSettingsPanel } from './KaraokeSettings';
 import { AiDjSettingsPanel } from './AiDjSettings';
 import { BeatModelSettingsPanel } from './BeatModelSettings';
 import { HardwareDetect } from './HardwareDetect';
+import { OtherComputers } from './OtherComputers';
 import { ToneMapSettings } from './ToneMapSettings';
 import { TranscodeTargets } from './TranscodeTargets';
+import { saveChanges } from './settingsPatch';
 import { MetadataSettingsPanel } from './MetadataSettings';
 import { SubtitleSettingsPanel } from './SubtitleSettings';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import type { HwAccel, HwDetectReport, ServerSettings, StreamingSettings, TranscodeVideoCodec, User, Webhook, WebhookEvent } from '@mediamax/shared';
+import type { HwAccel, HwDetectReport, ServerSettings, StreamingSettings, TranscodeVideoCodec, TranscodeWorkerInfo, User, Webhook, WebhookEvent } from '@mediamax/shared';
 import { ArrSettingsPanel } from './ArrSettings';
 import { ARR_ICON, ARR_NAME } from './Downloads';
 import { api } from '../api/endpoints';
@@ -77,6 +79,8 @@ const SETTINGS_HELP: Partial<Record<string, string>> = {
 export function ServerSettingsAdmin() {
   const toast = useToast();
   const { refreshSystem } = useApp();
+  // What the server answered last, and what is made of it on this page: only the difference is saved.
+  const [loaded, setLoaded] = useState<ServerSettings | null>(null);
   const [s, setS] = useState<ServerSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The tab lives in the URL (?tab=), so the admin list and search can link straight to Transcoding and friends.
@@ -86,6 +90,8 @@ export function ServerSettingsAdmin() {
   const [saving, setSaving] = useState(false);
   // A detection run on the Transcoding tab: the entry list offers its GPUs without a reload.
   const [hwReport, setHwReport] = useState<HwDetectReport | null>(null);
+  // The other computers that convert films, as the list there last had them: the entry list offers their devices too.
+  const [computers, setComputers] = useState<TranscodeWorkerInfo[]>([]);
   const [dirty, setDirty] = useState(false);
   const [testing, setTesting] = useState<string | null>(null);
   const [runningTp, setRunningTp] = useState(false);
@@ -93,14 +99,15 @@ export function ServerSettingsAdmin() {
   const users = useAsync(async () => (needUsers ? api.users.list() : ([] as User[])), [needUsers]);
   const libs = useAsync(async () => (tab === 'cinema' ? api.libraries.list() : []), [tab]);
 
+  const show = (answer: ServerSettings) => { setLoaded(answer); setS(answer); setDirty(false); };
   const load = () => {
     setError(null);
-    api.admin.settings().then((x) => { setS(x); setDirty(false); }).catch((e) => setError((e as Error).message));
+    api.admin.settings().then(show).catch((e) => setError((e as Error).message));
   };
   useEffect(load, []);
 
   if (error) return <div><AdminHeader title={tr('admin.serverSettings.serverSettings')} /><ErrorState message={error} onRetry={load} /></div>;
-  if (!s) return <div><AdminHeader title={tr('admin.serverSettings.serverSettings')} /><Skeleton h={400} /></div>;
+  if (!s || !loaded) return <div><AdminHeader title={tr('admin.serverSettings.serverSettings')} /><Skeleton h={400} /></div>;
 
   const set = (p: Partial<ServerSettings>) => { setS({ ...s, ...p }); setDirty(true); };
   const setT = (p: Partial<ServerSettings['transcoding']>) => set({ transcoding: { ...s.transcoding, ...p } });
@@ -135,8 +142,7 @@ export function ServerSettingsAdmin() {
   const save = async (quiet = false): Promise<boolean> => {
     setSaving(true);
     try {
-      setS(await api.admin.saveSettings(s));
-      setDirty(false);
+      show(await saveChanges(loaded, s, api.admin.saveSettingsPatch));
       if (!quiet) toast.success(tr('admin.serverSettings.settingsSaved'));
       void refreshSystem();
       return true;
@@ -233,7 +239,7 @@ export function ServerSettingsAdmin() {
               <Segmented label={tr('admin.targets.mode')} value={s.transcoding.mode ?? 'basic'} onChange={(v) => setT({ mode: v })}
                 options={[{ value: 'basic', label: tr('admin.targets.modeBasic') }, { value: 'advanced', label: tr('admin.targets.modeAdvanced') }]} />
             </Field>
-            {s.transcoding.mode === 'advanced' ? <TranscodeTargets value={s.transcoding} onChange={setT} freshReport={hwReport} /> : (
+            {s.transcoding.mode === 'advanced' ? <TranscodeTargets value={s.transcoding} onChange={setT} freshReport={hwReport} computers={computers} /> : (
             <div className="form-row">
               <Field label={tr('admin.serverSettings.hardwareAcceleration')}>
                 <select className="select" value={s.transcoding.hwAccel} onChange={(e) => setT({ hwAccel: e.target.value as HwAccel })}>
@@ -257,6 +263,7 @@ export function ServerSettingsAdmin() {
             </div>
             )}
             <HardwareDetect value={s.transcoding} onUse={setT} onReport={setHwReport} />
+            <OtherComputers transcoding={s.transcoding} onComputers={setComputers} />
             <div className="form-row">
               <Field label={tr('admin.serverSettings.preferredOutputCodecs')} hint={tr('admin.serverSettings.hevcAv1AreOnly')}>
                 <select className="select" value={codecOrderValue(s.transcoding.preferredCodecs)} onChange={(e) => setT({ preferredCodecs: e.target.value.split(',') as TranscodeVideoCodec[] })}>

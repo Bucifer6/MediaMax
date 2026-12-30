@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import type { HwAccel, ServerSettings, StreamingSettings, TranscodeVideoCodec, TranscodeWorkerInfo } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
@@ -6,7 +6,7 @@ import { useQuery } from '@/api/useQuery';
 import { SettingSection } from '@/components/SettingRow';
 import { askAgain, withReport, type AskAgain } from '@/admin/askAgain';
 import { codecOrderValue } from '@/admin/playback';
-import { HardwareDetectPanel, RemoteWorkersPanel, TargetsEditor, ToneMapFields, type Detected } from '@/admin/TranscodeParts';
+import { HardwareDetectPanel, OtherComputersPanel, TargetsEditor, ToneMapFields, type Detected } from '@/admin/TranscodeParts';
 import { AdminPage, NumberField, SaveBar, SelectField, SwitchField, TextField, type Choice } from '@/admin/ui';
 import { useSettingsForm } from '@/admin/useSettingsForm';
 import { useTheme } from '@/theme';
@@ -30,14 +30,14 @@ const CODEC_ORDERS = (): Choice<string>[] => [
   { value: 'hevc,av1,h264', label: tr('admin.serverSettings.hevcThenAv1Then') },
   { value: 'h264', label: tr('admin.serverSettings.h264Only') },
 ];
-/** How often the page asks for what changes by itself: the workers, and this server's cards that are set aside. */
+/** How often the page asks for what changes by itself: the other computers, and this server's cards that are set aside. */
 const ASK_MS = 5000;
 const PRESETS: Transcoding['preset'][] = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'];
 const STREAMING_DEFAULTS: StreamingSettings = { adaptive: true, renditionIdleSeconds: 20, remoteMaxBitrate: null, bandwidthTestMaxBytes: 20 * 1024 * 1024 };
 
 /**
  * Admin → Transcoding (the web's Server settings → Transcoding tab): Basic (one method) or Advanced (ordered entries),
- * hardware detection, codecs and limits, HDR tone mapping, adaptive streaming and paired remote workers.
+ * hardware detection, codecs and limits, HDR tone mapping, adaptive streaming and the other computers that convert films.
  */
 export default function AdminTranscoding() {
   const t = useTheme();
@@ -45,27 +45,32 @@ export default function AdminTranscoding() {
   const f = useSettingsForm();
   const [detected, setDetected] = useState<Detected>({ report: null });
   const detection = useRef<AskAgain<Detected> | null>(null);
-  const [workers, setWorkers] = useState<TranscodeWorkerInfo[] | null>(null);
+  const [computers, setComputers] = useState<TranscodeWorkerInfo[] | null>(null);
+  /** The server hasn't answered the last questions for them: so many, and why. */
+  const [failing, setFailing] = useState<{ times: number; error: unknown } | null>(null);
+  const others = useRef<AskAgain<TranscodeWorkerInfo[]> | null>(null);
+  /** The last list, for a request that ends after the page has been drawn with another one. null: there is none, as after a change of server; then such a request changes nothing. */
+  const latest = useRef<TranscodeWorkerInfo[] | null>(null);
   const users = useQuery('admin:users', () => admin.users());
   const libs = useQuery('admin:libraries', () => admin.libraries());
-  const loadWorkers = useCallback(() => {
-    admin
-      .workers()
-      .then(setWorkers)
-      .catch(() => setWorkers((w) => w ?? []));
-  }, [admin]);
   useEffect(() => {
     // (Of this server: with another one it begins anew.)
     let shown: Detected = { report: null };
     const asks = askAgain<Detected>(admin.hwDetectReport, (answer) => setDetected((shown = withReport(shown, answer))), ASK_MS);
     detection.current = asks;
-    loadWorkers();
-    const id = setInterval(loadWorkers, ASK_MS);
+    const showOthers = (now: TranscodeWorkerInfo[] | null) => {
+      latest.current = now;
+      setComputers(now);
+      setFailing(null);
+    };
+    const asksForOthers = askAgain<TranscodeWorkerInfo[]>(admin.workers, showOthers, ASK_MS, (times, error) => setFailing({ times, error }));
+    others.current = asksForOthers;
     return () => {
       asks.stop();
-      clearInterval(id);
+      asksForOthers.stop();
+      showOthers(null);
     };
-  }, [admin, loadWorkers]);
+  }, [admin]);
 
   const s = f.draft;
   const tc = s?.transcoding;
@@ -83,7 +88,7 @@ export default function AdminTranscoding() {
       onRefresh={() => {
         void f.refresh();
         detection.current?.again();
-        loadWorkers();
+        others.current?.again();
       }}
       footer={<SaveBar dirty={f.dirty} saving={f.saving} onSave={() => void f.save()} onDiscard={f.discard} />}
     >
@@ -104,7 +109,7 @@ export default function AdminTranscoding() {
           </SettingSection>
 
           {tc.mode === 'advanced' ? (
-            <TargetsEditor value={tc} report={detected.report} workers={workers ?? []} onChange={setT} users={users.data ?? []} libraries={libs.data ?? []} />
+            <TargetsEditor value={tc} report={detected.report} workers={computers ?? []} onChange={setT} users={users.data ?? []} libraries={libs.data ?? []} />
           ) : (
             <SettingSection title={tr('admin.serverSettings.hardwareAcceleration')}>
               <SelectField label={tr('admin.serverSettings.hardwareAcceleration')} value={tc.hwAccel} options={HW()} onChange={(hwAccel) => setT({ hwAccel })} />
@@ -163,7 +168,7 @@ export default function AdminTranscoding() {
             <NumberField label={tr('admin.serverSettings.stopIdleQualityLevels')} rules={{ min: 5, max: 300, integer: true }} value={st.renditionIdleSeconds} onChange={(v) => setSt({ renditionIdleSeconds: v ?? 20 })} />
           </SettingSection>
 
-          <RemoteWorkersPanel workers={workers} reload={loadWorkers} />
+          <OtherComputersPanel transcoding={tc} computers={computers} failing={failing} onComputers={(change) => latest.current && others.current?.newest(change(latest.current))} reload={() => others.current?.again()} />
         </View>
       ) : null}
     </AdminPage>

@@ -73,8 +73,9 @@ Lorsque vous demandez de l’aide, **Administration → Activité et journaux �
 
 - la version, le système d’exploitation, le CPU, la mémoire et l’espace disque ;
 - la version de ffmpeg et le dernier rapport **Détecter le matériel** ;
+- la vitesse à laquelle ce serveur et d’autres ordinateurs convertissent des films, et où sont allés les derniers films (sans leurs titres) ;
 - le mode réseau, le nombre d’éléments des bibliothèques et les résultats des tâches planifiées ;
 - les paramètres, avec **tous les mots de passe, clés API, jetons et URL de webhook supprimés** ;
 - les journaux récents du serveur, avec les jetons et identifiants supprimés.
 
-Parcourez-le avant de le partager ; il peut encore contenir des noms de bibliothèques, des chemins de dossiers et des adresses IP.
+Parcourez-le avant de le partager ; il peut encore contenir des titres de films et des noms de spectateurs (les journaux indiquent qui a regardé quoi), des noms de bibliothèques et d’ordinateurs, des chemins de dossiers et des adresses IP.

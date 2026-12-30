@@ -11,17 +11,26 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isSea } from 'node:sea';
+import type { HwDetectReport } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { createZip, type ZipEntry } from '../util/zip.js';
+import { cardsOf, isAside } from './cardsAside.js';
+import { conversionsHere } from './conversionLimit.js';
+import { shownByFilms } from './deviceSpeed.js';
+import { methodDeviceKey } from './gpuSelect.js';
 import { cachedReport } from './hwdetect.js';
 import { getNetwork, envTrustedProxies } from './network.js';
+import { lastChoices, usesRule } from './placing.js';
 import { listSessions, transcodeCount } from './playback.js';
 import { listTasks } from './tasks.js';
 import { getBranding } from './branding.js';
 import { getSettings, publicSettings } from './settings.js';
 import { publicHaSettings } from './smarthome/homeassistant.js';
 import { publicSecuritySettings } from './security/dashboard.js';
+import { helperNow } from './workers/helpers.js';
+import { serverLineMbps } from './workers/line.js';
+import { listWorkers, storedLine, workerReport } from './workers/registry.js';
 import { REDACTED, redactUrl } from '../util/redact.js';
 
 // Scheme + host (+ port) of a URL (util/redact.ts; the transcoder uses it too): kept exported here for existing callers.
@@ -178,6 +187,28 @@ function libraryInfo() {
   };
 }
 
+/**
+ * By what it is decided who converts a film (placing.ts): how fast each device is, by its test (`speed`) and as films have shown (`films`, a value for
+ * each), how each computer that helps is doing and how fast its line is; and where the last films went. It names no film, and nobody who watches one.
+ */
+function conversionsInfo() {
+  const { transcoding } = getSettings();
+  const shown = shownByFilms();
+  const devicesIn = (report: HwDetectReport | null, workerId: string | null) => (report?.methods ?? []).map((m) => {
+    const device = cardsOf(workerId) + methodDeviceKey(m, report!.platform);
+    const films = shown.filter((row) => row.device === device && row.hw === m.hwAccel).map(({ work, values, at }) => ({ work, values, at }));
+    return { device, method: m.hwAccel, name: m.deviceName, works: m.works, aside: isAside(device), speed: m.speed ?? null, films };
+  });
+  return {
+    byRule: usesRule(transcoding),
+    server: { conversions: conversionsHere(), limit: transcoding.maxConcurrent, lineMbps: serverLineMbps(), devices: devicesIn(cachedReport(), null) },
+    computers: listWorkers().map(({ id, name, version, platform, state, since, films }) => ({
+      id, name, version, platform, state, since, films, ...helperNow(id), line: storedLine(id) ?? null, devices: devicesIn(workerReport(id), id),
+    })),
+    lastChoices: lastChoices(),
+  };
+}
+
 function settingsDump() {
   const rows = db.all<{ key: string; value: string }>('SELECT key, value FROM settings ORDER BY key');
   const out: Record<string, unknown> = {};
@@ -242,18 +273,20 @@ export function diagnosticsZip(): Buffer {
         'system.json     version, OS, CPU, memory, disks, KINORA_* / MEDIAMAX_* environment (secrets removed)',
         'ffmpeg.txt      ffmpeg / ffprobe versions',
         'hardware.json   the last "Detect hardware" report (Admin > Server settings > Transcoding), if it ran',
+        'conversions.json  how fast this server and other computers convert films, how they are doing, and where the last films went (no titles)',
         'network.json    connection mode (Admin > Network & HTTPS)',
         'library.json    libraries, item counts, live TV sources (no credentials)',
         'settings.json   stored settings with every key, password, token and webhook URL removed',
         'tasks.json      scheduled tasks and their last results',
-        'logs/           recent server logs; tokens, keys and credentials removed',
+        'logs/           recent server logs; tokens, keys and credentials removed, but not titles of films and names of viewers',
         '',
-        'Passwords, API keys, tokens and URL paths/queries are replaced by [redacted]. Check the files before sharing them.',
+        'Passwords, API keys, tokens and URL paths/queries are replaced by [redacted]. Check the files before sharing them: titles of films, names of viewers, libraries and computers, folder paths and IP addresses can still be in them.',
       ].join('\n'),
     },
     { name: 'system.json', data: safeJson('system', systemInfo) },
     { name: 'ffmpeg.txt', data: `ffmpeg (${config.ffmpeg}):\n${redactText(toolVersion(config.ffmpeg))}\n\nffprobe (${config.ffprobe}):\n${redactText(toolVersion(config.ffprobe))}\n` },
     { name: 'hardware.json', data: hw ? JSON.stringify(redactValue(hw), null, 2) : JSON.stringify({ note: 'Hardware detection has not run since the server started (Admin > Server settings > Transcoding > Detect hardware).' }, null, 2) },
+    { name: 'conversions.json', data: safeJson('conversions', () => redactValue(conversionsInfo())) },
     { name: 'network.json', data: safeJson('network', () => redactUrlsDeep(redactValue({ ...net, envTrustedProxies: envTrustedProxies() }))) },
     { name: 'library.json', data: safeJson('library', libraryInfo) },
     { name: 'settings.json', data: safeJson('settings', settingsDump) },

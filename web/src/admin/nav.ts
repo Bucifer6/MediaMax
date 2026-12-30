@@ -33,7 +33,7 @@ export const ADMIN_NAV: AdminNavEntry[] = [
   { to: '/admin/channels', get label() { return tr('admin.overview.channels'); }, icon: 'tv', group: 'Live TV', keywords: 'numbers logos' },
   { to: '/admin/guide', get label() { return tr('admin.guideAdmin.tvGuide'); }, icon: 'guide', group: 'Live TV', keywords: 'epg xmltv schedules' },
 
-  { to: '/admin/settings?tab=transcoding', get label() { return tr('player.method.transcode'); }, icon: 'zap', group: 'Playback', keywords: 'hardware acceleration gpu nvenc vaapi qsv ffmpeg tone mapping hdr bitrate' },
+  { to: '/admin/settings?tab=transcoding', get label() { return tr('player.method.transcode'); }, icon: 'zap', group: 'Playback', keywords: 'hardware acceleration gpu nvenc vaapi qsv ffmpeg tone mapping hdr bitrate other computers remote worker pair pc' },
   { to: '/admin/renderers', get label() { return tr('admin.renderers.playToDevices'); }, icon: 'cast', group: 'Playback', keywords: 'dlna chromecast renderers' },
   { to: '/admin/ai', get label() { return tr('web.askResults.ai'); }, icon: 'sparkles', group: 'Playback', keywords: 'ask recaps subtitles translation llm ollama openai' },
 

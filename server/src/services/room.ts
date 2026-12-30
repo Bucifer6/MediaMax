@@ -1,9 +1,9 @@
 /**
- * Making room. A film that has just been started, or whose player runs short, needs the machine for itself: the other films
- * converted there stand still meanwhile, for as long as their own viewers don't notice. Who asks for that, who gives way and
- * until when is decided here (planRoom, pure), for all of them at once. Each film's job says how it is getting on, and
- * pauses its converter when it is told to (transcoder.ts, pauseControl.ts). Live TV, copied video, downloads and Play To
- * neither ask nor give.
+ * Making room. A film that has just been started, or whose player runs short, needs the device that converts it for itself: the
+ * other films converted there stand still meanwhile, for as long as their own viewers don't notice. A device is one graphics card
+ * or the processor of one computer; films on any other go on. Who asks for that, who gives way and until when is decided here
+ * (planRoom, pure), for all of them at once. Each film's job says how it is getting on, and pauses its converter when it is told
+ * to (transcoder.ts, pauseControl.ts). Live TV, copied video, downloads and Play To neither ask nor give.
  */
 import type { FilmInHand } from './filmInHand.js';
 import { conversionTest } from './pauseControl.js';
@@ -73,7 +73,7 @@ export interface RoomView {
   id: string;
   /** Its FilmFor: the qualities of one film have the same. */
   film: object;
-  /** Where it is converted: 'local', or the worker's id. */
+  /** The device that converts it (ResolvedTarget.physicalKey). Every card of a computer is one of its own, and so is its processor. */
   machine: string;
   viewer: string;
   /** What is finished ahead of the player. */
@@ -308,8 +308,12 @@ export function joinRoom(member: RoomMember): () => void {
   };
 }
 
+/** Whether the player of any film runs short, or did a moment ago (Past.shortLately). */
+export const anyoneRunsShort = (now = filmTiming.now()): boolean =>
+  [...members].some(([member, { shortAt }]) => now - shortAt < SETTLE_MS || !!attempt(member, () => member.view(now))?.short);
+
 /**
- * True while this film is asking and either its viewer's 20 s for this minute are used up, or no other film on this machine
+ * True while this film is asking and either its viewer's 20 s for this minute are used up, or no other film on this device
  * gives way right now: there is none, none has enough lead or film in hand, or none can be paused. A film that is held
  * gives way only once its converter really stands still: with keys that takes up to a second, and longer when its run has
  * just begun. So this is true for a moment, too, when a film begins to ask, and while one that could give way is left alone

@@ -12,6 +12,23 @@ export const REMOTE_PROTOCOLS = ['-protocol_whitelist', 'http,https,tcp,tls,cryp
 export const httpReconnectArgs = (input: string | null | undefined, delayMaxSec: number): string[] =>
   input && /^https?:/i.test(input.trim()) ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', String(delayMaxSec)] : [];
 
+export const isObject = (v: unknown): v is object => !!v && typeof v === 'object' && !Array.isArray(v);
+/** Of stored JSON: the object that it is, or an empty one instead of anything else. */
+export const objectOr = (v: unknown): object => (isObject(v) ? v : {});
+
+/** The middle one of some figures, or what lies between the two in the middle. */
+export function median(figures: number[]): number {
+  const sorted = [...figures].sort((a, b) => a - b);
+  const middle = sorted.length / 2;
+  return (sorted[Math.ceil(middle) - 1] + sorted[Math.floor(middle)]) / 2;
+}
+
+/** Whether this moment is less than `ms` ago. Not one that is still to come either: then a clock was wrong. (Nor one that isn't known.) */
+export function withinLast(ms: number, at: string | number | null | undefined): boolean {
+  const ago = Date.now() - (typeof at === 'number' ? at : Date.parse(at ?? ''));
+  return ago >= 0 && ago < ms;
+}
+
 export function parseJson<T>(s: string | null | undefined, fallback: T): T {
   if (s == null || s === '') return fallback;
   try {

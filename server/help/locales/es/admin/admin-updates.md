@@ -73,8 +73,9 @@ Cuando pidas ayuda, **Administración → Actividad y registros → Descargar di
 
 - versión, sistema operativo, CPU, memoria y espacio en disco;
 - versión de ffmpeg y el último informe de **Detectar hardware**;
+- lo rápido que convierten películas este servidor y otros equipos, y adónde han ido las últimas películas (sin sus títulos);
 - modo de red, recuentos de las bibliotecas y resultados de las tareas programadas;
 - ajustes, con **todas las contraseñas, claves de API, tokens y URL de webhooks eliminados**;
 - registros recientes del servidor, sin tokens ni credenciales.
 
-Revísalo antes de compartirlo; aún puede contener nombres de bibliotecas, rutas de carpetas y direcciones IP.
+Revísalo antes de compartirlo; aún puede contener títulos de películas y nombres de espectadores (los registros dicen quién ha visto qué), nombres de bibliotecas y de equipos, rutas de carpetas y direcciones IP.

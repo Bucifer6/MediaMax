@@ -69,7 +69,7 @@ test('Caddy itself hides the credentials in its access log', { skip: !caddy && '
   const child = spawn(caddy!, ['run', '--config', file, '--adapter', 'caddyfile'], { env: { ...process.env, XDG_DATA_HOME: dir, XDG_CONFIG_HOME: dir }, stdio: 'ignore' });
   try {
     const query = ['token', 'api_key', 'apiKey', 'ApiKey', 'pollToken', 'key', 'secret', 'tag', 'p', 't', 's'];
-    const headers = ['X-Api-Key', 'X-Emby-Token', 'X-Emby-Authorization', 'X-MediaBrowser-Token', 'X-Worker-Key', 'Authorization'];
+    const headers = ['X-Api-Key', 'X-Emby-Token', 'X-Emby-Authorization', 'X-MediaBrowser-Token', 'X-Worker-Key', 'X-Worker-Ticket', 'Authorization'];
     const url = `http://127.0.0.1:${port}/x?${query.map((k) => `${k}=hidden-${k}`).join('&')}&sort=shown`;
     let ok = false;
     for (let i = 0; i < 100 && !ok; i++) {

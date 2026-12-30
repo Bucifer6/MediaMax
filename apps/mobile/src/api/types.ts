@@ -38,9 +38,9 @@ export const LEGACY_HEADER_PREFIX = 'X-MediaMax-';
  */
 export const CONVERTER_HEADER = 'X-Kinora-Converter';
 /**
- * `helping`: the converter is slower than the film, but a faster setting is still to come, or has only just come: a smaller size
- * isn't needed yet. `slow`: it is, and nothing makes it faster at this size. `free`: nothing the server knows speaks against
- * the next larger size.
+ * `helping`: the converter is slower than the film, but a faster setting is still to come, or has only just come, or the film is
+ * about to go on at another machine: a smaller size isn't needed yet. `slow`: it is, and nothing makes it faster at this size.
+ * `free`: nothing the server knows speaks against the next larger size.
  */
 export type ConverterWord = 'helping' | 'slow' | 'free';
 
@@ -1195,6 +1195,8 @@ export interface ActiveSession {
     toneMapAlgorithm?: string | null;
     /** The transcoding entry (GPU) running it, e.g. "RTX 3060 · quality" (Advanced mode). */
     target?: string | null;
+    /** The computer that converts, by its name; absent: this server. */
+    computer?: string;
     /** Where burned-in subtitles are drawn: on the GPU (frames stay there) or on CPU frames. */
     subtitleOverlay?: 'gpu' | 'cpu' | null;
     /** Audio output, e.g. "E-AC-3 5.1 (TrueHD Atmos → E-AC-3 5.1: device can't play TrueHD)". */
@@ -1984,6 +1986,28 @@ export interface HwTestResult {
   skipped?: boolean;
 }
 
+/** How fast a device converted a test film that is about as hard as a real one. */
+export interface SpeedFigure {
+  /** In times the film's playing speed. */
+  times: number;
+  /** When it was measured. */
+  at: string;
+  /** Other programs' share of the processor meanwhile, 0..1. */
+  others: number;
+  /** The film wasn't through when the test's time was over. */
+  cutShort?: true;
+  /** A processor's, with only so many of its threads, as a setting says. Absent: with all. */
+  threads?: number;
+}
+
+/** A device's speed with one kind of film each; null: it couldn't be measured. */
+export interface HwSpeed {
+  /** 1080p to 1080p. */
+  fullHd: SpeedFigure | null;
+  /** 4K HDR to 4K, tone mapping included. For cards only. */
+  hdr4k?: SpeedFigure | null;
+}
+
 export interface HwMethodResult {
   /** Stable key for the UI, e.g. "vaapi:/dev/dri/renderD128". */
   id: string;
@@ -2005,6 +2029,8 @@ export interface HwMethodResult {
   deviceKey?: string | null;
   /** The version of the driver with which it was tested (HwDevice.driverVersion). */
   driverVersion?: string | null;
+  /** HwDevice.pciId of its card. Only in a worker's report as the server keeps it, which has no list of `devices`. */
+  pciId?: string;
   /** The device/driver/encoder this method needs is present (a test was run). */
   available: boolean;
   /** H.264 hardware encoding works. */
@@ -2023,6 +2049,10 @@ export interface HwMethodResult {
   overlay?: HwTestResult | null;
   /** H.264 encode speed (fps) — same as encode.h264.fps. */
   fps: number | null;
+  /** How fast it converts films; absent: not measured yet. (`fps` is that of a clean picture, which is far easier.) */
+  speed?: HwSpeed;
+  /** The processor's cores: real ones, not threads (those are in `deviceName`). Absent: not known. */
+  cores?: number;
   recommended: boolean;
   notes: string[];
   /** Its test took too long, hasn't run yet, or its card had no free place for it. This computer tests it again by itself. */
@@ -2059,9 +2089,19 @@ export interface CardAsideInfo {
   processor: boolean;
 }
 
+/** When another computer is to help convert: whenever it does that best, only when nobody else does it comfortably, or not at all. */
+export type UseIt = 'auto' | 'busy' | 'never';
+
+/**
+ * What another computer that helps convert is doing, the first of these that holds. It was never connected (`new`); it isn't there (`asleep`: it said that it
+ * goes to sleep; `away`); it is paused, on battery, or somebody uses it while it is to help only when nobody does: then it takes no new films; its first
+ * hardware report isn't there yet (`testing`); it converts films; it is ready for them.
+ */
+export type ComputerState = 'new' | 'ready' | 'converting' | 'paused' | 'battery' | 'inUse' | 'testing' | 'asleep' | 'away';
+
 /**
  * A remote transcoding worker: another computer running `vibe worker`, whose GPUs transcode for this server. It connects
- * to the server, reads media over HTTP and uploads the stream back (Admin → Transcoding → Remote workers).
+ * to the server, reads media over HTTP and uploads the stream back (Admin → Transcoding → Other computers).
  */
 export interface TranscodeWorkerInfo {
   id: string;
@@ -2083,6 +2123,36 @@ export interface TranscodeWorkerInfo {
   cardsAside?: CardAsideInfo[];
   detecting: boolean;
   activeJobs: number;
+  /** Somebody has paused it, there or in Admin: it gets no new films. As it last said, also while it is away. Missing: it can't be paused. */
+  paused?: boolean;
+  /** Since when it hasn't been there, and what its computer or the worker was about to do, if it has said so. Missing: it is there, or that isn't known. */
+  gone?: { why: 'sleep' | 'shutdown' | 'update' | 'stop' | null; at: string };
+  /** What an administrator has chosen; null: nothing yet. (Older servers don't say.) */
+  use?: UseIt | null;
+  /**
+   * Why it gets films only when nobody else does them comfortably, whatever is chosen: it was lost several times within an hour, or a
+   * full-screen program is running there. null: it doesn't come last, or only because that is chosen. (Older servers don't say.)
+   */
+  last?: 'lostOften' | 'fullScreen' | null;
+  /** How fast its line to this server is, in Mbit/s, the slower of its two ways; null: not known yet. (Older servers don't say.) */
+  networkMbps?: number | null;
+  /** What it is doing. (Older servers don't say, nor any of what follows.) */
+  state?: ComputerState;
+  /** Since when it has been `asleep` or `away`. Missing: it isn't, or that isn't known. */
+  since?: string;
+  /** How many films it has to convert, one for each viewer whatever the number of its qualities. (`activeJobs` counts converters.) */
+  films?: number;
+  /**
+   * Its processor. `cores`: real ones, not threads. `fullHd`, here and below: how many times as fast as it plays a Full HD film is converted there, by which
+   * films are given to it. null: not known, or it doesn't work. `works`, `error`: as for a card, below; `works` is missing while it hasn't been tried yet.
+   * Missing: there is no hardware report yet.
+   */
+  processor?: { name: string; cores: number | null; fullHd: number | null; works?: boolean; error?: string | null };
+  /**
+   * Its graphics cards: those that passed their test, and those that failed it. One that is set aside isn't here, for `cardsAside` names it, nor is one that
+   * hasn't been tried yet. `fourKHdr`: as `fullHd`, for a film in 4K HDR. `error`: why one doesn't work, as HwMethodResult.error (null: not known).
+   */
+  cards?: { name: string; works: boolean; fullHd: number | null; fourKHdr: number | null; error?: string | null }[];
 }
 
 /** Answer to creating a worker: the pairing key is shown once. */
@@ -2095,8 +2165,11 @@ export interface CreatedTranscodeWorker {
 export type TranscodeOperation = 'playback' | 'live';
 /** Encoder tuning of a transcoding entry: `default` keeps the built-in settings, `lowLatency` suits Live TV. */
 export type EncoderProfile = 'default' | 'speed' | 'quality' | 'lowLatency';
-/** How new transcodes are spread over the entries that may take them (Advanced mode). */
-export type TranscodeBalancing = 'priority' | 'least-busy' | 'proportional';
+/**
+ * How new transcodes are spread over the entries that may take them (Advanced mode). `automatic`: a film goes to the device that has most to
+ * spare, by what is known of all of them; everything else goes by the order of the list. (Servers before that read it as `priority`.)
+ */
+export type TranscodeBalancing = 'automatic' | 'priority' | 'least-busy' | 'proportional';
 
 /** When an entry may be used; every listed condition must match (an empty or missing list matches anything). */
 export interface TranscodeTargetConditions {

@@ -119,6 +119,19 @@ export async function request<T>(method: string, path: string, opts: RequestOpti
   return handle<T>(res, opts.silent401, token);
 }
 
+/** A request that is given up when its whole answer isn't there after `ms`: the browser alone would wait for minutes, or for good. */
+export async function requestWithin<T>(ms: number, method: string, path: string, body?: unknown): Promise<T> {
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(), ms);
+  try {
+    return await request<T>(method, path, { body, signal: limit.signal });
+  } catch (e) {
+    throw limit.signal.aborted ? new ApiRequestError(0, 'network', tr('web.client.serverUnreachable')) : e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function upload<T>(path: string, file: File | Blob, field = 'file'): Promise<T> {
   const form = new FormData();
   form.append(field, file);
@@ -253,6 +266,10 @@ export function signInErrorMessage(e: unknown): string {
 
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiRequestError && e.code === 'arr_redirected') return arrErrorText(e.message);
+  // Another computer that helps convert can't do what was asked of it, or isn't one any more.
+  if (e instanceof ApiRequestError && e.code === 'worker_offline') return tr('admin.workers.notConnected');
+  if (e instanceof ApiRequestError && e.code === 'worker_too_old') return tr('admin.workers.tooOldToPause');
+  if (e instanceof ApiRequestError && e.code === 'worker_unknown') return tr('admin.workers.notPaired');
   if (e instanceof Error) return e.message;
   return String(e);
 }

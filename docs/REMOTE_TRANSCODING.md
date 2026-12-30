@@ -1,14 +1,15 @@
 # Remote transcoding workers
 
-Another computer's GPU (or CPU) can transcode for a Vibe server. The other computer runs the same Vibe program in
-**worker mode**; it needs no access to the library and no open ports.
+Another computer, with a graphics card or without one, can convert films for a Vibe server. It runs the same Vibe program in
+**worker mode**; it needs no access to the library and no open ports. The pages call it one of the *Other computers*; here it is
+a worker, or a helper.
 
 ```
 server ── WebSocket (worker connects out) ── worker
-   ▲  welcome, job.start {args}, job.signal, detect │
-   │  hello, job.stderr, job.exit, job.alive,        │
-   │  detecting, card.tested, goodbye                │
-   │                                                 ▼
+   ▲  welcome, job.start {args}, job.signal, detect, pause, … │
+   │  hello, guest, job.stderr, job.exit, job.alive,          │
+   │  detecting, card.tested, goodbye, …                      │
+   │                                                          ▼
    │  GET  /api/v1/workers/media/<job token>  ◄── relay ◄── ffmpeg reads the film (range requests)
    └─ PUT  /api/v1/workers/out/<job token>/…  ◄── relay ◄── ffmpeg uploads ff.m3u8, segN.ts|m4s, init.mp4
 ```
@@ -17,8 +18,8 @@ The relay is a part of the worker program (from 1.0.64 on) and listens on 127.0.
 
 ## Setting one up
 
-1. **Admin → Server settings → Transcoding → Advanced → Remote workers → Pair a worker.** The server shows a key once
-   (only its SHA-256 is stored) and the command to run.
+1. **Admin → Server settings → Transcoding → Other computers → Add another computer**, in Basic or Advanced mode. The server
+   shows a key once (only its SHA-256 is stored) and the command to run.
 2. On the other computer, install Vibe (it brings ffmpeg) and run
    `vibe worker --server http://<server>:<port> --key vw_…` (`vibe.exe` on Windows). The worker sends the key in its
    first message on the socket, never in a URL (0.9.0/0.9.1 workers sent `?key=`, which is still accepted). Pair each computer by
@@ -26,12 +27,14 @@ The relay is a part of the worker program (from 1.0.64 on) and listens on 127.0.
    (an FFmpeg of your own, 5.0 or newer), `--data <folder>` (default `~/.vibe-worker`), or the environment variables
    `VIBE_WORKER_SERVER`, `VIBE_WORKER_KEY`, `VIBE_WORKER_DATA`. Run it as a service to keep it up (a
    systemd unit, a Windows scheduled task at start-up, launchd).
-3. The worker connects, runs **Detect hardware** on its own GPUs and sends the report. Its working methods appear in
-   the entry's **GPU / method** list as `<worker name>: <method>`. Add one as an entry like a local GPU (conditions,
-   limits, encoder settings and fallbacks all apply).
-   Once each time it is started, and then every 6 hours, a worker of 1.0.64 or later compares its graphics cards with those
-   of its last test, as the server does with its own (see *Hardware transcoding* in INSTALL.md). It tests only those that are
-   new or have another driver, and sends the new report. Connecting again doesn't start a test.
+3. The worker connects, tests its own hardware and sends the report. After that it measures how fast its processor and its cards
+   are (see *How fast each device and each line is*), and the page says about how many films each manages. Once each time it is
+   started, and then every 6 hours, a worker of 1.0.64 or later compares its graphics cards with those of its last test, as the
+   server does with its own (see *Hardware transcoding* in INSTALL.md). It tests only those that are new or have another driver,
+   and sends the new report. Connecting again doesn't start a test.
+4. Choose under **Use it** when it is to help: *Automatically*, *Only when the server is busy* or *Never*. In Advanced mode it
+   also needs entries: its working methods are in the **GPU / method** list of an entry as `<worker name>: <method>`. Add one
+   like a local GPU (conditions, limits, encoder settings and fallbacks all apply).
 
 The worker keeps its own data folder, so it never opens the database of a Vibe server on the same computer.
 
@@ -39,6 +42,36 @@ The worker keeps its own data folder, so it never opens the database of a Vibe s
 connection when both are 1.0.64 or later. With an older one on either side it ends with the connection, and the film moves or starts
 again. A new worker also needs a new server on a PC that lists a virtual display before its NVIDIA card: a server of 1.0.58 to 1.0.63
 can leave that card out until it is updated.
+
+## What the two say to each other
+
+Over the WebSocket go small JSON messages. Each side leaves out what it doesn't know, and ignores a message that it doesn't
+know, so old and new versions work together. What an older worker doesn't say counts as not known, never as zero. `protocol.ts`
+has the exact shape of each message.
+
+| From the worker | What it says |
+|---|---|
+| `hello` | The first message: its key, version, computer, FFmpeg, and the address at which it has reached the server. From 1.0.64 on also `runs`, `startId` and `cardTests` (see below). Workers after 1.0.66 also say `guest` (how their computer is doing), `oneAddress` (all that they ask for a run comes from the address of this line) and `port` (the one that this line has at their computer) |
+| `guest` | The same `guest` again when something in it has changed, or as the answer to `pause`: `paused`, `battery`, `inUse`, `onlyWhenUnused`, `fullScreen` (yes or no), `free` (what other programs leave of the processor, 0 to 1) and `freeMemory` (in bytes). null: it can't tell |
+| `job.started`, `job.stderr`, `job.exit`, `job.error`, `job.alive` | How a run is getting on, and what it waits for (`waitsFor`) |
+| `detecting`, `card.tested` | Its hardware test, and the test of one card. The report itself is large and goes by `POST /api/v1/workers/report` |
+| `ticket` | It wants a ticket (see *Security*): `for: 'network'`, to test its line |
+| `line.tested` | How fast the line is, in Mbit/s: `down` to the worker and `up` to the server. null: that way couldn't be measured. Both null: the test was broken off, or couldn't be just now |
+| `goodbye` | It leaves on purpose. `why`: `sleep`, `shutdown`, `update` or `stop` (after 1.0.66) |
+
+| From the server | What it says |
+|---|---|
+| `welcome` | The first message on every line: the worker's name, and what becomes of the runs that it has named |
+| `job.start`, `job.signal` | Start this command; pause it, let it go on, end it |
+| `detect` | Test the hardware, or only one card (`card`) |
+| `pause` | `on`: take no new films from now on, or take some again. The worker keeps that over a restart. While it is paused it tests neither its speed nor its line |
+| `ticket` | The ticket that it has asked for |
+| `line.test` | Test how fast this line is |
+| `speeds.test` | Measure anew how fast these devices are (`devices`: their keys in the worker's report) as soon as nothing is converted there |
+
+The program for the command line knows two things about its computer: whether it is paused, and how much memory is free (not on
+macOS). It looks at the memory every 30 s and says it again when it has changed by a quarter. The server understands the others
+already.
 
 ## What runs remotely
 
@@ -51,6 +84,133 @@ other local file: VOD transcodes, including image-subtitle (PGS, VobSub) burn-in
 
 A film whose DTS sound is copied as its core (`-bsf:a dca_core`) needs a worker of 1.0.64 or later. An older one refuses the
 command, and the film goes to its next entry.
+
+## Who gets a film
+
+### Where the rule decides
+
+In Basic mode as soon as a computer that is to help can be reached, and in Advanced mode when *Load balancing* is *Automatic*
+(`placing.ts usesRule`). (In Basic mode a film that a helper has converted goes on by it also when no helper is there any more.)
+Everywhere else the list decides, or this server's one method, as before.
+
+*Use it* says when a computer is to help. A new one is "not chosen yet". That and *Never* mean no films in Basic mode; in
+Advanced mode only *Never* does, whatever is in the list.
+
+The rule is only for films that a worker could convert (see *What runs remotely*). Everything else goes by the order of the list
+and never leaves this server.
+
+### What it goes by
+
+Everything is known in memory: no computer is asked when a film starts.
+
+- **Who can take it** (`gpuSelect.ts buildChain`, `placing.ts notNow`): the computer is there, takes films, and has enough
+  memory; the device isn't set aside, has room by its entry's own limit and NVIDIA's, and makes what the film needs. A helper
+  needs 0.5 GB for a film up to 1080p, 1.3 GB for a larger source, and 2 GB when the picture made is larger than 1080p; films
+  that it got in the last 60 s are taken off first. When its free memory isn't known nothing is asked.
+- **What it has to spare** (`share.ts toSpare`): 1 divided by the sum of 1/speed over all films there, the new one included. A
+  device that converts such films at 6 times their speed and has two already has 2 to spare with the third. For a helper the
+  lines count as well: its own, and once for all helpers this server's, each divided by what the films on it need (the film's
+  own bitrate plus what comes back). The lowest figure is the one that counts.
+- **How fast a device is**: see *How fast each device and each line is*.
+
+### The steps
+
+1. Who would do it **comfortably**, with at least 1.5 to spare? Graphics cards come first, then the processors of helpers, then
+   this server's; among equals whoever has most to spare. This server's card keeps a film unless a helper's card has more than
+   1.25 times as much, and this server keeps it at all when it has more than twice as much as the helper: every start and skip
+   takes longer there. A computer that is to help *only when the server is busy* is asked when nobody else is comfortable. So is
+   one that was lost three times within an hour, until an hour has gone by without another loss, and for a week a device where films
+   needed a smaller picture, when this one's is larger than that.
+2. Who does it **well enough**, with at least 1.0? A processor needs 1.3 when a source above 1080p is on it. When this server's
+   processor and a helper are about equally good (within 1.25), the helper gets it if its line has 1.5 to spare.
+3. Nobody: this server takes it all the same, or a helper with more than 1.25 times as much. When this server is at its limit, a
+   helper that has at least 1.0. Else the film is refused (503 `transcoder_busy`).
+
+With *Automatic* the devices are the entries of the list, and this server's processor only while *Fall back to the CPU* is on.
+When no computer of the list can be reached and this server has no entry of its own, its processor takes the film anyway. When
+no entry's conditions fit a film they are left aside for it.
+
+The numbers stand together in `share.ts shareLimits`. Choosing a machine and taking its place is one step, so two films that start at
+the same moment never get the same last place.
+
+### The limit
+
+*Max concurrent transcodes* counts what this server converts itself: films (each once, whatever the number of its qualities),
+live channels, Play To and converted downloads (`conversionLimit.ts`). What a helper converts doesn't count, but for muted
+previews. A film that is already playing is never refused, and neither is a start that ends something here: the server goes
+above its limit then. A film counts until all of it is made, which is minutes before its viewer is at the end. Others can start one from then
+on, and the viewer's next episode goes ahead here all the same, up to 60 s after the end of the one before. When only computers are left that
+are full, or too slow for one more film, another film begins in the place that its start frees here, also with *Fall back to the CPU* off, and
+the films over there keep what they have.
+
+### While a film plays
+
+A film never moves just to even things out. It is asked anew where it goes on
+
+- **at a skip or a change of quality**, for its converter begins anew there anyway. It stays where it is comfortable, unless
+  that computer takes no new films or the film had to leave a better kind of machine before;
+- **when its machine is lost or fails**: whoever has most to spare now gets it, not whoever came second at the start;
+- **when it is too slow** (see *When a worker is too slow*);
+- **when its computer takes no new films any more**, as when somebody has paused it: right after a finished part, with at least 15 s in
+  hand, and only to a machine that does it well enough. Else it finishes there.
+
+A film that can't go on elsewhere without a stop, because its player has one stream header for all of it, stays as long as its
+machine is there and works. That is also why a worker makes HEVC or AV1 only when the film gets a header with each part, or when
+another computer that could take it writes the same header (the same encoder and the same FFmpeg version). Else it makes H.264.
+
+A film that is **prepared** before Play is only made where it would be comfortable, and everybody is asked again at Play.
+
+### With a list
+
+With the other ways of balancing the list decides, with a few rules for the entries of workers: one without a limit of its own
+takes a further film only with at least 1.0 to spare; one whose computer is paused, set to *Never* or short of memory is left
+out; and one that was lost three times within an hour comes last. With *Fall back to the CPU* off a new film is refused when
+only full entries of workers are left.
+
+### Seeing why
+
+Each choice writes one line at the level `debug`, `Conversion <id>: goes to <device>, <x> to spare (<why>)`. The file of
+*Download diagnostics* (Activity & logs) has the last 50 of them in `conversions.json`, with the figures of every device and
+line, and names no film and no viewer there.
+
+## How fast each device and each line is
+
+- **The speed test** (`speedTest.ts`): after its hardware test each computer converts 10 s of a noisy Full HD picture with the
+  server's own command, and on a graphics card one in 4K HDR too. The figure is the film made divided by the time it took, the
+  start included. A slow device stops after 15 s, a fast one goes on until 5 s are over. The pictures are made on each computer,
+  once. The one in 4K takes 0.9 GB of memory: it is made, and its test begins, only while 2 GB are free. Else the card has no figure for
+  4K yet, and it is looked again after 10 minutes and then every hour (macOS doesn't say how much is free, so there it isn't asked;
+  in a container with a limit it goes by what that leaves).
+  A test waits for Vibe's own films and ends when one begins. When other programs used more than a tenth of the processor
+  meanwhile it is made again later, after 10 minutes and then every hour, each time only once they have used no more than that for
+  a minute: a computer that they keep busy has its first test and no other. One that is paused has none, not even the first, and
+  a pause ends one that is running. This server tests itself only when another computer could get films, or *Automatic* is chosen,
+  and its processor anew when the setting *Threads* has changed. A computer that goes down in the middle of a test isn't put
+  through it again at each start: a note in its data folder (`speed-test-….json`) says which device it was, and that isn't tested
+  any more until somebody presses *Detect hardware* or it has another driver. The log says so. (When only Vibe was ended hard, as by
+  an update on Windows, the computer has been on ever since: then the device is tested once more. When Vibe is ended hard in that
+  test too, the device isn't tested any more either: a container that has too little memory for the test can end like that each time.)
+- **Other kinds of film** are worked out from that (`deviceSpeed.ts speedFactors`): 4K, HDR, 50 pictures a second, other sizes
+  and settings. [PERFORMANCE.md](PERFORMANCE.md#who-converts-a-film-measured) has what was measured.
+- **No figure yet**: a processor counts as 0.5 for each thread, 4 at most, a card as 4 (2 for sources above 1080p).
+- **Films correct the figures**, for each device and kind of film. What a film shows is its measured speed times the number of
+  conversions that are at work there just then. The median of the last five films counts, over restarts too. A value below the
+  figure counts from 60 s of film on, one above it from 420 s on, for an opening is made several times as fast as the rest. A film
+  that goes on elsewhere since the device was too slow for it has shown that after 16 s, so the next one doesn't begin there again
+  (not when the line was what was slow, or the disk, nor beside a live channel). What films have shown with the faster setting is
+  the most that counts for a slower one, unless newer films in that one have shown better. With another FFmpeg, driver or card they count no
+  more, nor those of this server's processor with another number of *Threads*.
+- **The line** (`workers/line.ts`): 20 s after a worker has connected, at most once a day and only while nothing is converted
+  there, random bytes go for 3 s each way (48 MB at most on the way back) over `GET` and `PUT /api/v1/workers/line`, counted where
+  they arrive. Not while the computer is set to *Never*, is paused, runs on battery or has a program on its whole screen. A film that
+  begins ends the test at once. After that films correct the figure while one of them waits for the network. This server's own
+  line is as fast as its network card says. A line that hasn't been measured is left out.
+- **Nobody is left out for good.** When a figure alone has kept a kind of film from a device for a week, what films have shown of it
+  goes, with the faster setting too: at the next such film that begins while the device has nothing to do. That holds for this server's
+  own devices as well: half a minute in which something else ran here gives films to a slower computer for about a week, not for good.
+  A helper's device is measured again then. This server's test stands: it is made again by itself when other programs have disturbed
+  it, and with every hardware test of the whole computer. A line is tested again after a day. A size that films needed on a device
+  holds for a week as well: then the next one that goes there begins in its full size.
 
 ## How a job runs
 
@@ -127,7 +287,8 @@ What happens depends on the worker's first message (`hello`). A worker that can 
   this are marked `again`. What they say counts, but not that they come: only what is new is a sign of life, or an FFmpeg that hangs would
   get its whole time again with each break.
 - **What a film does meanwhile** goes by what is in hand: what its player has, and the finished segments after that on the server.
-  With less than 15 s it moves to the next entry (or this server's CPU with CPU fallback on). One that can't move, because its player
+  With less than 15 s it moves to another machine: by the rule to whoever has most to spare now, by a list to its next entry (or this
+  server's CPU with CPU fallback on). One that can't move, because its player
   has one stream header for all segments and the next machine writes another, or because there is no other machine, has its player
   start again at the same place (410 `start_again`, see [API.md](API.md)): only when that has used up its film, and not in the first
   5 s. When the server can't tell what the player has, both happen 15 s after it first asked for a missing segment, but a machine that
@@ -186,30 +347,45 @@ has to wait for an hour first, then twice as long each time.) The worker only te
 
 ## When a worker is too slow
 
-- **Films on one worker make room for each other**, as films on the server do: one that starts or runs short has the others wait that
-  are well ahead (see [PLAYBACK.md](PLAYBACK.md#conversions)). Films on another machine don't. A Windows worker takes part from 1.0.57 on.
-- **The faster setting works on a worker too**, when its CPU does the converting and the entry's *Encoder settings* don't set a
-  preset of their own.
-- **A worker of 1.0.64 or later says when its connection is what is slow** (`waitsFor`, see *The relay*). Its film then keeps its
-  preset, since a faster one wouldn't help, and nothing is remembered from it. From an older worker a slow connection looks just like
-  a slow conversion, so its film gets the faster setting for nothing.
-- **The picture never gets smaller**, in this film or the next, and no size is remembered for a worker. (In *Auto* the player can
-  still choose a smaller one itself.)
-- What films have shown about a worker is forgotten when it has run a new hardware test, not when it only connects again: it sends
-  the report it has then. While the test runs it sends what it has found so far, first about its processor, then card by card. A
-  card whose turn hasn't come yet keeps its last result and speeds. (Servers before 1.0.64 get the report at the end only.)
+In this order, each only when the one before it hasn't helped:
+
+1. **Films on one device of a worker make room for each other**, as on the server: one that starts or runs short has the others
+   wait that are well ahead (see [PLAYBACK.md](PLAYBACK.md#conversions)). Films on its other devices (another card, or its CPU)
+   and on other computers don't. A Windows worker takes part from 1.0.57 on.
+2. **The faster setting**, when its CPU does the converting and the entry's *Encoder settings* don't set a preset of their own.
+   Not when the worker says that its connection is what is slow (`waitsFor`, see *The relay*): that wouldn't help.
+3. **Another machine**, whether the converter or the line is what is slow: when somebody else would do the film well enough and
+   at least 1.25 times as fast as it gets on now, it goes there right after a part. For that this server may go above its limit.
+   The film must be able to change machines without a stop, and this server to read the file fast enough. The film then avoids
+   that device, or with a slow line that whole computer, for as long as it is open, as long as somebody else takes it. With a
+   list the next entry with room that is so much faster gets it. *Admin → Overview* says *"Moved from Garage PC: it was too slow
+   for this film"*. The same goes the other way: a film that is too slow on this server goes to a helper.
+4. **A smaller picture**, when the converter is what is slow and nobody else would take the film: at once where the player can
+   take one, else with the next film. The size is remembered for that device, as it is for this server's (by the rule for a week: see
+   *Nobody is left out for good*).
+
+- **An older worker** (up to 1.0.63) doesn't say what it waits for, so a slow connection looks just like a slow conversion. Its
+  film gets the faster setting, perhaps for nothing, but neither moves nor gets a smaller picture.
+- **In *Auto*** the player hears with each part that help is on its way while the film is about to move, so that it waits
+  instead of going down in size.
+- What a film needed on a worker (the faster setting, a smaller size) is forgotten when that has run a new hardware test, not
+  when it only connects again: it sends the report it has then. How fast it is is another matter, see above. While a hardware
+  test runs the worker sends what it has found so far, first about its processor, then card by card. A card whose turn hasn't
+  come yet keeps its last result and speeds. (Servers before 1.0.64 get the report at the end only.)
 - **A Windows worker with an FFmpeg of its own** that doesn't know the pause keys can't make room. The server can't tell, so a film
   that asks for room there uses up its 20 seconds for that minute and gains nothing. The FFmpeg that comes with Vibe knows the keys.
 
 ## Failures
+
+Where the rule decides, "the next entry" is whoever has most to spare at that moment.
 
 - **Worker offline** when a job starts: the entry is skipped.
 - **Worker lost during a job** (disconnect, crash, network): a film waits for it, moves or starts again (see *When the line to a
   worker is gone*). It moves from the next segment, however far it got, and the dashboard reason reads
   *"Garage PC · RTX 4070: the worker disconnected; continued on this server's CPU"*. Any other job continues on the next entry at once.
 - **Command fails on the worker**: the same steps as on a GPU of this server (tone-mapping curve, subtitles, tone-mapping
-  and decoding on the CPU, then H.264 with the GPU's decoder again), then the next entry. A CPU has only the first of them. After a
-  card a film goes to that worker's processor before any other processor. A conversion that fails after more than 10 s of work is
+  and decoding on the CPU, then H.264 with the GPU's decoder again), then the next entry. A CPU has only the first of them. With a
+  list, after a card a film goes to that worker's processor before any other processor. A conversion that fails after more than 10 s of work is
   tried again on the same card first, but only once in each film.
 - **Conversion stuck on the worker** (nothing at all arrives from it for 20 s, or 40 s at its start): it is started again once. When
   that one gets stuck too, the film goes to the next entry at once. When the film's file can't be read fast enough just then, it is
@@ -236,6 +412,14 @@ has to wait for an hour first, then twice as long each time.) The worker only te
 - Pairing a worker takes an administrator signed in on a device (an API key gets 403 `api_key_not_allowed`). Activity says
   who paired which worker, never the key. Listing, renaming and removing workers and their hardware test need an administrator,
   whose API key will do.
+- A request that is no run's, the test of the line, needs a **ticket** instead of the key: the worker asks for one on its line
+  and shows it in the header `x-worker-ticket`, never in an address. A ticket is good once, for 30 s, for this worker, this
+  purpose and the address of its line, and gone with that line. The server keeps only its SHA-256, and four of a worker at most.
+  The access logs leave the header out.
+- **A run belongs to the computer that has it.** A worker at home that says so (`oneAddress`) gets its films, and hands in what
+  it makes of them, only from the address that its line comes from, or came from last. Any other address hears 503 `not_now`,
+  not 404, since that would end the run. From 1.0.67 on this is checked at each request for a worker at home, behind a trusted
+  proxy by the address that the proxy names.
 - The worker connects with its key. **Remove** works at once, whatever the worker does: its key stops working, its connection
   is cut, its conversions end and their addresses go. Its films go on elsewhere as after a goodbye (see *When the line to a worker
   is gone*). A removed worker that connects again is refused (code 4001): the program exits and asks to be paired again.
@@ -295,6 +479,7 @@ For 1.0.64, on one computer with 4 processor threads and no GPU, with the FFmpeg
   and then 114 to 116 MB.
 - **HTTPS** with a certificate of an authority of our own (`NODE_EXTRA_CA_CERTS`): a film comes through; a certificate for another
   name, or of an unknown authority, is refused. The same with the packaged program for Linux.
-- **What it can't do**: a worker that gets a film more slowly than it plays (0.65 times) leaves the picture standing for about 2 s
-  after every 4 s. Auto then goes down in size, as it does on a slow connection of its own. That doesn't help, because the worker
-  needs the same film for a smaller picture, and cost one stop of 37 s here, after which about 4 s of the film were missing.
+- **What it couldn't do in 1.0.64**: a worker that got a film more slowly than it plays (0.65 times) left the picture standing for
+  about 2 s after every 4 s. Auto then went down in size, as it does on a slow connection of its own. That didn't help, because the
+  worker needs the same film for a smaller picture, and cost one stop of 37 s here, after which about 4 s of the film were missing.
+  Since 1.0.67 such a film goes to another machine when one takes it (see *When a worker is too slow*).

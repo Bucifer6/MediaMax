@@ -21,9 +21,10 @@ const log = logger('relay');
  * openMs: how long opening a line to the server may take. stillMs: how long one may stand still. againMs: the pause before the next
  * try. settleMs: how long after its converter's end a run's last uploads can still come in. bytesPerMs: the slowest line on which an
  * upload that the system has taken is still waited for. refusals: how many answers in a row may refuse the same thing. maxBytes: how
- * much may wait in memory. windowMs: the time that `waitsFor` looks back on. aliveMs: how often a run at work says so. (Tests change them.)
+ * much may wait in memory. windowMs: the time that `waitsFor` looks back on. aliveMs: how often a run at work says so. withoutMs: how
+ * long the system chooses the address that requests go out from, after one couldn't go out from that of the control line. (Tests change them.)
  */
-export const relayTiming = { openMs: 3000, stillMs: 10_000, againMs: 500, settleMs: 100, bytesPerMs: 64, refusals: 5, maxBytes: 256 * 1024 * 1024, windowMs: 8000, aliveMs: 5000 };
+export const relayTiming = { openMs: 3000, stillMs: 10_000, againMs: 500, settleMs: 100, bytesPerMs: 64, refusals: 5, maxBytes: 256 * 1024 * 1024, windowMs: 8000, aliveMs: 5000, withoutMs: 5000 };
 /** How often the relay looks what each run waits for. */
 const LOOK_MS = 250;
 /** More than any refusal of the server has to say. */
@@ -94,17 +95,33 @@ class Line {
 class Shared {
   /** Of the control connection, the last one there was. null: the system looks up the server's name. */
   address: string | null = null;
+  /** The address that this computer has on it: the server can hold a worker to one. null: the system chooses. */
+  from: string | null = null;
+  /** When a request last couldn't go out from it. */
+  missedAt = -Infinity;
   private bytes = 0;
 
   /** @param runs those that are open. */
   constructor(private readonly server: string, private readonly runs: ReadonlySet<RelayRun>) {}
 
-  ask(method: string, path: string, headers: http.OutgoingHttpHeaders, on: LineListener): Line {
+  /** A request to the server that isn't sent yet, on a line of its own. */
+  request(method: string, path: string, headers: http.OutgoingHttpHeaders): http.ClientRequest {
     const url = new URL(this.server + path);
     const secure = url.protocol === 'https:';
+    const from = performance.now() - this.missedAt < relayTiming.withoutMs ? null : this.from;
     // Only the address is put in: the name that the server is asked under, and that its certificate must have, stays its own.
-    const request = (secure ? https : http).request(url, { method, headers, agent: false, ...(this.address !== null && { lookup: always(this.address) }) });
-    return new Line(request, secure ? 'secureConnect' : 'connect', on);
+    const request = (secure ? https : http).request(url, { method, headers, agent: false, ...(this.address !== null && { lookup: always(this.address) }), ...(from !== null && { localAddress: from }) });
+    // This computer doesn't have that address any more, or can't use it for such a line (each system has its own code for that). The next
+    // tries go without it, but not for good: it can come back while the control connection lives.
+    request.on('error', (e: NodeJS.ErrnoException) => {
+      if (e.syscall === 'bind') this.missedAt = performance.now();
+    });
+    return request;
+  }
+
+  ask(method: string, path: string, headers: http.OutgoingHttpHeaders, on: LineListener): Line {
+    const request = this.request(method, path, headers);
+    return new Line(request, request.protocol === 'https:' ? 'secureConnect' : 'connect', on);
   }
 
   hold(bytes: number): void {
@@ -126,11 +143,10 @@ class Shared {
   }
 }
 
-/** Every name has this address. */
+/** Every name has this address. (Said a moment later, as the system does: over https Node can't take a line that fails while it is being made.) */
 const always = (address: string): net.LookupFunction => (_name, options, found) => {
   const family = net.isIP(address);
-  if (options.all) found(null, [{ address, family }]);
-  else found(null, address, family);
+  process.nextTick(() => (options.all ? found(null, [{ address, family }]) : found(null, address, family)));
 };
 
 /** What the server says to a request. `code` and `message` are the words of its own refusals; a proxy before it has others. */
@@ -579,9 +595,17 @@ export class Relay {
     return run;
   }
 
-  /** The control connection is new (its address), or lost (null): requests under way begin again. */
-  newLine(address: string | null): void {
-    this.shared.address = address ?? this.shared.address;
+  /** A request to the server that is no run's, on the same way as theirs. Whoever asks looks after it. */
+  request(method: string, path: string, headers: http.OutgoingHttpHeaders): http.ClientRequest {
+    return this.shared.request(method, path, headers);
+  }
+
+  /**
+   * The control connection is new (the server's address), or lost (null: what was known of it stays), and requests under way begin again.
+   * @param from this computer's address on the new one: requests go out from it, as long as they can. Without it the system chooses.
+   */
+  newLine(address: string | null, from: string | null = null): void {
+    if (address !== null) [this.shared.address, this.shared.from, this.shared.missedAt] = [address, from, -Infinity];
     for (const run of this.runs) run.newLine();
   }
 

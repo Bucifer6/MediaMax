@@ -1,8 +1,9 @@
 /**
  * Pure helpers for the admin forms (no React Native imports, so the plain-Node tests can load them): dotted-path
- * reads and immutable writes on settings objects, the top-level patch a save sends, and the text ↔ value conversions
- * the number and list fields use.
+ * reads and immutable writes on settings objects, and the text ↔ value conversions the number and list fields use. What
+ * a save sends is worked out in settingsPatch.ts, the same as on the web.
  */
+export { isDirty, sameValue, topLevelPatch } from './settingsPatch';
 
 type Obj = Record<string, unknown>;
 
@@ -24,35 +25,6 @@ export function setPath<T>(obj: T, path: string, value: unknown): T {
   const base: Obj = isObj(obj) ? { ...(obj as Obj) } : {};
   base[head!] = rest.length ? setPath(base[head!], rest.join('.'), value) : value;
   return base as T;
-}
-
-/** JSON equality (settings are plain JSON). */
-export function sameValue(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  try {
-    return JSON.stringify(a) === JSON.stringify(b);
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The top-level keys of `draft` that differ from `original`, with their whole (draft) values: what a save sends to
- * an endpoint that merges top-level keys (PUT /settings), so settings changed meanwhile elsewhere are left alone.
- */
-export function topLevelPatch<T extends object>(original: T, draft: T): Partial<T> {
-  const out: Partial<T> = {};
-  const keys = new Set([...Object.keys(original), ...Object.keys(draft)]) as Set<keyof T & string>;
-  for (const k of keys) {
-    if (!sameValue((original as Obj)[k], (draft as Obj)[k])) out[k] = draft[k];
-  }
-  return out;
-}
-
-/** True when the draft has unsaved changes. */
-export function isDirty<T extends object>(original: T | null | undefined, draft: T | null | undefined): boolean {
-  if (!original || !draft) return false;
-  return Object.keys(topLevelPatch(original, draft)).length > 0;
 }
 
 export interface NumberRules {

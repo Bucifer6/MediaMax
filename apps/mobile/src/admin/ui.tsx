@@ -529,8 +529,8 @@ export interface Choice<V> {
   description?: string;
 }
 
-/** A choice from a list (opens a picker sheet). */
-export function SelectField<V extends string | number | null>({ label, value, options, onChange, hint, icon, disabled }: { label: string; value: V; options: Choice<V>[]; onChange: (v: V) => void; hint?: string; icon?: IconName; disabled?: boolean }) {
+/** A choice from a list (opens a picker sheet). `belongsTo`: whose setting it is, for a screen reader where the same field is there more than once. */
+export function SelectField<V extends string | number | null>({ label, value, options, onChange, hint, icon, disabled, belongsTo }: { label: string; value: V; options: Choice<V>[]; onChange: (v: V) => void; hint?: string; icon?: IconName; disabled?: boolean; belongsTo?: string }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
   const current = options.find((o) => o.value === value);
@@ -542,7 +542,7 @@ export function SelectField<V extends string | number | null>({ label, value, op
         disabled={disabled}
         accessibilityRole="button"
         accessibilityLabel={`${label}, ${current?.label ?? ''}`}
-        accessibilityHint={hint}
+        accessibilityHint={[belongsTo, hint].filter(Boolean).join('. ') || undefined}
         style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.md, paddingHorizontal: t.space.md, paddingVertical: 11, borderBottomWidth: 0.5, borderBottomColor: t.colors.border, opacity: disabled ? 0.5 : 1 }}
       >
         {icon ? <Icon name={icon} size={20} color={t.colors.primary} /> : null}

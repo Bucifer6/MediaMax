@@ -32,25 +32,26 @@ export const disk = {
 const late = new Set<{ folder: string }>();
 
 export type Reading = 'fine' | 'slow';
+/** 'gone': it can't be opened, or read. 'end': there is nothing to test, for too little is left there, or its size or length isn't known. */
+export type FileReading = Reading | 'gone' | 'end';
 
 /**
  * Reads the file from `at` on. The answer is there after `disk.ms`, whatever the disk does; a read that comes back later
- * closes the file then. What can't be tested (an unknown size or length, too little left) counts as fine. 'gone': it can't be
- * opened, or read.
+ * closes the file then.
  */
-function read(file: string, place: (size: number) => { at: number; need: number }, stop?: AbortSignal): Promise<Reading | 'gone'> {
+function read(file: string, place: (size: number) => { at: number; need: number }, stop?: AbortSignal): Promise<FileReading> {
   const folder = path.dirname(file);
   if (stop?.aborted || [...late].some((l) => l.folder === folder)) return Promise.resolve('slow');
   const me = { folder };
   let over = false;
   /** What there is to say so far: nothing has been read yet. */
   let soFar = (): Reading => 'slow';
-  const reads = async (): Promise<Reading> => {
+  const reads = async (): Promise<FileReading> => {
     const handle = await disk.open(file);
     try {
       const { size } = await handle.stat();
       const { at, need } = place(size);
-      if (!(size - at >= PIECE)) return 'fine';
+      if (!(size - at >= PIECE)) return 'end';
       // (No more than a second of film at a time, or there would be too few of them to tell the speed by.)
       const piece = Buffer.allocUnsafe(Math.max(1, Math.min(PIECE, Math.ceil(need))));
       const begun = disk.now();
@@ -85,17 +86,17 @@ function read(file: string, place: (size: number) => { at: number; need: number 
   });
 }
 
-/** A file that can't be opened, or read, isn't slow: the converter will say what is wrong with it. */
-const orFine = (is: Reading | 'gone'): Reading => (is === 'gone' ? 'fine' : is);
+/** What can't be tested counts as fine. (When it can't be opened, or read, the converter will say what is wrong with it.) */
+export const orFine = (is: FileReading): Reading => (is === 'slow' ? 'slow' : 'fine');
 
 /** Whether the file gives twice this many bytes a second, from this byte on. `stop` ends it: the answer means nothing then. */
-export const testReading = (file: string, atByte: number, needBytesPerSec: number, stop?: AbortSignal): Promise<Reading> =>
-  read(file, () => ({ at: atByte, need: needBytesPerSec }), stop).then(orFine);
+export const testReading = (file: string, atByte: number, needBytesPerSec: number, stop?: AbortSignal): Promise<FileReading> =>
+  read(file, () => ({ at: atByte, need: needBytesPerSec }), stop);
 
-/** The same for a film of this length, from this second of it on. */
+/** The same for a film of this length, from this second of it on, for one who needn't know when it couldn't be tested. */
 export const testFilmReading = (file: string, second: number, seconds: number, stop?: AbortSignal): Promise<Reading> =>
   readingOrGone(file, second, seconds, stop).then(orFine);
 
-/** The same for one who has to know when the file can't be opened, or read ('gone'). */
-export const readingOrGone = (file: string, second: number, seconds: number, stop?: AbortSignal): Promise<Reading | 'gone'> =>
+/** The same for one who has to know that. */
+export const readingOrGone = (file: string, second: number, seconds: number, stop?: AbortSignal): Promise<FileReading> =>
   read(file, (size) => ({ at: Math.floor((size * second) / seconds), need: size / seconds }), stop);

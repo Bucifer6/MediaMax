@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import type { CardAsideInfo, HwDetectReport } from '@mediamax/shared';
+import type { CardAsideInfo, HwDetectReport, TranscodeBalancing } from '@mediamax/shared';
 import { requireAdmin } from '../http.js';
 import { cardsAsideInfo } from '../services/cardsAside.js';
 import { cachedReport, detectHardware } from '../services/hwdetect.js';
 import { jobLoad } from '../services/gpuSelect.js';
+import { BALANCINGS } from '../services/settings.js';
 import { anotherCardFor } from '../services/transcoder.js';
 
 /** Hardware transcoding detection (Server settings → Transcoding → Detect hardware). */
@@ -23,9 +24,12 @@ export default async function transcodingRoutes(app: FastifyInstance) {
     return withCards(await detectHardware());
   });
 
-  /** Transcodes running on each transcoding entry right now (Advanced mode list; 'software' = the CPU). */
-  app.get('/admin/transcoding/load', async (req): Promise<{ counts: Record<string, number> }> => {
+  /**
+   * Transcodes running on each transcoding entry right now (Advanced mode list; 'software' = the CPU), and the ways of balancing that this server
+   * knows: the app is updated by itself, and one that a server doesn't know would be stored as the order of the list.
+   */
+  app.get('/admin/transcoding/load', async (req): Promise<{ counts: Record<string, number>; balancings: readonly TranscodeBalancing[] }> => {
     requireAdmin(req);
-    return { counts: jobLoad.counts() };
+    return { counts: jobLoad.counts(), balancings: BALANCINGS };
   });
 }

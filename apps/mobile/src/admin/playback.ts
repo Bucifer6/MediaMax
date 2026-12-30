@@ -1,7 +1,7 @@
 /**
  * Pure helpers for the playback admin screens (Transcoding, Subtitles, AI, AI DJ, Karaoke). No React Native imports, so
- * the plain-Node tests can load them. Mirrors web/src/admin/{HardwareDetect,TranscodeTargets,RemoteWorkers,aiChain}.ts
- * and web/src/utils/hwText.ts.
+ * the plain-Node tests can load them. Mirrors web/src/admin/{HardwareDetect,TranscodeTargets,OtherComputers}.tsx,
+ * web/src/admin/aiChain.ts and web/src/utils/hwText.ts.
  */
 import type {
   AiLlmKind,
@@ -12,12 +12,17 @@ import type {
   HwMethodResult,
   HwDetectReport,
   ServerSettings,
+  TranscodeBalancing,
   TranscodeTarget,
   TranscodeTargetConditions,
   TranscodeVideoCodec,
+  TranscodeWorkerInfo,
+  UseIt,
 } from '@/api/types';
+import { ApiError } from '@/api/client';
 import { t as tr, type MessageKey } from '@/i18n';
 import { formatDate, formatTime } from '@/utils/format';
+import { computerLines, lineText, listDecides, waitsFor } from './computerLines';
 
 type Transcoding = ServerSettings['transcoding'];
 type Vars = Record<string, string | number>;
@@ -186,6 +191,14 @@ export function newTarget(patch: DevicePatch | { hwAccel: 'none' }): TranscodeTa
   return { id: newEntryId(), enabled: true, softwareDecode: true, onFailure: 'next', encoderProfile: 'default', ...patch } as TranscodeTarget;
 }
 
+/** The ways of balancing that Advanced mode offers, in this order. The same list as in web/src/admin/balancing.ts. */
+export const BALANCING: TranscodeBalancing[] = ['automatic', 'priority', 'least-busy', 'proportional'];
+/** Those of a server that doesn't say which ones it knows: it would take any other for the order of the list, without a word. */
+const KNOWN_TO_ALL: readonly string[] = ['priority', 'least-busy', 'proportional'];
+/** Which of them this server gets: those that it `knows` (undefined: it hasn't said), and the one that is set `now`. */
+export const balancingsFor = (knows: readonly string[] | undefined, now: TranscodeBalancing): TranscodeBalancing[] =>
+  BALANCING.filter((b) => b === now || (knows ?? KNOWN_TO_ALL).includes(b));
+
 /** Number of conditions set on an entry (empty lists and "any" don't count). */
 export function conditionCount(c: TranscodeTargetConditions | null | undefined): number {
   return Object.values(c ?? {}).filter((v) => (Array.isArray(v) ? v.length : v != null && v !== 'any')).length;
@@ -194,7 +207,42 @@ export function conditionCount(c: TranscodeTargetConditions | null | undefined):
 /** Select value for the preferred codec order (H.264 always last). */
 export const codecOrderValue = (c: TranscodeVideoCodec[] | undefined) => [...(c ?? ['hevc', 'h264']).filter((x) => x !== 'h264'), 'h264'].join(',');
 
-/** The command that starts a remote transcode worker on another computer. */
+/* ------------------------------------------------------------------ */
+/* Other computers                                                     */
+/* ------------------------------------------------------------------ */
+
+const USES: UseIt[] = ['auto', 'busy', 'never'];
+
+/**
+ * What the card of another computer says and offers. `transcoding`: as it is set on the page. `hint`: what is missing before it gets films at all, or that its
+ * choice doesn't count because the list decides.
+ * `uses` and `pause` come with what is sent for them, and only when the server's answer has `use` and `paused`: an older one doesn't know them, and takes a change
+ * without a name for a new name, so the computer would be called "Worker". (A newer one leaves out `paused` when that computer can't be paused.)
+ */
+export function aboutComputer(c: TranscodeWorkerInfo, transcoding: Pick<Transcoding, 'mode' | 'targets' | 'balancing'>) {
+  const waits = waitsFor(c, transcoding);
+  const hint = waits ?? listDecides(c, transcoding);
+  return {
+    lines: computerLines(c, { time: asideSince, waits }).map((line) => ({ text: lineText(line, k, hwText), tone: line.tone })),
+    hint: hint && k(hint),
+    uses: c.use === undefined ? [] : USES.map((use) => ({ value: use, label: k(`admin.workers.use.${use}`), sends: { use } })),
+    pause: c.paused === undefined ? null : { label: tr(c.paused ? 'admin.workers.goOn' : 'admin.workers.pause'), sends: { paused: !c.paused } },
+  };
+}
+
+const COMPUTER_ERRORS = new Map<string, MessageKey>([
+  ['worker_offline', 'admin.workers.notConnected'],
+  ['worker_too_old', 'admin.workers.tooOldToPause'],
+  ['worker_unknown', 'admin.workers.notPaired'],
+]);
+
+/** Why another computer can't do what was asked of it, or isn't one any more, by the server's code. null: another error, which keeps its own words. */
+export function computerErrorText(e: unknown): string | null {
+  const key = e instanceof ApiError ? COMPUTER_ERRORS.get(e.code) : undefined;
+  return key ? tr(key) : null;
+}
+
+/** The command that starts Vibe's worker on another computer. */
 export function workerCommand(serverUrl: string, key: string, windows = false): string {
   return `${windows ? 'vibe.exe' : 'vibe'} worker --server ${serverUrl.replace(/\/+$/, '')} --key ${key}`;
 }

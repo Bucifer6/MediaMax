@@ -13,6 +13,7 @@ import type { JellyfinAdminState, JellyfinDevice, JellyfinWebState, ActivitySumm
 } from '@mediamax/shared';
 import type { BeatModelStatus, MusicVideosResponse, TrackMusicVideoResponse } from '@mediamax/shared';
 import type { SourceBrowseRow, SourceCatalogRow, SourcePlay, SourceSearchKind, SourceSearchResponse, SourceStartRequest, SourceStartResponse, SourceStreamsResponse } from '@mediamax/shared';
+import type { CreatedTranscodeWorker, TranscodeWorkerInfo, UseIt } from '@mediamax/shared';
 import type { JfQuickConnectPreview, LinkCodeResponse, LinkPollResponse, LinkPreview } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
 import type { SelfImportInfo, SelfImportJob, SelfImportPlexPin, SelfImportPlexPinState, SelfImportRequest } from '@mediamax/shared';
@@ -27,12 +28,14 @@ import type {
 } from '@mediamax/shared';
 import type { DjBreakRequest, DjBreakResponse, DjRulesResponse, DjSession, DjSessionStartRequest, DjSuggestions } from '@mediamax/shared';
 import type { DjRequestResult } from '../player/djTypes';
-import { API_BASE, http, request, upload } from './client';
+import { API_BASE, http, request, requestWithin, upload } from './client';
 import { deviceInfo } from './device';
 
 type Ok = { ok: true };
 export type PlaylistImportSignIn = PlaylistImportSignInStart;
 const enc = encodeURIComponent;
+/** So long may the server take to answer about the other computers. It has all of that in its memory. */
+const COMPUTERS_MS = 20_000;
 
 export const api = {
   system: {
@@ -417,7 +420,6 @@ export const api = {
 
   admin: {
     settings: () => http.get<ServerSettings>('/settings'),
-    saveSettings: (s: ServerSettings) => http.put<ServerSettings>('/settings', s),
     testWebhook: (url: string) => http.post<{ ok: boolean; status?: number | null; error?: string; message?: string }>('/settings/webhooks/test', { url }),
     tasks: () => http.get<ScheduledTask[]>('/tasks'),
     runTask: (id: string) => http.post<Ok>(`/tasks/${enc(id)}/run`),
@@ -446,6 +448,12 @@ export const api = {
     jellyfinWebUpload: (file: File) => upload<JellyfinWebState>('/admin/jellyfin/web/upload', file, 'file'),
     jellyfinWebFromFile: () => http.post<JellyfinWebState>('/admin/jellyfin/web/from-file'),
     jellyfinDevices: () => http.get<JellyfinDevice[]>('/admin/jellyfin/devices'),
+    // (With an end, as in the app: while one is on its way, a computer's card sends no other.)
+    workers: () => requestWithin<TranscodeWorkerInfo[]>(COMPUTERS_MS, 'GET', '/admin/workers'),
+    pairWorker: (name: string) => requestWithin<CreatedTranscodeWorker>(COMPUTERS_MS, 'POST', '/admin/workers', { name }),
+    updateWorker: (id: string, body: { name?: string; use?: UseIt; paused?: boolean }) => requestWithin<TranscodeWorkerInfo>(COMPUTERS_MS, 'PATCH', `/admin/workers/${enc(id)}`, body),
+    detectWorker: (id: string) => requestWithin<Ok>(COMPUTERS_MS, 'POST', `/admin/workers/${enc(id)}/detect`, {}),
+    removeWorker: (id: string) => requestWithin<Ok>(COMPUTERS_MS, 'DELETE', `/admin/workers/${enc(id)}`),
   },
 
   /** Built-in metadata providers (Server settings → Metadata) and Fix match. */

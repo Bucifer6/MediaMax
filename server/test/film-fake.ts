@@ -10,9 +10,21 @@ import { converterSpawn, hasEncoder } from '../src/services/transcoder.ts';
 
 export const FAKE = fileURLToPath(new URL('./fake-converter.mjs', import.meta.url));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-film-fake-'));
-/** For a test's own folder at its end. Windows doesn't remove what a program that is just ending still has open. */
-export const REMOVE = { recursive: true, force: true, maxRetries: 20, retryDelay: 100 };
-after(() => fs.rmSync(dir, REMOVE));
+/**
+ * Takes a test's own folder away at its end: wait for it. Windows doesn't remove what a program that is just ending still has open, nor the folder it works in,
+ * so all of it is tried again until that program is gone, for 10 s at most. (Not by `maxRetries`: fs.rmSync doesn't try again for an empty folder in use, and
+ * fs.promises.rm does at each level of the folder, which together takes almost 8 minutes for something that stays.)
+ */
+export async function removeAll(folder: string) {
+  for (const begun = Date.now(); ; await sleep(100)) {
+    try {
+      return await fs.promises.rm(folder, { recursive: true, force: true });
+    } catch (e) {
+      if (Date.now() - begun >= 10_000) throw e;
+    }
+  }
+}
+after(() => removeAll(dir));
 const realRun = converterSpawn.run;
 afterEach(() => {
   converterSpawn.run = realRun;

@@ -1,7 +1,20 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.66
+version: 1.0.67
 ---
+
+**I film vanno al computer che ha più margine · 1.0.67**
+
+- **Riguarda le case in cui più di un computer converte i film.** Con un solo server e nessun aiutante, i film vengono convertiti come prima.
+- **Vibe sa quanto è veloce ogni computer.** Per saperlo mette alla prova ogni computer che aiuta, con le sue schede video e il suo processore, e anche la rete che lo collega. Poi impara dai film. Un nuovo film va al computer che lo converte meglio, e a uno troppo lento per quel film solo se nessuno è abbastanza veloce.
+- **Un film troppo lento cambia computer, se può.** Quando un computer resta indietro, uno più veloce continua il film. Non tutti i film possono cambiare computer a metà, per esempio molti con audio surround o in HEVC: un film così resta dov'è.
+- **Funziona anche in modalità Base.** Apri **Amministrazione → Impostazioni del server → Transcodifica** e cerca **Altri computer** (prima si chiamava *Worker remoti*). In **Usalo** scegli quando deve aiutare ogni computer: *Automaticamente*, *Solo se il server è occupato* o *Mai*. In modalità Base un computer non riceve film finché non hai scelto.
+- **In modalità Avanzata decide il tuo elenco, come prima.** Se vuoi che scelga Vibe, imposta **Bilanciamento del carico** su *Automatico*.
+- **Metti in pausa** lascia riposare un computer, per esempio mentre qualcuno ci gioca. Non riceve nuovi film finché non premi **Continua**.
+- **Transcodifiche simultanee massime** ora conta solo ciò che converte il server stesso. Quando ha raggiunto quel limite, altri computer possono ancora prendere film.
+- **Aggiorna anche gli altri computer.** Quelli con una versione precedente continuano ad aiutare, ma Vibe non può misurare quanto sono veloci e non puoi metterli in pausa.
+- **L'app per telefono 1.0.55** mostra le stesse cose: che cosa sta facendo ogni computer, *Usalo* e *Metti in pausa*.
+- **Che cosa non abbiamo potuto provare.** Abbiamo fatto le prove con tre programmi su un solo computer Linux e con una rete rallentata da noi, non con schede video vere né con due PC veri. Se i film che uno dei tuoi computer converte vanno a scatti, imposta quel computer su *Mai* e faccelo sapere.
 
 **Sottotitoli subito dopo un salto · 1.0.66**
 

@@ -189,6 +189,7 @@ export function withJob(d: SessionDetails, info: TranscodeInfo | null | undefine
       ...d.video.notes,
       `${encoderCodec(info.videoCodec)}${info.height ? ` ${convertedLabel(info.height, d.video)}` : ''}${info.bitrate ? ` · ${fmtKbps(info.bitrate)}` : ''}`,
       info.hwAccel && info.hwAccel !== 'none' ? `Hardware: ${info.hwAccel.toUpperCase()}` : 'Software (CPU)',
+      ...(info.computer ? [`Converted by ${info.computer}`] : []),
       ...(info.target ? [`Transcoding entry: ${info.target}`] : []),
       ...(info.subtitleOverlay ? [info.subtitleOverlay === 'gpu' ? 'Subtitles burned in on the GPU' : 'Subtitles burned in on the CPU'] : []),
       ...(info.toneMap ? [`HDR → SDR tone-mapping (${info.toneMap}${info.toneMapAlgorithm ? `, ${info.toneMapAlgorithm}` : ''})`] : []),
