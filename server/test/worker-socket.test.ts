@@ -1285,6 +1285,64 @@ for (const when of ['connected', 'testing'] as const) {
   });
 }
 
+/** An address that somebody can have typed, and that can't be one. */
+const NONE = 'http://[nas';
+
+test('an address that can\'t be one is a try that fails like any other: the program and its run go on, and it tries again after the usual pause', async () => {
+  const w = await told({}, { fake: WORKS });
+  const link = await hello(w, 0);
+  letIn(link);
+  convert(w, link, 0, ...partsOf(w, 0));
+  await goesOn(w);
+  w.tell({ serverIsAt: NONE });
+  link.raw.destroy();
+  const at: number[] = [];
+  for (const n of [2, 3]) {
+    await w.until(`try ${n}`, () => w.own.tried.length === n);
+    at.push(Date.now());
+  }
+  assert.deepEqual([w.own.tried.slice(1), w.own.now!.link, w.own.now!.runs.length], [[[NONE, 'unreachable'], [NONE, 'unreachable']], { state: 'lost' }, 1]);
+  assert.ok(at[1] - at[0] > 1500, `after ${at[1] - at[0]} ms`);
+  // Somebody has it tried now: that is one try more, and the next one has its pause again.
+  w.tell({ tryNow: true });
+  await w.until('that try', () => w.own.tried.length === 4);
+  await sleep(1000);
+  assert.equal(w.own.tried.length, 4);
+  // The right one again.
+  w.tell({ serverIsAt: w.base });
+  await w.until('its hello', () => w.links[1]?.heard.length === 2, 15_000);
+  const second = w.links[1];
+  assert.deepEqual(second.heard[1].runs, ['job-0']);
+  letIn(second, { 0: 'keep' });
+  await goesOn(w);
+  assert.equal(w.started.length, 1);
+  await endAll(w, second, 0);
+});
+
+test('a program whose first address can\'t be one doesn\'t start: whoever starts it hears why, and nothing of it is left', async () => {
+  const w = await told({}, { ffmpeg: process.execPath, cards: [] });
+  w.tell({ stop: 'stop' });
+  await nothingLeft(w);
+  const { length } = w.own.changed;
+  w.tell({ serverIsAt: NONE });
+  w.tell({ start: true });
+  await w.until('the word about it', () => w.own.notStarted.length === 1);
+  assert.match(w.own.notStarted[0], /^Invalid URL: /);
+  // (What it has said before that doesn't count.)
+  w.own.now = null;
+  await w.until('what is there now', () => w.own.now !== null);
+  await nothingLeft(w);
+  // A hardware test tells everybody who listens to that.
+  w.tell({ hardwareTest: true });
+  await w.until('the test', () => /Asked for its cards/.test(w.said()));
+  await sleep(200);
+  assert.deepEqual([w.own.changed.length, w.own.tried], [length, []]);
+  // With a good one it starts.
+  w.tell({ serverIsAt: w.base });
+  w.tell({ start: true });
+  await hello(w, 1);
+});
+
 test('what such a program says of itself: its runs, its tests, its line; and what it doesn\'t know itself it passes on once it is let in', async () => {
   const figures = (link: Link, m: Link['heard'][number]) => m.type === 'ticket' && say(link, { type: 'ticket', for: m.for, ticket: 'T' });
   const w = await told({}, { fake: WORKS, lineTest: { ms: 200 }, onWord: figures, onLine: (req, res) => {

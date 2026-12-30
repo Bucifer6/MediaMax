@@ -19,7 +19,7 @@ import { config } from '../config.js';
 import { newId } from '../util/ids.js';
 import { logger } from '../util/log.js';
 import { belowNormal } from '../util/lowPriority.js';
-import { RedirectedElsewhereError } from '../util/net.js';
+import { REDIRECTS, RedirectedElsewhereError } from '../util/net.js';
 import type { Guest } from './guest.js';
 import { workerOption } from './mode.js';
 import { Relay, hear, type RelayRun } from './relay.js';
@@ -58,8 +58,6 @@ const LOOK_MS = 6 * 3_600_000;
 const UNSURE_TESTS = 3;
 /** What a stopped worker leaves its connection to close in, and its last parts to arrive. */
 const STOP_MS = 2000;
-/** The answers that send somebody elsewhere. */
-const REDIRECTS = [301, 302, 303, 307, 308];
 
 /* ------------------------- what a worker is started with ------------------------ */
 
@@ -118,7 +116,7 @@ export interface WorkerProgram {
   stop(why?: Extract<WorkerToServer, { type: 'goodbye' }>['why']): Promise<void>;
 }
 export interface WorkerOptions {
-  /** Asked at each try. */
+  /** Asked once for each try. */
   server: () => ServerAddress;
   way: WayIn;
   /** The system it pauses its converters for (tests give another one). */
@@ -213,7 +211,7 @@ async function testLine(relay: Relay, askTicket: () => Promise<string | null>, s
   return { down: down.mbps, up: null, why, unsure: up.status === null && !up.late };
 }
 
-/** A worker that is connected to its server, or tries to be, until it is stopped. */
+/** A worker that is connected to its server, or tries to be, until it is stopped. Rejects, with nothing left behind, when the first address can't be one. */
 export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   const { platform = process.platform } = o;
   /** Where the present line goes, or the last one. */
@@ -350,7 +348,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
           if (e.syscall === 'bind') return post();
           throw e;
         });
-        if (location && REDIRECTS.includes(statusCode!)) throw new RedirectedElsewhereError(new URL(location, base).host);
+        if (location && REDIRECTS.has(statusCode!)) throw new RedirectedElsewhereError(new URL(location, base).host);
         if (statusCode! < 200 || statusCode! > 299) log.warn(`The server did not take the hardware report: HTTP ${statusCode}`);
       } catch (e) {
         if (!signal.aborted) log.warn(`Could not send the hardware report: ${(e as Error).message}`);
@@ -649,8 +647,38 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     }
   };
 
-  const connect = (to: ServerAddress) => {
+  /**
+   * A line has ended, or a try: it is tried again after its pause, which counts from `since`. `refused`: the server hasn't let this worker in, or isn't believed. `why`: for
+   * the log.
+   */
+  const tryLater = (to: ServerAddress, since: number, refused: NotLetIn | null, why: string) => {
+    const wasIn = link.state === 'connected';
+    // (Asked in any case: the time for which the converters go on begins with it.)
+    const ms = lostMs();
+    const pause = refused ? refused.againMs : Math.max(0, since + pauseBefore(tries++, ms) - performance.now());
+    if (pause !== null) reconnect = setTimeout(tryAgain, pause);
+    link = refused ? { state: 'refused', why: refused.why, ...(refused.says !== undefined && { says: refused.says }) } : { state: 'lost' };
+    // (Only now: whoever hears this can want it to be tried at once, or to stop.)
+    if (!wasIn) o.tried?.(to, refused ? 'refused' : 'unreachable');
+    changed();
+    if (pause === null || stopped) return;
+    const seconds = Math.round(pause / 1000);
+    log.info(`Disconnected from ${trimBase(to.url)}${why ? ` (${why})` : ''}; reconnecting ${seconds ? `in ${seconds} s` : 'now'}`);
+  };
+  /** Somebody can have typed an address that can't be one. That is a try that has failed, as with a server that isn't there. */
+  const tryAgain = () => {
     if (stopped) return;
+    const to = o.server();
+    const since = performance.now();
+    try {
+      connect(to);
+    } catch (e) {
+      tryLater(to, since, null, (e as Error).message);
+    }
+  };
+
+  /** Throws when the address can't be one. */
+  const connect = (to: ServerAddress) => {
     at = to;
     const url = trimBase(to.url);
     const sock = new WebSocket(`${url.replace(/^http/i, 'ws')}${o.way.path}`, { perMessageDeflate: false, maxPayload: LONGEST_MESSAGE, ...(o.way.lookup && { lookup: o.way.lookup }) });
@@ -680,7 +708,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       clearInterval(silence);
       waits?.ends('the line has closed');
       if (ws !== sock) return;
-      const [wasGreeted, wasIn] = [greeted, link.state === 'connected'];
+      const wasGreeted = greeted;
       ws = null;
       greeted = false;
       // (No answer comes any more, and one on the next line is for somebody else.)
@@ -697,19 +725,8 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       withoutServer(letsRunsGoOn && refused?.againMs !== null && !(unbelieved && url === base));
       // What was on its way will most likely never arrive.
       if (wasGreeted) relay.newLine(null);
-      // (Asked in any case: the time for which the converters go on begins with it.)
-      const ms = lostMs();
-      const now = performance.now();
       // After a try that never got through, the pause counts from its start.
-      const pause = refused ? refused.againMs : Math.max(0, (heardAt === null ? triedAt : now) + pauseBefore(tries++, ms) - now);
-      if (pause !== null) reconnect = setTimeout(() => connect(o.server()), pause);
-      link = refused ? { state: 'refused', why: refused.why, ...(refused.says !== undefined && { says: refused.says }) } : { state: 'lost' };
-      // (Only now: whoever hears this can want it to be tried at once, or to stop.)
-      if (!wasIn) o.tried?.(to, refused ? 'refused' : 'unreachable');
-      changed();
-      if (pause === null || stopped) return;
-      const seconds = Math.round(pause / 1000);
-      log.info(`Disconnected from ${url}${why ? ` (${why})` : ''}; reconnecting ${seconds ? `in ${seconds} s` : 'now'}`);
+      tryLater(to, heardAt === null ? triedAt : performance.now(), refused, why);
     };
     const opening = setTimeout(() => {
       lost(failed || 'no answer');
@@ -834,13 +851,17 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     });
   };
 
-  const leave = async (why: NonNullable<Parameters<WorkerProgram['stop']>[0]>) => {
+  /** Nothing of this program begins by itself any more. */
+  const rest = () => {
     stopped = true;
     clearTimeout(reconnect);
     clearInterval(looksAtRuns);
     hearNoTests();
     endWatch?.();
     guest.close();
+  };
+  const leave = async (why: NonNullable<Parameters<WorkerProgram['stop']>[0]>) => {
+    rest();
     send({ type: 'goodbye', why });
     for (const jobId of held.keys()) letGo(jobId);
     for (const { p } of jobs.values()) p.kill('SIGKILL');
@@ -863,7 +884,14 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   let leaving: Promise<void> | null = null;
 
   log.info(`Vibe transcoding worker ${config.version} on ${os.hostname()} (ffmpeg: ${config.ffmpeg}, data: ${config.dataDir})`);
-  connect(at);
+  try {
+    connect(at);
+  } catch (e) {
+    // (Whoever starts it hears that its first address can't be one, and gets no program that could be stopped.)
+    rest();
+    relay.close();
+    throw e;
+  }
   return {
     get link() {
       return link;
@@ -891,7 +919,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       ws = null;
       opening?.terminate();
       clearTimeout(reconnect);
-      connect(o.server());
+      tryAgain();
     },
     stop: (why = 'stop') => (leaving ??= leave(why)),
   };

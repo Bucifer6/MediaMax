@@ -172,7 +172,8 @@ export class RedirectedElsewhereError extends HttpError {
   }
 }
 
-const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+/** The answers that send somebody elsewhere. */
+export const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const KEYED_REDIRECTS = 5;
 
 /** The same origin, or http → https of the same host name (a reverse proxy in front of the service does that). */

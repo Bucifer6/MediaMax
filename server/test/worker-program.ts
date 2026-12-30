@@ -44,7 +44,7 @@ export interface Link {
   heard: { type: string; detecting?: boolean; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: boolean; port?: number; why?: string; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null; waitsFor?: string | null; again?: boolean; dialled?: string; for?: string }[];
 }
 /** What a program that was started by startWorker says of itself. */
-type SaysOfItself = Pick<WorkerProgram, 'link' | 'lostMs' | 'runs' | 'testing' | 'line'> & { paused: boolean; /** Every timer that is set in that process, by where that was done, and each connection. */ alive: string[] };
+type SaysOfItself = Pick<WorkerProgram, 'link' | 'lostMs' | 'runs' | 'testing' | 'line'> & { paused: boolean; /** Every timer that is set in that process, by where that was done, each connection, and each port that it listens at. */ alive: string[] };
 /**
  * How such a program is let in. `waits`: between its "knock" and its hello it waits for a word of the server. `refuses`: at which tries, from 0, it doesn't
  * believe the server; `codes`: which close codes and HTTP answers mean that the server doesn't let it in (both as NotLetIn has it). `finds`: it knows itself where
@@ -72,7 +72,7 @@ const WORKER = `
     return p;
   };
   (await import('node:module')).syncBuiltinESMExports();
-  // One that is started by startWorker says which timers are set (also those that don't keep a process going) and how many connections it has.
+  // One that is started by startWorker says which timers are set (also those that don't keep a process going), how many connections it has, and at how many ports it listens.
   const everyMs = setInterval;
   const timers = new Set();
   if (o.way) for (const name of ['setTimeout', 'setInterval']) {
@@ -85,7 +85,7 @@ const WORKER = `
   }
   const alive = () => {
     for (const one of timers) if (one[0]._destroyed) timers.delete(one);
-    return [...[...timers].map(([, where]) => where), ...process.getActiveResourcesInfo().filter((what) => what === 'TCPSocketWrap')];
+    return [...[...timers].map(([, where]) => where), ...process.getActiveResourcesInfo().filter((what) => what === 'TCPSocketWrap' || what === 'TCPServerWrap')];
   };
   // It also takes a word from the test: its clock is put forward, as after a sleep, or back; it is held up; other programs leave
   // more of the memory free, or less; a signal has come; a speed test with this command begins (it says so, and how that ended).
@@ -98,7 +98,7 @@ const WORKER = `
   let server = process.env.VIBE_WORKER_SERVER;
   process.on('message', async ({ sleptMs = 0, heldUpMs = 0, freeMemory = memory, signal, speedTest, hardwareTest, serverIsAt = server, start, tryNow, stop }) => {
     server = serverIsAt;
-    if (start) own = await startOwn();
+    if (start) own = await startOwn().catch((e) => void process.send({ notStarted: e.message })) ?? own;
     if (tryNow) own.tryNow();
     if (stop) await stopOwn(stop);
     if (hardwareTest) void (await import('./src/services/hwdetect.ts')).detectHardware();
@@ -402,10 +402,11 @@ export async function program(o: { handshake?: (n: number) => boolean | Promise<
   const { p, said, ended, killAll } = workerProgram(data, base, 'vw_a-key-for-this-test', wants, { ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}), ...(o.speeds ? { VIBE_CONVERSION_TEST: '' } : {}), ...o.env });
   p.on('message', (m: (typeof started)[number]) => void ('args' in m && started.push(m)));
   /** With `way`: what that program has said. `now`: the last word. `kept`, with `follows`: the addresses that it has stored. */
-  const own = { now: null as SaysOfItself | null, changed: [] as SaysOfItself[], tried: [] as [url: string, how: string][], endedSo: [] as Ended[], hears: [] as object[], stopped: 0, kept: [] as ServerAddress[] };
-  p.on('message', (m: { now?: SaysOfItself; changed?: SaysOfItself; tried?: [string, string]; endedSo?: Ended; hears?: object; stopped?: true; kept?: ServerAddress }) => {
+  const own = { now: null as SaysOfItself | null, changed: [] as SaysOfItself[], tried: [] as [url: string, how: string][], endedSo: [] as Ended[], hears: [] as object[], stopped: 0, notStarted: [] as string[], kept: [] as ServerAddress[] };
+  p.on('message', (m: { now?: SaysOfItself; changed?: SaysOfItself; tried?: [string, string]; endedSo?: Ended; hears?: object; stopped?: true; notStarted?: string; kept?: ServerAddress }) => {
     own.now = m.now ?? m.changed ?? own.now;
     if (m.stopped) own.stopped++;
+    if (m.notStarted !== undefined) own.notStarted.push(m.notStarted);
     if (m.changed) own.changed.push(m.changed);
     if (m.tried) own.tried.push(m.tried);
     if (m.endedSo) own.endedSo.push(m.endedSo);
