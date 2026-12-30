@@ -250,19 +250,20 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     clearTimeout(held.get(jobId)?.timer);
     held.delete(jobId);
   };
-  /** Nobody wants anything of it any more. */
+  /** Nobody wants anything of it any more. (The caller tells of it, last of all: whoever hears it can want this program to stop, or to try again.) */
   const end = (jobId: string, { p, run, heard }: Job) => {
     jobs.delete(jobId);
     clearTimeout(heard);
     run.close();
     p.kill('SIGKILL');
-    changed();
   };
   const relay = await Relay.start(base);
   const sandbox = path.join(config.dataDir, 'worker-jobs');
   /** What the converters have of this program's environment. With a proxy in it FFmpeg asks that one, even for 127.0.0.1. */
   const converterEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^http_proxy$/i.test(name)));
   let ws: WebSocket | null = null;
+  /** That one, and those that were given up and aren't closed yet: the other side can leave its answer to that out. */
+  const open = new Set<WebSocket>();
   /** The greeting on that line is through. */
   let greeted = false;
   let link: LinkNow = { state: 'connecting' };
@@ -466,6 +467,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       if (again) return send({ type: 'job.error', jobId, message });
       const waits: Held = { standStill: false, timer: setTimeout(() => startJob(jobId, args, waits), START_AGAIN_MS) };
       held.set(jobId, waits);
+      if (last) changed();
       return;
     }
     const run = relay.open(command.media, command.out, {
@@ -566,11 +568,13 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   const looksAtRuns = setInterval(() => {
     // (While it is being asked what is to become of the runs, its answer is waited for.)
     if (lostAt === null || lostMs() <= workerTiming.goOnMs || ws?.readyState === WebSocket.OPEN) return;
+    const { size } = jobs;
     for (const [jobId, job] of jobs) {
       if (!job.away) continue;
       log.info(`Job ${jobId}: ends, for there has been no server for ${Math.round(lostMs() / 1000)} s`);
       end(jobId, job);
     }
+    if (jobs.size < size) changed();
   }, LOOK_AT_RUNS_MS).unref();
 
   const onMessage = (m: ServerToWorker) => {
@@ -615,8 +619,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
         // (Without a name for it there is nothing to look up.)
         else if (typeof m.card.deviceKey === 'string' && m.card.deviceKey) void tryCard(m.card);
         break;
-      // (What was on its way still comes when this worker is being stopped, and nobody would end that converter any more.)
-      case 'job.start': if (!stopped && Array.isArray(m.args)) startJob(m.jobId, m.args); break;
+      case 'job.start': if (Array.isArray(m.args)) startJob(m.jobId, m.args); break;
       case 'job.signal': {
         const later = held.get(m.jobId);
         if (later) {
@@ -645,10 +648,12 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   };
 
   const connect = (to: ServerAddress) => {
+    if (stopped) return;
     at = to;
     const url = trimBase(to.url);
     const sock = new WebSocket(`${url.replace(/^http/i, 'ws')}${o.way.path}`, { perMessageDeflate: false, maxPayload: LONGEST_MESSAGE, ...(o.way.lookup && { lookup: o.way.lookup }) });
     ws = sock;
+    open.add(sock);
     greeted = false;
     const triedAt = performance.now();
     /** By the clock on the wall, which goes on while the computer sleeps. null: the connection has never been open. */
@@ -700,7 +705,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       // (Only now: whoever hears this can want it to be tried at once, or to stop.)
       if (!wasIn) o.tried?.(to, refused ? 'refused' : 'unreachable');
       changed();
-      if (pause === null) return;
+      if (pause === null || stopped) return;
       const seconds = Math.round(pause / 1000);
       log.info(`Disconnected from ${url}${why ? ` (${why})` : ''}; reconnecting ${seconds ? `in ${seconds} s` : 'now'}`);
     };
@@ -782,17 +787,19 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
         lost((e as Error).message, e instanceof NotLetIn ? e : null);
         return sock.close();
       }
-      if (ws !== sock) return;
+      if (ws !== sock || stopped) return;
       greeted = true;
       base = url;
       relay.newLine(address, from, base);
       // What has changed meanwhile. (Runs haven't: none begins or is forgotten without a word of the server.)
       if (guest.state !== hello.guest) send({ type: 'guest', guest: guest.state });
       if (detecting !== hello.detecting) send({ type: 'detecting', running: detecting });
-      for (const m of early.splice(0)) take(() => onMessage(m as ServerToWorker));
+      // (With any of these it can have been stopped.)
+      for (const m of early.splice(0)) if (!stopped) take(() => onMessage(m as ServerToWorker));
     });
     sock.on('message', (data) => {
-      if (ws !== sock) return;
+      // (What was on its way still comes when this worker is being stopped. Nobody would end any more what begins with it: a converter, a test, its watch.)
+      if (ws !== sock || stopped) return;
       heardAt = Date.now();
       take(() => {
         const m = JSON.parse(String(data));
@@ -819,6 +826,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       if (e.code) ended.failed = e.code;
     });
     sock.on('close', (code, reason) => {
+      open.delete(sock);
       if (heardAt !== null) ended.close = code;
       lost(String(reason) || failed);
     });
@@ -840,11 +848,11 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     const closed = line && new Promise((resolve) => line.once('close', resolve));
     const all = Promise.all([closed, ...[...jobs.values()].map(({ run }) => run.sent())]);
     line?.close();
-    // A socket on a network that is gone, this one or one that was given up, would keep the program going for minutes.
+    // A socket on a network that is gone, this one or one that was given up, would stay for half a minute, and keep the program going.
     let late: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([all, new Promise((resolve) => (late = setTimeout(resolve, STOP_MS)))]);
     clearTimeout(late);
-    line?.terminate();
+    for (const sock of open) sock.terminate();
     for (const [jobId, job] of jobs) end(jobId, job);
     relay.close();
     link = { state: 'left' };

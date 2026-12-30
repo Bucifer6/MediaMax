@@ -40,13 +40,14 @@ export interface Link {
   heard: { type: string; detecting?: boolean; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: boolean; port?: number; why?: string; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null; waitsFor?: string | null; again?: boolean; dialled?: string; for?: string }[];
 }
 /** What a program that was started by startWorker says of itself. */
-type SaysOfItself = Pick<WorkerProgram, 'link' | 'lostMs' | 'runs' | 'testing' | 'line'> & { paused: boolean };
+type SaysOfItself = Pick<WorkerProgram, 'link' | 'lostMs' | 'runs' | 'testing' | 'line'> & { paused: boolean; /** Every timer that is set in that process, by where that was done, and each connection. */ alive: string[] };
 /**
  * How such a program is let in. `waits`: between its "knock" and its hello it waits for a word of the server. `refuses`: at which tries, from 0, it doesn't
  * believe the server; `codes`: which close codes and HTTP answers mean that the server doesn't let it in (both as NotLetIn has it). `finds`: it knows itself where
- * the server's name leads. `says`: laid over its hello. `tickets`: its hardware report needs one.
+ * the server's name leads. `says`: laid over its hello. `tickets`: its hardware report needs one. `takesMs`: so long it takes by itself between its "knock" and its hello.
+ * `atChange`: what the program is told from within "changed", once: when its last run is gone, or when it is paused.
  */
-interface WayInHere { waits?: true; refuses?: Record<number, [why: WhyNot, againMs: number | null, says?: string]>; codes?: Record<number, [why: WhyNot, againMs: number | null]>; finds?: true; says?: object; tickets?: true }
+interface WayInHere { waits?: true; refuses?: Record<number, [why: WhyNot, againMs: number | null, says?: string]>; codes?: Record<number, [why: WhyNot, againMs: number | null]>; finds?: true; says?: object; tickets?: true; takesMs?: number; atChange?: { noRun?: 'stop' | 'tryNow'; paused?: 'stop' } }
 /** What the server says to an upload. */
 interface Refusal { status: number; error: string; message: string }
 
@@ -67,6 +68,21 @@ const WORKER = `
     return p;
   };
   (await import('node:module')).syncBuiltinESMExports();
+  // One that is started by startWorker says which timers are set (also those that don't keep a process going) and how many connections it has.
+  const everyMs = setInterval;
+  const timers = new Set();
+  if (o.way) for (const name of ['setTimeout', 'setInterval']) {
+    const sets = globalThis[name];
+    globalThis[name] = Object.defineProperties((...what) => {
+      const timer = sets(...what);
+      timers.add([timer, name + ' ' + what[1] + ' ' + new Error().stack.split('\\n')[2].replace(/.*[/]/, '')]);
+      return timer;
+    }, Object.getOwnPropertyDescriptors(sets));
+  }
+  const alive = () => {
+    for (const one of timers) if (one[0]._destroyed) timers.delete(one);
+    return [...[...timers].map(([, where]) => where), ...process.getActiveResourcesInfo().filter((what) => what === 'TCPSocketWrap')];
+  };
   // It also takes a word from the test: its clock is put forward, as after a sleep, or back; it is held up; other programs leave
   // more of the memory free, or less; a signal has come; a speed test with this command begins (it says so, and how that ended).
   const real = Date.now;
@@ -80,7 +96,7 @@ const WORKER = `
     server = serverIsAt;
     if (start) own = await startOwn();
     if (tryNow) own.tryNow();
-    if (stop) await own.stop(stop).then(() => process.send({ stopped: true }));
+    if (stop) await stopOwn(stop);
     if (hardwareTest) void (await import('./src/services/hwdetect.ts')).detectHardware();
     ahead += sleptMs;
     memory = freeMemory;
@@ -167,7 +183,17 @@ const WORKER = `
   Object.assign(workerTiming, o.timing);
   let tries = 0;
   /** What that program says of itself: when it calls "changed", and all the time. */
-  const says = (word) => own && process.send({ [word]: { link: own.link, lostMs: own.lostMs, runs: own.runs, testing: own.testing, line: own.line, paused: own.guest.paused } });
+  const says = (word) => own && process.send({ [word]: { link: own.link, lostMs: own.lostMs, runs: own.runs, testing: own.testing, line: own.line, paused: own.guest.paused, alive: alive() } });
+  const stopOwn = (why) => own.stop(why).then(() => process.send({ stopped: true }));
+  let [hadRuns, told] = [false, false];
+  const atChange = () => {
+    if (!own || told) return;
+    hadRuns ||= own.runs.length > 0;
+    const does = hadRuns && !own.runs.length ? o.way.atChange?.noRun : own.guest.paused ? o.way.atChange?.paused : undefined;
+    told = !!does;
+    if (does === 'stop') void stopOwn();
+    if (does === 'tryNow') own.tryNow();
+  };
   const startOwn = () => startWorker({
     server: () => ({ url: server, found: false }),
     platform: o.platform,
@@ -179,6 +205,7 @@ const WORKER = `
         const refuses = o.way.refuses?.[tries++];
         line.say({ type: 'knock', dialled: line.dialled });
         if (o.way.waits) await line.next();
+        if (o.way.takesMs) await new Promise((r) => setTimeout(r, o.way.takesMs));
         if (refuses) throw new NotLetIn(...refuses);
         line.say({ type: 'hello', ...hello });
       },
@@ -193,12 +220,15 @@ const WORKER = `
       },
     },
     tried: ({ url }, how) => process.send({ tried: [url, how] }),
-    changed: () => says('changed'),
+    changed: () => {
+      says('changed');
+      atChange();
+    },
     hears: (m) => process.send({ hears: m }),
   });
   if (o.way) {
     own = await startOwn();
-    setInterval(says, 50, 'now');
+    everyMs(says, 50, 'now');
   } else {
     await runWorker(o.platform);
     process.channel.unref();

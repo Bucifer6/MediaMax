@@ -1172,6 +1172,109 @@ test('`stop` leaves the process alive, and another one starts in it', async () =
   await endAll(w, second, 1);
 });
 
+/** This process has no timer, no watch and no connection of its worker any more. */
+const nothingLeft = async (w: Program) => {
+  await w.until('its end', () => w.own.stopped === 1);
+  const { length } = w.own.changed;
+  // (Less than the 30 s after which a line that nobody closes goes by itself. A program that was being asked for the cards is waited for.)
+  for (const t = Date.now(); w.own.now!.alive.length; await sleep(20)) if (Date.now() - t > 15_000) assert.fail(`Still there: ${w.own.now!.alive.join(', ')}\n${w.said()}`);
+  assert.deepEqual([w.own.now!.link, w.own.changed.length], [{ state: 'left' }, length]);
+};
+
+test('`stop` leaves no timer, watch or connection behind, and takes nothing more from the server: its welcome and its wishes can be on their way just then', async () => {
+  // (What it says as an answer to the goodbye gets there before the line is closed.)
+  const late = (link: Link, m: Link['heard'][number]) => {
+    if (m.type !== 'goodbye') return;
+    letIn(link);
+    say(link, { type: 'detect' });
+  };
+  for (const isIn of [true, false]) {
+    const w = await told({}, { onWord: late });
+    const [link] = w.links;
+    await w.until('the hello', () => link.heard.length === 2);
+    if (isIn) {
+      letIn(link);
+      await w.until('the word that it is let in', () => w.own.now?.link.state === 'connected');
+      await w.until('its watch, which is seen here', () => w.own.now!.alive.some((what) => what.includes('hwdetect')));
+    }
+    w.tell({ stop: 'stop' });
+    await nothingLeft(w);
+    assert.equal(link.heard.at(-1)!.type, 'goodbye');
+    assert.deepEqual([w.own.tried.length, /Detecting transcoding hardware/.test(w.said())], [isIn ? 1 : 0, false]);
+  }
+});
+
+test('`stop` during a greeting that ends all the same: what the server had said meanwhile isn\'t heard any more', async () => {
+  const w = await told({ takesMs: 700 }, { onWord: (link) => {
+    say(link, { type: 'welcome', name: 'Shed', partReports: true, runs: [] });
+    // The line doesn't close before the greeting is over.
+    unplug(link);
+  } });
+  await w.until('its own word', () => w.links[0].heard.length > 0);
+  w.tell({ stop: 'stop' });
+  await nothingLeft(w);
+  assert.deepEqual([w.own.tried, /Paired with/.test(w.said())], [[], false]);
+});
+
+test('`stop` also ends the lines that were given up before, and that the server doesn\'t close', async () => {
+  /** A line waits there for the other side to close it. */
+  const isClosing = (w: Program) => w.own.now!.alive.some((what) => what.includes('websocket.js'));
+  // Its greeting has thrown. (It waits for a word: with the end of the line right behind its own, the server could read both at once.)
+  const refused = await told({ waits: true, refuses: { 0: ['changed', null] } }, { onWord: (link) => {
+    unplug(link);
+    say(link, { type: 'go' });
+  } });
+  await refused.until('its word about that', () => refused.own.now?.link.state === 'refused');
+  await refused.until('that line, which is still there', () => isClosing(refused));
+  refused.tell({ stop: 'stop' });
+  await nothingLeft(refused);
+
+  // Nothing was heard on it any more. The next one is a good one.
+  const silent = await told({}, { timing: { quietMs: 500 } });
+  const silence = letIn(await hello(silent, 0));
+  await silent.until('the word that it is let in', () => silent.own.now?.link.state === 'connected');
+  silence();
+  unplug(silent.links[0]);
+  letIn(await hello(silent, 1));
+  await silent.until('the word that it is let in again', () => silent.own.tried.length === 2);
+  assert.ok(isClosing(silent), 'the first line is still there');
+  silent.tell({ stop: 'stop' });
+  await nothingLeft(silent);
+});
+
+test('whoever hears of a change can stop the program from there, or have it try again: that stays so', async () => {
+  /** At a server that is an older one its run ends with the connection. */
+  const without = async (does: 'stop' | 'tryNow') => {
+    const w = await told({ atChange: { noRun: does } }, { fake: WORKS });
+    const link = await hello(w, 0);
+    welcome(link);
+    convert(w, link, 0, ...partsOf(w, 0));
+    await w.until('its run', () => w.own.now?.runs.length === 1);
+    link.raw.destroy();
+    return w;
+  };
+  const stopped = await without('stop');
+  await nothingLeft(stopped);
+  const again = await without('tryNow');
+  await hello(again, 1);
+  // (By itself it would come back after a second.)
+  await sleep(1500);
+  assert.deepEqual([stopped.links.length, again.links.length], [1, 2]);
+  const { changed } = stopped.own;
+  const runGone = changed.slice(changed.findIndex(({ runs }) => runs.length)).find(({ runs }) => !runs.length)!;
+  assert.equal(runGone.link.state, 'lost', 'it hears that the run is gone when it also knows that the server is');
+
+  // What comes after the word that has made it stop, and was kept with it during the greeting.
+  const paused = await told({ takesMs: 300, atChange: { paused: 'stop' } }, { onWord: (link, m) => {
+    if (m.type !== 'knock') return;
+    say(link, { type: 'pause', on: true });
+    letIn(link);
+    say(link, { type: 'detect' });
+  } });
+  await nothingLeft(paused);
+  assert.deepEqual([paused.own.tried, /Paired with|Detecting transcoding hardware/.test(paused.said())], [[], false]);
+});
+
 test('what such a program says of itself: its runs, its tests, its line; and what it doesn\'t know itself it passes on once it is let in', async () => {
   const figures = (link: Link, m: Link['heard'][number]) => m.type === 'ticket' && say(link, { type: 'ticket', for: m.for, ticket: 'T' });
   const w = await told({}, { fake: WORKS, lineTest: { ms: 200 }, onWord: figures, onLine: (req, res) => {
