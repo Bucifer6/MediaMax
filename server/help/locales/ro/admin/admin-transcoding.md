@@ -23,7 +23,7 @@ Rezultatele sunt păstrate până când se schimbă o placă video, driverul ei 
 
 Modul **De bază** folosește o singură metodă hardware pentru tot ce convertește acest server, cu procesorul ca rezervă. Schimbă **Mod de configurare** la **Avansat** ca să afișezi mai multe intrări, în ordinea în care să fie încercate. O intrare este o placă video cu propriile setări; aceeași placă poate apărea de mai multe ori cu setări diferite, de exemplu o presetare de viteză pentru unii utilizatori sau unele biblioteci și o presetare de calitate pentru restul. În **Detectează hardware-ul**, **Adaugă în listă** adaugă o metodă funcțională ca intrare nouă.
 
-Fiecare transcodare nouă merge la prima intrare care se potrivește și are loc:
+Fiecare transcodare nouă merge la o intrare care se potrivește și are loc; **Echilibrarea încărcării**, sub tabel, decide la care:
 
 | Pentru fiecare intrare | Ce face |
 |---|---|

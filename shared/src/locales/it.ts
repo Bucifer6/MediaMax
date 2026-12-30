@@ -1204,7 +1204,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.targets.modeAdvanced': 'Avanzata',
   'admin.targets.modeBasicHint': 'Un unico metodo hardware su questo server, con la CPU come alternativa. I computer a cui permetti di aiutare fanno la loro parte.',
   'admin.targets.modeAdvancedHint': 'Più GPU (o una GPU con diverse impostazioni), ognuna con limiti e condizioni propri, nell\'ordine in cui provarle.',
-  'admin.targets.intro': 'Ogni nuova transcodifica va alla prima voce le cui condizioni corrispondono e che ha spazio libero. Se una voce non riesce ad avviare una transcodifica, si prova la successiva. La stessa GPU può essere elencata due volte con impostazioni diverse, ad es. una preimpostazione veloce per alcuni utenti o librerie e una di qualità per tutto il resto.',
+  'admin.targets.intro': 'Ogni nuova transcodifica va a una voce le cui condizioni corrispondono e che ha spazio libero; Bilanciamento del carico decide quale. Se una voce non riesce ad avviare una transcodifica, si prova la successiva. La stessa GPU può essere elencata due volte con impostazioni diverse, ad es. una preimpostazione veloce per alcuni utenti o librerie e una di qualità per tutto il resto.',
   'admin.targets.balancing': 'Bilanciamento del carico',
   'admin.targets.balancing.automatic': 'Automatico',
   'admin.targets.balancing.priority': 'Riempi nell\'ordine dell\'elenco',

@@ -23,7 +23,7 @@ Los resultados se conservan hasta que cambia una GPU, su controlador o ffmpeg. {
 
 El modo **Básico** usa un único método por hardware para todo lo que convierte este servidor, con la CPU como alternativa. Cambia **Modo de configuración** a **Avanzado** para tener varias entradas, en el orden en que se deben probar. Una entrada es una GPU con sus propios ajustes; la misma GPU puede aparecer más de una vez con ajustes distintos, por ejemplo con un ajuste predefinido rápido para algunos usuarios o bibliotecas y uno de calidad para todo lo demás. En **Detectar hardware**, **Agregar a la lista** añade un método que funciona como entrada nueva.
 
-Cada transcodificación nueva va a la primera entrada que cumple las condiciones y tiene hueco:
+Cada transcodificación nueva va a una entrada que cumple las condiciones y tiene hueco; **Balanceo de carga**, debajo de la tabla, decide a cuál:
 
 | Por entrada | Qué hace |
 |---|---|

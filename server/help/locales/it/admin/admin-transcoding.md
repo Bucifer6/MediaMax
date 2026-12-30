@@ -23,7 +23,7 @@ I risultati vengono conservati finché non cambia una GPU, il suo driver o ffmpe
 
 La modalità **Base** usa un unico metodo hardware per tutto ciò che converte questo server, con la CPU come ripiego. Imposta **Modalità di configurazione** su **Avanzata** per elencare più voci, nell'ordine in cui provarle. Una voce è una GPU con le sue impostazioni; la stessa GPU può comparire più volte con impostazioni diverse, per esempio una preimpostazione veloce per alcuni utenti o librerie e una di qualità per tutto il resto. In **Rileva hardware**, **Aggiungi all'elenco** aggiunge un metodo funzionante come nuova voce.
 
-Ogni nuova transcodifica va alla prima voce che corrisponde e ha posto:
+Ogni nuova transcodifica va a una voce che corrisponde e ha posto; **Bilanciamento del carico**, sotto la tabella, decide quale:
 
 | Per voce | Cosa fa |
 |---|---|

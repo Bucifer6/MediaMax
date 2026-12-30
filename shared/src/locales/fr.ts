@@ -1205,7 +1205,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'admin.targets.modeAdvanced': 'Avancé',
   'admin.targets.modeBasicHint': 'Une seule méthode matérielle sur ce serveur, avec le CPU en secours. Les ordinateurs que vous laissez aider prennent leur part.',
   'admin.targets.modeAdvancedHint': 'Plusieurs GPU (ou un GPU avec plusieurs réglages), chacun avec ses propres limites et conditions, dans l’ordre où les essayer.',
-  'admin.targets.intro': 'Chaque nouveau transcodage est confié à la première entrée dont les conditions correspondent et qui a de la place. Si une entrée ne parvient pas à démarrer un transcodage, la suivante est essayée. Un même GPU peut figurer deux fois avec des réglages différents, p. ex. un préréglage rapide pour certains utilisateurs ou bibliothèques et un préréglage qualité pour tout le reste.',
+  'admin.targets.intro': 'Chaque nouveau transcodage est confié à une entrée dont les conditions correspondent et qui a de la place ; Répartition de charge décide laquelle. Si une entrée ne parvient pas à démarrer un transcodage, la suivante est essayée. Un même GPU peut figurer deux fois avec des réglages différents, p. ex. un préréglage rapide pour certains utilisateurs ou bibliothèques et un préréglage qualité pour tout le reste.',
   'admin.targets.balancing': 'Répartition de charge',
   'admin.targets.balancing.automatic': 'Automatique',
   'admin.targets.balancing.priority': 'Remplir dans l’ordre de la liste',

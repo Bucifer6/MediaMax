@@ -62,7 +62,7 @@ test('server text (notifications, Wrapped, tasks…) is in every catalogue', () 
  */
 const IN_EVERY_CATALOGUE = [
   'admin.sessionText.convertedBy', 'admin.sessionText.fasterSettingOn', 'admin.sessionText.smallerPictureOn', 'admin.sessionText.movedTooSlow', 'admin.sessionText.movedTooSlowHere',
-  'admin.sessionText.movedPaused', 'admin.targets.balancing.automatic', 'admin.targets.balancing.automatic.hint',
+  'admin.sessionText.movedPaused', 'admin.targets.balancing.automatic', 'admin.targets.balancing.automatic.hint', 'admin.targets.intro',
   'admin.workers.online', 'admin.workers.offline', ...['new', 'asleep', 'away', 'paused', 'battery', 'inUse', 'testing', 'converting', 'ready'].map((state) => `admin.workers.state.${state}`),
   'admin.workers.processor', 'admin.workers.processorCores', 'admin.workers.card', 'admin.workers.cardFails', 'admin.workers.films', 'admin.workers.filmWhenBusy', 'admin.workers.smallerFilms',
   'admin.workers.films4k', 'admin.workers.network', 'admin.workers.lostOften', 'admin.workers.fullScreen',
@@ -93,6 +93,15 @@ test('what a computer waits for in Basic mode names the choice by the name that 
   for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
     const hint = cat['admin.workers.chooseFirst'] as string;
     assert.ok(hint.includes(cat['admin.workers.use.auto'] as string), `${code}: ${hint}`);
+  }
+});
+
+test('the text above the list says that the way of balancing decides, by the name that this has in each language, and not that the first entry gets every film', () => {
+  const first = { en: /first/, es: /primera/, fr: /première/, it: /prima/, ro: /prima/ };
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    const intro = cat['admin.targets.intro'] as string;
+    assert.ok(intro.includes(cat['admin.targets.balancing'] as string), `${code}: ${intro}`);
+    assert.doesNotMatch(intro, first[code as keyof typeof first], code);
   }
 });
 

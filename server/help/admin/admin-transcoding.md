@@ -23,7 +23,7 @@ Results are kept until a GPU, its driver or ffmpeg changes. {{product}} looks fo
 
 **Basic** mode uses one hardware method for everything that this server converts, with the CPU as the fallback. Switch **Configuration mode** to **Advanced** to list several entries, in the order to try them. An entry is a GPU with its own settings; the same GPU can be listed more than once with different settings, for example a speed preset for some users or libraries and a quality preset for everything else. In **Detect hardware**, **Add to list** adds a working method as a new entry.
 
-Each new transcode goes to the first entry that matches and has room:
+Each new transcode goes to an entry that matches and has room; **Load balancing**, below the table, decides which:
 
 | Per entry | What it does |
 |---|---|

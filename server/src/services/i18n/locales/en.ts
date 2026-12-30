@@ -1285,7 +1285,7 @@ export const en = {
   'admin.targets.modeAdvanced': 'Advanced',
   'admin.targets.modeBasicHint': 'One hardware method on this server, with the CPU as the fallback. Computers that you let help take their share.',
   'admin.targets.modeAdvancedHint': 'Several GPUs (or one GPU with several settings), each with its own limits and conditions, in the order to try them.',
-  'admin.targets.intro': 'Each new transcode goes to the first entry whose conditions match and that has room. If an entry fails to start a transcode, the next one is tried. The same GPU can be listed twice with different settings, e.g. a speed preset for some users or libraries and a quality preset for everything else.',
+  'admin.targets.intro': 'Each new transcode goes to an entry whose conditions match and that has room; Load balancing decides which. If an entry fails to start a transcode, the next one is tried. The same GPU can be listed twice with different settings, e.g. a speed preset for some users or libraries and a quality preset for everything else.',
   'admin.targets.balancing': 'Load balancing',
   'admin.targets.balancing.automatic': 'Automatic',
   'admin.targets.balancing.priority': 'Fill in list order',

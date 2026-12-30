@@ -1274,7 +1274,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.targets.modeAdvanced': 'Avansat',
   'admin.targets.modeBasicHint': 'O singură metodă hardware pe acest server, cu procesorul ca rezervă. Calculatoarele pe care le lași să ajute își preiau partea lor.',
   'admin.targets.modeAdvancedHint': 'Mai multe plăci video (sau una cu mai multe setări), fiecare cu limitele și condițiile ei, în ordinea în care sunt încercate.',
-  'admin.targets.intro': 'Fiecare transcodare nouă merge la prima intrare ale cărei condiții se potrivesc și care mai are loc. Dacă o intrare nu reușește să pornească transcodarea, se încearcă următoarea. Aceeași placă video poate apărea de două ori cu setări diferite, de exemplu o presetare de viteză pentru anumiți utilizatori sau anumite biblioteci și una de calitate pentru restul.',
+  'admin.targets.intro': 'Fiecare transcodare nouă merge la o intrare ale cărei condiții se potrivesc și care mai are loc; Echilibrarea încărcării decide la care. Dacă o intrare nu reușește să pornească transcodarea, se încearcă următoarea. Aceeași placă video poate apărea de două ori cu setări diferite, de exemplu o presetare de viteză pentru anumiți utilizatori sau anumite biblioteci și una de calitate pentru restul.',
   'admin.targets.balancing': 'Echilibrarea încărcării',
   'admin.targets.balancing.automatic': 'Automat',
   'admin.targets.balancing.priority': 'Umple în ordinea listei',

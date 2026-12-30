@@ -23,7 +23,7 @@ Les résultats sont conservés jusqu’à ce qu’un GPU, son pilote ou ffmpeg c
 
 Le mode **Basique** utilise une seule méthode matérielle pour tout ce que ce serveur convertit, avec le CPU en secours. Passez le **Mode de configuration** sur **Avancé** pour lister plusieurs entrées, dans l’ordre où les essayer. Une entrée est un GPU avec ses propres réglages ; le même GPU peut figurer plusieurs fois avec des réglages différents, par exemple un préréglage axé sur la vitesse pour certains utilisateurs ou bibliothèques et un préréglage axé sur la qualité pour tout le reste. Dans **Détecter le matériel**, **Ajouter à la liste** ajoute une méthode fonctionnelle comme nouvelle entrée.
 
-Chaque nouveau transcodage va à la première entrée qui correspond et qui a de la place :
+Chaque nouveau transcodage va à une entrée qui correspond et qui a de la place ; **Répartition de charge**, sous le tableau, décide laquelle :
 
 | Par entrée | Ce que cela fait |
 |---|---|
