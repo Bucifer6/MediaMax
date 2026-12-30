@@ -128,8 +128,15 @@ test('a folder that it cannot write is refused', async () => {
     else fs.chmodSync(home[which], 0o555);
     if (root) for (const folder of [home.settings, home.page, home.logs].filter((f) => f !== home[which])) fs.chownSync(folder, 65534, 65534);
     const worker = start(home, [], { asNobody: root });
-    assert.equal(await worker.exitCode(), 4, worker.said());
-    assert.ok(worker.said().includes(home[which]), worker.said());
+    try {
+      assert.equal(await worker.exitCode(), 4, worker.said());
+      assert.ok(worker.said().includes(home[which]), worker.said());
+    } finally {
+      await worker.kill();
+      // It can be written again, or only root could remove what is in it.
+      if (process.platform === 'win32') execFileSync('icacls', [home[which], '/remove:d', '*S-1-1-0']);
+      else fs.chmodSync(home[which], 0o755);
+    }
   }
   const home = newHome();
   fs.rmSync(home.settings, { recursive: true });
