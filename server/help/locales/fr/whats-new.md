@@ -6,15 +6,15 @@ version: 1.0.67
 **Les films vont à l’ordinateur qui a le plus de marge · 1.0.67**
 
 - **Cela concerne les foyers où plusieurs ordinateurs convertissent des films.** Avec un seul serveur et aucun autre ordinateur pour l’aider, les films sont convertis comme avant.
-- **Vibe sait à quelle vitesse travaille chaque ordinateur.** Il teste chaque ordinateur qui aide, avec ses cartes graphiques et son processeur, ainsi que le réseau jusqu’à lui. Ensuite, il apprend des films. Un nouveau film va à l’ordinateur le mieux placé pour le convertir, et plus à un ordinateur trop lent pour lui.
-- **Un film trop lent change d’ordinateur.** Quand un ordinateur prend du retard, un plus rapide continue le film. Beaucoup de films s’arrêtent une fois, un court instant, en changeant d’ordinateur, comme c’est le cas depuis la version 1.0.64 quand un ordinateur se déconnecte.
+- **Vibe sait à quelle vitesse travaille chaque ordinateur.** Il teste chaque ordinateur qui aide, avec ses cartes graphiques et son processeur, ainsi que le réseau jusqu’à lui. Ensuite, il affine ces mesures au fil des films convertis. Un nouveau film va à l’ordinateur le mieux placé pour le convertir, et à un ordinateur trop lent pour lui seulement si aucun n’est assez rapide.
+- **Un film trop lent change d’ordinateur, s’il le peut.** Quand un ordinateur prend du retard, un plus rapide continue le film. Tous les films ne peuvent pas changer d’ordinateur en cours de route, par exemple beaucoup de ceux qui ont un son surround ou qui sont en HEVC : un tel film reste où il est.
 - **Cela fonctionne aussi en mode Basique.** Ouvrez **Administration → Paramètres du serveur → Transcodage** et cherchez **Autres ordinateurs** (l’ancien nom était *Machines de transcodage distantes*). Sous **L’utiliser**, choisissez quand chaque ordinateur doit aider : *Automatiquement*, *Seulement si serveur occupé* ou *Jamais*. En mode Basique, un ordinateur ne reçoit aucun film tant que vous n’avez pas choisi.
 - **En mode Avancé, c’est votre liste qui décide, comme avant.** Si vous voulez que Vibe choisisse, réglez **Répartition de charge** sur *Automatique*.
 - **Mettre en pause** laisse un ordinateur se reposer, par exemple pendant que quelqu’un y joue. Il ne reçoit plus de nouveaux films jusqu’à ce que vous appuyiez sur **Continuer**.
 - **Transcodages simultanés max.** ne compte plus que ce que le serveur convertit lui-même. Quand il a atteint cette limite, d’autres ordinateurs peuvent encore prendre des films.
 - **Mettez aussi à jour les autres ordinateurs.** Ceux qui ont une version plus ancienne continuent d’aider, mais Vibe ne peut pas tester leur vitesse et vous ne pouvez pas les mettre en pause.
 - **L’application pour téléphone 1.0.55** montre la même chose : ce que fait chaque ordinateur, *L’utiliser* et *Mettre en pause*.
-- **Ce que nous n’avons pas pu essayer.** Nous avons fait les essais avec trois programmes sur un seul ordinateur Linux et un réseau que nous avons ralenti nous-mêmes, et non avec de vraies cartes graphiques ni deux vrais PC. Si les films saccadent sur l’un de vos ordinateurs, réglez-le sur *Jamais* et dites-le-nous.
+- **Ce que nous n’avons pas pu essayer.** Nous avons fait les essais avec trois programmes sur un seul ordinateur Linux et un réseau que nous avons ralenti nous-mêmes, et non avec de vraies cartes graphiques ni deux vrais PC. Si les films que convertit l’un de vos ordinateurs saccadent, réglez cet ordinateur sur *Jamais* et dites-le-nous.
 
 **Des sous-titres juste après un saut · 1.0.66**
 
