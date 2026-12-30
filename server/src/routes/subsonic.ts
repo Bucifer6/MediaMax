@@ -165,11 +165,12 @@ async function authenticate(req: FastifyRequest): Promise<User> {
   if (p.startsWith('enc:')) p = Buffer.from(p.slice(4), 'hex').toString('utf8');
   const secret = p;
   const row = await pending.run(key, () => pending.run(ipKey(req), async () => {
+    const nobody = await dummyHash(); // for every name, before anything depends on it
     const row = db.get('SELECT * FROM users WHERE username = ? AND disabled = 0', u);
     // Always one hash compare: a name nobody has (or an account without a password) must not answer faster.
     let passwordOk = false;
     if (row?.password_hash) passwordOk = await verifyCached(row.id, secret, row.password_hash);
-    else await verifySecret(secret, await dummyHash());
+    else await verifySecret(secret, nobody);
     if (!row || !passwordOk || row.totp_enabled) {
       const cur = failures.get(key);
       if (!cur || cur.until < Date.now()) sweepExpired(failures);

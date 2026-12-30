@@ -239,4 +239,9 @@
 - Why: `fs.rmSync` takes `maxRetries`, but doesn't use it for an empty folder in use: that is EBUSY at once. `fs.promises.rm` tries again at each level, 20 times 20 times: almost 8 minutes for something that stays in use. On Windows a converter that was just ending still worked in one; node:test then left out the other clean-ups of that test, an interval went on, and the checks stood still until their limit of 30 minutes (2026-12-29). The same again on 2026-12-30: three programs, one after the other in one folder, each with a clean-up that removed it. The first one's tried that while the third still had its database open.
 - Areas: server/test | Added 2026-12-30 | Last confirmed 2026-12-30 | Enforced by `server/test/worker-reconnect.test.ts`
 
+### L49: What takes much memory must not run on whichever thread of the pool is free
+- Do: give work that takes megabytes for a moment (`crypto.scrypt`, a large `zlib` buffer) one thread of its own or a few, and measure the program's memory after 64 of them. In a test start the program with `UV_THREADPOOL_SIZE=64`: a loader uses the pool before `threadpool.ts` can ask for more, and with 4 threads nothing is seen.
+- Why: on Linux the C library keeps for each thread what it had once, so 16 MB for a password became 1 GB with the server's 64 threads (2026-12-30). The first test of the mending passed with the old code, for that reason.
+- Areas: server/src/util/scryptThreads.ts, server/src/threadpool.ts | Added 2026-12-30 | Last confirmed 2026-12-30 | Enforced by `server/test/scrypt-threads.test.ts`
+
 ## Retired

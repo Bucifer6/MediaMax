@@ -27,13 +27,9 @@ import { invalidateAllowed } from './music/allowed.js';
 import { clearLastJob } from './playlistImport/store.js';
 import { combineTags, parentalPatch, storedParental } from './parental.js';
 import { qcRevoke } from './jellyfin/quickConnect.js';
+import { scrypt } from '../util/scryptThreads.js';
 
 /* ----------------------------- hashing ----------------------------- */
-
-const SCRYPT = { N: 16384, r: 8, p: 1 };
-/** crypto.scrypt on the libuv pool: ~40 ms of CPU per call, which must not block the event loop. */
-const scrypt = (secret: string, salt: Buffer, len: number) =>
-  new Promise<Buffer>((resolve, reject) => crypto.scrypt(secret, salt, len, SCRYPT, (err, key) => (err ? reject(err) : resolve(key))));
 
 export async function hashSecret(secret: string): Promise<string> {
   const salt = crypto.randomBytes(16);

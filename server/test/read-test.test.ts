@@ -175,11 +175,15 @@ test('stopped in the middle: nothing more is read, and it is closed', async () =
 });
 
 test('a real file', async () => {
-  const file = path.join(tmp, 'real.mkv');
-  fs.writeFileSync(file, Buffer.alloc(8 * MB, 'film'));
-  assert.equal(await testReading(file, 2 * MB, 1000), 'fine');
-  assert.equal(await testFilmReading(file, 1, 8000), 'fine');
+  // Each in a folder of its own: on a busy computer a look can be over by its time while its last read is still on its way, and until that is back the folder counts as slow.
+  const [one, film, impossible] = ['one', 'film', 'impossible'].map((name) => {
+    const file = path.join(tmp, name, 'real.mkv');
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, Buffer.alloc(8 * MB, 'film'));
+    return file;
+  });
+  assert.equal(await testReading(one, 2 * MB, 1000), 'fine');
+  assert.equal(await testFilmReading(film, 1, 8000), 'fine');
   // More than any disk gives.
-  assert.equal(await testReading(file, 0, 1e15), 'slow');
-  fs.rmSync(file);
+  assert.equal(await testReading(impossible, 0, 1e15), 'slow');
 });
