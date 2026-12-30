@@ -9,10 +9,9 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
-import type { TLSSocket } from 'node:tls';
 import { newId } from '../util/ids.js';
 import { isObject } from '../util/misc.js';
-import { isHomeAddress, isLocalAddress, plainAddress } from '../util/net.js';
+import { certificateRefused, isHomeAddress, isLocalAddress, plainAddress } from '../util/net.js';
 import { shownName } from '../util/shownName.js';
 import { questionBytes, readAnswer, SEARCH_PORT, type Answer } from '../services/workers/searchFormat.js';
 
@@ -74,11 +73,7 @@ async function askInfo(url: string, ms: number, { stop, lookup }: { stop?: Abort
   const signal = AbortSignal.any([AbortSignal.timeout(ms), ...(stop ? [stop] : [])]);
   const res = await new Promise<http.IncomingMessage>((resolve, reject) => {
     const r = (url.startsWith('https:') ? https : http).get(`${url}/api/v1/system/info`, { agent: false, lookup, signal }, resolve);
-    r.on('error', () => {
-      // (Set as soon as the certificate has been looked at, whatever is wrong with it.)
-      const certificate = (r.socket as Partial<TLSSocket> | null)?.authorizationError;
-      reject(new AddressError(certificate ? 'certificate' : 'no_answer'));
-    });
+    r.on('error', () => reject(new AddressError(certificateRefused(r) ? 'certificate' : 'no_answer')));
   });
   const address = plainAddress(res.socket.remoteAddress ?? '').replace(/%.*$/, '');
   const parts: Buffer[] = [];

@@ -3,6 +3,7 @@ import dns from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
+import type { TLSSocket } from 'node:tls';
 import zlib from 'node:zlib';
 import { Readable, Transform } from 'node:stream';
 import { HttpError } from './errors.js';
@@ -53,6 +54,9 @@ const TAILSCALE = /^fd7a:115c:a1e0:/i;
 export function isHomeAddress(ip: string | null | undefined): boolean {
   return !!ip && net.isIP(ip) !== 0 && isLocalAddress(ip) && plainAddress(ip) !== '127.0.0.1' && ip !== '::1' && !TAILSCALE.test(ip);
 }
+
+/** Whether a request that has failed did so because the certificate at the other end isn't accepted. (That is noted as soon as it has been looked at, whatever is wrong with it.) */
+export const certificateRefused = (request: http.ClientRequest | undefined): boolean => !!(request?.socket as Partial<TLSSocket> | null | undefined)?.authorizationError;
 
 /** DNS resolution used by the SSRF guard (replaceable in tests to simulate DNS rebinding). */
 type Resolver = (host: string) => Promise<{ address: string; family: number }[]>;

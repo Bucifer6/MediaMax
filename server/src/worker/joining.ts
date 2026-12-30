@@ -8,13 +8,13 @@
 import crypto from 'node:crypto';
 import type { ClientRequest } from 'node:http';
 import os from 'node:os';
-import type { TLSSocket } from 'node:tls';
 import { WebSocket } from 'ws';
 import { config } from '../config.js';
 import { addressOf, codeOf, isKey, JOIN_PROTOCOL, promiseOf, type Talk } from '../services/workers/proof.js';
 import { trimBase, WORKER_API } from '../services/workers/protocol.js';
 import { logger } from '../util/log.js';
 import { isObject } from '../util/misc.js';
+import { certificateRefused } from '../util/net.js';
 import { shownName } from '../util/shownName.js';
 import { forgetAsked, identity, keepServer, noteAsked, type AskedServer } from './identity.js';
 import type { ServerAddress } from './main.js';
@@ -87,13 +87,18 @@ let closed: Promise<void> = Promise.resolve();
 
 /**
  * Asks the server at `at`, under this `name`. `serverId`: only that one. `say` hears what a person is told, the first of it before this returns. `stop` takes the
- * request back, and nothing more is said. Throws when the address can't be one.
+ * request back, and nothing more is said. Throws only when the address can't be one.
  *
  * One pairing at a time: this first ends the one that is still running, as its own `stop` does, also when there may be no other one yet. The server hears of this
  * one only when the line of that one is closed.
  */
 export function join({ at, name, serverId }: { at: ServerAddress; name: string; serverId?: string }, say: (s: Joining) => void): { stop(): void } {
-  latest?.stop();
+  try {
+    latest?.stop();
+  } catch (e) {
+    // Its line is closed. Only what was written down of it is still there, and this one tells by itself when it can't store anything either.
+    log.warn(`What was asked of a server before can't be taken off what is stored: ${(e as Error).message}`);
+  }
   const tooMany = tooManyCodes();
   if (tooMany) {
     say(tooMany);
@@ -250,8 +255,7 @@ export function join({ at, name, serverId }: { at: ServerAddress; name: string; 
     });
   });
   sock.on('error', (e: NodeJS.ErrnoException) => {
-    // (Set as soon as the certificate has been looked at, whatever is wrong with it.)
-    if ((request?.socket as Partial<TLSSocket> | null | undefined)?.authorizationError) return end({ state: 'refused', why: 'certificate', againMs: null });
+    if (certificateRefused(request)) return end({ state: 'refused', why: 'certificate', againMs: null });
     if (e instanceof AddressError) return end({ state: 'refused', why: e.code, againMs: null });
     breakOff(e.message || e.code || 'no connection');
   });

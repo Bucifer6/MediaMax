@@ -10,7 +10,7 @@ import https from 'node:https';
 import net, { type AddressInfo, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import os from 'node:os';
-import type { WebSocket } from 'ws';
+import { WebSocketServer, type WebSocket } from 'ws';
 type PairedServer = import('../src/worker/identity.ts').PairedServer;
 type AskedServer = import('../src/worker/identity.ts').AskedServer;
 type ServerAddress = import('../src/worker/main.ts').ServerAddress;
@@ -188,6 +188,21 @@ test('a second press while the first pairing still runs: that one ends first, no
   approve(theRequest().id, admin);
   assert.deepEqual((await pc.hears('approved')).stored.paired, thisServer());
   assert.deepEqual(pc.states(), ['asking', 'waiting', 'asking', 'waiting', 'approved']);
+});
+
+test('a second press while the first pairing still runs, and that one can\'t be taken off what is stored: the new one goes on, and says itself what becomes of it', async () => {
+  const pc = await fresh();
+  const first = await shows(pc);
+  await pc.stored({ fullDisk: true });
+  pc.asksAgain(at(port));
+  await pc.hears('brokenOff');
+  assert.deepEqual(pc.states(), ['asking', 'waiting', 'asking', 'brokenOff']);
+  await until('both requests to be gone', () => !waiting().length);
+  assert.match(pc.log(), /database or disk is full/);
+  // As soon as there is room again, so is a code.
+  await pc.stored({ fullDisk: false });
+  pc.asksAgain(at(port));
+  assert.notEqual((await pc.hears('waiting')).code, first.code);
 });
 
 test('a no, or a stop, forgets only what this pairing has written down itself', async () => {
@@ -663,8 +678,8 @@ async function another(t: TestContext) {
   await its.opens();
   return its;
 }
-/** Somebody else has that address now: takes every line, and says nothing on it. `asked`: what for, besides the lines. */
-async function somebodyElse(port: number) {
+/** Somebody else has that address now: takes every line, and says nothing on it, or what `line` does. `asked`: what for, besides the lines. */
+async function somebodyElse(port: number, line?: (ws: WebSocket) => void) {
   const asked: string[] = [];
   let lines = 0;
   const server = http.createServer((req, res) => {
@@ -672,9 +687,11 @@ async function somebodyElse(port: number) {
     json(res, 503, { error: 'not_now', message: 'Not now', statusCode: 503 });
   });
   const taken = new Set<Socket>();
-  server.on('connection', (s) => taken.add(s)).on('upgrade', (_req, s) => {
+  const wss = new WebSocketServer({ noServer: true });
+  server.on('connection', (s) => taken.add(s)).on('upgrade', (req, s, head) => {
     lines++;
     s.on('error', () => {});
+    if (line) wss.handleUpgrade(req, s, head, (ws) => line(ws.on('error', () => {})));
   });
   server.listen(port, '127.0.0.1');
   await once(server, 'listening');
@@ -772,7 +789,10 @@ test('a computer with two addresses on the home network: all that it sends goes 
   await until('a new line', () => there.asked.some(({ kind }) => kind === 'link'));
   const since = there.asked.findIndex(({ kind }) => kind === 'link');
   await film.plays(5);
-  assert.deepEqual([film.runs.size, from(there.asked.slice(since).filter((a) => a.kind !== 'report'))], [1, ['link 127.0.0.1', 'out 127.0.0.1']]);
+  await until('its hardware report once more', () => there.asked.slice(since).some(({ kind }) => kind === 'report'));
+  const sent = there.asked.slice(since);
+  assert.deepEqual([film.runs.size, [...new Set(sent.map((a) => a.from))]], [1, ['127.0.0.1']], JSON.stringify(from(sent)));
+  for (const kind of ['link', 'out']) assert.ok(sent.some((a) => a.kind === kind), `${kind}: ${JSON.stringify(from(sent))}`);
 });
 
 for (const [who, asks] of [['a computer that was approved: nobody is asked for anything', false], ['a worker by command: it goes on asking', true]] as const) {
@@ -807,8 +827,11 @@ for (const [who, asks] of [['a computer that was approved: nobody is asked for a
     const cutAt = there.asked.length;
     await isThere();
     const next = there.asked.slice(cutAt);
-    const meanwhile = next.slice(0, next.findIndex(({ kind }) => kind === (asks ? 'connect' : 'link')));
-    assert.equal(meanwhile.some(isRuns), asks, JSON.stringify(meanwhile));
+    const line = next.findIndex(({ kind }) => kind === (asks ? 'connect' : 'link'));
+    assert.ok(line >= 0, JSON.stringify(next));
+    const meanwhile = next.slice(0, line);
+    if (asks) assert.ok(meanwhile.some(isRuns), JSON.stringify(meanwhile));
+    else assert.deepEqual(meanwhile, []);
     await film.plays(3);
 
     await there.closes();
@@ -833,6 +856,30 @@ const linesOf = (heard: string[], says: (link: any) => object | null) => (ws: We
   heard.push(said.type);
   const answer = said.type === 'link' && says(said);
   if (answer) ws.send(JSON.stringify(answer));
+});
+
+test('a film is under way, and somebody with other keys answers at the server\'s address: that one is asked for nothing, and the film goes on once the server is back', async (t) => {
+  const there = await another(t);
+  const pc = await computer();
+  const id = await joins(pc, at(there.port));
+  // (Parts come so often that there is always one to be sent.)
+  await pc.helps({ fake: { FAKE_PART_MS: '100', FAKE_READS: '1' }, again: { otherMs: 300 } });
+  await pc.is('connected');
+  const film = filmAt(id);
+  await film.plays(3);
+  await there.closes();
+  const heard: string[] = [];
+  const other = await somebodyElse(there.port, linesOf(heard, (link) => saysWhoItIs(link, { id: serverId(), keys: newKeys(), address: `127.0.0.1:${there.port}` })));
+  await pc.is('refused', 'changed');
+  await until('four tries more', () => heard.length >= 5);
+  await other.closes();
+  assert.deepEqual([[...new Set(heard)], other.asked], [['link'], []]);
+  const openedAt = there.asked.length;
+  await there.opens();
+  await pc.is('connected');
+  await film.plays(5);
+  assert.deepEqual([there.asked[openedAt].kind, film.runs.size], ['link', 1]);
+  film.job.stop();
 });
 
 test('somebody else is at the server\'s address, or it isn\'t the same any more: only who this computer is was said, no hello, and what is stored stays', async (t) => {

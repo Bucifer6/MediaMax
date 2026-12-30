@@ -13,14 +13,13 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { LookupFunction } from 'node:net';
-import type { TLSSocket } from 'node:tls';
 import type { HwDetectReport } from '@mediamax/shared';
 import { WebSocket } from 'ws';
 import { config } from '../config.js';
 import { newId } from '../util/ids.js';
 import { logger } from '../util/log.js';
 import { belowNormal } from '../util/lowPriority.js';
-import { REDIRECTS, RedirectedElsewhereError } from '../util/net.js';
+import { certificateRefused, REDIRECTS, RedirectedElsewhereError } from '../util/net.js';
 import type { Guest } from './guest.js';
 import { workerOption } from './mode.js';
 import { Relay, hear, type RelayRun } from './relay.js';
@@ -878,8 +877,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     sock.on('error', (e: NodeJS.ErrnoException) => {
       failed = e.message || e.code || '';
       if (e.code) ended.failed = e.code;
-      // (Set as soon as the certificate has been looked at, whatever is wrong with it.)
-      if ((request?.socket as Partial<TLSSocket> | null | undefined)?.authorizationError) ended.certificate = true;
+      if (certificateRefused(request)) ended.certificate = true;
     });
     sock.on('close', (code, reason) => {
       open.delete(sock);
