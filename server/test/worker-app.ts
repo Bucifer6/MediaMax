@@ -92,7 +92,7 @@ export type Home = ReturnType<typeof newHome>;
  */
 export function start({ home }: Home, args: string[] = [], { env = {}, first, file = code, asNobody = false }: { env?: Record<string, string>; first?: string; file?: string; asNobody?: boolean } = {}) {
   // What this process has is left out, since the tests run with settings of their own. (Windows knows ProgramData in any spelling.)
-  const own = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^((VIBE|KINORA|MEDIAMAX)_.*|PORT|HOME|PROGRAMDATA|NODE_OPTIONS)$/i.test(name)));
+  const own = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^((VIBE|KINORA|MEDIAMAX)_.*|PORT|HOME|PROGRAMDATA|NODE_OPTIONS|NODE_EXTRA_CA_CERTS)$/i.test(name)));
   if (first) fs.writeFileSync(path.join(home, 'first.cjs'), first);
   const command = [node, ...(first ? ['--require', path.join(home, 'first.cjs')] : []), file, ...args];
   if (asNobody && windows) command.unshift('powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', withoutPrivileges);

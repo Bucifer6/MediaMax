@@ -201,7 +201,7 @@ test('so is one that it can write, when it cannot use what is in there already',
     const worker = start(home, [], { asNobody });
     try {
       assert.equal(await worker.exitCode(), 4, `${what}: ${worker.said()}`);
-      assert.match(worker.said(), /(^|\n)Vibe Worker can't use .+\r?\n$/, `${what}: in one sentence at the end`);
+      assert.match(worker.said(), /^Vibe Worker can't use .+\r?\n$/, `${what}: one sentence and nothing else`);
       assert.ok(worker.said().includes(home.settings), worker.said());
     } finally {
       reopen(file);
