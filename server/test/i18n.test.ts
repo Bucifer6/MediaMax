@@ -67,7 +67,7 @@ const IN_EVERY_CATALOGUE = [
   'admin.workers.processor', 'admin.workers.processorCores', 'admin.workers.card', 'admin.workers.cardFails', 'admin.workers.films', 'admin.workers.filmWhenBusy', 'admin.workers.smallerFilms',
   'admin.workers.films4k', 'admin.workers.network', 'admin.workers.lostOften', 'admin.workers.fullScreen',
   'admin.workers.title', 'admin.workers.intro', 'admin.workers.none', 'admin.workers.add', 'admin.workers.pair', 'admin.workers.removeMessage', 'admin.targets.modeBasicHint',
-  'admin.workers.use', ...['none', 'auto', 'busy', 'never'].map((use) => `admin.workers.use.${use}`), 'admin.workers.chooseFirst', 'admin.workers.listFirst',
+  'admin.workers.use', ...['none', 'auto', 'busy', 'never'].map((use) => `admin.workers.use.${use}`), 'admin.workers.chooseFirst', 'admin.workers.listFirst', 'admin.workers.listDecides',
   'admin.workers.pause', 'admin.workers.goOn', 'admin.workers.testAgain', 'admin.workers.notConnected', 'admin.workers.tooOldToPause', 'admin.workers.notPaired', 'admin.workers.noAnswer', 'admin.workers.defaultName',
   ...Object.keys(en).filter((k) => k.startsWith('player.reason.')),
 ];
@@ -93,6 +93,13 @@ test('what a computer waits for in Basic mode names the choice by the name that 
   for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
     const hint = cat['admin.workers.chooseFirst'] as string;
     assert.ok(hint.includes(cat['admin.workers.use.auto'] as string), `${code}: ${hint}`);
+  }
+});
+
+test('where the list decides, the hint under a computer\'s choice names the setting and its value by the names that these have in each language', () => {
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    const hint = cat['admin.workers.listDecides'] as string;
+    for (const key of ['admin.targets.balancing', 'admin.targets.balancing.automatic']) assert.ok(hint?.includes(cat[key] as string), `${code}: ${hint}`);
   }
 });
 

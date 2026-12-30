@@ -1328,6 +1328,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.workers.use.never': 'Nunca',
   'admin.workers.chooseFirst': 'Este equipo recibirá películas en cuanto elijas Automáticamente.',
   'admin.workers.listFirst': 'Este equipo recibirá películas en cuanto uno de sus dispositivos esté en la lista de arriba.',
+  'admin.workers.listDecides': 'Tu lista decide qué películas recibe. Esta opción solo cuenta cuando Balanceo de carga está en Automático.',
   'admin.workers.pause': 'Pausar',
   'admin.workers.goOn': 'Continuar',
   'admin.workers.testAgain': 'Volver a probar el hardware',

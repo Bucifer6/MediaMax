@@ -1388,6 +1388,7 @@ export const en = {
   'admin.workers.use.never': 'Never',
   'admin.workers.chooseFirst': 'This computer gets films once you choose Automatically.',
   'admin.workers.listFirst': 'This computer gets films once one of its devices is in the list above.',
+  'admin.workers.listDecides': 'Your list decides which films it gets. This choice counts only when Load balancing is set to Automatic.',
   'admin.workers.pause': 'Pause',
   'admin.workers.goOn': 'Go on',
   'admin.workers.testAgain': 'Test hardware again',

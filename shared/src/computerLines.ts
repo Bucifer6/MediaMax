@@ -89,6 +89,14 @@ export function waitsFor({ id, use }: { id: string; use?: string | null }, { mod
 }
 
 /**
+ * What is said under what somebody has chosen for a computer that gets films (waitsFor has nothing to say): with a list that is worked through in another way
+ * than *Automatic* only *Never* makes a difference, and "only when the server is busy" would else be a promise that nobody keeps. (Settings without
+ * `balancing` go by the order of the list.) null: the choice counts.
+ */
+export const listDecides = ({ use }: { use?: string | null }, { mode, balancing }: { mode?: string; balancing?: string }): string | null =>
+  (mode === 'advanced' && balancing !== 'automatic' && use === 'busy' ? 'admin.workers.listDecides' : null);
+
+/**
  * What is said of a computer: its state first, then what it converts with, then its network, then what holds it back. `time`: how the page writes a time.
  * `waits`: what is missing before it gets films at all (waitsFor).
  */

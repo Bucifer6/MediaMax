@@ -1305,6 +1305,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'admin.workers.use.never': 'Jamais',
   'admin.workers.chooseFirst': 'Cet ordinateur recevra des films dès que vous aurez choisi Automatiquement.',
   'admin.workers.listFirst': 'Cet ordinateur recevra des films dès qu’un de ses appareils sera dans la liste ci-dessus.',
+  'admin.workers.listDecides': 'C’est votre liste qui décide quels films il reçoit. Ce choix ne compte que si Répartition de charge est sur Automatique.',
   'admin.workers.pause': 'Mettre en pause',
   'admin.workers.goOn': 'Continuer',
   'admin.workers.testAgain': 'Tester à nouveau le matériel',

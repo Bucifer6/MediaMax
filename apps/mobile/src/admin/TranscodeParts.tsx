@@ -510,7 +510,7 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: { c: TranscodeW
   const [one] = useState(() => oneAtATime<Asked>(setAsked));
   const [renaming, setRenaming] = useState(false);
   const [newName, setNewName] = useState('');
-  const { lines, waits, uses, pause } = aboutComputer(c, transcoding);
+  const { lines, hint, uses, pause } = aboutComputer(c, transcoding);
   const about = [c.host, c.platform && `${c.platform}/${c.arch}`, c.version && `Vibe ${c.version}`, c.ffmpegVersion?.replace(/^ffmpeg version (\S+).*/, 'ffmpeg $1')].filter(Boolean).join(' · ');
   const use = asked?.use ?? c.use ?? '';
 
@@ -576,11 +576,11 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: { c: TranscodeW
       ) : null}
       {uses.length ? (
         <View style={{ marginHorizontal: -t.space.md }}>
-          <SelectField<UseIt | ''> label={tr('admin.workers.use')} belongsTo={c.name} hint={waits ?? undefined} disabled={!!asked} value={use} options={[...(use ? [] : [{ value: '' as const, label: tr('admin.workers.use.none') }]), ...uses]} onChange={choose} />
+          <SelectField<UseIt | ''> label={tr('admin.workers.use')} belongsTo={c.name} hint={hint ?? undefined} disabled={!!asked} value={use} options={[...(use ? [] : [{ value: '' as const, label: tr('admin.workers.use.none') }]), ...uses]} onChange={choose} />
         </View>
-      ) : waits ? (
+      ) : hint ? (
         <T variant="small" tone="muted">
-          {waits}
+          {hint}
         </T>
       ) : null}
       <Actions>

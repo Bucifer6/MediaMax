@@ -11,7 +11,7 @@ import { asideSince, hwText } from '../utils/hwText';
 import { askAgain, type AskAgain } from './askAgain';
 import { CardsAside } from './CardsAside';
 import { changedElsewhere } from './computerCards';
-import { computerLines, lineText, waitsFor, type Line } from './computerLines';
+import { computerLines, lineText, listDecides, waitsFor, type Line } from './computerLines';
 import { oneAtATime } from './oneAtATime';
 
 const LOOPBACK = /^(localhost|127(\.\d+){3}|\[?::1\]?)$/i;
@@ -61,6 +61,7 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: {
   const renameButton = useRef<HTMLButtonElement>(null);
 
   const waits = waitsFor(c, transcoding);
+  const hint = waits ?? listDecides(c, transcoding);
   const [state, ...rest] = computerLines(c, { time: asideSince, waits });
 
   const gone = () => onGone(c.id, document.activeElement === document.body || !!card.current?.contains(document.activeElement));
@@ -131,7 +132,7 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: {
           </div>
         </form>
       )}
-      <Field className="oc-use" label={tr('admin.workers.use')} hint={waits && tr(waits as MessageKey)}>
+      <Field className="oc-use" label={tr('admin.workers.use')} hint={hint && tr(hint as MessageKey)}>
         <select className="select" value={use} aria-disabled={waiting} onChange={(e) => { const use = e.target.value as UseIt; change({ what: 'use', use }, { use }); }}>
           {!use && <option value="">{tr('admin.workers.use.none')}</option>}
           {USES.map((o) => <option key={o.value} value={o.value}>{o.label()}</option>)}

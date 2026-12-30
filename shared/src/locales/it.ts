@@ -1306,6 +1306,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.workers.use.never': 'Mai',
   'admin.workers.chooseFirst': 'Questo computer riceverà film appena scegli Automaticamente.',
   'admin.workers.listFirst': 'Questo computer riceverà film appena uno dei suoi dispositivi è nell\'elenco qui sopra.',
+  'admin.workers.listDecides': 'È il tuo elenco a decidere quali film riceve. Questa scelta conta solo quando Bilanciamento del carico è su Automatico.',
   'admin.workers.pause': 'Metti in pausa',
   'admin.workers.goOn': 'Continua',
   'admin.workers.testAgain': 'Testa di nuovo l\'hardware',

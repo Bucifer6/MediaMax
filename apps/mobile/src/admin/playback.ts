@@ -22,7 +22,7 @@ import type {
 import { ApiError } from '@/api/client';
 import { t as tr, type MessageKey } from '@/i18n';
 import { formatDate, formatTime } from '@/utils/format';
-import { computerLines, lineText, waitsFor } from './computerLines';
+import { computerLines, lineText, listDecides, waitsFor } from './computerLines';
 
 type Transcoding = ServerSettings['transcoding'];
 type Vars = Record<string, string | number>;
@@ -214,15 +214,17 @@ export const codecOrderValue = (c: TranscodeVideoCodec[] | undefined) => [...(c 
 const USES: UseIt[] = ['auto', 'busy', 'never'];
 
 /**
- * What the card of another computer says and offers. `transcoding`: as it is set on the page. `waits`: what is missing before it gets films at all.
+ * What the card of another computer says and offers. `transcoding`: as it is set on the page. `hint`: what is missing before it gets films at all, or that its
+ * choice doesn't count because the list decides.
  * `uses` and `pause` come with what is sent for them, and only when the server's answer has `use` and `paused`: an older one doesn't know them, and takes a change
  * without a name for a new name, so the computer would be called "Worker". (A newer one leaves out `paused` when that computer can't be paused.)
  */
-export function aboutComputer(c: TranscodeWorkerInfo, transcoding: Pick<Transcoding, 'mode' | 'targets'>) {
+export function aboutComputer(c: TranscodeWorkerInfo, transcoding: Pick<Transcoding, 'mode' | 'targets' | 'balancing'>) {
   const waits = waitsFor(c, transcoding);
+  const hint = waits ?? listDecides(c, transcoding);
   return {
     lines: computerLines(c, { time: asideSince, waits }).map((line) => ({ text: lineText(line, k, hwText), tone: line.tone })),
-    waits: waits && k(waits),
+    hint: hint && k(hint),
     uses: c.use === undefined ? [] : USES.map((use) => ({ value: use, label: k(`admin.workers.use.${use}`), sends: { use } })),
     pause: c.paused === undefined ? null : { label: tr(c.paused ? 'admin.workers.goOn' : 'admin.workers.pause'), sends: { paused: !c.paused } },
   };

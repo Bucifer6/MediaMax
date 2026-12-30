@@ -2,7 +2,7 @@
 // what holds it back, in every language.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computerLines, filmsAtOnce, lineText, waitsFor, type ComputerFacts, type Line } from '../src/admin/computerLines.ts';
+import { computerLines, filmsAtOnce, lineText, listDecides, waitsFor, type ComputerFacts, type Line } from '../src/admin/computerLines.ts';
 import { createTranslator, type Catalog } from '../src/i18n/core.ts';
 import { en } from '../src/i18n/locales/en.ts';
 import { es } from '../src/i18n/locales/es.ts';
@@ -145,6 +145,21 @@ test('what is missing before a computer gets films: in Basic mode a choice, in A
   // With an entry it would get no films either.
   assert.deepEqual(inAdvanced('never'), Array(6).fill(null));
   for (const [language, texts] of Object.entries(CATALOGUES)) for (const key of [choose, list]) assert.ok(key in texts, `${language}: ${key}`);
+});
+
+test('"Only when the server is busy" says that it doesn\'t count while a list decides, and nothing else says so', () => {
+  const here = [{ workerId: 'garage', enabled: true }];
+  const says = (mode: string | undefined, balancing: string | undefined) => ['busy', 'auto', 'never', null, undefined].map((use) => listDecides({ use }, { mode, balancing }));
+  const [counts, doesNot] = [Array(5).fill(null), ['admin.workers.listDecides', null, null, null, null]];
+  // (Settings that were never saved with a way of balancing go by the order of the list.)
+  for (const balancing of ['priority', 'least-busy', 'proportional', undefined]) assert.deepEqual(says('advanced', balancing), doesNot, `balancing: ${balancing}`);
+  assert.deepEqual(says('advanced', 'automatic'), counts);
+  for (const mode of ['basic', undefined]) for (const balancing of ['automatic', 'priority', undefined]) assert.deepEqual(says(mode, balancing), counts, `${mode}, balancing: ${balancing}`);
+  // It gets films: that it was lost often is still true then, and still said.
+  const garage = { ...READY, id: 'garage', use: 'busy', last: 'lostOften' as const };
+  const advanced = { mode: 'advanced', targets: here, balancing: 'priority' };
+  assert.deepEqual([waitsFor(garage, advanced), listDecides(garage, advanced)], [null, 'admin.workers.listDecides']);
+  assert.deepEqual(reads(garage), ['Ready', 'Helps only when the others are busy: it was lost three times within an hour.']);
 });
 
 test('every text of these lines is in every catalogue, and says all that it is given', () => {

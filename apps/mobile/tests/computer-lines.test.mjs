@@ -66,13 +66,17 @@ test('then what it converts with, its network and what holds it back, in the lan
   syncLocale('en');
 });
 
-test('what is missing before a computer gets films goes by the mode and the list as they are set on the page', () => {
+test('what is missing before a computer gets films, or that the list decides, goes by the mode, the list and its balancing as they are set on the page', () => {
   const advanced = (...targets) => ({ mode: 'advanced', targets });
   const here = { workerId: 'garage', enabled: true };
   const [choose, list] = ['This computer gets films once you choose Automatically.', 'This computer gets films once one of its devices is in the list above.'];
-  assert.deepEqual([about({ use: null }), about({}), about({}, advanced()), about({}, advanced(here)), about({ use: 'never' }, advanced())].map(({ waits }) => waits), [choose, null, list, null, null]);
+  assert.deepEqual([about({ use: null }), about({}), about({}, advanced()), about({}, advanced(here)), about({ use: 'never' }, advanced())].map(({ hint }) => hint), [choose, null, list, null, null]);
   // While it gets none it isn't said to come last.
   assert.deepEqual([said({ last: 'fullScreen' }).length, said({ last: 'fullScreen', use: null }).length], [2, 1]);
+  const busy = (transcoding) => about({ use: 'busy', last: 'lostOften' }, transcoding);
+  const decides = 'Your list decides which films it gets. This choice counts only when Load balancing is set to Automatic.';
+  assert.deepEqual([busy(advanced(here)), busy({ ...advanced(here), balancing: 'automatic' }), busy(advanced()), busy(BASIC)].map(({ hint }) => hint), [decides, null, list, null]);
+  assert.equal(busy(advanced(here)).lines.length, 2, 'it gets films, so it is still said that it was lost often');
 });
 
 test('what can be chosen for a computer, and what each choice sends', () => {
@@ -92,10 +96,10 @@ test('a server of 1.0.64 says only whether a computer is connected, and nothing 
   for (const transcoding of [BASIC, { mode: 'advanced', targets: [{ workerId: 'garage', enabled: true }] }]) {
     for (const [online, line] of [[true, { text: 'Connected', tone: 'ok' }], [false, { text: 'offline', tone: undefined }]]) {
       const older = aboutComputer({ ...OLDER, online }, transcoding);
-      assert.deepEqual([older.lines, older.waits, sends(older)], [[line], null, []]);
+      assert.deepEqual([older.lines, older.hint, sends(older)], [[line], null, []]);
     }
   }
-  assert.equal(aboutComputer(OLDER, { mode: 'advanced', targets: [] }).waits, 'This computer gets films once one of its devices is in the list above.');
+  assert.equal(aboutComputer(OLDER, { mode: 'advanced', targets: [] }).hint, 'This computer gets films once one of its devices is in the list above.');
 });
 
 test('why another computer can\'t be changed, paused or tested is said in every language, as on the web', () => {
