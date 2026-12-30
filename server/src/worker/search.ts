@@ -19,12 +19,14 @@ import { questionBytes, readAnswer, SEARCH_PORT, type Answer } from '../services
 /**
  * againMs, everyMs: from the first question to the second, and from each to the next. quietMs: the same with the page closed. busyMs, restMs: a paired worker asks as
  * often as the page for so long, and then so often. listenMs: how long answers to a question are waited for. goneMs: a server that hasn't answered for so long
- * is gone. askInfoMs: how long its /system/info may take, and infoAgainMs: when that is read again. (Tests shorten them.)
+ * is gone. askInfoMs: how long its /system/info may take, and infoAgainMs: when that is read again. lookUpMs: how long finding the name that somebody has typed may
+ * take: that alone can take longer than a server may. (Tests shorten them.)
  */
-export const searchTiming = { againMs: 1000, everyMs: 3000, quietMs: 60_000, busyMs: 60_000, restMs: 30_000, listenMs: 4000, goneMs: 10_000, askInfoMs: 3000, infoAgainMs: 30_000 };
+export const searchTiming = { againMs: 1000, everyMs: 3000, quietMs: 60_000, busyMs: 60_000, restMs: 30_000, listenMs: 4000, goneMs: 10_000, askInfoMs: 3000, infoAgainMs: 30_000, lookUpMs: 10_000 };
 const MOST_CARDS = 16;
-/** So many servers are looked at. Each one costs a request, and whoever answers says how many there are. */
+/** So many servers are looked at, and so many at each address. Each one costs a request, and whoever answers says how many there are. */
 const MOST_SERVERS = 32;
+const MOST_AT_ADDRESS = 4;
 const MOST_INFO_BYTES = 64 * 1024;
 
 /* ----------------------------- this computer's network cards ----------------------------- */
@@ -53,7 +55,7 @@ export class AddressError extends Error {
   }
 }
 
-/** Finds a name's addresses on the home network only, IPv4 first: a name can have others as well, and nothing goes there. For what is read here, and for the line to the server. */
+/** Finds a name's addresses on the home network only, IPv4 first: a name can have others as well, and nothing goes there. For what somebody types, and for the line to the server. */
 export const homeLookup: net.LookupFunction = (name, options, found) => {
   dns.lookup(name, { ...options, all: true }, (e, addresses) => {
     if (e) return found(e, '');
@@ -67,16 +69,15 @@ export const homeLookup: net.LookupFunction = (name, options, found) => {
 /** `address`: the one that was reached. */
 interface Info { id: string; name: string; version: string; setupRequired: boolean; address: string }
 
-/** Reads /system/info of the server at `url`. Redirects aren't followed. Throws AddressError. */
-async function askInfo(url: string, ms: number, stop?: AbortSignal): Promise<Info> {
+/** Reads /system/info of the server at `url`. `lookup`: where that leads when it has a name in it. Redirects aren't followed. Throws AddressError. */
+async function askInfo(url: string, ms: number, { stop, lookup }: { stop?: AbortSignal; lookup?: net.LookupFunction }): Promise<Info> {
   const signal = AbortSignal.any([AbortSignal.timeout(ms), ...(stop ? [stop] : [])]);
   const res = await new Promise<http.IncomingMessage>((resolve, reject) => {
-    const r = (url.startsWith('https:') ? https : http).get(`${url}/api/v1/system/info`, { agent: false, lookup: homeLookup, signal }, resolve);
-    r.on('error', (e: NodeJS.ErrnoException) => {
-      if (e instanceof AddressError) return reject(e);
+    const r = (url.startsWith('https:') ? https : http).get(`${url}/api/v1/system/info`, { agent: false, lookup, signal }, resolve);
+    r.on('error', () => {
       // (Set as soon as the certificate has been looked at, whatever is wrong with it.)
       const certificate = (r.socket as Partial<TLSSocket> | null)?.authorizationError;
-      reject(new AddressError(certificate ? 'certificate' : e.syscall === 'getaddrinfo' ? 'not_found' : 'no_answer'));
+      reject(new AddressError(certificate ? 'certificate' : 'no_answer'));
     });
   });
   const address = plainAddress(res.socket.remoteAddress ?? '').replace(/%.*$/, '');
@@ -143,6 +144,8 @@ export function searchServers({ how, name, serverId, onChange, cards = homeCards
   const question = questionBytes(how === 'paired' ? { asker, id: serverId } : { asker, name });
   /** By id, address and port. */
   const known = new Map<string, Known>();
+  /** Those that a paired worker has heard since its last question when there was no place for one more. null: it has had its turn. */
+  const late = new Map<string, [answer: Answer, address: string] | null>();
   /** Those whose answers are waited for, and what closes each. */
   const sockets = new Map<dgram.Socket, NodeJS.Timeout>();
   const stopped = new AbortController();
@@ -154,12 +157,13 @@ export function searchServers({ how, name, serverId, onChange, cards = homeCards
   /** Its state is known now. */
   const look = async (key: string, one: Known) => {
     one.again = setTimeout(look, timing.infoAgainMs, key, one).unref();
-    const info = await askInfo(one.server.url, timing.askInfoMs, stopped.signal).catch(() => null);
+    const info = await askInfo(one.server.url, timing.askInfoMs, { stop: stopped.signal }).catch(() => null);
     if (known.get(key) !== one) return; // it is gone, or this search is over
     const wasAnother = one.isAnother;
     one.isAnother = !!info && info.id !== one.server.id;
     const isNew = update(one, { state: !info ? 'unreachable' : info.setupRequired ? 'not-set-up' : 'ready' });
     if (one.isAnother ? !wasAnother : wasAnother || isNew) onChange?.();
+    letLateIn();
   };
   /** Whether something of it is another now. */
   const update = (one: Known, now: Partial<FoundServer>): boolean => {
@@ -168,27 +172,60 @@ export function searchServers({ how, name, serverId, onChange, cards = homeCards
     return isNew;
   };
 
-  const forget = (key: string, { gone, again, isAnother }: Known) => {
+  /** (Without telling.) */
+  const drop = (key: string, { gone, again }: Known) => {
     clearTimeout(gone);
     clearTimeout(again);
     known.delete(key);
-    if (!isAnother && !stopped.signal.aborted) onChange?.();
+  };
+  const forget = (key: string, one: Known) => {
+    drop(key, one);
+    if (!one.isAnother && !stopped.signal.aborted) onChange?.();
+  };
+
+  const saysOf = ({ name, version, v }: Answer) => ({ name, version, protocol: v });
+  const add = (key: string, answer: Answer, address: string) => {
+    const { origin } = new URL(`http://${address}:${answer.port}`);
+    const one: Known = { server: { id: answer.id, ...saysOf(answer), address, port: answer.port, url: origin, state: isThisComputer(address) ? 'this-pc' : 'checking' }, isAnother: false, gone: undefined, again: undefined };
+    one.gone = setTimeout(forget, timing.goneMs, key, one).unref();
+    known.set(key, one);
+    if (one.server.state === 'checking') void look(key, one);
+    onChange?.();
+  };
+  /** Those among which a place has to become free before there is one at this address. null: there is one. */
+  const fullOf = (address: string) => {
+    const here = [...known].filter(([, { server }]) => server.address === address);
+    return here.length >= MOST_AT_ADDRESS ? here : known.size >= MOST_SERVERS ? [...known] : null;
+  };
+  /**
+   * Others can answer too. So that a paired worker's server is found all the same, whoever is late gets the place of one that has turned out not to be it, or else of
+   * the one that was there first. Which one is right, only the server's proof shows.
+   */
+  const letLateIn = () => {
+    for (const [key, who] of late) {
+      if (!who) continue;
+      const full = fullOf(who[1]);
+      const goes = full && (full.find(([, one]) => one.isAnother || one.server.state === 'unreachable') ?? (full.some(([, { server }]) => server.state === 'checking') ? null : full[0]));
+      if (full && !goes) continue;
+      if (goes) drop(...goes);
+      late.set(key, null);
+      add(key, ...who);
+    }
   };
 
   const hear = (answer: Answer, address: string) => {
     const key = `${answer.id} ${address}:${answer.port}`;
-    const says = { name: answer.name, version: answer.version, protocol: answer.v };
-    let one = known.get(key);
-    if (!one) {
-      if (known.size >= MOST_SERVERS) return;
-      const { origin } = new URL(`http://${address}:${answer.port}`);
-      one = { server: { id: answer.id, ...says, address, port: answer.port, url: origin, state: isThisComputer(address) ? 'this-pc' : 'checking' }, isAnother: false, gone: undefined, again: undefined };
-      known.set(key, one);
-      if (one.server.state === 'checking') void look(key, one);
-      onChange?.();
-    } else if (update(one, says) && !one.isAnother) onChange?.();
-    clearTimeout(one.gone);
-    one.gone = setTimeout(forget, timing.goneMs, key, one).unref();
+    const one = known.get(key);
+    if (one) {
+      clearTimeout(one.gone);
+      one.gone = setTimeout(forget, timing.goneMs, key, one).unref();
+      if (update(one, saysOf(answer)) && !one.isAnother) onChange?.();
+    } else if (!fullOf(address)) add(key, answer, address);
+    // (No more of them either: each one costs a request as well.)
+    else if (how === 'paired' && !late.has(key) && late.size < MOST_SERVERS) {
+      late.set(key, [answer, address]);
+      letLateIn();
+    }
   };
 
   const close = (socket: dgram.Socket) => {
@@ -215,6 +252,7 @@ export function searchServers({ how, name, serverId, onChange, cards = homeCards
 
   /** `asked`: how often before this time, and `forMs`: for how long. */
   const ask = (asked: number, forMs: number) => {
+    late.clear();
     for (const card of cards()) askBy(card);
     const pause = how === 'quiet' ? timing.quietMs : !asked ? timing.againMs : how === 'paired' && forMs >= timing.busyMs ? timing.restMs : timing.everyMs;
     next = setTimeout(ask, pause, asked + 1, forMs + pause).unref();
@@ -233,6 +271,7 @@ export function searchServers({ how, name, serverId, onChange, cards = homeCards
     stop: () => {
       stopped.abort();
       clearTimeout(next);
+      late.clear();
       for (const socket of [...sockets.keys()]) close(socket);
       for (const [key, one] of [...known]) forget(key, one);
     },
@@ -258,22 +297,36 @@ function meant(typed: string): URL[] {
   } catch {
     throw new AddressError('bad_address');
   }
-  // One that is too short, or has a zero before a number, becomes the address of another computer there: 192.168.1 is 192.168.0.1.
+  // One that is too short, or has a zero before a number, becomes the address of another computer there: 192.168.1 is 192.168.0.1. With a dot too many it stays as
+  // it is, and would be looked up like a name.
   const { hostname } = urls[0];
-  if (net.isIPv4(hostname) && host.replace(/:\d+$/, '') !== hostname) throw new AddressError('bad_address');
+  if (/^[\d.]+$/.test(hostname) && !(net.isIPv4(hostname) && host.replace(/:\d+$/, '') === hostname)) throw new AddressError('bad_address');
   if (hostname === 'localhost') for (const url of urls) url.hostname = '127.0.0.1';
   return urls;
 }
+
+/** The home addresses of a name that somebody has typed. Throws AddressError. */
+const addressesOf = (name: string) => new Promise<dns.LookupAddress[]>((resolve, reject) => {
+  const late = setTimeout(() => reject(new AddressError('not_found')), searchTiming.lookUpMs);
+  homeLookup(name, { all: true }, (e, addresses) => {
+    clearTimeout(late);
+    if (e) reject(e instanceof AddressError ? e : new AddressError('not_found'));
+    else resolve(addresses as dns.LookupAddress[]);
+  });
+});
 
 /** The server at an address that somebody has typed. Throws AddressError. */
 export async function serverAt(typed: string): Promise<FoundServer> {
   const urls = meant(typed);
   const host = urls[0].hostname.replace(/^\[|\]$/g, '');
   if (net.isIP(host) && !isLoopback(host) && !isHomeAddress(host)) throw new AddressError('not_home');
+  // Once for both ports, and before the time of either begins.
+  const addresses = net.isIP(host) ? [] : await addressesOf(host);
+  const lookup: net.LookupFunction = (_name, { all }, found) => (all ? found(null, addresses) : found(null, addresses[0].address, addresses[0].family));
   let why: AddressError | null = null;
   for (const { origin, port, protocol } of urls) {
     try {
-      const { address, setupRequired, ...info } = await askInfo(origin, searchTiming.askInfoMs);
+      const { address, setupRequired, ...info } = await askInfo(origin, searchTiming.askInfoMs, { lookup });
       return { ...info, protocol: null, address, port: Number(port) || (protocol === 'https:' ? 443 : 80), url: origin, state: isThisComputer(address) ? 'this-pc' : setupRequired ? 'not-set-up' : 'ready' };
     } catch (e) {
       if (!(e instanceof AddressError)) throw e;

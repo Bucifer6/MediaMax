@@ -34,6 +34,10 @@ let home: {
   /** By address and port: the port here of the server that stands there. */
   web: Record<string, number>;
   names: Record<string, string[]>;
+  /** How long a name takes to be looked up. Infinity: nobody answers. */
+  lookupMs: number;
+  /** The names that were looked up. */
+  lookedUp: string[];
   heard: Heard[];
   /** The addresses that a connection was tried to. */
   dialled: string[];
@@ -43,14 +47,17 @@ let home: {
 
 beforeEach((t) => {
   const { mock } = t as TestContext;
-  home = { answers: {}, broken: {}, web: {}, names: {}, heard: [], dialled: [], open: 0 };
+  home = { answers: {}, broken: {}, web: {}, names: {}, lookupMs: 0, lookedUp: [], heard: [], dialled: [], open: 0 };
   mock.method(os, 'networkInterfaces', () => ({ cable: [card(CABLE)], wifi: [card(WIFI)], lo: [card('127.0.0.1', '255.0.0.0', { internal: true })] }));
   const { lookup } = dns;
   mock.method(dns, 'lookup', (name: string, o: dns.LookupOptions, found: (e: Error | null, all?: dns.LookupAddress[]) => void) => {
     if (net.isIP(name)) return Reflect.apply(lookup, dns, [name, o, found]); // (Whoever listens or sends asks so as well.)
     assert.equal(o.all, true);
     const addresses = home.names[name]?.map((address) => ({ address, family: net.isIP(address) }));
-    process.nextTick(() => (addresses ? found(null, addresses) : found(Object.assign(new Error(`getaddrinfo ENOTFOUND ${name}`), { code: 'ENOTFOUND', syscall: 'getaddrinfo' }))));
+    home.lookedUp.push(name);
+    const answer = () => (addresses ? found(null, addresses) : found(Object.assign(new Error(`getaddrinfo ENOTFOUND ${name}`), { code: 'ENOTFOUND', syscall: 'getaddrinfo' })));
+    if (!home.lookupMs) process.nextTick(answer);
+    else if (home.lookupMs < Infinity) setTimeout(answer, home.lookupMs);
   });
   // Connections go to the server that stands for the address here. Where none does, nobody listens.
   const { connect } = net.Socket.prototype;
@@ -331,12 +338,72 @@ test('an answer counts only from the port that was asked, and from the home netw
   assert.deepEqual([search.found(), home.dialled], [[], []]);
 });
 
-test('however many answer, no more than 32 are looked at', async (t) => {
+/** So many that answer at each of these addresses. */
+const crowd = (id: string, addresses: number, each: number): Answers[] => Array.from({ length: addresses * each }, (_, n) => ({ id, address: `192.168.1.${100 + Math.floor(n / each)}`, port: 1000 + n % each }));
+
+test('however many answer, no more than 32 are looked at, and 4 at each address: one that names many ports keeps no other one out', async (t) => {
   broadcasts(t);
-  home.answers['192.168.1.255'] = Array.from({ length: 50 }, (_, n) => ({ id: `server ${n}`, address: '192.168.1.20', port: 1000 + n }));
+  home.answers['192.168.1.255'] = [...crowd('one', 1, 40), { id: 'home', address: '192.168.1.20' }];
+  const allSeen = async (search: Search) => {
+    await until('all of them', () => search.found().length > 0 && !search.found().some((s) => s.state === 'checking'));
+    return [search.found().length, home.dialled.length];
+  };
   const search = searches(t, { how: 'page' });
-  await until('the first ones', () => search.found().length > 0 && !search.found().some((s) => s.state === 'checking'));
-  assert.deepEqual([search.found().length, home.dialled.length], [32, 32]);
+  assert.deepEqual(await allSeen(search), [5, 5]);
+  assert.equal(search.found()[4].address, '192.168.1.20');
+  search.stop();
+
+  home.dialled = [];
+  home.answers['192.168.1.255'] = crowd('many', 10, 5);
+  assert.deepEqual(await allSeen(searches(t, { how: 'page' })), [32, 32]);
+});
+
+// Others can answer too, and its server is found all the same.
+for (const [what, says] of Object.entries({ 'are another server': { id: 'another' }, 'can\'t be reached': null, 'say nothing': () => {}, 'say that they are it': { id: 'home' } })) {
+  test(`a paired worker finds its server also while others fill the list with its id, and answer before it: they ${what}`, async (t) => {
+    broadcasts(t);
+    const its = await web(t, { id: 'home' });
+    home.web = { '192.168.1.20:8484': its, '192.168.1.100:8484': its };
+    const others = says && await web(t, says);
+    const all = crowd('home', 10, 5);
+    if (others) for (const { address, port } of all) home.web[`${address}:${port}`] = others;
+    // One question only, as when it asks every 30 s. (The second is at the address of others.)
+    for (const address of ['192.168.1.20', '192.168.1.100']) {
+      home.dialled = [];
+      home.answers['192.168.1.255'] = [...all, { id: 'home', address }];
+      let most = 0;
+      const search = searchServers({ how: 'paired', serverId: 'home', timing: { againMs: 60_000, askInfoMs: 300 }, onChange: () => (most = Math.max(most, search.found().length)) });
+      t.after(() => search.stop());
+      await until('its server', () => states(search).some(([url, state]) => url === `http://${address}:8484` && state === 'ready'));
+      await new Promise((r) => setTimeout(r, 100));
+      assert.ok(most <= 32, `${most} places`);
+      assert.ok(home.dialled.length <= 64, `${home.dialled.length} looked at for one question`);
+      assert.ok(states(search).some(([url]) => url === `http://${address}:8484`), 'it stays');
+      search.stop();
+    }
+    if (what === 'say that they are it') return;
+    // It was there first: only the others make room for those that are late.
+    home.dialled = [];
+    home.answers['192.168.1.255'] = [{ id: 'home', address: '192.168.1.20' }, ...all];
+    const search = searches(t, { how: 'paired', serverId: 'home', timing: { againMs: 60_000, askInfoMs: 300 } });
+    await until('all of them to be looked at', () => home.dialled.length === 51);
+    await until('the answer of its server', () => states(search)[0][1] !== 'checking');
+    assert.deepEqual(states(search)[0], ['http://192.168.1.20:8484', 'ready']);
+  });
+}
+
+test('however many answer a paired worker, no more than 64 are looked at for each question', async (t) => {
+  broadcasts(t);
+  home.web['192.168.1.20:8484'] = await web(t, { id: 'home' });
+  home.answers['192.168.1.255'] = crowd('home', 40, 4);
+  const search = searches(t, { how: 'paired', serverId: 'home', timing: { againMs: 1000, everyMs: 60_000 } });
+  await until('the first ones', () => home.dialled.length >= 64);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(home.dialled.length, 64);
+  // The next question counts anew.
+  home.answers['192.168.1.255'] = [{ id: 'home', address: '192.168.1.20' }];
+  await until('its server', () => states(search).some(([, state]) => state === 'ready'));
+  assert.equal(home.dialled.length, 65);
 });
 
 test('a server is looked at once, and again after 30 s; it is gone when it hasn\'t answered for 10 s', async (t) => {
@@ -435,9 +502,27 @@ test('without a port it is 8484, then 80; with a port, or with http://, exactly 
 
 test('what isn\'t typed quite right gets a plain word, and leads to no other computer', async () => {
   home.names = { http: ['192.168.1.66'], htp: ['192.168.1.66'] };
-  for (const typed of ['192.168.1', '192.168.1.020', '1921681020', 'http//192.168.1.20', 'http:/192.168.1.20', 'htp://192.168.1.20', 'http://http://192.168.1.20', 'http://192.168.1', '192.168.1:8484', '192.168.1.300', '192.168.1.20.', '192.168.1.20.5',
+  for (const typed of ['192.168.1', '192.168.1.020', '1921681020', 'http//192.168.1.20', 'http:/192.168.1.20', 'htp://192.168.1.20', 'http://http://192.168.1.20', 'http://192.168.1', '192.168.1:8484', '192.168.1.300', '192.168.1.20.', '192.168.1.20..', '192.168.1..', '192.168.1..:8484', '...', '.', '192.168.1.20.5',
     '0xC0A80114', '１９２.168.1', '192.168.1.2%30', '482 913', 'Vibe at home', 'nas:port', 'nas:99999', 'fd12::20', 'http://', '\\\\', '', '   ']) await assert.rejects(serverAt(typed), refused('bad_address'), typed);
-  assert.deepEqual(home.dialled, []);
+  assert.deepEqual([home.dialled, home.lookedUp], [[], []]);
+});
+
+test('a name that takes longer to be found than a server may take to answer: it is looked up once, before any port is asked', async (t) => {
+  t.after(() => void Object.assign(searchTiming, { askInfoMs: 3000, lookUpMs: 10_000 }));
+  assert.equal(searchTiming.lookUpMs, 10_000);
+  searchTiming.askInfoMs = 300;
+  home.lookupMs = 600;
+  home.names.nas = ['2001:db8::21', '192.168.1.21'];
+  home.web['192.168.1.21:80'] = await web(t, { id: 'home' });
+  assert.equal((await serverAt('nas')).url, 'http://nas');
+  assert.deepEqual([home.lookedUp, home.dialled], [['nas'], ['192.168.1.21:8484', '192.168.1.21:80']]);
+  await assert.rejects(serverAt('nsa'), refused('not_found'));
+  assert.deepEqual([home.lookedUp, home.dialled.length], [['nas', 'nsa'], 2]);
+  // Nobody says whether there is such a name.
+  home.lookupMs = Infinity;
+  searchTiming.lookUpMs = 100;
+  await assert.rejects(serverAt('nas'), refused('not_found'));
+  assert.equal(home.dialled.length, 2);
 });
 
 test('an address that isn\'t at home is not even asked, whether it is typed or a name has it', async () => {

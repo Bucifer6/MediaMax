@@ -11,7 +11,7 @@ export const followTiming = { lostMs: 30_000, aloneMs: 300_000 };
 
 /** `server` and `tried` are what startWorker wants. */
 export interface Follower {
-  /** Where the next try goes. */
+  /** Where the next try goes. Each call is a turn of that address, so only startWorker may ask, once for each try: whoever only wants to show the address would have it passed over. */
   server(): ServerAddress;
   /** Somebody has typed this address of the server: it is tried at once. */
   typed(at: ServerAddress): void;

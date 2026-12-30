@@ -5,8 +5,15 @@
 #
 #   npm run build && sudo env "PATH=$PATH" bash scripts/worker-search-check.sh
 #
-# Needs root, for the namespaces. Changes nothing outside them but a temporary folder. Takes a few seconds.
+# Needs root, for the namespaces. Changes nothing outside them but a temporary folder. Takes a few seconds. Whatever goes wrong, it ends
+# by itself within a minute, and says what it was waiting for.
 set -euo pipefail
+
+# After 45 s all that belongs to it is told to end, and after 10 s more nobody is asked.
+if [ -z "${SEARCH_CHECK_LIMITED:-}" ]; then
+  exec env SEARCH_CHECK_LIMITED=1 timeout -k 10 45 bash "$0" "$@"
+fi
+trap 'exit 124' TERM
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 [ "$(id -u)" = 0 ] || { echo "run as root: sudo env \"PATH=\$PATH\" bash $0" >&2; exit 1; }
@@ -15,10 +22,19 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(mktemp -d)
 HOME_NS=vibe-home-$$ OTHER_NS=vibe-other-$$ PC_NS=vibe-pc-$$
 servers=()
+# What it is waiting for.
+step='the network'
 finish() {
   code=$?
+  trap '' TERM
+  if [ "$code" != 0 ]; then echo "not ok after $SECONDS s, while waiting for: $step" >&2; fi
   for pid in "${servers[@]}"; do kill "$pid" 2>/dev/null || true; done
-  for pid in "${servers[@]}"; do wait "$pid" 2>/dev/null || true; done
+  # (One that doesn't end when it is told to.)
+  for _ in $(seq 60); do
+    kill -0 "${servers[@]}" 2>/dev/null || break
+    sleep 0.1
+  done
+  kill -KILL "${servers[@]}" 2>/dev/null || true
   if [ "$code" != 0 ]; then tail -n 30 "$WORK"/*.log >&2 || true; fi
   for ns in "$HOME_NS" "$OTHER_NS" "$PC_NS"; do ip netns del "$ns" 2>/dev/null || true; done
   rm -rf "$WORK"
@@ -48,17 +64,18 @@ serve() {
 # api <namespace> <web port> <path> [more for curl]
 api() { ip netns exec "$1" curl -sf --noproxy '*' --max-time 10 "http://127.0.0.1:$2/api/v1/$3" "${@:4}"; }
 there() {
-  for _ in $(seq 1 150); do
-    if api "$1" "$2" system/info >"$WORK/info"; then return; fi
+  step="the server in $1 to start"
+  local end=$((SECONDS + 20))
+  until api "$1" "$2" system/info >"$WORK/info"; do
+    [ "$SECONDS" -lt "$end" ] || return 1
     sleep 0.1
   done
-  echo "the server in $1 doesn't start" >&2
-  return 1
 }
 serve "$HOME_NS" 9000
 serve "$OTHER_NS" 8484
 there "$OTHER_NS" 8484
 there "$HOME_NS" 9000
+step='the server to be set up'
 ID=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).id' "$WORK/info")
 api "$HOME_NS" 9000 setup -o /dev/null -H 'content-type: application/json' -d '{"username":"admin","password":"for-this-check-only"}'
 
@@ -74,9 +91,15 @@ for (const begun = Date.now(); found() !== wanted.sort().join(', '); await new P
   process.exit(1);
 }
 search.stop();
+// (Whoever stops a search has nothing left of it that would keep this program going.)
+setTimeout(() => {
+  console.error(`the search is stopped, but this is left of it: ${process.getActiveResourcesInfo().join(', ')}`);
+  process.exit(1);
+}, 3000).unref();
 JS
 # look <what is checked> <namespace> <page|paired> <what is to be found>...
 look() {
+  step=$1
   ip netns exec "$2" node "$WORK/look.mjs" "$ROOT/server/dist/worker/search.js" "$3" "$ID" "${@:4}"
   echo "ok: $1"
 }
