@@ -15,7 +15,7 @@
  */
 import fs from 'node:fs';
 import type { ConverterWord, HlsRendition, StreamingSettings, TranscodeVideoCodec } from '@mediamax/shared';
-import { getSettings } from './settings.js';
+import { getSettings, transcodingChanges } from './settings.js';
 import { freesPlace, roomHere } from './conversionLimit.js';
 import { TranscodeJob, settleForm, targetHeight, type MachineMemory, type StuckMemory, type TranscodeOptions } from './transcoder.js';
 import type { HeaderMemory } from './filmForm.js';
@@ -460,6 +460,7 @@ export async function renditionRequest(m: RenditionManager, file: string, query:
  */
 export function createRenditionManager(sessionId: string, base: TranscodeOptions, ladder: HlsRendition[], startRendition: number, startSegment: number, hooks: { onActiveChange?: (job: RenditionJob) => void; masterAudio?: MasterAudio | null } = {}): RenditionManager {
   const s = getSettings().transcoding;
+  const settingsSince = transcodingChanges();
   const st = streamingSettings();
   const durationSec = base.durationSec ?? 0;
   let { chain } = base;
@@ -497,7 +498,7 @@ export function createRenditionManager(sessionId: string, base: TranscodeOptions
       const { faster, tooSlowAt } = latest.get(r.id) ?? base;
       const job = new TranscodeJob(id, {
         ...base, chain, room: latest.size ? room : undefined, form: filmStaysH264() ? { ...form, codec: 'h264' } : form, filmStaysH264, headerMemory: headers.get(r.id), stuckMemory, machineMemory, at: playing?.entry,
-        bitrate: r.videoKbps, maxHeight: r.height, settings: s, adaptive: true, faster, tooSlowAt,
+        bitrate: r.videoKbps, maxHeight: r.height, settings: s, settingsSince, adaptive: true, faster, tooSlowAt,
         smaller: base.smaller && { ...base.smaller, height: r.height! },
       });
       chain = undefined;

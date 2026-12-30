@@ -264,6 +264,8 @@ export interface TranscodeOptions {
    * Which device a run uses is not decided by them. Omitted: the settings of the moment.
    */
   settings?: ServerSettings['transcoding'];
+  /** transcodingChanges() when `settings` were read, which can be long before this conversion begins: a further quality of a film in Auto. */
+  settingsSince?: number;
   /** Whose film it is, for making room (room.ts). Omitted: the conversion takes no part in that. */
   film?: FilmFor;
   /** Part length and speed setting, instead of the ones in the settings. */
@@ -1187,7 +1189,7 @@ interface NextMachine { pos: number; how: 'yes' | 'compare'; passed: number[] }
 
 /** A film job (see step()): its fixed values, what the players ask of it, and the run at work or the last one. */
 interface FilmState {
-  /** As they were when the film began, and transcodingChanges() then (not known when it was given its settings). */
+  /** As they were when the film began, and transcodingChanges() then (undefined: it was given its settings without that). */
   readonly settings: ServerSettings['transcoding'];
   readonly settingsSince: number | undefined;
   readonly limits: PartLimits;
@@ -1523,7 +1525,7 @@ export class TranscodeJob {
     const partsIn = (length: number) => Math.max(1, Math.ceil((length - opts.startSec) / seconds));
     const end = filmEnd(opts.input);
     this.film = isFilm(opts) ? {
-      settings, settingsSince: opts.settings ? undefined : transcodingChanges(), limits: filmTiming.limits(seconds), parts: new PartStore(this.dir, this.segmentExt),
+      settings, settingsSince: opts.settings ? opts.settingsSince : transcodingChanges(), limits: filmTiming.limits(seconds), parts: new PartStore(this.dir, this.segmentExt),
       planned: partsIn(opts.durationSec!), total: partsIn(Math.min(opts.durationSec!, end ?? Infinity)), endKnown: end !== null,
       asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, isBack: false, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(),
       headers: new Set(), headerToCome: new Map(), headerOf: null, lostThere: 0, headerMissed: false, makers: new Map(), fits: new Map(),
