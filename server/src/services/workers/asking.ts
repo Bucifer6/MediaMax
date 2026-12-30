@@ -22,6 +22,7 @@ import { notify } from '../notifications.js';
 import { getKv, serverId, setKv } from '../settings.js';
 import { tx } from '../translate.js';
 import { computerWithKey, serverKeys } from './computers.js';
+import { offerDevices } from './entries.js';
 import type { Caller } from './fromHome.js';
 import { refusedLine } from './gate.js';
 import { codeOf, isKey, JOIN_PROTOCOL, promiseOf, type Talk } from './proof.js';
@@ -330,6 +331,7 @@ export function approve(id: string, by: User): TranscodeWorkerInfo {
   const worker = approveComputer({ name, publicKey, approvedBy: by.id, insteadOf: byCommand(p.request).same.map((w) => w.id) });
   hasEnded(id, 'approved');
   p.finish({ type: 'approved', workerId: worker.id, name: worker.name });
+  offerDevices(worker.id);
   return worker;
 }
 

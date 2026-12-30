@@ -2,7 +2,7 @@
 // what was changed there since the page was loaded. Its other functions are tested in apps/mobile/tests/admin-form.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { saveChanges, settingsToSave } from '../src/admin/settingsPatch.ts';
+import { isDirty, saveChanges, settingsToSave, withAdded } from '../src/admin/settingsPatch.ts';
 
 /** Some of the settings, as the server sends them to a page: secrets are masked. */
 const loaded = () => ({
@@ -131,4 +131,48 @@ test('two pages save one after the other: nothing of the first is lost, and the 
   await first.save();
   assert.deepEqual(server.requests.slice(2), [{ serverName: 'Attic' }, { tmdbApiKey: null }]);
   assert.deepEqual(server.stored(), { ...before, serverName: 'Attic', tmdbApiKey: null });
+});
+
+/* ---------------------------- entries that the server adds ---------------------------- */
+
+type Entry = { id: string; hwAccel: string; enabled: boolean; added?: number };
+const entry = (id: string, added?: number, enabled = true): Entry => ({ id, hwAccel: 'none', enabled, ...(added === undefined ? {} : { added }) });
+/** The settings with this list and its number. */
+const withList = (targets: Entry[], targetsRev?: number) => ({ ...loaded(), transcoding: { ...loaded().transcoding, targets, ...(targetsRev === undefined ? {} : { targetsRev }) } });
+const ids = (s: { transcoding: { targets: Entry[] } }) => s.transcoding.targets.map((x) => x.id);
+
+test('a changed list goes with the number of the list that was loaded, and nothing else does', () => {
+  const was = withList([entry('a'), entry('b', 3)], 3);
+  const edited = (p: object) => ({ ...was, transcoding: { ...was.transcoding, ...p } });
+  assert.deepEqual(settingsToSave(was, edited({ targets: [entry('b', 3)] })), { transcoding: { targets: [entry('b', 3)], targetsRev: 3 } });
+  assert.deepEqual(settingsToSave(was, edited({ maxConcurrent: 6 })), { transcoding: { maxConcurrent: 6 } });
+  const first = withList([], 0);
+  assert.deepEqual(settingsToSave(first, { ...first, transcoding: { ...first.transcoding, targets: [entry('a')] } }), { transcoding: { targets: [entry('a')], targetsRev: 0 } });
+});
+
+test('a new computer\'s entries come into a page that is being edited: its list keeps its order and its changes, one taken out stays out', () => {
+  const was = withList([entry('a'), entry('b'), entry('c', 1), entry('d', 1)], 1);
+  const draft = { ...was, serverName: 'Attic', transcoding: { ...was.transcoding, maxConcurrent: 6, targets: [entry('c', 1), entry('a', undefined, false), entry('d', 1)] } };
+  // (The server has put a card before the processor of its computer, and another page has renamed the server.)
+  const now = { ...withList([entry('a'), entry('b'), entry('card', 3), entry('c', 1), entry('d', 1), entry('e', 2)], 4), serverName: 'Shed' };
+  const page = withAdded(was, draft, now);
+  assert.deepEqual([ids(page.loaded), ids(page.draft)], [['a', 'b', 'c', 'd', 'card', 'e'], ['c', 'a', 'd', 'card', 'e']]);
+  assert.equal(page.draft.transcoding.targets[1].enabled, false);
+  assert.deepEqual([page.loaded.serverName, page.draft.serverName], ['Home', 'Attic']);
+  assert.deepEqual(settingsToSave(page.loaded, page.draft), { serverName: 'Attic', transcoding: { maxConcurrent: 6, targets: page.draft.transcoding.targets, targetsRev: 4 } });
+  // What is there already doesn't come once more.
+  const again = withAdded(page.loaded, page.draft, now);
+  assert.deepEqual([again.loaded, again.draft], [page.loaded, page.draft]);
+});
+
+test('"Save changes" doesn\'t wake by itself when the server adds entries, and is awake still when something was changed', () => {
+  const now = withList([entry('new', 1), entry('a')], 1);
+  for (const was of [withList([entry('a')], 0), withList([entry('a')])]) {
+    const page = withAdded(was, was, now);
+    assert.deepEqual([ids(page.draft), isDirty(page.loaded, page.draft)], [['a', 'new'], false]);
+    const edited = withAdded(was, { ...was, serverName: 'Attic' }, now);
+    assert.deepEqual(settingsToSave(edited.loaded, edited.draft), { serverName: 'Attic' });
+  }
+  const was = withList([entry('a')], 1);
+  assert.equal(withAdded(was, was, withList([entry('b')], 1)).draft, was, 'nothing was added');
 });

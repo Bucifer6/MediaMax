@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { DjAnalysisSettings, ArrInstance, ArrKind, ArrService, ServerSettings, RatingPosterSettings, SignInScreenSettings, SkipSegmentSettings, SubtitleOcrSettings, SubtitleSettings, ToneMapAlgorithm, ToneMapFormat, TranscodeBalancing, TranscodeTarget, TranscodeTargetConditions } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
@@ -64,6 +65,7 @@ export const DEFAULT_SETTINGS: ServerSettings = {
     toneMapImages: true,
     mode: 'basic',
     targets: [],
+    targetsRev: 0,
     balancing: 'priority',
     softwareFallback: true,
   },
@@ -300,14 +302,51 @@ export const isWebUrl = (u: string) => /^https?:$/.test(URL.parse(u)?.protocol ?
 /** Where plugins may come from: https, or plain http on this computer only (for testing). */
 export const isPluginRepository = (u: string) => /^https:\/\//i.test(u) || /^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(u);
 
-/** Whether these are still the transcoding settings, by their contents: each save makes a new object. (Stored ones may date from before a field existed.) */
+/**
+ * Whether these are still the transcoding settings, by their contents: each save makes a new object. (Stored ones may date from before a field existed.) The
+ * number of the list is no setting: it also goes up when a device came in and is gone again.
+ */
 export function transcodingUnchanged(t: ServerSettings['transcoding'], now = getSettings().transcoding): boolean {
-  return t === now || JSON.stringify(normaliseTranscoding(t)) === JSON.stringify(normaliseTranscoding(now));
+  const contents = (x: ServerSettings['transcoding']) => JSON.stringify({ ...normaliseTranscoding(x), targetsRev: undefined });
+  return t === now || contents(t) === contents(now);
 }
 const transcodingListeners: (() => void)[] = [];
 /** Called when the transcoding settings were saved with other contents. */
 export function onTranscodingChange(fn: () => void): void {
   transcodingListeners.push(fn);
+}
+
+/** The number of an Advanced list, or that with which an entry came. 0: none. */
+const revOf = (v: unknown): number => (Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : 0);
+
+/**
+ * This server itself changes the list of Advanced mode: devices of a computer come in, or go with it. Nobody has set anything else for those that were there, so
+ * what films have shown about speed stays (onTranscodingChange isn't told). The list has a new number after it, and each entry that has come in has it too: by that a page
+ * which was opened before doesn't take them out when it is saved (listFrom).
+ */
+export function changeTargets(change: (list: TranscodeTarget[]) => TranscodeTarget[]): void {
+  const cur = getSettings();
+  const before = cur.transcoding.targets ?? [];
+  const targetsRev = revOf(cur.transcoding.targetsRev) + 1;
+  const there = new Set(before.map((x) => x.id));
+  const targets = normaliseTargets(change(before)).map((x) => (there.has(x.id) ? x : { ...x, added: targetsRev }));
+  if (isDeepStrictEqual(targets, before)) return;
+  setKv('server', { ...cur, transcoding: { ...cur.transcoding, targets, targetsRev } });
+  // (Read again when it is needed next: whoever stores this together with something else can still fail, and then the list is as before.)
+  cache = null;
+}
+
+/**
+ * The list that a page has sent, with its number: what has come in since that number is at its end. Without a number, as older phone apps send it, it counts as
+ * it is. The number that is stored is this server's own, whatever a page says.
+ */
+function listFrom(sent: Partial<ServerSettings['transcoding']> | undefined, stored: ServerSettings['transcoding']): Pick<ServerSettings['transcoding'], 'targets' | 'targetsRev'> {
+  const targetsRev = revOf(stored.targetsRev);
+  if (!sent || !('targets' in sent)) return { targets: stored.targets, targetsRev };
+  const { targets, targetsRev: known } = sent;
+  if (!Array.isArray(targets) || typeof known !== 'number') return { targets, targetsRev };
+  const its = new Set(targets.map((x) => x?.id));
+  return { targets: [...targets, ...(stored.targets ?? []).filter((x) => revOf(x.added) > known && !its.has(x.id))], targetsRev };
 }
 
 export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
@@ -372,7 +411,7 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   const next: ServerSettings = {
     ...cur,
     ...patch,
-    transcoding: normaliseTranscoding({ ...cur.transcoding, ...(patch.transcoding ?? {}) }),
+    transcoding: normaliseTranscoding({ ...cur.transcoding, ...(patch.transcoding ?? {}), ...listFrom(patch.transcoding, cur.transcoding) }),
     dvr: { ...cur.dvr, ...(patch.dvr ?? {}) },
     cinema: { ...cur.cinema, ...(patch.cinema ?? {}) },
     aiDj: { ...cur.aiDj, ...(patch.aiDj ?? {}), llm: { ...cur.aiDj.llm, ...(patch.aiDj?.llm ?? {}) }, tts: { ...cur.aiDj.tts, ...(patch.aiDj?.tts ?? {}) } },
@@ -554,12 +593,15 @@ function normaliseConditions(c: unknown): TranscodeTargetConditions | undefined 
   return Object.keys(out).length ? out : undefined;
 }
 
-/** Advanced-mode entries: known accelerators only, unique ids, bounded strings and numbers, at most 32 entries. */
+/** The list of Advanced mode holds so many entries. */
+export const MOST_TARGETS = 32;
+
+/** Advanced-mode entries: known accelerators only, unique ids, bounded strings and numbers, at most MOST_TARGETS entries. */
 export function normaliseTargets(list: unknown): TranscodeTarget[] {
   if (!Array.isArray(list)) return [];
   const seen = new Set<string>();
   const out: TranscodeTarget[] = [];
-  for (const raw of list.slice(0, 32)) {
+  for (const raw of list.slice(0, MOST_TARGETS)) {
     if (!raw || typeof raw !== 'object') continue;
     const x = raw as Record<string, unknown>;
     if (!HW_ACCELS.includes(x.hwAccel as string)) continue;
@@ -583,6 +625,8 @@ export function normaliseTargets(list: unknown): TranscodeTarget[] {
     t.onFailure = x.onFailure === 'stop' ? 'stop' : 'next';
     const cond = normaliseConditions(x.conditions);
     if (cond) t.conditions = cond;
+    const added = revOf(x.added);
+    if (added) t.added = added;
     out.push(t);
   }
   return out;

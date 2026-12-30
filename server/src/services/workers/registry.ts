@@ -33,7 +33,7 @@ import { cardTester, forgetCards, reportArrived, startedOn, type CardRecord, typ
 import { forgetFigures } from '../deviceSpeed.js';
 import { filmsAt, methodDeviceKey, untilTested } from '../gpuSelect.js';
 import { speedMemory } from '../keepUp.js';
-import { getKv, setKv } from '../settings.js';
+import { changeTargets, getKv, setKv } from '../settings.js';
 import { db } from '../../db.js';
 import { HttpError } from '../../util/errors.js';
 import { objectOr } from '../../util/misc.js';
@@ -289,7 +289,8 @@ export const workerPaired = (id: string): boolean => records().some((r) => r.id 
 /**
  * Forget a worker, at once and whatever it does: its key stops working, its connection is cut, its runs end, and their
  * addresses give and take nothing more. When its films look for their next machine it is already gone. (Of an approved one it stays known for a while
- * that it was removed: computers.ts.) When that can't be stored this throws, and nothing has changed: it goes on helping, and can be removed later.
+ * that it was removed: computers.ts. And its entries go from the list of Advanced mode, where they came in by themselves; those of one by command were
+ * made by hand, and stay.) When that can't be stored this throws, and nothing has changed: it goes on helping, and can be removed later.
  */
 export function deleteWorker(id: string): boolean {
   const worker = records().find((r) => r.id === id);
@@ -298,6 +299,7 @@ export function deleteWorker(id: string): boolean {
     if (isApproved(worker)) saveApproved(approvedComputers().filter((r) => r.id !== id), worker);
     else save(byCommand().filter((r) => r.id !== id));
     storeUse(id, null);
+    if (isApproved(worker)) changeTargets((list) => list.filter((x) => x.workerId !== id));
   });
   names.delete(id);
   forgetCards(`worker:${id}:`);

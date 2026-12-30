@@ -2262,6 +2262,8 @@ export interface TranscodeTarget {
   /** After this entry fails to start a transcode: try the next entries (default), or stop (no further attempts). */
   onFailure?: 'next' | 'stop';
   conditions?: TranscodeTargetConditions;
+  /** The server has put it on the list by itself, and that was the number of the list then (`targetsRev`). */
+  added?: number;
 }
 
 export interface ServerSettings {
@@ -2309,6 +2311,11 @@ export interface ServerSettings {
     mode?: 'basic' | 'advanced';
     /** Advanced mode: transcoding entries, best first. */
     targets?: TranscodeTarget[];
+    /**
+     * Goes up each time the server itself changes `targets`; only the server sets it. A page sends the one that it has loaded along with a changed list: then
+     * the entries that have come in since stay. (Missing: an older server.)
+     */
+    targetsRev?: number;
     /** Advanced mode: how new transcodes are spread over the entries that may take them. */
     balancing?: TranscodeBalancing;
     /** Advanced mode: when no entry can take a transcode (all full, failed or excluded), encode on the CPU. */

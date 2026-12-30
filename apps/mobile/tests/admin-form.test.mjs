@@ -115,3 +115,13 @@ test('compactObject drops unset values but keeps zero and filled lists', async (
   const { compactObject } = await import('../src/admin/form.ts');
   assert.deepEqual(compactObject({ a: undefined, b: null, c: false, d: NaN, e: [], f: 0, g: ['x'], h: true, i: '' }), { f: 0, g: ['x'], h: true, i: '' });
 });
+
+test('settingsPatch: a changed list of entries goes with its number, and what the server adds comes into the form without a change of its own', async () => {
+  const { settingsToSave, withAdded } = await import('../src/admin/settingsPatch.ts');
+  const was = { transcoding: { maxConcurrent: 4, targets: [{ id: 'a' }], targetsRev: 1 } };
+  const now = { transcoding: { maxConcurrent: 4, targets: [{ id: 'a' }, { id: 'new', added: 2 }], targetsRev: 2 } };
+  const untouched = withAdded(was, was, now);
+  assert.equal(isDirty(untouched.loaded, untouched.draft), false);
+  const edited = withAdded(was, setPath(was, 'transcoding.targets', []), now);
+  assert.deepEqual(settingsToSave(edited.loaded, edited.draft), { transcoding: { targets: [{ id: 'new', added: 2 }], targetsRev: 2 } });
+});

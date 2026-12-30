@@ -15,7 +15,7 @@ const { db } = await import('../src/db.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { listNotifications } = await import('../src/services/notifications.ts');
 const { createProfile } = await import('../src/services/profiles.ts');
-const { getKv, serverId } = await import('../src/services/settings.ts');
+const { getKv, getSettings, serverId, updateSettings } = await import('../src/services/settings.ts');
 const { chooseMachine } = await import('../src/services/transcoder.ts');
 const { approve, joinLimits, mayAsk, onWaitingChange, setMayAsk, waiting } = await import('../src/services/workers/asking.ts');
 const { approvedComputers, serverKeys, standing } = await import('../src/services/workers/computers.ts');
@@ -25,6 +25,7 @@ const { codeOf, newKeys, promiseOf } = await import('../src/services/workers/pro
 const { answerTo, askers, forgetAsker } = await import('../src/services/workers/searchAnswer.ts');
 const { questionBytes } = await import('../src/services/workers/searchFormat.ts');
 const reg = await import('../src/services/workers/registry.ts');
+const { giveTicket } = await import('../src/services/workers/tickets.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { FULL_HD, card, entriesOf, helper, processor, report, takesPlace, thisServer } = await import('./computers.ts');
 const { sleep, until } = await import('./film-fake.ts');
@@ -680,6 +681,43 @@ test('a PC that is approved already and helps by command as well: approved again
   assert.deepEqual([before, helpsAlready, useOf(pc.id)], ['Shed PC', 'By command', 'auto']);
   const { id, use } = await approves(t, again);
   assert.deepEqual([id, use, useOf(pc.id), useOf(old.id)], [pc.id, 'auto', 'auto', 'never']);
+});
+
+test('in Advanced mode the app\'s devices get entries of their own beside those of the command, which stay on the list as they are and get no films any more', async (t) => {
+  const old = helper(t, 'Shed PC', [card({ fullHd: 20 })]);
+  thisServer(t, [processor({ fullHd: 1 })], {
+    mode: 'advanced', targets: [{ id: 'old', enabled: true, hwAccel: 'nvenc', deviceKey: 'pci:1', workerId: old.id, maxJobs: 2 }, { id: 'here', enabled: true, hwAccel: 'none' }],
+  });
+  const targets = () => getSettings().transcoding.targets!;
+  const before = targets();
+  assert.equal(nextFilm(), old.id);
+  const line = await waits(HOME, SAME_PC);
+  const pc = await approves(t, line);
+  assert.deepEqual(targets(), before, 'nothing is known of its devices yet');
+  const link = await connects(line.pc.keys);
+  const r = await app.inject({
+    method: 'POST', url: '/api/v1/workers/report', headers: { ...from(HOME), 'x-worker-ticket': giveTicket(pc.id, 'report') }, payload: { report: report([card({ fullHd: 20 }), processor()]) },
+  });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.deepEqual(targets().slice(0, 2), before);
+  assert.deepEqual(targets().slice(2).map((x) => [x.workerId, x.hwAccel, x.maxJobs]), [[pc.id, 'nvenc', undefined], [pc.id, 'none', undefined]]);
+  updateSettings({ transcoding: { ...getSettings().transcoding, targets: targets().filter((x) => x.id !== 'here') } });
+  assert.equal(nextFilm(), pc.id);
+  link.ws.close();
+});
+
+test('approved once more in Advanced mode: a device of it that isn\'t on the list yet comes in, and one that was taken out doesn\'t', async (t) => {
+  thisServer(t, [processor()], { mode: 'advanced', targets: [] });
+  const line = await waits();
+  const pc = await approves(t, line);
+  const its = () => getSettings().transcoding.targets!.map((x) => x.hwAccel);
+  reg.saveReport(pc.id, reg.normaliseReport(report([processor()]))!);
+  await approves(t, await waits(HOME, { keys: line.pc.keys }));
+  assert.deepEqual(its(), ['none']);
+  updateSettings({ transcoding: { ...getSettings().transcoding, targets: [] } });
+  reg.saveReport(pc.id, reg.normaliseReport(report([processor(), card()]))!);
+  await approves(t, await waits(HOME, { keys: line.pc.keys }));
+  assert.deepEqual(its(), ['nvenc']);
 });
 
 test('the disk is full when the app takes the place of the command: neither has changed', async (t) => {

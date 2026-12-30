@@ -18,6 +18,7 @@ import { getSettings, serverId } from '../services/settings.js';
 import { anotherCardFor, filmWork, workerEncoderWorks } from '../services/transcoder.js';
 import { aboutOf } from '../services/workers/about.js';
 import { computerWithKey, serverKeys, standing } from '../services/workers/computers.js';
+import { offerDevices } from '../services/workers/entries.js';
 import { throughSomebody, whoAsks } from '../services/workers/fromHome.js';
 import { enter, refusedLine } from '../services/workers/gate.js';
 import { isUse, setUse } from '../services/workers/helpers.js';
@@ -288,6 +289,7 @@ export default async function workerRoutes(app: FastifyInstance) {
     const report = normaliseReport(req.body?.report);
     if (!report) throw badRequest('report expected');
     saveReport(id, report);
+    offerDevices(id);
     return { ok: true };
   });
 
