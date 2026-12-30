@@ -163,7 +163,7 @@ services:
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
       MEDIAMAX_SITE_ADDRESS: media.example.com
-      MEDIAMAX_UPSTREAM: mediamax:8484
+      MEDIAMAX_UPSTREAM: vibe:8484     # the name of the Vibe service, and its port
     volumes:
       - ./caddy:/etc/caddy:ro          # deploy/caddy/Caddyfile (+ an empty conf.d/)
       - ./logs/caddy:/var/log/caddy
