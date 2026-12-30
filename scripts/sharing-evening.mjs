@@ -81,7 +81,7 @@ const criteria = {
   moves: { limit: 'at least one film left Garage PC when it was shut down, and one when it was paused' },
   serverLimit: { limit: `${AT_ONCE_HERE} at once on this server, above that only films that were playing; and a new film that found it full` },
   slowLine: { limit: `the line to Attic PC counts for at most ${SLOWER_LINE} times the lowest figure that films had shown of it before` },
-  figures: { limit: `each film alone at the computer that was asked for it (device), and ${1 - FIGURES_WITHIN} to ${1 + FIGURES_WITHIN} times that one's figure` },
+  figures: { limit: `each film alone at the computer that was asked for it (device), ${1 - FIGURES_WITHIN} to ${1 + FIGURES_WITHIN} times that one's figure and, but for Attic PC, what it had to spare (toSpare)` },
   leftOver: { limit: `nothing within ${GONE_WITHIN_S} s, but for one connection of each worker` },
   memory: { limit: `at most ${MORE_MEMORY_MB} MB more than after the first films` },
   time: { limit: `under ${WHOLE_EVENING_S} s` },
