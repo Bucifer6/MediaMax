@@ -40,6 +40,7 @@ test('what a computer is doing comes first: every state', () => {
     [{ state: 'ready' }, 'Ready', 'ok'],
     [{ state: 'converting', films: 2 }, 'Converting 2 films', 'ok'],
     [{ state: 'paused', paused: true }, 'Paused'],
+    [{ state: 'paused', paused: true, films: 1 }, 'Paused · Converting 1 film'],
     [{ state: 'battery' }, 'On battery'],
     [{ state: 'inUse' }, 'Waiting because somebody uses that computer'],
     [{ state: 'testing' }, 'It is testing its hardware for the first time.'],

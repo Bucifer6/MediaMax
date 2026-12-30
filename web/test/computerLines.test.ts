@@ -60,6 +60,16 @@ test('what a computer is doing comes first, one line for each state', () => {
   for (const [c, text, tone] of STATES) assert.deepEqual([reads(c), linesOf(c)[0].tone], [[text], tone], c.state);
 });
 
+test('films that are still being converted at a computer that takes no new ones: how many stands behind why it takes none', () => {
+  const said = (state: string, films?: number) => reads({ online: true, state, films });
+  assert.deepEqual(['paused', 'battery', 'inUse'].map((state) => said(state, 1)), [
+    ['Paused · Converting 1 film'], ['On battery · Converting 1 film'], ['Waiting because somebody uses that computer · Converting 1 film'],
+  ]);
+  assert.deepEqual([said('paused', 2), said('paused', 0), said('paused')], [['Paused · Converting 2 films'], ['Paused'], ['Paused']]);
+  // Nobody can convert there now, whatever is still counted.
+  assert.deepEqual(['new', 'testing'].map((state) => linesOf({ online: false, state, films: 1 })[0].more), [undefined, undefined]);
+});
+
 test('what it converts with, how fast its network is and what holds it back', () => {
   for (const [c, text] of LINES) assert.deepEqual(reads(c), ['Ready', text]);
 });

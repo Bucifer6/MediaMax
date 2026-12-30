@@ -59,7 +59,11 @@ function manages(fullHd: number | null): Pick<Line, 'key' | 'vars'>[] {
 function stateLine({ online, state, since, films }: ComputerFacts, time: (iso: string) => string): Line {
   if (state === 'ready') return { key: 'admin.workers.state.ready', tone: 'ok' };
   if (state === 'converting' && films) return { key: 'admin.workers.state.converting', vars: { count: films }, tone: 'ok' };
-  if (state === 'new' || state === 'paused' || state === 'battery' || state === 'inUse' || state === 'testing') return { key: `admin.workers.state.${state}` };
+  if (state === 'new' || state === 'testing') return { key: `admin.workers.state.${state}` };
+  if (state === 'paused' || state === 'battery' || state === 'inUse') {
+    // (It takes no new films, but those that can't move are finished there: whoever wants to switch it off has to see that.)
+    return { key: `admin.workers.state.${state}`, ...(films ? { more: [{ key: 'admin.workers.state.converting', vars: { count: films } }] } : {}) };
+  }
   if (state === 'asleep' && since) return { key: 'admin.workers.state.asleep', vars: { time: time(since) } };
   if (state === 'away' && since) return { key: 'admin.workers.state.away', vars: { time: time(since) }, tone: 'warn' };
   // An older server says no more than this, a newer one can have a state that isn't known here, and sometimes nobody knows since when.
