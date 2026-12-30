@@ -17,7 +17,7 @@ import { anotherCardFor, filmWork, workerEncoderWorks } from '../services/transc
 import { isUse, setUse } from '../services/workers/helpers.js';
 import { arrives, filmGoesOut, lineTiming, pieceComesIn, serveTest, testBytes } from '../services/workers/line.js';
 import {
-  attach, createWorker, deleteWorker, detach, jobAccess, lineComesFrom, listWorkers, normaliseReport, onWorkerMessage, pauseWorker, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerOnline, workerPaired, workerReport, type RemoteProcess, type Upload,
+  attach, createWorker, deleteWorker, detach, jobAccess, lineComesFrom, listWorkers, normaliseReport, onWorkerMessage, pauseWorker, renameWorker, requestDetection, saveReport, uploadAccess, workerForKey, workerName, workerOnline, workerPaired, workerReport, type RemoteProcess, type Upload,
 } from '../services/workers/registry.js';
 import { OUTPUT_FILE, uploadLimit, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 import { noRoom } from '../util/freeSpace.js';
@@ -358,9 +358,13 @@ export default async function workerRoutes(app: FastifyInstance) {
     return withCards(listWorkers().find((w) => w.id === id)!);
   });
 
+  /** Remove a worker. Activity says who and which one. */
   app.delete<{ Params: { id: string } }>('/admin/workers/:id', async (req) => {
-    requireAdmin(req);
-    if (!deleteWorker(req.params.id)) throw notPaired();
+    const { user } = requireAdmin(req);
+    const { id } = req.params;
+    const name = workerName(id);
+    if (!deleteWorker(id)) throw notPaired();
+    logActivity('worker.remove', `${user.displayName} removed the computer ${name}`, { userId: user.id, userName: user.displayName });
     return { ok: true };
   });
 

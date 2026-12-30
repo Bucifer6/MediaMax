@@ -2093,9 +2093,9 @@ export interface CardAsideInfo {
 export type UseIt = 'auto' | 'busy' | 'never';
 
 /**
- * What another computer that helps convert is doing, the first of these that holds. It was never connected (`new`); it isn't there (`asleep`: it said that it
- * goes to sleep; `away`); it is paused, on battery, or somebody uses it while it is to help only when nobody does: then it takes no new films; its first
- * hardware report isn't there yet (`testing`); it converts films; it is ready for them.
+ * What another computer that helps convert is doing, the first of these that holds. It was never connected (`new`; one that was approved is `testing` then);
+ * it isn't there (`asleep`: it said that it goes to sleep; `away`); it is paused, on battery, or somebody uses it while it is to help only when nobody does:
+ * then it takes no new films; its first hardware report isn't there yet (`testing`); it converts films; it is ready for them.
  */
 export type ComputerState = 'new' | 'ready' | 'converting' | 'paused' | 'battery' | 'inUse' | 'testing' | 'asleep' | 'away';
 
@@ -2142,6 +2142,10 @@ export interface TranscodeWorkerInfo {
   since?: string;
   /** How many films it has to convert, one for each viewer whatever the number of its qualities. (`activeJobs` counts converters.) */
   films?: number;
+  /** How it came to help: by the command, with the key that was shown for it, or because an administrator has approved it. */
+  paired?: 'command' | 'approved';
+  /** Where its line comes from, as the server sees it, or its last one if that is gone. null: it wasn't there since this server started. */
+  address?: string | null;
   /**
    * Its processor. `cores`: real ones, not threads. `fullHd`, here and below: how many times as fast as it plays a Full HD film is converted there, by which
    * films are given to it. null: not known, or it doesn't work. `works`, `error`: as for a card, below; `works` is missing while it hasn't been tried yet.

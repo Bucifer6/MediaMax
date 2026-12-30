@@ -65,6 +65,11 @@ export type ServerToWorker =
    * ones don't know it, and don't.)
    */
   | { type: 'speeds.test'; devices: string[] }
+  /**
+   * An administrator has removed this computer, and its line is about to be cut. Only for one that was approved. (This word isn't signed, so it is only a
+   * reason to ask this server again at once: what it answers then is.)
+   */
+  | { type: 'removed' }
   | { type: 'ping' };
 
 /** Worker → server. The detect report is large, so it goes by HTTP POST (/workers/report), not over the socket. */
