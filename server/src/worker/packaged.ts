@@ -83,7 +83,8 @@ Object.assign(process.env, {
 
 /* ------------------------------ where it doesn't run ----------------------------- */
 
-function refuse(why: string): never {
+/** Ends the program because its folders aren't for it. */
+export function refuse(why: string): never {
   complain(why);
   process.exit(4);
 }

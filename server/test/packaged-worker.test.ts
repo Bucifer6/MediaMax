@@ -160,29 +160,80 @@ test("a folder with a server's database is refused", async () => {
   }
 });
 
+// Another account than root's, which may write everywhere, and on Windows none that writes with the privileges to back up and restore.
+const root = process.getuid?.() === 0;
+const asNobody = root || process.platform === 'win32';
+/** Gives folders to the account that has no rights. */
+const giveAway = (...folders: string[]) => folders.forEach((folder) => root && fs.chownSync(folder, 65534, 65534));
+/** Nothing can be made in a folder any more. */
+const shut = (folder: string) => (process.platform === 'win32' ? void execFileSync('icacls', [folder, '/deny', '*S-1-1-0:(WD,AD)']) : fs.chmodSync(folder, 0o555));
+/** Files and folders can be written again, or they couldn't be removed at the end. */
+function reopen(file: string) {
+  if (process.platform === 'win32') execFileSync('icacls', [file, '/remove:d', '*S-1-1-0']);
+  fs.chmodSync(file, 0o755);
+}
+
 test('a folder that it cannot write is refused', async () => {
-  // Another account than root's: root may write everywhere.
-  const root = process.getuid?.() === 0;
   for (const which of ['settings', 'page'] as const) {
     const home = newHome();
-    if (process.platform === 'win32') execFileSync('icacls', [home[which], '/deny', '*S-1-1-0:(WD)']);
-    else fs.chmodSync(home[which], 0o555);
-    if (root) for (const folder of [home.settings, home.page, home.logs].filter((f) => f !== home[which])) fs.chownSync(folder, 65534, 65534);
-    const worker = start(home, [], { asNobody: root });
+    shut(home[which]);
+    giveAway(...[home.settings, home.page, home.logs].filter((f) => f !== home[which]));
+    const worker = start(home, [], { asNobody });
     try {
       assert.equal(await worker.exitCode(), 4, worker.said());
       assert.ok(worker.said().includes(home[which]), worker.said());
     } finally {
       await worker.kill();
-      // It can be written again, or only root could remove what is in it.
-      if (process.platform === 'win32') execFileSync('icacls', [home[which], '/remove:d', '*S-1-1-0']);
-      else fs.chmodSync(home[which], 0o755);
+      reopen(home[which]);
     }
   }
   const home = newHome();
   fs.rmSync(home.settings, { recursive: true });
   fs.writeFileSync(home.settings, 'a file in its place');
   assert.equal(await start(home).exitCode(), 4);
+});
+
+test('so is one that it can write, when it cannot use what is in there already', async () => {
+  const refused = async (what: string, make: (home: Home) => string) => {
+    const home = newHome();
+    const file = make(home);
+    giveAway(home.settings, home.page, home.logs);
+    const worker = start(home, [], { asNobody });
+    try {
+      assert.equal(await worker.exitCode(), 4, `${what}: ${worker.said()}`);
+      assert.match(worker.said(), /(^|\n)Vibe Worker can't use .+\r?\n$/, `${what}: in one sentence at the end`);
+      assert.ok(worker.said().includes(home.settings), worker.said());
+    } finally {
+      reopen(file);
+    }
+  };
+  const inSettings = (name: string, make: (file: string) => void) => (home: Home) => {
+    const file = path.join(home.settings, name);
+    make(file);
+    return file;
+  };
+  const readOnly = (file: string) => {
+    fs.writeFileSync(file, '');
+    fs.chmodSync(file, 0o444);
+  };
+  await refused('a lock that cannot be opened', inSettings('running.db', (file) => fs.mkdirSync(file)));
+  await refused('a lock that can only be read', inSettings('running.db', readOnly));
+  await refused('a database that cannot be opened', inSettings('worker.db', (file) => fs.mkdirSync(file)));
+  await refused('a database that can only be read', inSettings('worker.db', readOnly));
+  await refused('a folder in it that is closed', inSettings('cache', (folder) => {
+    fs.mkdirSync(folder);
+    shut(folder);
+  }));
+});
+
+test('any other fault of a database is seen as it is', async () => {
+  for (const name of ['running.db', 'worker.db']) {
+    const home = newHome();
+    fs.writeFileSync(path.join(home.settings, name), 'no database at all '.repeat(100));
+    const worker = start(home);
+    assert.equal(await worker.exitCode(), 1, worker.said());
+    assert.match(worker.said(), /file is not a database/, name);
+  }
 });
 
 test('it runs once on a computer, and again after a hard end', async () => {

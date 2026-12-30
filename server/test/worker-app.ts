@@ -53,6 +53,25 @@ for (const file of [node, ffmpeg]) fs.chmodSync(file, 0o755);
 /** Every module that is in the program, from the root of the repository. */
 export const modules = await bundle(code, { entry: entryOf('worker-entry.ts'), version: VERSION });
 
+/**
+ * On Windows: runs the program that it is told, by this same account, but without its privileges. Where the tests run it is an administrator, and may have the
+ * ones to back up and to restore switched on (git's bash does that, for all that is started from it): with them node writes also where the folder says no.
+ */
+const withoutPrivileges = path.join(root, 'without-privileges.ps1');
+fs.writeFileSync(withoutPrivileges, `
+Add-Type -Name Token -Namespace Own -MemberDefinition @'
+[DllImport("advapi32.dll", SetLastError = true)] public static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+[DllImport("advapi32.dll", SetLastError = true)] public static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, IntPtr now, int size, IntPtr before, IntPtr needed);
+'@
+$token = [IntPtr]::Zero
+# 0x28: to ask for its privileges and to change them.
+if (-not [Own.Token]::OpenProcessToken([Diagnostics.Process]::GetCurrentProcess().Handle, 0x28, [ref]$token)) { throw 'no way to the privileges' }
+if (-not [Own.Token]::AdjustTokenPrivileges($token, $true, [IntPtr]::Zero, 0, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'the privileges are as they were' }
+$program, $rest = $args
+& $program @rest
+exit $LASTEXITCODE
+`);
+
 let homes = 0;
 /** A PC of its own: the folders of the program are there as setup leaves them, with nothing in them but the key for its page. */
 export function newHome() {
@@ -68,14 +87,16 @@ export type Home = ReturnType<typeof newHome>;
 
 /**
  * Starts the program for this PC. `env`: more of its environment. `first`: code that runs before the program does. `file`: another one than the program.
- * `asNobody`: by an account without rights (only for root, who has them all).
+ * `asNobody`: for root, who may do everything, by an account without rights, and on Windows without privileges. (There `kill` doesn't reach the program itself.)
  */
 export function start({ home }: Home, args: string[] = [], { env = {}, first, file = code, asNobody = false }: { env?: Record<string, string>; first?: string; file?: string; asNobody?: boolean } = {}) {
   // What this process has is left out, since the tests run with settings of their own. (Windows knows ProgramData in any spelling.)
   const own = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^((VIBE|KINORA|MEDIAMAX)_.*|PORT|HOME|PROGRAMDATA|NODE_OPTIONS)$/i.test(name)));
   if (first) fs.writeFileSync(path.join(home, 'first.cjs'), first);
-  const p = spawn(node, [...(first ? ['--require', path.join(home, 'first.cjs')] : []), file, ...args], {
-    cwd: home, stdio: ['ignore', 'pipe', 'pipe'], env: { ...own, ...(windows ? { ProgramData: home } : { HOME: home }), ...env }, ...(asNobody && { uid: 65534, gid: 65534 }),
+  const command = [node, ...(first ? ['--require', path.join(home, 'first.cjs')] : []), file, ...args];
+  if (asNobody && windows) command.unshift('powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', withoutPrivileges);
+  const p = spawn(command[0], command.slice(1), {
+    cwd: home, stdio: ['ignore', 'pipe', 'pipe'], env: { ...own, ...(windows ? { ProgramData: home } : { HOME: home }), ...env }, ...(asNobody && !windows && { uid: 65534, gid: 65534 }),
   });
   let said = '';
   for (const out of [p.stdout, p.stderr]) out.on('data', (d) => (said += d));
