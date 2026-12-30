@@ -22,7 +22,7 @@ import { logger } from '../../util/log.js';
 import { median, withinLast } from '../../util/misc.js';
 import { plainAddress } from '../../util/net.js';
 import { askTool } from '../../util/tool.js';
-import { testReading, type Reading } from '../readTest.js';
+import { testReading, type FileReading } from '../readTest.js';
 import { anyoneRunsShort } from '../room.js';
 import { speaksAgainst, useOf } from './helpers.js';
 import type { WorkerToServer } from './protocol.js';
@@ -254,14 +254,15 @@ const carried = (id: string) => {
 };
 
 /** A film that a helper converts: how it was read last, and from which byte on; and whether this server's disk gives it fast enough. */
-interface Source { file: string; read: fs.ReadStream; from: number; disk: 'unasked' | 'asked' | Reading }
+interface Source { file: string; read: fs.ReadStream; from: number; disk: 'unasked' | 'asked' | FileReading }
 /** By job id. */
 const sources = new Map<string, Source>();
 
 /** A film goes out to its run there, from this byte on. */
 export function filmGoesOut({ workerId, job }: RemoteProcess, file: string, read: fs.ReadStream, from: number): void {
   const source = sources.get(job);
-  if (source) Object.assign(source, { read, from });
+  // (When too little was left of it to ask the disk, there may be more from here on.)
+  if (source) Object.assign(source, { read, from, ...(source.disk === 'end' ? { disk: 'unasked' } : {}) });
   else sources.set(job, { file, read, from, disk: 'unasked' });
   const its = trafficOf(workerId);
   its.films.add(read);
@@ -297,11 +298,17 @@ export function waitsForLine(id: string): void {
   }, lineTiming.sampleMs).unref());
 }
 
+/**
+ * Whether this film can still show something of its line. Not when it waits for this server's disk, and not when nobody knows whether it does: at its very end
+ * nothing is left that the disk could be asked for, and its file can be gone.
+ */
+const tells = ({ disk }: Source): boolean => disk === 'unasked' || disk === 'asked' || disk === 'fine';
+
 function hasCarried(id: string, mbps: number, films: Source[]): void {
   const last = [...(samples.get(id) ?? []), { mbps, films }].slice(-lineTiming.samples);
   samples.set(id, last);
-  // (A film that waits for this server's disk shows nothing about the line, unless another one waits as well.)
-  const good = last.filter((sample) => sample.films.some(({ disk }) => disk !== 'slow'));
+  // (Of several films that wait one is enough.)
+  const good = last.filter((sample) => sample.films.some(tells));
   if (good.length < LEAST_SAMPLES) return;
   const seen = figure(Number(median(good.map((sample) => sample.mbps)).toPrecision(3)));
   const line = lines.get(id) ?? { down: null, up: null, at: null };

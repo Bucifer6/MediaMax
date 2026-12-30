@@ -81,7 +81,7 @@ test('after 1.5 s it has seen enough', async () => {
 test('less than 1 MB left there, or none: nothing to test', async () => {
   for (const at of [100 * MB - MB + 1, 100 * MB, 200 * MB, NaN, Infinity]) {
     const it = share({ mbps: 0.01, size: 100 * MB });
-    assert.equal(await testReading(it.file, at, 4 * MB), 'fine', `from ${at} on`);
+    assert.equal(await testReading(it.file, at, 4 * MB), 'end', `from ${at} on`);
     assert.deepEqual(it.reads, []);
     closed(it);
   }
@@ -112,14 +112,14 @@ test('a place in a film: by its time, and by what a second of it takes', async (
 });
 
 test('a file that can\'t be opened, or read, is left to the converter', async () => {
-  assert.equal(await testReading(path.join(tmp, 'gone.mkv'), 0, MB), 'fine');
-  const it = share();
+  assert.equal(await testFilmReading(path.join(tmp, 'gone.mkv'), 600, 7200), 'fine');
+  const it = share({ size: 7200 * MB });
   const { open } = disk;
   disk.open = async (file) => ({ ...(await open(file)), read: () => Promise.reject(Object.assign(new Error('i/o error'), { code: 'EIO' })) });
-  assert.equal(await testReading(it.file, 0, MB), 'fine');
+  assert.equal(await testFilmReading(it.file, 600, 7200), 'fine');
   closed(it);
   // Who has to know that can ask: then everything else is as ever.
-  assert.equal(await readingOrGone(it.file, 600, 7200), 'gone');
+  assert.deepEqual([await readingOrGone(it.file, 600, 7200), await testReading(it.file, 0, MB)], ['gone', 'gone']);
   disk.open = open;
   for (const [mbps, expected] of [[3, 'fine'], [1.5, 'slow']] as const) assert.equal(await readingOrGone(share({ mbps, size: 7200 * MB }).file, 600, 7200), expected);
   Object.assign(disk, usual);

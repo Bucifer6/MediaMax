@@ -1,5 +1,5 @@
 // What films show of the line to a computer that helps (workers/line.ts), and how fast this server's own is. The test of a line: worker-line.test.ts.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -109,27 +109,38 @@ test('films show that a line is faster than its test has said, and that of a com
   assert.equal(stored(unknown.id)!.at, null, 'it still has its test before it');
 });
 
-test('a film waits for a line whose speed swings by some per cent: nothing is stored and nothing goes to the log until it is clearly another one', (t) => {
-  const pc = computer();
-  pc.wasTested(94);
+/** A film that waits for the line of this computer, whose samples a test makes up. It is read from `goesOut(from)` on. */
+function waitingAt(t: TestContext, pc: Computer) {
   const film = largeFilm();
   const run = filmAt(pc.id, film);
-  const read = fs.createReadStream(film);
-  cleanup.push(() => void read.destroy());
-  filmGoesOut(run, film, read, 0);
   t.mock.timers.enable({ apis: ['setInterval'] });
   let now = performance.now();
   t.mock.method(performance, 'now', () => now);
-  waits(pc, run);
-  /** Its line carries so much, until all samples that count are of that. */
-  const carries = (...mbps: number[]) => {
-    for (let n = 0; n < lineTiming.samples; n++) {
-      pieceComesIn(run, (mbps[n % mbps.length] * 1e6 / 8) * (lineTiming.sampleMs / 1000));
-      now += lineTiming.sampleMs;
-      t.mock.timers.tick(lineTiming.sampleMs);
-    }
-    return [helperLineMbps(pc.id), recentLogLines(1000).filter((l) => l.includes(`worker ${pc.name}:`) && l.includes('as its films show')).length];
+  return {
+    goesOut: (from: number) => {
+      const read = fs.createReadStream(film);
+      cleanup.push(() => void read.destroy());
+      filmGoesOut(run, film, read, from);
+      waits(pc, run);
+    },
+    /** Its line carries so much, until all samples that count are of that. */
+    carries: (...mbps: number[]) => {
+      for (let n = 0; n < lineTiming.samples; n++) {
+        pieceComesIn(run, (mbps[n % mbps.length] * 1e6 / 8) * (lineTiming.sampleMs / 1000));
+        now += lineTiming.sampleMs;
+        t.mock.timers.tick(lineTiming.sampleMs);
+      }
+      return helperLineMbps(pc.id);
+    },
   };
+}
+
+test('a film waits for a line whose speed swings by some per cent: nothing is stored and nothing goes to the log until it is clearly another one', (t) => {
+  const pc = computer();
+  pc.wasTested(94);
+  const film = waitingAt(t, pc);
+  film.goesOut(0);
+  const carries = (...mbps: number[]) => [film.carries(...mbps), recentLogLines(1000).filter((l) => l.includes(`worker ${pc.name}:`) && l.includes('as its films show')).length];
   const version = kvVersion('transcodeWorkers');
   assert.deepEqual([carries(97, 96, 98), carries(95), carries(98)], [[94, 0], [94, 0], [94, 0]]);
   assert.equal(kvVersion('transcodeWorkers'), version);
@@ -171,6 +182,43 @@ test('a slow disk, a fast line: the figure stays, and the disk is asked once for
   reads(pc, filmAt(pc.id, largeFilm()));
   await until('the figure', () => near(helperLineMbps(pc.id), 40), 20_000);
   assert.equal(askedToo(), 1);
+});
+
+test('a film waits for the network at its very end, where nothing is left that the disk could be asked for: nobody knows which of the two is slow, so the figure stays. Read from an earlier place it shows it', async (t) => {
+  const asked = diskOf(200);
+  const pc = computer();
+  pc.wasTested(94);
+  const film = waitingAt(t, pc);
+  const answered = async (times: number) => {
+    await until('the disk to be asked', () => asked() === times);
+    await sleep(500);
+  };
+  // (Of the 400 MB of its file.)
+  film.goesOut(380 * 1024 ** 2);
+  film.carries(20);
+  await answered(1);
+  assert.deepEqual([film.carries(20), film.carries(20), stored(pc.id)!.seen, asked()], [94, 94, undefined, 1]);
+  film.goesOut(0);
+  film.carries(20);
+  await answered(2);
+  assert.deepEqual([film.carries(20), asked()], [20, 2]);
+});
+
+test('nor does a film whose file can\'t be read any more, as when its share has gone', async (t) => {
+  diskOf(200);
+  let asked = 0;
+  disk.open = async () => {
+    asked++;
+    throw new Error('no such file');
+  };
+  const pc = computer();
+  pc.wasTested(94);
+  const film = waitingAt(t, pc);
+  film.goesOut(0);
+  film.carries(20);
+  await until('the disk to be asked', () => asked === 1);
+  await sleep(50);
+  assert.deepEqual([film.carries(20), film.carries(20), asked], [94, 94, 1]);
 });
 
 /* ---------------------------------- this server's own line ---------------------------------- */

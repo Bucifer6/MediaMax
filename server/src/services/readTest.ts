@@ -90,13 +90,13 @@ function read(file: string, place: (size: number) => { at: number; need: number 
 export const orFine = (is: FileReading): Reading => (is === 'slow' ? 'slow' : 'fine');
 
 /** Whether the file gives twice this many bytes a second, from this byte on. `stop` ends it: the answer means nothing then. */
-export const testReading = (file: string, atByte: number, needBytesPerSec: number, stop?: AbortSignal): Promise<Reading> =>
-  read(file, () => ({ at: atByte, need: needBytesPerSec }), stop).then(orFine);
+export const testReading = (file: string, atByte: number, needBytesPerSec: number, stop?: AbortSignal): Promise<FileReading> =>
+  read(file, () => ({ at: atByte, need: needBytesPerSec }), stop);
 
-/** The same for a film of this length, from this second of it on. */
+/** The same for a film of this length, from this second of it on, for one who needn't know when it couldn't be tested. */
 export const testFilmReading = (file: string, second: number, seconds: number, stop?: AbortSignal): Promise<Reading> =>
   readingOrGone(file, second, seconds, stop).then(orFine);
 
-/** The same for one who has to know when it couldn't be tested. */
+/** The same for one who has to know that. */
 export const readingOrGone = (file: string, second: number, seconds: number, stop?: AbortSignal): Promise<FileReading> =>
   read(file, (size) => ({ at: Math.floor((size * second) / seconds), need: size / seconds }), stop);
