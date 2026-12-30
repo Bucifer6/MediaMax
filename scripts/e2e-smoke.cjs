@@ -186,8 +186,8 @@ async function otherComputers(page, url) {
 }
 
 /**
- * The same section when the server is slow or silent. One request at a time for a computer: what is pressed meanwhile does nothing, what was chosen stays
- * to be seen, and when nobody answers the card can be used again. The keyboard keeps its place. And the page says that it gets no answer, only until it
+ * The same section when the server is slow or silent. One request at a time for a computer: what is pressed meanwhile does nothing, but of several choices
+ * the last is sent once the first is answered, what was chosen stays to be seen, and when nobody answers the card can be used again. The keyboard keeps its place. And the page says that it gets no answer, only until it
  * gets one. (The computer is made up, and this decides when the server answers. The page asks every 5 s: its clock stands still, but for what `askNow`
  * lets go by.)
  */
@@ -271,18 +271,25 @@ async function otherComputersWithoutAnswers(page, url) {
   await answer(computers[0]);
   await button('Go on').waitFor({ timeout: 3000 });
 
-  // A choice: it is to be seen at once, and a second one meanwhile isn't sent. When it is refused, what the server has comes back.
+  // Choices, step by step with the arrow keys: each is to be seen at once, and the last is sent when the first is answered. When it is refused, what the
+  // server has comes back.
   await press(use, 'ArrowDown');
   await until(() => sent === 2, 'the choice isn\'t sent');
-  await page.keyboard.press('ArrowDown');
   must((await choice()) === 'Only when the server is busy', `"Use it" shows "${await choice()}" while the choice is on its way`);
+  await page.keyboard.press('ArrowDown');
+  must((await choice()) === 'Never', `"Use it" shows "${await choice()}" after a second choice`);
+  await page.waitForTimeout(100);
   must(sent === 2 && (await focused(use)), 'a second choice is sent meanwhile, or the select has lost the focus');
+  await answer({ ...computers[0], use: 'busy' });
+  await until(() => sent === 3, 'the last choice is never sent');
+  must((await choice()) === 'Never', `"Use it" shows "${await choice()}" while the last choice is on its way`);
+  must(waiting[0].request().postData() === '{"use":"never"}', `what is sent last is ${waiting[0].request().postData()}`);
   await answer({ error: 'error', message: 'smoke' }, 500);
   await until(async () => (await choice()) === 'Automatically', 'a choice that was refused stays');
 
   // Nobody answers: the card can be used again all the same.
   await press(button('Go on'), 'Enter');
-  await until(() => sent === 3, 'a request that failed blocks the next one');
+  await until(() => sent === 4, 'a request that failed blocks the next one');
   await page.clock.fastForward(20_000);
   await page.getByText('Server unreachable').waitFor({ timeout: 3000 }).catch(() => must(false, 'a request that nobody answers never ends'));
   waiting.length = 0;

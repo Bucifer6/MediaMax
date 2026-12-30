@@ -62,6 +62,44 @@ test('one request at a time: what is pressed meanwhile isn\'t sent, also not lat
   assert.deepEqual([sent, shown.at(-1)], [['pause', 'go on', 'remove'], null]);
 });
 
+test('of what may wait for its turn the last is sent after the one on its way, and is to be seen until then; anything else is still left out', async () => {
+  const [sent, shown]: [string[], (string | null)[]] = [[], []];
+  const ends: ((e?: Error) => void)[] = [];
+  const choice = (what: string) => what.startsWith('use ');
+  const one = oneAtATime<string>((now) => void shown.push(now), (what, onItsWay) => choice(what) && choice(onItsWay));
+  const press = (what: string) => one(what, () => {
+    sent.push(what);
+    return new Promise<void>((ok, fails) => void ends.push((e) => (e ? fails(e) : ok())));
+  });
+  // The arrow keys on a closed select: each step is a choice.
+  const first = press('use auto');
+  await Promise.all([press('use busy'), press('use never'), press('pause')]);
+  assert.deepEqual([sent, shown], [['use auto'], ['use auto', 'use busy', 'use never']]);
+  ends[0]();
+  await new Promise(setImmediate);
+  assert.deepEqual([sent, shown.at(-1)], [['use auto', 'use never'], 'use never'], 'never a moment without it');
+  assert.ok(!shown.includes(null));
+  ends[1]();
+  await first;
+  assert.deepEqual([sent.length, shown.at(-1)], [2, null]);
+
+  // The one before it was refused: it is what somebody wants all the same.
+  const refused = press('use auto');
+  await press('use busy');
+  ends[2](new Error('no network'));
+  await new Promise(setImmediate);
+  assert.equal(sent.at(-1), 'use busy');
+  ends[3]();
+  await assert.rejects(refused, /no network/);
+  assert.equal(shown.at(-1), null);
+  // Nothing waits behind a request of another kind.
+  const other = press('pause');
+  await press('use never');
+  ends[4]();
+  await other;
+  assert.deepEqual([sent.slice(4), shown.at(-1)], [['pause'], null]);
+});
+
 /** A server that takes every request and never says a word, or only the beginning of its answer. */
 function silent(t: TestContext, answersWith?: string) {
   t.mock.timers.enable({ apis: ['setTimeout'] });

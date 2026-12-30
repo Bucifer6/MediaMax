@@ -42,9 +42,12 @@ interface Asked {
   use?: UseIt;
 }
 
+/** Of several choices the last one counts, also when the first is still on its way. */
+const lastChoice = (now: Asked, onItsWay: Asked) => now.what === 'use' && onItsWay.what === 'use';
+
 /**
  * One computer. Everything here is a request of its own and saved at once; an error is about that request alone. While one is on its way, nothing else
- * can be pressed here, and what was chosen is shown. (That is said with aria-disabled: an element that is really disabled loses the focus.)
+ * can be pressed here, but a choice can be changed, and what was chosen is shown. (That is said with aria-disabled: an element that is really disabled loses the focus.)
  * `onGone`: it isn't paired any more. `focusLost`: with its card the focus goes, or it is nowhere already, as after the question whether to remove it.
  */
 function Computer({ c, transcoding, onChanged, onGone, reload }: {
@@ -53,7 +56,7 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: {
   const toast = useToast();
   const confirm = useConfirm();
   const [asked, setAsked] = useState<Asked | null>(null);
-  const [one] = useState(() => oneAtATime<Asked>(setAsked));
+  const [one] = useState(() => oneAtATime<Asked>(setAsked, lastChoice));
   /** The new name while somebody writes it; null: nobody does. */
   const [newName, setNewName] = useState<string | null>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -133,7 +136,7 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: {
         </form>
       )}
       <Field className="oc-use" label={tr('admin.workers.use')} hint={hint && tr(hint as MessageKey)}>
-        <select className="select" value={use} aria-disabled={waiting} onChange={(e) => { const use = e.target.value as UseIt; change({ what: 'use', use }, { use }); }}>
+        <select className="select" value={use} aria-disabled={asked && asked.what !== 'use' ? true : undefined} onChange={(e) => { const use = e.target.value as UseIt; change({ what: 'use', use }, { use }); }}>
           {!use && <option value="">{tr('admin.workers.use.none')}</option>}
           {USES.map((o) => <option key={o.value} value={o.value}>{o.label()}</option>)}
         </select>
