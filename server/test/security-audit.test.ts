@@ -69,6 +69,7 @@ const PUBLIC = new Set([
   'GET /api/v1/stems/ort/:file', // public onnxruntime-web files
   // Remote transcoding workers: the socket checks the worker's pairing key, or its proof (worker-link.test.ts); media and uploads need a live job's random token
   'GET /api/v1/workers/connect', 'GET /api/v1/workers/link', 'GET /api/v1/workers/media/:token',
+  'GET /api/v1/workers/pair', // a computer asks to join: only from the home network, only while that is allowed, and an administrator decides (worker-joining.test.ts)
   'GET /api/v1/internal/remote-media/:mediaId', // loopback peers with a per-process HMAC only (untrusted-media.test.ts)
   'PUT /api/v1/workers/out/:token/:file', 'POST /api/v1/workers/out/:token/:file', 'DELETE /api/v1/workers/out/:token/:file',
   // plugin namespace: each plugin route declares public/user/admin, enforced by the dispatcher

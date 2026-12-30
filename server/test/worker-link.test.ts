@@ -4,9 +4,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { once } from 'node:events';
 import fs from 'node:fs';
-import type { IncomingMessage } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -17,7 +15,7 @@ const { db } = await import('../src/db.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { serverId } = await import('../src/services/settings.ts');
 const { serverKeys, standing } = await import('../src/services/workers/computers.ts');
-const { addressOf, newKeys, proves, serverSays, signed, workerSays } = await import('../src/services/workers/proof.ts');
+const { newKeys, proves, serverSays, signed, workerSays } = await import('../src/services/workers/proof.ts');
 const { WORKER_API } = await import('../src/services/workers/protocol.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { takeTicket } = await import('../src/services/workers/tickets.ts');
@@ -25,7 +23,7 @@ const { recentLogLines } = await import('../src/util/log.ts');
 const { cleanup, inLibrary, sourceFile } = await import('./film-jobs.ts');
 const { removeAll, sleep, until } = await import('./film-fake.ts');
 const { processor, report } = await import('./computers.ts');
-const { goBetween, runsIn } = await import('./worker-callers.ts');
+const { goBetween, lineTo, refusal, runsIn } = await import('./worker-callers.ts');
 
 type Talk = Parameters<typeof workerSays>[0];
 type Keys = ReturnType<typeof newKeys>;
@@ -52,43 +50,13 @@ function fromHere() {
 
 interface From { from?: string | null; at?: number }
 /** A line that is open. `from`: where it comes from; null: nobody says. `at`: the port that it connects to. */
-async function open({ from = HOME, at = port }: From = {}, way = LINK) {
-  const ws = new WebSocket(`ws://127.0.0.1:${at}${way}`, { headers: from === null ? {} : { 'x-forwarded-for': from } });
-  cleanup.push(() => ws.terminate());
-  const heard: any[] = [];
-  let end: [number, string] | null = null;
-  ws.on('close', (code, why) => (end = [code, String(why)]));
-  const line = {
-    ws, heard, own: 0, dialled: '',
-    /** It no longer answers the server's questions whether it is still there. */
-    silent: false,
-    say: (m: unknown) => ws.send(typeof m === 'string' ? m : JSON.stringify(m)),
-    /** The code and the word that it was closed with, once it is. */
-    closed: async () => {
-      await until('the line to be closed', () => !!end);
-      return end!;
-    },
-  };
-  ws.on('message', (m) => {
-    const said = JSON.parse(String(m));
-    if (said.type !== 'ping') heard.push(said);
-    else if (!line.silent) line.say({ type: 'pong' });
-  });
-  const [{ socket }] = await once(ws, 'upgrade');
-  Object.assign(line, { own: socket.localPort, dialled: addressOf(socket.remoteAddress, socket.remotePort) });
-  if (ws.readyState !== WebSocket.OPEN) await once(ws, 'open');
-  return line;
+function open({ from = HOME, at = port }: From = {}, way = LINK) {
+  return lineTo(at, way, from === null ? {} : { 'x-forwarded-for': from });
 }
 /** What the server answers instead of a line. */
 async function refusedAt(way: string, headers: Record<string, string>) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}${way}`, { headers });
-  ws.on('error', () => {});
-  cleanup.push(() => ws.terminate());
-  const answer = await new Promise<IncomingMessage | null>((resolve) => ws.once('unexpected-response', (_request, r) => resolve(r)).once('open', () => resolve(null)));
-  if (!answer) return 'let in';
-  let text = '';
-  for await (const d of answer) text += d;
-  return `${answer.statusCode} ${JSON.parse(text).error}`;
+  const refused = await refusal(port, way, headers);
+  return refused ? `${refused.status} ${refused.error}` : 'let in';
 }
 
 const nonce = () => crypto.randomBytes(32);
