@@ -1210,9 +1210,10 @@ for (const [what, { up, ago }, counts] of [
 
 /**
  * The program starts, on a computer that has been on for so many seconds, and its processor is to be tested. `what`: what becomes of that test: the program is
- * ended hard in the middle (its note is still there then), it ends by itself like this, or a film is playing or begins. Answers how often it was tested.
+ * ended hard in the middle (its note is still there then), it ends by itself like this, or a film is playing or begins. Answers how often it was tested. `none`: no
+ * test may come, which shows after a while; else that is waited for.
  */
-async function aStart(t: TestContext, what: 'ended hard' | 'a film is playing' | 'a film begins' | Partial<SpeedRun>, up = 3600): Promise<number> {
+async function aStart(t: TestContext, what: 'ended hard' | 'a film is playing' | 'a film begins' | Partial<SpeedRun>, { up = 3600, none = false } = {}): Promise<number> {
   const uptime = t.mock.method(os, 'uptime', () => up);
   let film = what === 'a film is playing';
   let left: ReturnType<typeof notes> = {};
@@ -1224,7 +1225,8 @@ async function aStart(t: TestContext, what: 'ended hard' | 'a film is playing' |
   } });
   uptime.mock.restore();
   measureAgain();
-  await sleep(LOOKS_MS);
+  if (none) await sleep(LOOKS_MS);
+  else await until('its test', () => tried.length === 1 && !speedTestRunning());
   end();
   await until('the end of its test', () => !speedTestRunning());
   if (what === 'ended hard') Object.entries(left).forEach(([f, text]) => fs.writeFileSync(path.join(config.dataDir, f), text));
@@ -1240,7 +1242,7 @@ test('Vibe is ended hard in the middle of a speed test, and the computer stays o
   const left = Object.keys(notes());
   assert.equal(left.length, 1);
   for (const [n, up] of [3600, 0, 3600].entries()) {
-    assert.deepEqual([await aStart(t, {}, up), Object.keys(notes()), twiceInARow().length - twice, aboutThat().length - down], [0, left, n + 1, 0], `start ${n + 1}`);
+    assert.deepEqual([await aStart(t, {}, { up, none: true }), Object.keys(notes()), twiceInARow().length - twice, aboutThat().length - down], [0, left, n + 1, 0], `start ${n + 1}`);
   }
   // Not a test of everything that begins by itself.
   const { tried } = measuring(t);
@@ -1264,10 +1266,10 @@ test('Vibe is ended hard in the middle of a speed test. What comes before the ne
   const report = (driverVersion: string) => reportOf(foundProcessor({ driverVersion }));
   setDetectReport(report('1'));
   assert.equal(await aStart(t, 'ended hard'), 1);
-  for (const up of [3600, 0]) assert.deepEqual([await aStart(t, 'a film is playing', up), Object.keys(notes()).length], [0, 1]);
+  for (const up of [3600, 0]) assert.deepEqual([await aStart(t, 'a film is playing', { up, none: true }), Object.keys(notes()).length], [0, 1]);
   setDetectReport(report('2'));
   assert.deepEqual([await aStart(t, 'ended hard'), await aStart(t, 'ended hard')], [1, 1], 'it is another device now');
-  assert.deepEqual([await aStart(t, {}), Object.keys(notes()).length], [0, 1]);
+  assert.deepEqual([await aStart(t, {}, { none: true }), Object.keys(notes()).length], [0, 1]);
   t.after(() => Object.keys(notes()).forEach((f) => fs.rmSync(path.join(config.dataDir, f))));
 });
 
