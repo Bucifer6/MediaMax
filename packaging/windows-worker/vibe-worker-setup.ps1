@@ -131,7 +131,8 @@ function Assert-Usable([string]$Dir, [string]$How) {
     if ($there.LinkType) { throw "$Dir can't be used: it is a link to another place." }
     Assert-NoServerInside $Dir
   }
-  if (-not (Test-UnderProgramFiles $Dir)) { Assert-Lockable $Dir }
+  # (Test-UnderProgramFiles only knows of a folder that is there.)
+  if (-not $there -or -not (Test-UnderProgramFiles $Dir)) { Assert-Lockable $Dir }
   # (One that somebody else made is put aside: what is in there doesn't matter.)
   foreach ($own in $SettingsDir, $PageDir) {
     $there = Get-Item -LiteralPath $own -Force -ErrorAction SilentlyContinue
