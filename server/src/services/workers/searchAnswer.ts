@@ -9,7 +9,7 @@ import { logger } from '../../util/log.js';
 import { isLocalAddress } from '../../util/net.js';
 import { isLoopback } from '../../util/rateLimit.js';
 import { getBranding } from '../branding.js';
-import { localAddressFor } from '../renderers/lan.js';
+import { inNetworkOf } from '../renderers/lan.js';
 import { serverId } from '../settings.js';
 import { mayAsk } from './asking.js';
 import { answerBytes, readQuestion, SEARCH_BYTES, SEARCH_PORT } from './searchFormat.js';
@@ -65,8 +65,8 @@ function tooMany(): boolean {
   return ++second.questions > searchLimits.perSecond;
 }
 
-/** A server that listens on one address only can't be reached from another network, so it says nothing there. */
-const reachableFrom = (from: string) => !net.isIPv4(config.host) || config.host === '0.0.0.0' || localAddressFor(from) === config.host;
+/** A server that listens on one IPv4 address only is there for the network of that card, so it says nothing to others. */
+const reachableFrom = (from: string) => !net.isIPv4(config.host) || config.host === '0.0.0.0' || inNetworkOf(config.host, from);
 
 /** The answer to a datagram from `from`. null: it gets none. The name of a computer that looks for a server for the first time is kept for a while. */
 export function answerTo(b: Buffer, from: string): Buffer | null {
@@ -86,9 +86,12 @@ let again: NodeJS.Timeout | undefined;
 /** Tests only: the socket, if there is one. */
 export const _searchSocket = (): dgram.Socket | null => socket;
 
+/** Whoever finds this server goes to the IPv4 address that the answer came from. Nobody else reaches the web app there when it listens to this computer alone, or on one IPv6 address. */
+const foundInVain = (host: string) => host === 'localhost' || isLoopback(host) || (net.isIPv6(host) && !/^[0:]+$/.test(host)); // ('::' is every address, IPv4 as well)
+
 /** The port is always the same, also when the web app has another one: whoever looks for a server doesn't know that yet. */
 export function startWorkerSearch({ port = SEARCH_PORT }: { port?: number } = {}): void {
-  if (process.env.MEDIAMAX_WORKER_SEARCH === '0' || config.host === 'localhost' || isLoopback(config.host)) return;
+  if (process.env.MEDIAMAX_WORKER_SEARCH === '0' || foundInVain(config.host)) return;
   if (!socket && !again) open(port, true);
 }
 

@@ -117,15 +117,23 @@ test('a home address is a real one, neither this computer itself nor one of Tail
 
 test('a server that listens on one address answers only the network of that one', (t) => {
   const card = (address: string): os.NetworkInterfaceInfo => ({ address, netmask: '255.255.255.0', family: 'IPv4', mac: '02:00:00:00:00:01', internal: false, cidr: `${address}/24` });
-  t.mock.method(os, 'networkInterfaces', () => ({ cable: [card('192.168.1.5')], other: [card('10.0.0.5')] }));
+  const cards = t.mock.method(os, 'networkInterfaces', (): NodeJS.Dict<os.NetworkInterfaceInfo[]> => ({ cable: [card('192.168.1.5')], other: [card('10.0.0.5')] }));
   const { host } = config;
   t.after(() => void (config.host = host));
-  const answered = () => [HOME, '10.0.0.3', '127.0.0.1'].filter((from) => answerTo(questionBytes(GARAGE), from));
-  assert.deepEqual(answered(), [HOME, '10.0.0.3', '127.0.0.1']);
+  const NOWHERE = '172.16.9.9'; // a home address, but in no network of this server
+  const everybody = [HOME, '10.0.0.3', NOWHERE, '127.0.0.1'];
+  const answered = () => everybody.filter((from) => answerTo(questionBytes(GARAGE), from));
+  assert.deepEqual(answered(), everybody);
   config.host = '10.0.0.5';
   assert.deepEqual(answered(), ['10.0.0.3']);
   config.host = '192.168.1.5';
-  assert.deepEqual(answered(), [HOME]);
+  assert.deepEqual(answered(), [HOME], 'the first card doesn\'t stand for every network');
+
+  // Cable and Wi-Fi in one network, or two addresses on one card: it is that network by either.
+  cards.mock.mockImplementation(() => ({ cable: [card('192.168.1.5')], wifi: [card('192.168.1.6')], other: [card('10.0.0.5')] }));
+  for (config.host of ['192.168.1.5', '192.168.1.6']) assert.deepEqual(answered(), [HOME], config.host);
+  config.host = '192.168.1.7';
+  assert.deepEqual(answered(), [], 'no card has this address');
 });
 
 test('at most 100 questions a second are read', (t) => {
@@ -321,7 +329,7 @@ test('a port that is taken is said once, and tried again every minute', async (t
   assert.equal(tries.mock.callCount(), before);
 });
 
-test('no socket for a server that only this computer reaches, nor with VIBE_WORKER_SEARCH=0', (t) => {
+test('no socket for a server that only this computer reaches, or only over IPv6, nor with VIBE_WORKER_SEARCH=0', (t) => {
   const { host } = config;
   t.after(() => {
     config.host = host;
@@ -334,7 +342,8 @@ test('no socket for a server that only this computer reaches, nor with VIBE_WORK
     return is;
   };
   assert.equal(opens(), true);
-  for (config.host of ['127.0.0.1', '127.0.0.2', '::1', 'localhost']) assert.equal(opens(), false, config.host);
+  for (config.host of ['127.0.0.1', '127.0.0.2', '::1', 'localhost', 'fd12::5', 'fe80::1%eth0']) assert.equal(opens(), false, config.host);
+  for (config.host of ['0.0.0.0', '::', '0:0:0:0:0:0:0:0', '192.168.1.5']) assert.equal(opens(), true, config.host);
   config.host = host;
   process.env.MEDIAMAX_WORKER_SEARCH = '0'; // (config's env.ts gives VIBE_WORKER_SEARCH this name as well)
   assert.equal(opens(), false);
@@ -342,14 +351,37 @@ test('no socket for a server that only this computer reaches, nor with VIBE_WORK
   assert.equal(opens(), true);
 });
 
-test('the search keeps nothing alive', async () => {
-  const held = () => process.getActiveResourcesInfo().filter((r) => r === 'UDPWrap').length;
-  const before = held();
+test('the search keeps nothing alive: neither its socket, nor what waits for the next try, nor the names', async (t) => {
+  const held = (what: 'UDPWrap' | 'Timeout') => process.getActiveResourcesInfo().filter((r) => r === what).length;
+  const before = held('UDPWrap');
   const s = await open();
-  assert.equal(held(), before);
+  assert.equal(held('UDPWrap'), before);
   s.ref();
-  assert.equal(held(), before + 1, 'and this would show it');
+  assert.equal(held('UDPWrap'), before + 1, 'and this would show it');
   s.unref();
   startWorkerSearch({ port: 0 });
   assert.equal(_searchSocket(), s, 'started twice, it is one');
+  stopWorkerSearch();
+
+  /** How many timers that keep the program alive are begun by this. (All at once, so no other one can begin or end meanwhile.) */
+  const begun = (what: () => void) => {
+    const already = held('Timeout');
+    what();
+    return held('Timeout') - already;
+  };
+  const waits = t.mock.method(globalThis, 'setTimeout');
+  let control: NodeJS.Timeout;
+  assert.equal(begun(() => void (control = setTimeout(() => {}, 60_000))), 1, 'and this would show it');
+  clearTimeout(control!);
+  t.mock.method(dgram.Socket.prototype, 'bind', function (this: dgram.Socket) {
+    this.emit('error', new Error('bind EACCES 0.0.0.0'));
+    return this;
+  });
+  setMayAsk(true);
+  for (const [what, ms] of [[() => startWorkerSearch({ port: 0 }), searchLimits.bindAgainMs], [() => void ask(1), searchLimits.nameMs]] as const) {
+    waits.mock.resetCalls();
+    assert.equal(begun(what), 0, `${ms} ms`);
+    assert.deepEqual(waits.mock.calls.map((c) => c.arguments[1]), [ms], 'it does wait');
+  }
+  assert.deepEqual(names(), ['PC 1']);
 });
