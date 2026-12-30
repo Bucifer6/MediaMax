@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import type { BandwidthReport, DashboardStats, DirectoryEntry, ServerSettings, SetupRequest, SystemInfo } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
-import { requireAdmin, requireAdminDevice, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
+import { authStillHolds, requireAdmin, requireAdminDevice, requireUser, deviceFromRequest, remoteAddr, noCache } from '../http.js';
 import { getSettings, updateSettings, serverId, publicSettings } from '../services/settings.js';
 import { getBranding, updateBranding } from '../services/branding.js';
 import { consumeDeviceTicket, issueDeviceTicket, createUserHashed, hashUserSecrets, issueToken, userCount } from '../services/auth.js';
@@ -189,10 +189,12 @@ export default async function systemRoutes(app: FastifyInstance) {
     return backup.stageRestore(fs.readFileSync(backup.backupPath(req.params.id)), a.user);
   });
   app.post('/admin/backups/restore-upload', async (req) => {
-    const a = requireAdminDevice(req);
+    requireAdminDevice(req);
     const file = await req.file({ limits: { fileSize: 4 * 1024 * 1024 * 1024 } });
     if (!file) throw badRequest('Upload a Vibe backup (.tar.gz)');
-    return backup.stageRestore(await file.toBuffer(), a.user);
+    const data = await file.toBuffer();
+    await authStillHolds(req); // an upload takes its time
+    return backup.stageRestore(data, requireAdminDevice(req).user);
   });
   /** Exit so the supervisor (Docker restart policy / systemd) starts Vibe again. */
   app.post('/admin/restart', async (req) => {

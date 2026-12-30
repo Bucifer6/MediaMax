@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const { hashSecret, verifySecret } = await import('../src/services/auth.ts');
+const { dummyHash, hashSecret, verifySecret } = await import('../src/services/auth.ts');
 const { keyThreads, MOST_THREADS, scrypt } = await import('../src/util/scryptThreads.ts');
 const { start } = keyThreads;
 afterEach(() => void (keyThreads.start = start));
@@ -132,4 +132,17 @@ test('when the system gives no further thread, those that are there do the work;
   await keyThreads.end();
   const stored = await hashSecret('right');
   assert.deepEqual([await verifySecret('right', stored), await verifySecret('wrong', stored)], [true, false]);
+});
+
+test('the stand-in for names that nobody has: when it can\'t be made once, the next sign-in makes it', async () => {
+  await keyThreads.end();
+  keyThreads.start = () => {
+    throw new Error('no more threads');
+  };
+  const pool = mock.method(crypto, 'scrypt', (...args: unknown[]) => (args.at(-1) as (e: Error) => void)(new Error('no memory')));
+  await assert.rejects(dummyHash(), /no memory/);
+  pool.mock.restore();
+  const made = await dummyHash();
+  assert.match(made, /^scrypt\$/);
+  assert.equal(await dummyHash(), made);
 });

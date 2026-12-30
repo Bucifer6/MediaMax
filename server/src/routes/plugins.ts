@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { authenticatePluginPage, pluginPageTokens } from '../services/auth.js';
-import { requireActingUser, requireAdmin, requireAdminDevice, extractToken, requireUser } from '../http.js';
+import { authStillHolds, requireActingUser, requireAdmin, requireAdminDevice, extractToken, requireUser } from '../http.js';
 import * as plugins from '../services/plugins.js';
 import { notFound, badRequest } from '../util/errors.js';
 import { mimeFor } from '../services/images.js';
@@ -24,10 +24,13 @@ export default async function pluginRoutes(app: FastifyInstance) {
     return plugins.installFromCatalog(req.body.id, req.body.version, a.user, pluginPageTokens(a));
   });
   app.post('/admin/plugins/upload', async (req) => {
-    const a = requireAdminDevice(req);
+    requireAdminDevice(req);
     const file = await req.file({ limits: { fileSize: 50 * 1024 * 1024 } });
     if (!file) throw badRequest('Upload a .tar.gz plugin package (field "file")');
-    return plugins.installUpload(await file.toBuffer(), a.user, pluginPageTokens(a));
+    const data = await file.toBuffer();
+    await authStillHolds(req); // an upload takes its time
+    const now = requireAdminDevice(req);
+    return plugins.installUpload(data, now.user, pluginPageTokens(now));
   });
   app.post<{ Params: { id: string } }>('/admin/plugins/:id/enable', async (req) => {
     const a = requireAdmin(req);

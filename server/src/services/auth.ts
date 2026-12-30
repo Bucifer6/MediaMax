@@ -924,7 +924,10 @@ export const _resetSignInLockouts = () => failures.clear();
  */
 let dummy: Promise<string> | null = null;
 /** A hash nobody's password matches: compared when there is no account, so the answer takes as long. */
-export const dummyHash = () => (dummy ??= hashSecret(crypto.randomBytes(16).toString('hex')));
+export const dummyHash = () => (dummy ??= hashSecret(crypto.randomBytes(16).toString('hex')).catch((e) => {
+  dummy = null; // the next sign-in tries again
+  throw e;
+}));
 
 const passwordlessAllowed = (r: Row) => !r.parent_user_id && !r.password_hash && !r.pin_hash && !r.is_admin && !r.oidc_sub && getSettings().allowPasswordlessProfiles;
 
@@ -932,8 +935,7 @@ const passwordlessAllowed = (r: Row) => !r.parent_user_id && !r.password_hash &&
 export const MAX_USERNAME = 64;
 
 /**
- * Whether what a sign-in was checked against still holds. A check takes a moment, and a new password, PIN or two-step sign-in in that moment has signed
- * everybody out who had the old one.
+ * Whether what a sign-in was checked against still holds: a check takes a moment, and what has changed in that moment counts.
  */
 export function stillHolds(checked: Row, secret: 'password_hash' | 'pin_hash'): boolean {
   const now = db.get('SELECT password_hash, pin_hash, totp_enabled, totp_secret FROM users WHERE id = ?', checked.id);
@@ -1148,6 +1150,9 @@ export function pluginPageTokens(ctx: AuthContext): (pluginId: string) => string
 function currentApiKeyById(id: string) {
   return apiKeyContext(db.get('SELECT k.id kid, k.name kname, k.last_used_at klast, u.* FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = ?', id));
 }
+
+/** The session or the API key behind this id as it is now; null: it has ended. */
+export const currentSession = (id: string) => (id.startsWith('apikey:') ? currentApiKeyById(id.slice(7)) : currentDeviceSession(id));
 
 export function authenticatePluginPage(token: string | null, pluginId: string): AuthContext | null {
   const match = /^mmp_((?:apikey:)?[A-Za-z0-9_-]{1,64})\.(\d{1,12})\.([\w-]{43})$/.exec(token ?? '');
