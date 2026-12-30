@@ -1,7 +1,13 @@
 ---
 title: What's new in {{product}} {{version}}
-version: 1.0.67
+version: 1.0.68
 ---
+
+**Less memory after signing in · 1.0.68**
+
+- **Vibe no longer holds on to memory after sign-ins.** This is about servers on Linux and in Docker. Each password or PIN that was checked could leave some memory in use until the server was restarted, up to about 1 GB over time. Now hardly any stays.
+- **A new password or PIN counts at once.** A device that is just signing in with the old one is refused too.
+- **Nothing to do for you.** Passwords, PINs and devices that are signed in stay as they are, and signing in is as quick as before.
 
 **Films go to the computer that has the most to spare · 1.0.67**
 

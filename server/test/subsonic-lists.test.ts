@@ -1,18 +1,18 @@
 // Subsonic lists that clients can't page (getArtists / getIndexes / a library's getMusicDirectory) hold every artist;
 // getAlbumList2 byYear filters before paging, by artist sorts by artist, recent / frequent use the tracks' plays;
 // conversions per account are limited; unknown method names are refused.
-import { test, mock } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import crypto from 'node:crypto';
 
 const { db } = await import('../src/db.ts');
 const { config } = await import('../src/config.ts');
 const { createUser } = await import('../src/services/auth.ts');
 const { _subsonicAuthCache } = await import('../src/routes/subsonic.ts');
 const { buildApp } = await import('../src/app.ts');
+const { keyChecks } = await import('./key-checks.ts');
 
 const now = new Date().toISOString();
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ssl-'));
@@ -115,16 +115,28 @@ test('wrong passwords count per account and address: another address still signs
 
 test('a failed sign-in costs one password check, whether the account exists or not', async () => {
   await createUser({ username: 'ssl-nopass' });
-  const scrypt = mock.method(crypto, 'scrypt');
+  const checks = await keyChecks();
   try {
     await ping('ssl-nobody', 'wrong', '10.30.1.1'); // the stand-in hash is made on first use
     for (const u of ['ssl-user', 'ssl-nobody', 'ssl-nopass']) {
-      scrypt.mock.resetCalls();
+      checks.count = 0;
       assert.equal((await ping(u, 'wrong', '10.30.1.1')).status, 'failed');
-      assert.equal(scrypt.mock.callCount(), 1, u);
+      assert.equal(checks.count, 1, u);
     }
   } finally {
-    scrypt.mock.restore();
+    await checks.end();
+    _subsonicAuthCache.clear();
+  }
+});
+
+test('sign-ins that come together are checked in the order in which they came, whether the account exists or not', async () => {
+  await ping('ssl-nobody', 'first', '10.30.1.2'); // the stand-in hash is made on first use
+  const checks = await keyChecks();
+  try {
+    await Promise.all([ping('ssl-nobody', 'one', '10.30.1.2'), ping('ssl-user', 'two', '10.30.1.2'), ping('ssl-nobody', 'three', '10.30.1.2')]);
+    assert.deepEqual(checks.checked, ['one', 'two', 'three']);
+  } finally {
+    await checks.end();
     _subsonicAuthCache.clear();
   }
 });

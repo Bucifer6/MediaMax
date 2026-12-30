@@ -27,13 +27,9 @@ import { invalidateAllowed } from './music/allowed.js';
 import { clearLastJob } from './playlistImport/store.js';
 import { combineTags, parentalPatch, storedParental } from './parental.js';
 import { qcRevoke } from './jellyfin/quickConnect.js';
+import { scrypt } from '../util/scryptThreads.js';
 
 /* ----------------------------- hashing ----------------------------- */
-
-const SCRYPT = { N: 16384, r: 8, p: 1 };
-/** crypto.scrypt on the libuv pool: ~40 ms of CPU per call, which must not block the event loop. */
-const scrypt = (secret: string, salt: Buffer, len: number) =>
-  new Promise<Buffer>((resolve, reject) => crypto.scrypt(secret, salt, len, SCRYPT, (err, key) => (err ? reject(err) : resolve(key))));
 
 export async function hashSecret(secret: string): Promise<string> {
   const salt = crypto.randomBytes(16);
@@ -928,12 +924,25 @@ export const _resetSignInLockouts = () => failures.clear();
  */
 let dummy: Promise<string> | null = null;
 /** A hash nobody's password matches: compared when there is no account, so the answer takes as long. */
-export const dummyHash = () => (dummy ??= hashSecret(crypto.randomBytes(16).toString('hex')));
+export const dummyHash = () => (dummy ??= hashSecret(crypto.randomBytes(16).toString('hex')).catch((e) => {
+  dummy = null; // the next sign-in tries again
+  throw e;
+}));
 
 const passwordlessAllowed = (r: Row) => !r.parent_user_id && !r.password_hash && !r.pin_hash && !r.is_admin && !r.oidc_sub && getSettings().allowPasswordlessProfiles;
 
 /** The longest name an account can have (createUserHashed, updateUser). */
 export const MAX_USERNAME = 64;
+
+/**
+ * Whether what a sign-in was checked against still holds: a check takes a moment, and what has changed in that moment counts.
+ */
+export function stillHolds(checked: Row, secret: 'password_hash' | 'pin_hash'): boolean {
+  const now = db.get('SELECT password_hash, pin_hash, totp_enabled, totp_secret FROM users WHERE id = ?', checked.id);
+  return !!now && [secret, 'totp_enabled', 'totp_secret'].every((k) => now[k] === checked[k]);
+}
+
+const wrongPassword = () => new HttpError(401, 'Invalid username or password', 'invalid_credentials');
 
 export async function login(username: string, password: string, device: Partial<DeviceInfo>, remoteAddr?: string, totpCode?: string, lanTrusted = true): Promise<AuthResponse> {
   // Request bodies are untyped JSON: anything but a string is a malformed request, not a failed sign-in.
@@ -951,20 +960,23 @@ export async function login(username: string, password: string, device: Partial<
   assertNotLocked(key, remoteAddr);
   assertNotLocked(account, remoteAddr, undefined, ACCOUNT_WIDE_FAILURES);
   const row = await pending.run(key, async () => {
+    const nobody = await dummyHash(); // for every name, before anything depends on it
     const row = db.get('SELECT * FROM users WHERE username = ?', name);
     // Passwordless accounts are home-network profiles: from anywhere else they can't be entered with no secret.
-    // Constant-ish time: always run exactly one hash compare (an unknown user must not take twice as long).
-    const ok = row ? (row.password_hash ? await verifySecret(password ?? '', row.password_hash) : !password && passwordlessAllowed(row) && lanTrusted && isLocalAddress(remoteAddr)) : await verifySecret(password ?? '', await dummyHash());
+    const free = !!row && !password && passwordlessAllowed(row) && lanTrusted && isLocalAddress(remoteAddr);
+    // Else always exactly one compare, whatever the name.
+    const ok = free || (await verifySecret(password ?? '', row?.password_hash || nobody) && !!row?.password_hash);
     if (!row || !ok) {
       if (name === given) recordFailure(key);
       logActivity('user.login.failed', `Failed sign-in for "${given.slice(0, MAX_USERNAME)}" from ${remoteAddr ?? 'unknown'}`, { severity: 'warning' });
       securityEvent('AUTH_FAIL', remoteAddr, { user: given, reason: 'password' });
       // Own code so clients can say it in the user's language (the message stays English, like every server error).
-      throw new HttpError(401, 'Invalid username or password', 'invalid_credentials');
+      throw wrongPassword();
     }
     await checkSecondFactor(row, totpCode, key, remoteAddr, account);
     return row;
   });
+  if (!stillHolds(row, 'password_hash')) throw wrongPassword();
   clearFailures(key);
   securityEvent('AUTH_OK', remoteAddr, { user: row.username });
   return issueToken(row.id, device, remoteAddr, { signedInWith: row.password_hash ? 'password' : 'passwordless' });
@@ -1139,6 +1151,9 @@ function currentApiKeyById(id: string) {
   return apiKeyContext(db.get('SELECT k.id kid, k.name kname, k.last_used_at klast, u.* FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = ?', id));
 }
 
+/** The session or the API key behind this id as it is now; null: it has ended. */
+export const currentSession = (id: string) => (id.startsWith('apikey:') ? currentApiKeyById(id.slice(7)) : currentDeviceSession(id));
+
 export function authenticatePluginPage(token: string | null, pluginId: string): AuthContext | null {
   const match = /^mmp_((?:apikey:)?[A-Za-z0-9_-]{1,64})\.(\d{1,12})\.([\w-]{43})$/.exec(token ?? '');
   if (!match || Number(match[2]) <= Date.now() / 1000) return null;
@@ -1208,6 +1223,7 @@ export async function profileLogin(userId: string, pin: string | undefined, devi
     // A PIN never replaces the second factor.
     await checkSecondFactor(row, totpCode, key, remoteAddr);
   });
+  if (!stillHolds(row, 'pin_hash')) throw new HttpError(401, 'Incorrect PIN', 'pin_invalid');
   clearFailures(key);
   return issueToken(userId, device, remoteAddr, { signedInWith: row.pin_hash ? 'pin' : 'passwordless' });
 }

@@ -2,7 +2,6 @@
 // refused sign-in, and which guide addresses a playlist may name.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -183,6 +182,7 @@ test('audiobook description: a linked file outside the library is not read into 
 const LONGEST = 'sr58-'.padEnd(64, 'n'); // the longest name an account can have
 await auth.createUser({ username: LONGEST, password: 'pw-123456' });
 const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');
+const { keyChecks } = await import('./key-checks.ts');
 setJellyfinEnabled(true, admin);
 
 const signIn = (username: string, password: string, remoteAddress: string) =>
@@ -198,15 +198,16 @@ test('sign-in: a name longer than any account has is refused as usual and not ke
   for (const [send, ip] of [[signIn, '10.58.0.1'], [jfSignIn, '10.58.0.2']] as const) {
     auth._resetSignInLockouts();
     db.run('DELETE FROM activity');
-    const compares = t.mock.method(crypto, 'scrypt');
+    const compares = await keyChecks();
+    t.after(compares.end);
     for (let i = 0; i < 10; i++) {
       const r = await send(long, 'wrong', ip);
       // No lockout for the name itself (its key would hold the name), only the address counts.
       assert.equal(r.statusCode, 401, `try ${i + 1}: ${r.body}`);
       assert.match(r.body, /Invalid username or password/);
     }
-    assert.ok(compares.mock.callCount() >= 10 && compares.mock.callCount() <= 11, `one compare a try, as for any unknown name (${compares.mock.callCount()})`);
-    compares.mock.restore();
+    assert.ok(compares.count >= 10 && compares.count <= 11, `one compare a try, as for any unknown name (${compares.count})`);
+    await compares.end();
     assert.equal((await send(long, 'wrong', ip)).statusCode, 429, 'the address is limited after ten');
     assert.equal(failedRows().length, 10);
     assert.ok(failedRows().every((m) => m.length < 150 && m.includes('x'.repeat(64))), failedRows()[0].slice(0, 200));

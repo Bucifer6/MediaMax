@@ -580,7 +580,8 @@ async function breakLine(base, one) {
       await viewers.at(-1).start();
     }
     const ready = () => viewers.map((v) => round(v.ready()));
-    await until(() => ready().every((s) => s >= (little ? LITTLE_S : READY_S)) && viewers.every((v) => v.position >= PLAYED_S), 60, 'enough film');
+    // (Four cases convert side by side, two films each, some with "Higher quality": on GitHub's machines this takes from 20 to more than 60 s.)
+    await until(() => ready().every((s) => s >= (little ? LITTLE_S : READY_S)) && viewers.every((v) => v.position >= PLAYED_S), 180, 'enough film');
     // Without these the case would show nothing: both films come from the worker, and with little ready it isn't too much.
     const at = [worker, server].map((p) => convertersOf(p).length);
     if (at[0] !== 2 || at[1] !== 0) throw new Error(`the worker has ${at[0]} converters and the server ${at[1]}, instead of 2 and 0`);

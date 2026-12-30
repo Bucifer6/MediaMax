@@ -11,14 +11,14 @@
 import type { AccountProfile, AuthResponse, CreateProfileRequest, Profile, RequestPermissions, UpdateProfileRequest, User, UserPreferences } from '@mediamax/shared';
 import { db, type Row } from '../db.js';
 import { newId } from '../util/ids.js';
-import { badRequest, forbidden, HttpError, notFound, retryLater } from '../util/errors.js';
+import { badRequest, forbidden, HttpError, notFound, retryLater, unauthorized } from '../util/errors.js';
 import { nowIso, parseJson, ratingLevel } from '../util/misc.js';
 import { securityEvent } from '../util/securityLog.js';
 import { imageUrl } from './images.js';
 import { logActivity } from './activity.js';
 import { getBranding } from './branding.js';
 import { avatarColor, builtinAvatarUrl, isBuiltinAvatar } from './avatars.js';
-import { confirmSecret, deleteOwnedPlaylists, getUser, getUserRow, hashUserSecrets, issueToken, NEW_USER_PREFS, profileSettings, qualifiedName, signInLockout, _resetSignInLockouts, toUser, verifySecret, type AuthContext } from './auth.js';
+import { confirmSecret, currentDeviceSession, deleteOwnedPlaylists, getUser, getUserRow, hashUserSecrets, issueToken, NEW_USER_PREFS, profileSettings, qualifiedName, signInLockout, stillHolds, _resetSignInLockouts, toUser, verifySecret, type AuthContext } from './auth.js';
 import { capPermissions, NO_REQUEST_PERMISSIONS, normalizePermissions, normalizeQuotas, defaultQuotas, ownerPermissions } from './requestPerms.js';
 import { allowedLibraryIds } from './items.js';
 import { invalidateAllowed } from './music/allowed.js';
@@ -314,6 +314,7 @@ export async function switchProfile(ctx: AuthContext, targetId: string, pin: str
       securityEvent('AUTH_FAIL', remoteAddr, { user: target.username, reason: 'profile_pin' });
       throw new HttpError(401, 'Incorrect PIN', 'pin_invalid');
     });
+    if (!stillHolds(target, 'pin_hash')) throw new HttpError(401, 'Incorrect PIN', 'pin_invalid');
     clearFailures(key);
   } else if (ctx.user.isKids && !target.profile_kids) {
     // An owner who signs in only with SSO has no password to ask for: the profile needs a PIN first.
@@ -325,6 +326,8 @@ export async function switchProfile(ctx: AuthContext, targetId: string, pin: str
       throw new HttpError(401, 'Incorrect password', 'password_invalid');
     }
   }
+  // This session can have been ended while the PIN or the password was checked.
+  if (!currentDeviceSession(ctx.deviceRowId)) throw unauthorized();
   const res = issueToken(target.id, ctx.device, remoteAddr, { switched: true });
   // One account session per device: the session we switched away from ends.
   if (target.id !== ctx.user.id) db.run('DELETE FROM devices WHERE id = ?', ctx.deviceRowId);

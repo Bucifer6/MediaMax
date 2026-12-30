@@ -1,7 +1,7 @@
 import { securityEvent } from './util/securityLog.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { DeviceInfo } from '@mediamax/shared';
-import { authenticate, authenticateApiKey, noteAppVersion, type AuthContext } from './services/auth.js';
+import { authenticate, authenticateApiKey, currentSession, noteAppVersion, type AuthContext } from './services/auth.js';
 import { JELLYFIN_PATH } from './services/jellyfin/clientAuth.js';
 import { forbidden, HttpError, unauthorized } from './util/errors.js';
 import { rememberValidToken } from './util/rateLimit.js';
@@ -59,6 +59,14 @@ export async function authHook(req: FastifyRequest) {
   }
   // A wrong API key is a guessing attempt worth banning for; expired session tokens are normal and are not logged.
   if (apiKey && !req.auth) securityEvent('AUTH_FAIL', req.ip, { reason: 'api_key' });
+}
+
+/**
+ * preHandler: the body has arrived since authHook, and only a session or key that still holds counts, with the rights it has now. (What only opens media never
+ * gets here with anything but a read: see authHook.)
+ */
+export async function authStillHolds(req: FastifyRequest) {
+  if (req.auth && !req.auth.viaUrlToken && req.method !== 'GET' && req.method !== 'HEAD') req.auth = currentSession(req.auth.deviceRowId);
 }
 
 const MEDIA_ONLY = 'A media token or a token in the address only opens media; send a session in the Authorization header';

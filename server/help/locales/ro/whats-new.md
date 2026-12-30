@@ -1,7 +1,13 @@
 ---
 title: Ce e nou în {{product}} {{version}}
-version: 1.0.67
+version: 1.0.68
 ---
+
+**Mai puțină memorie după autentificare · 1.0.68**
+
+- **Vibe nu mai păstrează memorie ocupată după autentificări.** E vorba de serverele pe Linux și în Docker. Fiecare parolă sau PIN verificat putea lăsa ceva memorie ocupată până la repornirea serverului, cu timpul până la aproximativ 1 GB. Acum nu mai rămâne aproape nimic.
+- **O parolă nouă sau un PIN nou contează imediat.** Este refuzat și un dispozitiv care tocmai se autentifică cu datele vechi.
+- **Nu trebuie să faci nimic.** Parolele, PIN-urile și dispozitivele conectate rămân așa cum sunt, iar autentificarea e la fel de rapidă ca înainte.
 
 **Filmele merg la calculatorul cu cea mai mare rezervă · 1.0.67**
 

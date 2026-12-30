@@ -14,7 +14,7 @@ import { HttpError } from './util/errors.js';
 import { rateLimitOptions, rateLimitPerMinute } from './util/rateLimit.js';
 import { logger } from './util/log.js';
 import { trackRequests } from './util/watchdog.js';
-import { addressTokenGuard, authHook } from './http.js';
+import { addressTokenGuard, authHook, authStillHolds } from './http.js';
 import { getSettings } from './services/settings.js';
 import { aiRequestContext } from './services/ai/hosted.js';
 import { dbPerf } from './db.js';
@@ -198,6 +198,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Before authHook: every AI call while handling the request knows whose it is (services/ai/hosted.ts).
   app.addHook('onRequest', aiRequestContext);
   app.addHook('onRequest', authHook);
+  app.addHook('preHandler', authStillHolds);
   app.addHook('onSend', addressTokenGuard);
   app.addHook('onSend', async (req, reply, payload) => compressPayload(req, reply, payload));
   app.addHook('onSend', async (_req, reply) => {

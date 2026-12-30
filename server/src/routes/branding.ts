@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { Branding, BrandingAssetKind, Theme } from '@mediamax/shared';
-import { requireAdmin } from '../http.js';
+import { authStillHolds, requireAdmin } from '../http.js';
 import { brandingCss, deleteBrandingAsset, deleteTheme, getBranding, saveBrandingAsset, updateBranding, upsertTheme } from '../services/branding.js';
 import { config } from '../config.js';
 import { badRequest, notFound } from '../util/errors.js';
@@ -23,7 +23,10 @@ export default async function brandingRoutes(app: FastifyInstance) {
     requireAdmin(req);
     const file = await req.file();
     if (!file) throw badRequest('No file uploaded (field "file")');
-    return saveBrandingAsset(req.params.kind, file.filename, await file.toBuffer());
+    const data = await file.toBuffer();
+    await authStillHolds(req); // an upload takes its time
+    requireAdmin(req);
+    return saveBrandingAsset(req.params.kind, file.filename, data);
   });
   app.delete<{ Params: { kind: BrandingAssetKind } }>('/branding/assets/:kind', async (req) => {
     requireAdmin(req);
