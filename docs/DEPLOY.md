@@ -168,12 +168,22 @@ services:
       - ./caddy:/etc/caddy:ro          # deploy/caddy/Caddyfile (+ an empty conf.d/)
       - ./logs/caddy:/var/log/caddy
       - caddy-data:/data
+    networks:
+      mediamax:
+        ipv4_address: 172.30.84.250    # always the same, for VIBE_TRUSTED_PROXIES
 volumes:
   caddy-data:
+networks:
+  mediamax:
+    ipam:
+      config:
+        - subnet: 172.30.84.0/24
 ```
 
-Remove the `ports:` of the Vibe service (or bind it to `127.0.0.1`) so the only way in is through Caddy, and
-set `VIBE_TRUSTED_PROXIES` on Vibe to the Docker network (see [Hardening defaults](#hardening-defaults)).
+Remove the `ports:` of the Vibe service (or bind it to `127.0.0.1`) so the only way in is through Caddy. Add
+`networks: [mediamax]` to it, and set `VIBE_TRUSTED_PROXIES` there to Caddy's own address, `172.30.84.250` (see
+[Hardening defaults](#hardening-defaults)). If Caddy can't have a fixed address, put it and Vibe on a network that
+nothing else is on, and name that network.
 For the e-mail address, put `email you@example.com` in `caddy/conf.d/acme.global`.
 
 **Behind Cloudflare (orange cloud)?** Uncomment the `servers { trusted_proxies ... }` block in the global options
