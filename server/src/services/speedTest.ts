@@ -78,13 +78,15 @@ const MARKS = /^(?:\[[^\]]+ @ (?:0x)?[0-9a-f]+\] )*(?:\[(?:error|fatal|panic)\] 
 /**
  * Why a test has failed, from what its converter has said when it marks each line with its level (`-loglevel +level+…`): its first errors, as people read
  * them. Those after them only come of the first, and FFmpeg 8 has eight of these when an encoder can't be opened. Where it tells of none, what others have
- * said: the system when it couldn't be started, a driver that took it along. Empty: nobody has said anything.
+ * said last: the system when it couldn't be started, a driver that took it along. (Some drivers say a great deal before that, at each start.) Empty: nobody has
+ * said anything.
  */
 export function firstErrors(stderr: string): string {
   const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
   const errors = lines.filter((l) => /\[(error|fatal|panic)\]/.test(l));
   const others = lines.filter((l) => !/\[(info|warning|q)\]|^Last message repeated/.test(l));
-  return [...new Set((errors.length ? errors : others).map((l) => l.replace(MARKS, '')))].slice(0, 4).join(' | ').slice(0, 500);
+  const said = [...new Set((errors.length ? errors : others).map((l) => l.replace(MARKS, '')))];
+  return errors.length ? said.slice(0, 4).join(' | ').slice(0, 500) : said.slice(-4).join(' | ').slice(-500);
 }
 
 /** What a converter that has been ended gets to be gone. */

@@ -198,6 +198,12 @@ test('of all that a converter says, what went wrong first is its reason: neither
   // What isn't the converter's own word: the system's, when it can't be started, and a driver's that takes it along.
   assert.equal(firstErrors('spawn ffmpeg ENOENT'), 'spawn ffmpeg ENOENT');
   assert.equal(firstErrors(`${NOTHING_MADE}terminate called after throwing an instance of 'std::bad_alloc'\n`), 'terminate called after throwing an instance of \'std::bad_alloc\'');
+  // Such words come after those that a driver says at each start, however many and long: what it was at the end is there.
+  const talks = ['VA-API version 1.22.0', 'Trying to open /usr/lib/dri/iHD_drv_video.so', 'Found init function __vaDriverInit_1_22', 'va_openDriver() returns 0'].map((l) => `libva info: ${l}`);
+  const crash = ['terminate called after throwing an instance of \'std::bad_alloc\'', '  what():  std::bad_alloc'];
+  assert.equal(firstErrors([...talks, ...crash].join('\n')), [...talks.slice(2), ...crash.map((l) => l.trim())].join(' | '));
+  const why = firstErrors([...talks.map((l) => l.padEnd(300, '.')), ...crash].join('\n'));
+  assert.ok(why.endsWith(`${crash[0]} | what():  std::bad_alloc`) && why.length <= 500, why);
 });
 
 test('`others` from made-up times: only FFmpeg and this process, one of four threads, never below 0 or above 1', async (t) => {
