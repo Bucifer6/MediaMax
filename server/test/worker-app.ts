@@ -67,7 +67,8 @@ $token = [IntPtr]::Zero
 # 0x28: to ask for its privileges and to change them.
 if (-not [Own.Token]::OpenProcessToken([Diagnostics.Process]::GetCurrentProcess().Handle, 0x28, [ref]$token)) { throw 'no way to the privileges' }
 if (-not [Own.Token]::AdjustTokenPrivileges($token, $true, [IntPtr]::Zero, 0, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'the privileges are as they were' }
-$program, $rest = $args
+$program = $args[0]
+$rest = @($args | Select-Object -Skip 1)
 & $program @rest
 exit $LASTEXITCODE
 `);
