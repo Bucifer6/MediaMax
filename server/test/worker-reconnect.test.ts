@@ -149,8 +149,7 @@ test('two programs with one key: they don\'t take each other\'s place all the ti
     // (A part takes longer than the second after which a worker is back when its connection is lost.)
     const w = workerProgram(data, `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`, key, { ...upToDate(), timing: { replacedMs: 8000 }, converter: FAKE, fake: { FAKE_PART_MS: '1300' } });
     t.after(async () => {
-      w.p.kill('SIGKILL');
-      await w.ended;
+      await w.killAll();
       await removeAll(data);
     });
     /** How often the server has let it in. */
@@ -473,4 +472,26 @@ test('the folder of a test goes, also while a program that is just ending works 
   await removeAll(folder);
   assert.equal(fs.existsSync(folder), false);
   assert.deepEqual(await gone, [0, null]);
+});
+
+test('a folder in which several programs were started goes when each of them has ended, and what they had at work ends with them', async (t) => {
+  let [folder, converts]: [string, number | null] = ['', null];
+  const programs: number[] = [];
+  /** Which of them were still there, each time that somebody tried to take the folder away. */
+  const left: number[][] = [];
+  const { rm } = fs.promises;
+  t.mock.method(fs.promises, 'rm', (what: string, o: fs.RmOptions) => {
+    if (what === folder) left.push(programs.filter(there));
+    return rm(what, o);
+  });
+  t.after(() => void (converts !== null && there(converts) && process.kill(converts, 'SIGKILL')));
+  await t.test('as at a restart', async () => {
+    const first = await program({ ...upToDate(), timing: { silenceMs: 60_000 } });
+    folder = first.data;
+    const { w } = await converting({ ...upToDate(), fake: { FAKE_HANG_AT: '0' }, data: folder });
+    converts = await converter(w);
+    programs.push(first.pid, w.pid);
+  });
+  assert.deepEqual([left.length > 0, left.flat(), fs.existsSync(folder)], [true, [], false]);
+  await until('its converter to be gone', () => !there(converts!));
 });

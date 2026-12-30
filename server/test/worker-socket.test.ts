@@ -556,8 +556,7 @@ test('a worker that is stopped during a speed test, or whose terminal is closed,
   }
   const hasFigure = (w: Program) => /The speed of .* is [\d.]+ times its playing speed/.test(w.said());
   const first = await busy();
-  first.kill();
-  await first.ended;
+  await first.killAll();
   assert.equal(notes(first), 1);
   const its = JSON.parse(fs.readFileSync(noteOf(first), 'utf8')) as object;
   const again = await program({ ...more, onHello: welcome, speeds, data: first.data });

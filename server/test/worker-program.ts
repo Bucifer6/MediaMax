@@ -45,6 +45,17 @@ interface Refusal { status: number; error: string; message: string }
  */
 const WORKER = `
   const o = JSON.parse(process.env.WORKER_TEST);
+  // The test hears of each program that this one starts, and of its end: when this one is ended hard nobody else ends them.
+  const { default: childProcess } = await import('node:child_process');
+  const { spawn: starts } = childProcess;
+  childProcess.spawn = (...what) => {
+    const p = starts(...what);
+    const say = (word) => process.connected && process.send(word, () => {});
+    if (p.pid !== undefined) say({ begun: p.pid });
+    p.on('exit', () => say({ over: p.pid }));
+    return p;
+  };
+  (await import('node:module')).syncBuiltinESMExports();
   // It also takes a word from the test: its clock is put forward, as after a sleep, or back; it is held up; other programs leave
   // more of the memory free, or less; a signal has come; a speed test with this command begins (it says so, and how that ended).
   const real = Date.now;
@@ -133,7 +144,11 @@ const WORKER = `
   process.channel.unref();
 `;
 
-/** The real worker program, in a process of its own, for the server at `base`. `data`: its folder; `wants`: what the test wants of it (WORKER). It doesn't measure how fast its computer is. */
+/**
+ * The real worker program, in a process of its own, for the server at `base`. `data`: its folder; `wants`: what the test wants of it (WORKER). It doesn't measure how fast its computer is.
+ *
+ * `killAll` ends it hard, and then what it had at work. A converter can go on for half a minute without its worker, and for so long Windows keeps the folder that it works in.
+ */
 export function workerProgram(data: string, base: string, key: string, wants: object, env: Record<string, string> = {}) {
   const p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', '--input-type=module', '-e', WORKER], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -142,7 +157,46 @@ export function workerProgram(data: string, base: string, key: string, wants: ob
   let said = '';
   p.stdout!.on('data', (d) => (said += d));
   p.stderr!.on('data', (d) => (said += d));
-  return { p, said: () => said, ended: once(p, 'exit').then(() => Date.now()) };
+  /** What it has started and what isn't over yet, by its process id. */
+  const atWork = new Set<number>();
+  p.on('message', ({ begun, over }: { begun?: number; over?: number }) => {
+    if (begun !== undefined) atWork.add(begun);
+    if (over !== undefined) atWork.delete(over);
+  });
+  const ended = once(p, 'exit').then(() => Date.now());
+  const killAll = async () => {
+    // (When it has ended before, what it has left may be over by now, and its number somebody else's.)
+    const wasThere = p.exitCode === null && p.signalCode === null;
+    p.kill('SIGKILL');
+    await ended;
+    // (Its last words can come after its end.)
+    if (p.connected) await once(p, 'disconnect');
+    for (const pid of wasThere ? atWork : []) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch { /* it has just ended */ }
+    }
+  };
+  return { p, said: () => said, ended, killAll };
+}
+
+/** By folder: what ends each program that was started there, and the server that it has. */
+const startedIn = new Map<string, (() => Promise<void>)[]>();
+/**
+ * Ends this program at the end of the test, and takes its folder away once every program that was started there has ended. So a folder has one clean-up, however many
+ * programs were in it, as after a restart: Windows removes no file that a program has open, and once a clean-up has failed the later ones don't run. A program that is
+ * left then keeps the test's file from ending.
+ */
+function endsWithTest(folder: string, end: () => Promise<void>) {
+  const others = startedIn.get(folder);
+  if (others) return void others.push(end);
+  const all = [end];
+  startedIn.set(folder, all);
+  after(async () => {
+    startedIn.delete(folder);
+    for (const end of all) await end();
+    await removeAll(folder);
+  });
 }
 
 /**
@@ -214,14 +268,12 @@ export async function program(o: { handshake?: (n: number) => boolean | Promise<
   const data = o.data ?? fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-silence-'));
   const fakeLog = path.join(data, 'fake.jsonl');
   const wants = { ...o, timing: { silenceMs: SILENCE, ...o.timing }, converter: FAKE, fake: o.fake && { FAKE_LOG: fakeLog, ...o.fake } };
-  const { p, said, ended } = workerProgram(data, base, 'vw_a-key-for-this-test', wants, { ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}), ...(o.speeds ? { VIBE_CONVERSION_TEST: '' } : {}), ...o.env });
-  p.on('message', (m) => void started.push(m as (typeof started)[number]));
-  after(async () => {
-    p.kill('SIGKILL');
-    await ended;
+  const { p, said, ended, killAll } = workerProgram(data, base, 'vw_a-key-for-this-test', wants, { ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}), ...(o.speeds ? { VIBE_CONVERSION_TEST: '' } : {}), ...o.env });
+  p.on('message', (m: (typeof started)[number]) => void ('args' in m && started.push(m)));
+  endsWithTest(data, async () => {
+    await killAll();
     for (const s of sockets) s.destroy();
     server.close();
-    await removeAll(data);
   });
   const until = async (what: string, ok: () => boolean, ms = 5000) => {
     for (const t = Date.now(); !ok(); await sleep(10)) if (Date.now() - t > ms) assert.fail(`Waited ${ms} ms: ${what}\n${said()}`);
@@ -232,7 +284,7 @@ export async function program(o: { handshake?: (n: number) => boolean | Promise<
   /** The keys that they have read. */
   const keys = () => log().flatMap((l) => l.key ?? []);
   return { pid: p.pid!, links, reports, uploads, from, started, log, keys, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send({ sleptMs: ms }), said, base, data,
-    heldUp: (ms: number) => p.send({ heldUpMs: ms }), freeMemory: (bytes: number) => p.send({ freeMemory: bytes }), speedTest: (args: string[]) => p.send({ speedTest: args }), kill: () => p.kill('SIGKILL'),
+    heldUp: (ms: number) => p.send({ heldUpMs: ms }), freeMemory: (bytes: number) => p.send({ freeMemory: bytes }), speedTest: (args: string[]) => p.send({ speedTest: args }), kill: () => p.kill('SIGKILL'), killAll,
     /** As the system does it. (Windows has no signals to send: there the program gets what Node makes of Ctrl+C and of a closed window.) */
     signal: (name: NodeJS.Signals) => (process.platform === 'win32' ? p.send({ signal: name }) : p.kill(name)),
     /** How many connections it has to the server, of whatever kind. */

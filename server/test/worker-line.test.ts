@@ -35,8 +35,7 @@ async function realComputer(reaches: string, wants: object = {}) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-line-'));
   const w = workerProgram(data, reaches, key, { ...upToDate(), converter: FAKE, fake: { FAKE_PART_MS: '200' }, ...wants });
   cleanup.push(async () => {
-    w.p.kill('SIGKILL');
-    await w.ended;
+    await w.killAll();
     await removeAll(data);
     reg.deleteWorker(id);
   });
