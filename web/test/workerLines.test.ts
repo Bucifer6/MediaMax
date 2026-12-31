@@ -123,6 +123,7 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'hardware: slow network': [READY, CARD_4K, 'Network to Vibe at home: 149 Mbit/s.', 'Large 4K films go to other computers or stay on the server. A cable helps.'],
   'hardware: battery': [PLUG_IN],
   'hardware: unfinished': ['Garage PC helps with what was tested so far.', 'It converts with its processor.', 'The test starts again in 10 minutes.'],
+  'hardware: unfinished, and it waits': ['Garage PC helps with what was tested so far.', 'It converts with its processor.'],
   'hardware: broken': [`${CANT} [Why?] [Test again]`],
 
   'done': ['You\'re all set. Garage PC now converts films for Vibe at home when it is needed.', REST, LISTED],

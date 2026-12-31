@@ -48,7 +48,7 @@ export interface PageParts {
   kept(): KeptPage;
   /** As somebody has chosen it, also while that isn't done yet. */
   mode(): Full['mode'];
-  guest(): Pick<Guest, 'state' | 'busy'>;
+  guest(): Pick<Guest, 'state' | 'busy' | 'rests'>;
   /** null: it doesn't search for the page. */
   search(): { sinceMs: number; found: FoundServer[] } | null;
   /** The server at the address that somebody has typed. */
@@ -177,6 +177,18 @@ export function isUntested(report: HwDetectReport | null): boolean {
 }
 /** The test was given up long enough ago. */
 export const startsAgain = (began: number, now: number): boolean => now - began >= testLimits.mostMs + testLimits.againMs;
+/** No speed is measured now, for this computer is to have its rest, or converts a film. (A film whose converter stands still is no work: main.ts idle.) */
+const testWaits = (p: Pick<PageParts, 'guest' | 'program'>): boolean => p.guest().rests || !!p.program()?.runs.some(({ stillSince }) => stillSince === null);
+/**
+ * What is to begin again now, by itself, for somebody who has waited in vain. 'all': the whole test, which hasn't come to its end. Else the devices whose speed alone is
+ * missing: the processor. All others keep their results then, or its cards would be tested again and again for as long as something keeps the processor from its test.
+ */
+export function testsAgain(p: Pick<PageParts, 'guest' | 'program' | 'report' | 'testBegan'>, now: number): 'all' | string[] | null {
+  const [began, report] = [p.testBegan(), p.report()];
+  if (began === null || !startsAgain(began, now) || !isUntested(report) || testWaits(p)) return null;
+  const its = processorIn(report);
+  return report && its?.works && !its.incomplete && !report.part ? [methodDeviceKey(its, report.platform)] : 'all';
+}
 
 /** Its cards, each once: first those that work, each by the best of its methods. */
 function cardsOf(report: HwDetectReport): Hardware['cards'] {
@@ -213,7 +225,8 @@ function hardwareOf(p: PageParts, now: number): Hardware {
     if (!runs && nothingWorks(report)) return is('broken', its?.error ?? report!.methods.find((m) => m.error)?.error);
     if (!runs && !isUntested(report)) return is('done');
     const passed = Math.max(0, now - (p.testBegan() ?? now));
-    return passed < testLimits.mostMs ? is('running') : is('unfinished', null, Math.max(0, testLimits.mostMs + testLimits.againMs - passed));
+    if (passed < testLimits.mostMs) return is('running');
+    return is('unfinished', null, testWaits(p) ? null : Math.max(0, testLimits.mostMs + testLimits.againMs - passed));
   };
   return {
     ...test(), processor, cards, fourKHdr: figures.length ? Math.max(...figures) : null,

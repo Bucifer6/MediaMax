@@ -113,6 +113,7 @@ export const PAGES = {
   'hardware: slow network': withCard({}, { networkMbps: 149 }),
   'hardware: battery': hardware({ test: 'running', processor: { ...PROCESSOR, fullHd: null }, fourKHdr: null, networkMbps: null, battery: true }),
   'hardware: unfinished': hardware({ test: 'unfinished', againInMs: 600_000, processor: { ...PROCESSOR, fullHd: null }, fourKHdr: null, networkMbps: null }),
+  'hardware: unfinished, and it waits': hardware({ test: 'unfinished', processor: { ...PROCESSOR, fullHd: null }, fourKHdr: null, networkMbps: null }),
   'hardware: broken': hardware({ test: 'broken', error: 'No capable devices found', processor: null, fourKHdr: null, networkMbps: null }),
 
   'done': done({}),

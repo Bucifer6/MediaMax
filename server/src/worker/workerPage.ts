@@ -67,6 +67,7 @@ export interface WorkerPage {
       test: 'running' | 'done' | 'unfinished' | 'broken';
       /** What the test has found, in English as the hardware report has it. The same with a card. */
       error: string | null;
+      /** When an unfinished one begins again. null: that isn't a matter of time, as while this computer is paused or converts a film. */
       againInMs: number | null;
       /** The figures: how many times as fast as it plays such a film is converted there. */
       processor: { name: string; fullHd: number | null } | null;

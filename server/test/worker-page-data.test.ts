@@ -2,8 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HwDetectReport, HwMethodResult } from '@mediamax/shared';
-import { goesOnTo, isUntested, KEPT, readKept, seenServer, startsAgain, testLimits, workerPage, type PageParts, type Pairing } from '../src/worker/pageData.ts';
+import { goesOnTo, isUntested, KEPT, readKept, seenServer, startsAgain, testLimits, testsAgain, workerPage, type PageParts, type Pairing } from '../src/worker/pageData.ts';
 import { nameOfProcessor, plainName } from '../src/util/deviceName.ts';
+import { Guest } from '../src/worker/guest.ts';
 type FoundServer = import('../src/worker/search.ts').FoundServer;
 type LinkNow = import('../src/worker/main.ts').LinkNow;
 type WorkerProgram = import('../src/worker/main.ts').WorkerProgram;
@@ -34,7 +35,7 @@ const report = (methods: HwMethodResult[], more: Partial<HwDetectReport> = {}) =
 /** A program that knows nothing yet, but for what a test says. */
 const parts = (more: Partial<PageParts> = {}): PageParts => ({
   version: '1.0.71', startId: 'start1', hostname: 'GARAGE', thisComputer: false,
-  kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW }), mode: () => 'background', guest: () => ({ state: IDLE, busy: null }), search: () => null, chosen: () => null, typed: () => null,
+  kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW }), mode: () => 'background', guest: () => ({ state: IDLE, busy: null, rests: false }), search: () => null, chosen: () => null, typed: () => null,
   pairing: () => null, paired: () => null, program: () => null, about: () => null, serverVersion: () => null, complete: () => true, report: () => null, detecting: () => false, testBegan: () => null,
   remote: () => false, sleepAfterS: () => null, ...more,
 });
@@ -187,7 +188,7 @@ test('what the server says of this computer', () => {
 });
 
 test('what keeps this computer from helping', () => {
-  const guest = (state: Partial<GuestState>, busy: 'input' | 'noReport' | null = null) => statusOf({ guest: () => ({ state: { ...IDLE, ...state }, busy }) });
+  const guest = (state: Partial<GuestState>, busy: 'input' | 'noReport' | null = null) => statusOf({ guest: () => ({ state: { ...IDLE, ...state }, busy, rests: false }) });
   assert.deepEqual([guest({ paused: true }).paused, guest({ battery: true }).battery], [true, true]);
   const uses = ({ inUse, noIcon }: { inUse: boolean; noIcon: boolean }) => [inUse, noIcon];
   assert.deepEqual(uses(guest({ inUse: true }, 'input')), [false, false], 'it helps all the same');
@@ -202,7 +203,7 @@ test('what keeps this computer from helping', () => {
 });
 
 test('what is chosen for this computer, and when it goes to sleep', () => {
-  const p = full(helps({ mode: () => 'tray', guest: () => ({ state: { ...IDLE, onlyWhenUnused: true }, busy: null }), sleepAfterS: () => 1800 }));
+  const p = full(helps({ mode: () => 'tray', guest: () => ({ state: { ...IDLE, onlyWhenUnused: true }, busy: null, rests: false }), sleepAfterS: () => 1800 }));
   assert.deepEqual([p.mode, p.onlyWhenUnused, p.sleepsAfterMin], ['tray', true, 30]);
   assert.deepEqual([null, 0, 20].map((s) => full(helps({ sleepAfterS: () => s })).sleepsAfterMin), [null, 0, 1]);
 });
@@ -259,6 +260,53 @@ test('when the test begins again by itself: 10 minutes after it was given up, an
   assert.deepEqual([null, report([processor({ speed: undefined })]), report([processor()]), report([processor({ speed: { fullHd: null } })]), report([processor({ works: false, speed: undefined }), CARD])].map(isUntested), [true, true, false, false, false]);
 });
 
+const LATER = NOW + testLimits.mostMs + testLimits.againMs;
+const UNMEASURED = report([processor({ speed: undefined }), CARD]);
+/** What begins again by then, for one that has waited since `NOW`. */
+const again = (more: Partial<PageParts> = {}, now = LATER) => testsAgain(helps({ testBegan: () => NOW, report: () => UNMEASURED, ...more }), now);
+
+test('what begins again: everything only where the test didn\'t get to its end, and else the processor\'s speed alone', () => {
+  assert.equal(again({}, LATER - 1), null);
+  assert.deepEqual(again(), ['cpu'], 'the cards are left alone');
+  assert.deepEqual(again({ report: () => report([processor({ speed: undefined }), { ...FAILS, incomplete: true }], { incomplete: true }) }), ['cpu'], 'also while one hangs: that one has its own times');
+  assert.equal(again({ report: () => null }), 'all');
+  assert.equal(again({ report: () => report([processor({ speed: undefined }), CARD], { incomplete: true, part: true }) }), 'all', 'it was broken off');
+  assert.equal(again({ report: () => report([processor({ speed: undefined, incomplete: true }), CARD], { incomplete: true }) }), 'all');
+  assert.equal(again({ report: () => report([processor(), CARD]) }), null, 'nothing is missing');
+  assert.equal(again({ testBegan: () => null }), null);
+});
+
+test('nothing begins again while this computer has its rest or converts a film, and the page doesn\'t say when it will', (t) => {
+  const guest = new Guest(() => {});
+  t.after(() => {
+    guest.paused = false;
+    guest.close();
+  });
+  const icon = (fullScreen: boolean) => guest.report({ session: 1, idleMs: 0, fullScreen, locked: false, remote: false });
+  const mains = (battery: boolean) => guest.watched({ battery, awake: false, cpu: [], sessions: [] });
+  const run = (stillSince: number | null) => program({ state: 'connected' }, { runs: [{ jobId: 'a', pid: 1, onCard: false, stillSince }] });
+  const given = (more: Partial<PageParts> = {}) => {
+    const its = { guest: () => guest, ...more };
+    const { test: is, againInMs } = hardware([processor({ speed: undefined })], { testBegan: () => NOW, ...its }, NOW + testLimits.mostMs);
+    return [again(its), again({ ...its, report: () => null }), is, againInMs];
+  };
+  const goesOn = [['cpu'], 'all', 'unfinished', testLimits.againMs];
+  const waits = [null, null, 'unfinished', null];
+  icon(false);
+  assert.deepEqual(given(), goesOn, 'somebody only uses the computer');
+  guest.paused = true;
+  assert.deepEqual(given(), waits, 'paused');
+  guest.paused = false;
+  icon(true);
+  assert.deepEqual(given(), waits, 'a program fills the screen');
+  icon(false);
+  mains(true);
+  assert.deepEqual(given(), waits, 'on battery');
+  mains(false);
+  assert.deepEqual(given({ program: run(null) }), waits, 'a film is converted');
+  assert.deepEqual(given({ program: run(5) }), goesOn, 'its converter stands still');
+});
+
 test('no device passes: that is said, with the reason', () => {
   const none = [processor({ works: false, speed: undefined, error: 'no libx264' }), FAILS];
   const h = hardware(none, { testBegan: () => NOW });
@@ -269,7 +317,7 @@ test('no device passes: that is said, with the reason', () => {
 });
 
 test('what else the test shows', () => {
-  const h = hardware([processor()], { remote: () => true, guest: () => ({ state: { ...IDLE, battery: true }, busy: null }), program: program({ state: 'connected' }, { line: { down: 640, up: 480 } }) });
+  const h = hardware([processor()], { remote: () => true, guest: () => ({ state: { ...IDLE, battery: true }, busy: null, rests: true }), program: program({ state: 'connected' }, { line: { down: 640, up: 480 } }) });
   assert.deepEqual([h.remote, h.battery, h.networkMbps, h.cardNeedsDesktop], [true, true, 480, null]);
   assert.equal(hardware([processor()], { program: program({ state: 'connected' }, { line: { down: 640, up: null } }) }).networkMbps, 640);
   assert.equal(hardware([processor()]).networkMbps, null);

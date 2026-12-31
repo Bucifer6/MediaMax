@@ -2,6 +2,7 @@
 // up, for a computer has only one network, and what its hardware can do is found out by the real FFmpeg, but for how fast that is.
 import { after, afterEach, mock, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -445,6 +446,50 @@ test('removed, not recognised, or another key at the server: it asks again, and 
   }
 });
 
+test('an address typed while it asks its server anew: only that server is asked there, and another one is said to be another', async (t) => {
+  const pc = await helper();
+  const { page } = pc;
+  deleteWorker(itsId(pc));
+  await page.is('that it was removed', (p) => p.status?.link === 'removed');
+  await page.press('askAgain');
+  await code(pc);
+  decline((await theRequest()).id);
+  await page.is('the answer', (p) => p.full.pairing?.ended === 'declined');
+
+  const asked: string[] = [];
+  const info = (id: string) => (req: { url?: string }, res: Parameters<typeof json>[0]) => {
+    asked.push(req.url!.replace(/^.*\//, ''));
+    json(res, 200, { id, name: 'Holiday house', version: config.version, setupRequired: false });
+  };
+  const stranger = await pretends(t, info('another'));
+  await page.press('address', { text: `127.0.0.1:${stranger}` });
+  const { step, serverName, full } = await page.is('what is wrong with it', (p) => p.full.typed?.problem);
+  assert.deepEqual([step, serverName, full.typed!.problem, full.pairing!.ended], ['approval', getBranding().serverName, 'another', 'declined']);
+  assert.ok(asked.length && !asked.includes('pair'), String(asked));
+
+  // This one says so only on the line, and is no more believed when it is asked again.
+  const heard: string[] = [];
+  const changes: number = await pretends(t, info(serverId()), (ws, says) => ws.on('message', (raw) => {
+    const { type } = JSON.parse(String(raw)) as { type: string };
+    heard.push(type);
+    if (type === 'ask') says({ type: 'offer', v: 1, id: 'another', name: 'Holiday house', key: newKeys().publicKey, nonce: crypto.randomBytes(32).toString('base64url'), address: `127.0.0.1:${changes}` });
+  }));
+  await page.press('address', { text: `127.0.0.1:${changes}` });
+  await page.is('that it is another one', (p) => p.full.server?.problem === 'another');
+  await page.press('askAgain');
+  await until('it to be asked again', () => heard.length === 2);
+  await page.is('that it is still another one', (p) => p.full.server?.problem === 'another');
+  assert.deepEqual([heard, waiting(), pc.stored().asked], [['ask', 'ask'], [], null]);
+
+  const next = await another(t);
+  await page.press('address', { text: `127.0.0.1:${next.port}` });
+  await code(pc);
+  await approves();
+  await ready(pc);
+  const { id, at: where } = pc.stored().paired!;
+  assert.deepEqual([id, where], [serverId(), { url: `http://127.0.0.1:${next.port}`, found: false }]);
+});
+
 test('another computer has the same pairing: paired anew it is another one', async () => {
   const first = await helper();
   const id = itsId(first);
@@ -531,6 +576,50 @@ test('a server behind something that passes everything on: whoever has typed its
   await page.is('its line', (p) => p.status?.link === 'ok' && !p.full.confirm);
 });
 
+/* ---------------------------------- its speed can't be measured now ---------------------------------- */
+
+/** How often all its hardware was tested. */
+const wholeTests = (pc: Computer) => pc.said().match(/Hardware detection: .* recommend /g)?.length ?? 0;
+const testIs = (is: string) => (p: WorkerPage) => p.full?.hardware?.test === is;
+
+test('paused before its speed is known: its hardware isn\'t tested again and again, and the speed comes as soon as it goes on', async () => {
+  const pc = await computer();
+  const { key } = await finds(pc);
+  await pc.page.pause(true);
+  await pc.page.press('connect', { key });
+  await code(pc);
+  await approves();
+  await until('the test of its devices', () => wholeTests(pc) > 0, 80_000);
+  const before = wholeTests(pc);
+  write(pc.its, 'ahead.json', 14 * MINUTE);
+  await sleep(5000);
+  assert.equal(wholeTests(pc), before);
+  const { test: is, againInMs } = (await pc.page.state()).full!.hardware!;
+  assert.deepEqual([is, againInMs], ['unfinished', null], 'nobody knows when');
+  await pc.page.pause(false);
+  await pc.page.is('the test to be over', testIs('done'), 20_000);
+  assert.equal(wholeTests(pc), before);
+});
+
+test('it went down once while its processor was tested: that isn\'t tested again by itself, nor is everything else for want of it', async () => {
+  const its = newHome();
+  fs.writeFileSync(path.join(its.settings, 'speed-test-cpu.json'), JSON.stringify({ device: 'cpu', label: 'CPU', name: null, driver: null, model: null }));
+  const pc = await helper(its);
+  const before = wholeTests(pc);
+  for (const passed of [0, 13]) {
+    write(its, 'ahead.json', (passed + 4) * MINUTE);
+    await pc.page.is('that there is no figure', testIs('unfinished'));
+    write(its, 'ahead.json', (passed + 14) * MINUTE);
+    await pc.page.is('that it is tried again', testIs('running'));
+  }
+  await sleep(2000);
+  assert.match(pc.said(), /This computer went down while it was being tested/);
+  assert.equal(wholeTests(pc), before);
+  await pc.page.press('test');
+  await pc.page.is('the test that somebody wants', testIs('done'), 80_000);
+  assert.equal(wholeTests(pc), before + 1);
+});
+
 /* ---------------------------------- what is missing ---------------------------------- */
 
 /** Its minutes last a tenth of a second. */
@@ -556,6 +645,8 @@ test('FFmpeg is taken away: nothing goes to the server until it is back', async 
 
 test('without the folder of its page, or without its key, it helps all the same, and the page comes when that is there', async (t) => {
   const pc = await helper();
+  // (Asked now: whoever reads its database just when it starts again after a hard end can keep it from opening that.)
+  const id = itsId(pc);
   await pc.kill();
   const [pages, aside] = ['pages', 'pages aside'].map((name) => path.join(program, name));
   fs.renameSync(pages, aside);
@@ -563,7 +654,7 @@ test('without the folder of its page, or without its key, it helps all the same,
   fs.rmSync(path.join(pc.its.page, 'page.json'));
   const p = start(pc.its, [], { first: FIRST + QUICK });
   running.add(p);
-  await until('its line', () => workerOnline(itsId(pc)), 30_000);
+  await until(() => `its line: ${p.said()}`, () => workerOnline(id), 30_000);
   assert.match(p.said(), /its page can't be shown: .*pages/i);
   const key = path.join(pc.its.key, 'page.key');
   const secret = fs.readFileSync(key);
@@ -582,10 +673,27 @@ test('two tabs at once: one press is one press', async () => {
   const other = await tab(pc.its, pc.where);
   await Promise.all([pc.page.press('name', { name: 'Garage PC' }), other.press('name', { name: 'Garage PC' })]);
   const { key } = (await other.is('a server', (p) => p.full.search?.found[0])).full.search!.found[0]!;
-  await Promise.all([pc.page.press('connect', { key }), other.press('connect', { key })]);
-  const [one, two] = [await code(pc), (await other.is('the code', (p) => p.full.pairing?.code)).full.pairing!.code];
-  assert.equal(one, two);
-  assert.equal(home.asked.filter((what) => what === 'pair').length > 0, true);
+  /** Pressed in both at once, and once more in the one that still shows how it was: the server is asked once. */
+  const asksOnce = async (what: PageAction, body?: object) => {
+    home.asked.length = 0;
+    await Promise.all([pc.page.press(what, body), other.press(what, body)]);
+    const shown = await code(pc);
+    await other.press(what, body);
+    await sleep(500);
+    assert.deepEqual([await code({ ...pc, page: other }), await code(pc)], [shown, shown], what);
+    assert.deepEqual(home.asked.filter((is) => is === 'pair'), ['pair'], what);
+  };
+  await asksOnce('connect', { key });
+  decline((await theRequest()).id);
+  await other.is('the answer', (p) => p.full.pairing?.ended === 'declined');
+  await asksOnce('askAgain');
+  home.asked.length = 0;
+  await Promise.all([pc.page.press('stop'), other.press('stop')]);
+  assert.deepEqual([(await pc.page.state()).step, (await other.state()).step], ['server', 'server']);
+  await until('the request to be taken back', () => !waiting().length);
+  await sleep(500);
+  assert.deepEqual(home.asked.filter((is) => is === 'pair' || is === 'link'), []);
+  await asksOnce('connect', { key });
   await approves();
   await Promise.all([pc.page, other].map((page) => page.is('the test', at('hardware'))));
   await Promise.all([pc.page.press('continue', { step: 'hardware' }), other.press('continue', { step: 'hardware' })]);

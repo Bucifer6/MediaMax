@@ -121,7 +121,7 @@ async function loadParts() {
 /** A program that goes to a server, and what finds that again. `id`: another one than this has to begin when anything of it is another. */
 interface Going { id: string; follower: Follower; program: WorkerProgram }
 /** Whom somebody wants to ask. */
-type Target = Pick<Pairing, 'server' | 'at' | 'typed'> & { serverId?: string };
+type Target = Pick<Pairing, 'server' | 'at' | 'typed'>;
 
 /** The parts, wired to each other and to the page: what somebody presses there, what the server says, and what Windows says. */
 async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>): Promise<void> {
@@ -415,7 +415,9 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     else if (says.state === 'refused' && !data.refusal(says.why)) log.warn(`${mine.server.name} doesn't let this computer ask, with a word that isn't known here: ${says.why}`);
     settle();
   };
-  const ask = ({ server, at, typed: text, serverId }: Target) => {
+  const ask = ({ server, at, typed: text }: Target) => {
+    // The page names this server, so only this one may answer. But where the paired one is stored it can have been set up anew, and has another id since then.
+    const serverId = keys.pairedServer()?.at.url === at.url ? undefined : server.id;
     endPairing();
     pairings++;
     typed = null;
@@ -432,7 +434,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       throw e;
     }
   };
-  /** The paired server is asked anew, wherever that is. It stays the paired one until there is a yes. */
+  /** The paired server is asked anew, at this address. It stays the paired one until there is a yes. */
   const askPaired = (its: PairedServer, at: ServerAddress, text: string | null) => ask({ server: data.storedServer({ ...its, at }, version), at, typed: text });
 
   /* --------------------------------- the search --------------------------------- */
@@ -474,8 +476,13 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       return;
     }
     testBegan ??= Date.now();
-    // (On battery nothing is measured, so there is nothing to begin again.)
-    if (data.startsAgain(testBegan, Date.now()) && !guest().state.battery) void testAgain(false);
+    const again = data.testsAgain(source, Date.now());
+    if (!again) return;
+    if (again === 'all') return void testAgain(false);
+    testBegan = Date.now();
+    hardware.measureAgain(again);
+    // (A card that couldn't be measured keeps its time.)
+    hardware.lookAtSpeeds({ anew: false });
   };
 
   const look = () => {
@@ -514,13 +521,13 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     // (Somebody has typed another one meanwhile, or gone on.)
     if (typed !== mine) return;
     if (found instanceof searching.AddressError) return void (mine.problem = data.ADDRESS_PROBLEMS[found.code] ?? 'nothing');
-    const problem = data.problemOf(found, thisComputer);
     const at: ServerAddress = { url: found.url, found: false };
     const its = keys.pairedServer();
+    const problem = data.problemOf(found, thisComputer) ?? (its && found.id !== its.id ? 'another' : null);
     if (pairing) {
       if (problem) return void (mine.problem = problem);
       if (its) return askPaired(its, at, text);
-      if (pairing.server.id === found.id) return ask({ server: data.seenServer(found, thisComputer), at, typed: text, serverId: found.id });
+      if (pairing.server.id === found.id) return ask({ server: data.seenServer(found, thisComputer), at, typed: text });
       // It is another one, so that is for somebody to say.
       endPairing();
     }
@@ -528,8 +535,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       [chosen, typed] = [{ server: found, text }, null];
       return;
     }
-    mine.problem = problem ?? (found.id === its.id ? null : 'another');
-    if (mine.problem) return;
+    if (problem) return void (mine.problem = problem);
     mine.url = found.url;
     asleepUntil = 0;
     going?.follower.typed(at);
@@ -540,13 +546,13 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     const isTyped = !!chosen && keyOf(chosen.server) === key;
     const server = isTyped ? chosen!.server : search?.its.found().find((s) => keyOf(s) === key);
     if (!server || server.state === 'checking' || data.problemOf(server, thisComputer)) return;
-    ask({ server: data.seenServer(server, thisComputer), at: { url: server.url, found: !isTyped }, typed: isTyped ? chosen!.text : null, serverId: server.id });
+    ask({ server: data.seenServer(server, thisComputer), at: { url: server.url, found: !isTyped }, typed: isTyped ? chosen!.text : null });
   };
 
   const goOn = () => {
     if (pairing?.now.state === 'otherAddress' && !pairing.at.found) {
       const { server, at, typed: text } = pairing;
-      ask({ server, at: { ...at, agreed: true }, typed: text, ...(!keys.pairedServer() && { serverId: server.id }) });
+      ask({ server, at: { ...at, agreed: true }, typed: text });
     } else if (typed?.url && typed.seen !== null) {
       typed.seen = null;
       asleepUntil = 0;
@@ -565,11 +571,9 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     }
   };
   const askAgain = () => {
+    // (By a second press none is begun anew.)
+    if (pairing) return isRunning(pairing) ? undefined : ask(pairing);
     const its = keys.pairedServer();
-    if (pairing) {
-      // (By a second press none is begun anew.)
-      return isRunning(pairing) ? undefined : ask({ ...pairing, ...(!its && { serverId: pairing.server.id }) });
-    }
     const link = going?.program.link;
     if (!its || link?.state !== 'refused' || !data.asksAnew(link)) return;
     if (link.why === 'taken') keys.renewIdentity();

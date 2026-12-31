@@ -185,7 +185,7 @@ export function hardwareLines(p: WorkerPage): PageLine[] {
     ...(networkMbps === null ? [] : [{ key: 'worker.hardware.network', vars: { server: serverOf(p), mbps: Math.round(networkMbps) } }]),
     ...(networkMbps !== null && networkMbps < pageLimits.networkMbps && manages4k ? [{ key: 'worker.hardware.slowNetwork' }] : []),
     ...plugIn,
-    ...(unfinished && !h.battery ? [{ key: 'worker.hardware.testsAgain', vars: { count: minutes(h.againInMs ?? pageLimits.againMs) } }] : []),
+    ...(unfinished && !h.battery && h.againInMs !== null ? [{ key: 'worker.hardware.testsAgain', vars: { count: minutes(h.againInMs) } }] : []),
   ]);
 }
 
