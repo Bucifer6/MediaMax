@@ -23,7 +23,7 @@
     vibe-worker-setup.ps1 -Mode background|tray [-Person <SID>] [-Update]
         Sets who may open the folders, makes the task and starts it, or takes it away in tray mode. In the background the icon
         starts for whoever signs in (HKLM's Run); as a tray app the person has an entry of their own, which the icon writes, and
-        which goes when it runs in the background again.
+        which goes when it runs in the background again, or as the tray app of somebody else.
         The program folder is the one that this script lies in. -Person: who set it up, when the one who is signed in here
         isn't meant. -Update: this runs in the task that updates, so that one stays as it is; the worker's keeps its account, and
         what starts at sign-in isn't touched. Else the graphics cards are tried first, which takes some seconds.
@@ -616,6 +616,7 @@ function Set-Mode([string]$Dir) {
       $now = "Vibe Worker runs in the background, as $(Get-AccountName $account)."
     } else {
       Remove-SignIn 'HKEY_LOCAL_MACHINE'
+      if ($whoBefore -and $whoBefore -ne $who) { Remove-SignIn "HKEY_USERS\$whoBefore" }
       $now = "Vibe Worker runs while $(Get-AccountName $who) is signed in."
     }
     Remove-Stored 'Stopped'

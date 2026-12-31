@@ -168,7 +168,7 @@ static class Session
 /**
  * inside.exe: the icon's own code, asked from beside it. `values`: what it works out with a known key. `menu`: for each answer of the worker, one a line, what the menu says
  * then, and what Windows shows. `account`: 1 when it gets the address of the page without a ticket, and 2 more when it can pause.
- * `idle`: for how long nobody has used a session, by its clock. `remote`: 1 when it takes its own session for one that is used from afar. `settings`: an icon in whose menu
+ * `idle`: for how long nobody has used a session, by its clock. `afar`: which sessions it takes for ones that are used from afar. `remote`: 1 when it takes its own session for one that is used from afar. `settings`: an icon in whose menu
  * somebody presses "Change settings…". `refused`: somebody says no to Windows' question then. `close`: somebody closes an icon whose worker converts only while nobody
  * uses this PC, and doesn't answer just then. `cards`: tries the graphics cards, for 5 s at most. `stuck`: an icon that is told to go while Windows takes 6 s to start a program, and then doesn't come back.
  */
@@ -216,6 +216,15 @@ namespace Vibe.WorkerTray
                 say.WriteLine(ahead.Ms(40 * Day, (uint)(40 * Day + 20)));
                 say.WriteLine(ahead.Ms(40 * Day + 5000, (uint)(40 * Day + 20)));
                 say.WriteLine(new IdleClock().Ms((1L << 32) + 1000, UInt32.MaxValue - 3999));
+            }
+            if (args[0] == "afar")
+            {
+                say.WriteLine(OwnSession.IsAfar(2, true, true, 1));
+                say.WriteLine(OwnSession.IsAfar(2, true, false, 1));
+                say.WriteLine(OwnSession.IsAfar(1, true, false, 1));
+                say.WriteLine(OwnSession.IsAfar(1, true, false, null));
+                say.WriteLine(OwnSession.IsAfar(2, false, true, 1));
+                say.WriteLine(OwnSession.IsAfar(2, false, false, 1));
             }
             if (args[0] == "settings")
             {
@@ -768,6 +777,9 @@ async function tryIcon(folder, own, person, account) {
 
   await check('icon, a session that nobody looks at', async () => {
     const atScreen = /0x([\da-f]+)/i.exec(reg('query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server', '/v', 'GlassSessionId').stdout)?.[1];
+    // By Remote Desktop, also one of which Windows doesn't say so; at the screen, twice; then the first two again, once nobody is connected any more.
+    const is = run(inside, ['afar']).trim().split(/\r?\n/);
+    expect(is.join() === 'True,True,False,False,False,False', is.join());
     // (Session 0 has no screen: it is never the one there, and nobody uses it.)
     const code = await exitCodeOf(startAs(LOCAL_SERVICE, inside, 'remote'));
     expect(code === 0, `exit code ${code}`);

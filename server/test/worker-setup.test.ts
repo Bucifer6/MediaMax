@@ -751,6 +751,14 @@ test('in the background the icon starts whoever signs in, as a tray app only the
     $keys["Registry::HKEY_USERS\\$person\\$run"] = @{ 'Vibe Worker' = 'theirs'; Other = 'y' }
     $Mode = 'background'; $before = $person; $person = 'S-1-5-21-1-1002'; Set-Mode 'its folder'; Show-It 'for another person'
     $person = $before; Set-Mode 'its folder'
+    # The tray app of one person becomes another's, and then stays theirs.
+    $Mode = 'tray'; Set-Mode 'its folder'
+    $keys["Registry::HKEY_USERS\\$person\\$run"] = @{ 'Vibe Worker' = 'theirs'; Other = 'y' }
+    $person = 'S-1-5-21-1-1002'; Set-Mode 'its folder'; Show-It 'another person''s tray app'
+    $keys["Registry::HKEY_USERS\\$person\\$run"] = @{ 'Vibe Worker' = 'its own' }
+    Set-Mode 'its folder'; Show-It 'the same person''s'
+    $keys.Remove("Registry::HKEY_USERS\\$person\\$run")
+    $Mode = 'background'; $person = $before; Set-Mode 'its folder'
     $keys["Registry::HKEY_USERS\\$person\\$run"] = @{ 'Vibe Worker' = 'theirs'; Other = 'y' }
     foreach ($sid in $person, 'S-1-5-21-1-1002') { $keys["Registry::HKEY_USERS\\$sid\\Software\\Vibe Worker"] = @{ Told = 'removed' } }
     Remove-Worker 'its folder'; Show-It 'uninstalled'
@@ -763,6 +771,8 @@ test('in the background the icon starts whoever signs in, as a tray app only the
     `background: ${icon}`, `background: ${icon}`, `tray: ${all}`, `tray: ${all}`, `background: ${icon}`,
     `a change that fails: ${all}`,
     `for another person: ${icon}; Registry::HKEY_USERS\\S-1-5-21-1-1001 Other=y`,
+    `another person's tray app: ${all}; Registry::HKEY_USERS\\S-1-5-21-1-1001 Other=y`,
+    `the same person's: ${all}; Registry::HKEY_USERS\\S-1-5-21-1-1001 Other=y; Registry::HKEY_USERS\\S-1-5-21-1-1002 Vibe Worker=its own`,
     `uninstalled: ${all}; Registry::HKEY_USERS\\S-1-5-21-1-1001 Other=y`,
     `the person is not signed in: ${all}`,
   ]);

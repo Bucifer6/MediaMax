@@ -960,15 +960,19 @@ namespace Vibe.WorkerTray
 
         internal static bool Remote()
         {
-            if (SystemInformation.TerminalServerSession) return true;
-            // (After "Switch user" this session isn't the one at the screen, and nobody uses it from afar either.)
-            if (!Sessions.IsActive(Id)) return false;
-            // (With RemoteFX and the like the first one says no: then this is not the session at the screen.)
             using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Terminal Server"))
             {
-                object atScreen = key == null ? null : key.GetValue("GlassSessionId");
-                return atScreen is int && (int)atScreen != Id;
+                return IsAfar(Id, Sessions.IsActive(Id), SystemInformation.TerminalServerSession, key == null ? null : key.GetValue("GlassSessionId"));
             }
+        }
+
+        internal static bool IsAfar(int id, bool active, bool byRemoteDesktop, object atScreen)
+        {
+            // (After "Switch user" this session isn't the one at the screen, and nobody uses it from afar either. Nor does anybody once
+            // Remote Desktop is closed, though Windows goes on calling it a session of that.)
+            if (!active) return false;
+            // (With RemoteFX and the like Windows doesn't call it one: then this is not the session at the screen.)
+            return byRemoteDesktop || atScreen is int && (int)atScreen != id;
         }
     }
 
