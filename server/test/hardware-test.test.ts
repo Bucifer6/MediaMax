@@ -16,7 +16,7 @@ import type { WorkKind } from '../src/services/keepUp.ts';
 const { lacking, removeAll, sleep, until } = await import('./film-fake.ts');
 const { config } = await import('../src/config.ts');
 const { untested } = await import('../src/services/gpuSelect.ts');
-const { cmd, compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, measureAgain, measureSpeeds, onHardwareTest, parseCores, parseCpuinfo, parseRunsIn, parseWindowsAdapters, runFfmpeg, speedTestRunning, speedWatch, testCard, testDevices, watchHardware, watchTiming, windowsQuestion } = await import('../src/services/hwdetect.ts');
+const { cmd, compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, measureAgain, measureSpeeds, onHardwareTest, parseCores, parseCpuinfo, parseRunsIn, parseWindowsAdapters, remoteDesktop, runFfmpeg, speedTestRunning, speedWatch, testCard, testDevices, watchHardware, watchTiming, windowsQuestion } = await import('../src/services/hwdetect.ts');
 const { forgetCards, isAside, setAside } = await import('../src/services/cardsAside.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
@@ -27,6 +27,7 @@ const { withCudaIndex } = await import('../src/services/workers/protocol.ts');
 const reg = await import('../src/services/workers/registry.ts');
 const { freeMemory } = await import('../src/util/freeMemory.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
+const { startWorker } = await import('../src/worker/main.ts');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-hardware-test-'));
 after(() => removeAll(dir));
@@ -259,6 +260,70 @@ if (process.platform !== 'darwin') {
       assert.equal(await detectIfChanged(), false);
     });
   }
+
+  /** A worker in this process, which looks once a second whether Remote Desktop is over. Its server isn't there: all of this is its own computer's business. */
+  const worker = async (t: TestContext) => {
+    const w = await startWorker({
+      server: () => ({ url: 'http://127.0.0.1:1', found: false }),
+      way: { path: '/', greet: async () => {}, refusal: () => null, reportWith: async () => null },
+    });
+    t.after(() => w.stop());
+    return w;
+  };
+  /** Remote Desktop is on when `is` says so. Answers what waits until the worker has looked at that twice more. (While a hardware test runs that asks too.) */
+  const remoteWhen = (t: TestContext, is: () => boolean) => {
+    const { mock } = t.mock.method(remoteDesktop, 'now', is);
+    return async () => {
+      const looks = mock.callCount();
+      await until('two looks', () => mock.callCount() >= looks + 2);
+    };
+  };
+  /** How many hardware tests begin from now on. */
+  const testsFromNow = (t: TestContext) => {
+    let begun = 0;
+    t.after(onHardwareTest({ running: (on) => void (on && begun++) }));
+    return () => begun;
+  };
+
+  test('a card that fails over Remote Desktop isn\'t broken: once somebody sits at that computer there is one test, and it works. None after that, also when that person was away again', NVENC, async (t) => {
+    const w = await worker(t);
+    const looksTwice = remoteWhen(t, () => w.guest.remote);
+    computer(t, { cards: [nvidia(0)], run: (_, card) => (card !== null && w.guest.remote ? fails : fine) });
+    const tests = testsFromNow(t);
+    const sits = (remote: boolean) => w.guest.report({ session: 1, idleMs: 0, fullScreen: false, locked: false, remote });
+
+    sits(true);
+    const { incomplete } = await detectHardware();
+    assert.deepEqual([method('nvenc')!.works, method('nvenc')!.error, method('nvenc')!.incomplete, incomplete, method('none')!.incomplete], [false, fails.error, true, true, undefined]);
+    await looksTwice();
+    assert.equal(tests(), 1);
+    sits(false);
+    await until('the test', () => method('nvenc')!.works);
+    await until('its end', () => !testing);
+    assert.deepEqual([method('nvenc')!.incomplete, stored()!.incomplete, tests()], [undefined, undefined, 2]);
+    for (const remote of [true, false]) {
+      sits(remote);
+      await looksTwice();
+    }
+    assert.equal(tests(), 2);
+  });
+
+  test('a card that somebody has seen fail at the computer itself is tried again after Remote Desktop, once each time; one that fails there again is broken', NVENC, async (t) => {
+    await worker(t);
+    let remote = false;
+    const looksTwice = remoteWhen(t, () => remote);
+    computer(t, { cards: [nvidia(0)], run: (_, card) => (card !== null ? fails : fine) });
+    const tests = testsFromNow(t);
+    await detectHardware();
+    assert.deepEqual([method('nvenc')!.works, method('nvenc')!.incomplete], [false, undefined]);
+    remote = true;
+    await looksTwice();
+    remote = false;
+    await until('another test', () => tests() === 2);
+    await until('its end', () => !testing);
+    await looksTwice();
+    assert.deepEqual([tests(), method('nvenc')!.works, method('nvenc')!.incomplete], [2, false, undefined]);
+  });
 
   test('it doesn\'t hang: what else the card can do is tested all the same', { skip: lacking('h264_nvenc', 'h264_qsv') }, async (t) => {
     // (Only one whose maker isn't known is tried in several ways.)

@@ -65,7 +65,7 @@ interface Options {
 /** Aborted by the next conversion that begins. */
 let untilConversion = new AbortController();
 
-/** A film's conversion begins on this computer, one that stood still goes on, or somebody pauses the computer: a test that is running, or the making of its picture, ends without a figure. */
+/** A film's conversion begins on this computer, one that stood still goes on, or the computer is to have its rest (worker/guest.ts rests): a test that is running, or the making of its picture, ends without a figure. */
 export function conversionBegins(): void {
   untilConversion.abort();
   untilConversion = new AbortController();

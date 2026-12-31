@@ -24,6 +24,8 @@ type SpeedTiming = (typeof import('../src/services/speedTest.ts'))['speedTiming'
 type SpeedWatch = (typeof import('../src/services/hwdetect.ts'))['speedWatch'];
 type LineTiming = (typeof import('../src/services/workers/line.ts'))['lineTiming'];
 type GuestState = import('../src/services/workers/protocol.ts').GuestState;
+type SessionReport = import('../src/worker/guest.ts').SessionReport;
+type WatchState = import('../src/worker/watch.ts').WatchState;
 type ServerAddress = import('../src/worker/main.ts').ServerAddress;
 type FollowTiming = (typeof import('../src/worker/follow.ts'))['followTiming'];
 const { answerBytes } = await import('../src/services/workers/searchFormat.ts');
@@ -118,7 +120,7 @@ const WORKER = `
   /** For one that is started by startWorker: that program, and where its server is. */
   let own = null;
   let server = process.env.VIBE_WORKER_SERVER;
-  process.on('message', async ({ sleptMs = 0, heldUpMs = 0, freeMemory = memory, signal, speedTest, hardwareTest, serverIsAt = server, start, tryNow, stop, say, leave, comeBack, copySays }) => {
+  process.on('message', async ({ sleptMs = 0, heldUpMs = 0, freeMemory = memory, signal, speedTest, hardwareTest, serverIsAt = server, start, tryNow, stop, say, leave, comeBack, copySays, watched, report }) => {
     server = serverIsAt;
     if (start) own = await startOwn().catch((e) => void process.send({ notStarted: e.message })) ?? own;
     if (tryNow) own.tryNow();
@@ -127,6 +129,8 @@ const WORKER = `
     if (leave) await leaveOwn(leave);
     if (comeBack) own.comeBack();
     if (copySays) copy.send({ says: copySays });
+    if (watched !== undefined) own.guest.watched(watched);
+    if (report) own.guest.report(report);
     if (hardwareTest) void (await import('./src/services/hwdetect.ts')).detectHardware();
     ahead += sleptMs;
     memory = freeMemory;
@@ -479,7 +483,7 @@ export async function program(o: { handshake?: (n: number) => boolean | Promise<
   /** The keys that they have read. */
   const keys = () => log().flatMap((l) => l.key ?? []);
   return { pid: p.pid!, links, reports, uploads, from, started, log, keys, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send({ sleptMs: ms }), said, base, data,
-    heldUp: (ms: number) => p.send({ heldUpMs: ms }), freeMemory: (bytes: number) => p.send({ freeMemory: bytes }), speedTest: (args: string[]) => p.send({ speedTest: args }), own, tell: (word: { hardwareTest?: true; serverIsAt?: string; start?: true; tryNow?: true; stop?: 'shutdown' | 'update' | 'stop'; say?: object; leave?: 'sleep'; comeBack?: true; copySays?: { type: string }[] }) => p.send(word), kill: () => p.kill('SIGKILL'), killAll,
+    heldUp: (ms: number) => p.send({ heldUpMs: ms }), freeMemory: (bytes: number) => p.send({ freeMemory: bytes }), speedTest: (args: string[]) => p.send({ speedTest: args }), own, tell: (word: { hardwareTest?: true; serverIsAt?: string; start?: true; tryNow?: true; stop?: 'shutdown' | 'update' | 'stop'; say?: object; leave?: 'sleep'; comeBack?: true; copySays?: { type: string }[]; /** To its guest (worker/guest.ts). */ watched?: WatchState | null; report?: SessionReport }) => p.send(word), kill: () => p.kill('SIGKILL'), killAll,
     /** As the system does it. (Windows has no signals to send: there the program gets what Node makes of Ctrl+C and of a closed window.) */
     signal: (name: NodeJS.Signals) => (process.platform === 'win32' ? p.send({ signal: name }) : p.kill(name)),
     /** The server ends every connection, and comes back at another port: this is its address then. */

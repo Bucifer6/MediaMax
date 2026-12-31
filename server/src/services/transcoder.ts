@@ -1400,6 +1400,8 @@ const LEAVES_AGAIN_MS = 30_000;
 const READ_AGAIN_MS = 5 * 60_000;
 /** How far past a run's newest part to look for new ones, again from each one found. */
 const NEW_PARTS = 5;
+/** Other programs leave less than this part of a helper's processor: then its converter can stand still without any fault of the card. */
+const TOO_BUSY = 0.1;
 /** The segment disk is full with less than this, or less than four parts' worth. */
 const DISK_FULL_BYTES = 32 * 1024 ** 2;
 /** Disks give out their room in blocks of this size, or of a multiple of it. */
@@ -3675,7 +3677,8 @@ export class TranscodeJob {
    * A second run in a row (`proc`) got stuck on this device. That took so long that no easier way is tried: the film goes on at the
    * next machine. A card has failed then, but only if the film can be read at that place, so that is tried first, for 1.5 s at most. If
    * that is slow, the same card gets another try. Of a film at an address nobody knows that; a file can be gone, or damaged there; and a
-   * worker can have waited for its network: then the film goes on elsewhere all the same, and the card isn't to blame.
+   * worker can have waited for its network, or its computer be too busy with other programs (TOO_BUSY): then the film goes on elsewhere all
+   * the same, and the card isn't to blame.
    */
   private stuckAgain(f: FilmState, proc: ProcLike, wanted: number) {
     const { entry, onCard, opts: { input, durationSec } } = this;
@@ -3685,7 +3688,8 @@ export class TranscodeJob {
     };
     if (!onCard) clearSuspects(input, cardsOf(entry.workerId), this.id);
     if (!onCard || !path.isAbsolute(input)) return goOn(wanted, false);
-    const cardFailed = this.canBeTheCard(proc, this.lostItsFilm(f, proc) || proc.waitsFor === 'network');
+    const tooBusy = !!entry.workerId && helperNow(entry.workerId).free < TOO_BUSY;
+    const cardFailed = !tooBusy && this.canBeTheCard(proc, this.lostItsFilm(f, proc) || proc.waitsFor === 'network');
     const stop = (f.fileTest = new AbortController());
     void readingOrGone(input, this.secondOf(f, f.made + 1), durationSec!, stop.signal).then((is) => {
       f.fileTest = null;

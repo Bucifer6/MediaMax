@@ -80,6 +80,9 @@ const cardList = (cards: HwDevice[] | CardList): CardList => (Array.isArray(card
 /** What the hardware tests run, and the devices they are for (tests give others). `speed` and `picture`: for how fast those are. */
 export const hardwareTest = { run: runFfmpeg, cards: (): Cards => askCards(), speed: runSpeed, picture: speedPicture };
 
+/** Whether somebody uses this computer over Remote Desktop, where Windows may keep the cards from Vibe. (Only a worker that runs on somebody's desktop puts its own answer here.) */
+export const remoteDesktop = { now: (): boolean => false };
+
 /** What a program says; null when it can't be started, fails or isn't done in time. Exported for tests. */
 export async function cmd(bin: string, args: string[], timeout = 5000): Promise<string | null> {
   const r = await askTool(bin, args, timeout);
@@ -543,8 +546,8 @@ function untried(cand: Candidate): HwMethodResult {
 
 /** A result of which a test ran into its time limit. */
 const timedOut = (m: HwMethodResult, at = new Date().toISOString()) => Object.assign(m, { incomplete: true, timedOutAt: at });
-/** What these tests have shown. It isn't complete when one of them wasn't done in time or had no free place on the card. */
-const shownBy = (tests: MethodTests, m: HwMethodResult) => (tests.late ? timedOut(m) : tests.noPlace ? Object.assign(m, { incomplete: true }) : m);
+/** What these tests have shown. It isn't complete when one of them wasn't done in time, had no free place on the card, or failed over Remote Desktop. */
+const shownBy = (tests: MethodTests, m: HwMethodResult) => (tests.late ? timedOut(m) : tests.noPlace || tests.remote ? Object.assign(m, { incomplete: true }) : m);
 
 /** Where a method converts on this computer. */
 const targetOf = (m: Pick<Candidate, 'hwAccel' | 'device' | 'gpuIndex' | 'cudaIndex' | 'qsvApi'>, platform: string): HwTarget =>
@@ -562,6 +565,8 @@ class MethodTests {
   late = false;
   /** NVIDIA had no free place for one of them: that says nothing about the card, which doesn't hang either. */
   noPlace = false;
+  /** One of them has failed over Remote Desktop: that can be the only reason, and says nothing about the card. */
+  remote = false;
 
   constructor(readonly cand: Candidate, readonly build: Build) {
     this.sw = cand.hwAccel === 'none';
@@ -582,6 +587,7 @@ class MethodTests {
     const r = await (!this.sw ? testOn(cardOf(this.cand), args, this.cand) : toneMap === 'libplacebo' ? testOn(ANY_CARD, args, this.cand) : hardwareTest.run(args));
     this.late ||= r.timedOut;
     this.noPlace ||= !r.ok && noFreePlace(r.stderr ?? '');
+    this.remote ||= !r.ok && !this.sw && remoteDesktop.now();
     return r;
   }
 }
@@ -1116,7 +1122,7 @@ export const speedTestRunning = (): boolean => measuring;
 
 /**
  * From now on measure how fast the devices are that work here, one after the other, whenever a figure is missing or is to be measured
- * again. Only while `idle` (no conversion is at work on this computer, and nobody has paused it) and `wanted`; one that begins ends the test. `below`: at the
+ * again. Only while `idle` (no conversion is at work on this computer, and it isn't to have its rest) and `wanted`; one that begins ends the test. `below`: at the
  * priority of a worker's films, and with all threads: the setting for those is about the server's processor. Call what this answers to
  * end it.
  */

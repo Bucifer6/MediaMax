@@ -2200,6 +2200,22 @@ for (const waits of [true, false]) {
   });
 }
 
+for (const [free, aside] of [[0.05, false], [0.6, true], [null, true]] as const) {
+  test(`a worker's card hangs twice on a ${aside ? `PC that has time for it, as far as that is known (${free}): set aside` : 'busy PC: the film goes on elsewhere, and nobody is to blame'}`, async (t) => {
+    const { asked, answers } = waitingDisk(t);
+    fakeConverter();
+    const w = await workersCard(`Shed with ${free} left`);
+    reg.onWorkerMessage(w.worker.id, { type: 'guest', guest: { paused: false, battery: false, inUse: false, onlyWhenUnused: false, fullScreen: false, free, freeMemory: null } });
+    w.job.start(0);
+    const request = ask(w.job, 0);
+    for (const run of [1, 2]) await hangs(run, w.starts);
+    assert.equal(asked.length, 1);
+    answers();
+    await request;
+    assert.deepEqual([w.starts().length, w.job.info!.hwAccel, isAside(w.key)], [2, 'none', aside]);
+  });
+}
+
 test('a worker\'s card hangs twice while it waits for its network, the second time on two lines: it says again what it waits for, and nobody is to blame', async (t) => {
   const { asked, answers } = waitingDisk(t);
   fakeConverter();

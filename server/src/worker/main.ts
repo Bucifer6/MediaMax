@@ -48,6 +48,8 @@ const ON_CARD = /^(h264|hevc|av1)_/;
 const START_AGAIN_MS = 500;
 /** How often it is looked whether the converters have been without the server for too long. */
 const LOOK_AT_RUNS_MS = 1000;
+/** How often it is looked whether somebody uses this computer over Remote Desktop, or no longer. */
+const LOOK_AT_DESKTOP_MS = 1000;
 /** The longest message that is taken from the server. Its commands are a few kilobytes, and 200 arguments of 4096 characters, more than which the check refuses, fit in. */
 const LONGEST_MESSAGE = 1024 * 1024;
 /** How often it looks at its graphics cards (hwdetect.ts watchHardware), as the server's scheduled task does at its own. */
@@ -237,7 +239,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   /** Where films and commands come from: the server that was greeted last. (Before the first greeting there are none.) */
   let base = trimBase(at.url);
   const { converterSpawn, ffmpegVersionString, getDetectReport } = await import('../services/transcoder.js');
-  const { detectHardware, hardwareTestRunning, measureAgain, measureSpeeds, onHardwareTest, speedTestRunning, testCard, watchHardware } = await import('../services/hwdetect.js');
+  const { detectHardware, hardwareTestRunning, measureAgain, measureSpeeds, onHardwareTest, remoteDesktop, speedTestRunning, testCard, watchHardware } = await import('../services/hwdetect.js');
   const { Guest } = await import('./guest.js');
   const changed = () => o.changed?.();
   /** Tells the server that this is another start of the program, and not only another connection. */
@@ -316,6 +318,8 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   };
   const guest = new Guest((state) => {
     send({ type: 'guest', guest: state });
+    // (It is to have its rest from now on: a test of its speed or of its line ends as it does for a film.)
+    if (guest.rests) conversionBegins();
     changed();
   });
 
@@ -434,13 +438,13 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     if (!noFigure.has(why)) say();
     noFigure.add(why);
   };
-  /** The server wants to know how fast the line is. While something else is at work here, or this computer is paused, it hears that there is no figure, and asks again later. */
+  /** The server wants to know how fast the line is. While something else is at work here, or this computer is to have its rest (Guest.rests), it hears that there is no figure, and asks again later. */
   const tryLine = async () => {
     if (lineTest) return;
     const { signal } = (lineTest = new AbortController());
     let figures: Pick<TestedLine, 'down' | 'up'> = { down: null, up: null };
     try {
-      const busy = guest.paused ? 'this computer is paused' : !idle() ? 'a film is converted here' : speedTestRunning() ? 'a speed test is running here' : null;
+      const busy = guest.paused ? 'this computer is paused' : guest.rests ? 'this computer is on battery, or a program fills its screen' : !idle() ? 'a film is converted here' : speedTestRunning() ? 'a speed test is running here' : null;
       if (busy) sayWhy(busy, () => log.debug(`No figure for the line to the server: ${busy}`));
       else {
         const { why, unsure: isUnsure, ...ways } = await testLine(relay, () => askTicket('network'), AbortSignal.any([signal, nextConversion()]));
@@ -619,10 +623,22 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     if (jobs.size < size) changed();
   }, LOOK_AT_RUNS_MS).unref();
 
+  /** Somebody has used this computer over Remote Desktop, and what that means for its cards wasn't looked at since. */
+  let wasRemote = false;
+  /** A card can have failed only because of that (hwdetect.ts remoteDesktop). So once somebody sits at the computer again they are all tested, if one is in doubt. */
+  const looksAtDesktop = setInterval(() => {
+    if (remoteDesktop.now()) wasRemote = true;
+    // (A test that had begun before ends first: its report says which.)
+    else if (wasRemote && !detecting) {
+      wasRemote = false;
+      if (getDetectReport(false)?.methods.some((m) => m.hwAccel !== 'none' && m.available && (m.incomplete || !m.works))) void detect(false);
+    }
+  }, LOOK_AT_DESKTOP_MS).unref();
+
   /** From now on it looks at its graphics cards, first of all now, and at how fast its devices are. */
   const beginWatch = () => {
     endWatch?.();
-    const ends = [watchHardware({ firstMs: 0, restMs: LOOK_MS }), measureSpeeds({ idle: () => idle() && !lineTest && !guest.paused, wanted: () => true, below: true })];
+    const ends = [watchHardware({ firstMs: 0, restMs: LOOK_MS }), measureSpeeds({ idle: () => idle() && !lineTest && !guest.rests, wanted: () => true, below: true })];
     endWatch = () => ends.forEach((end) => end());
   };
 
@@ -650,11 +666,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
         break;
       }
       case 'ping': send({ type: 'pong' }); break;
-      case 'pause':
-        guest.paused = m.on === true;
-        // (It is to have its rest now: a test of its speed or of its line ends as it does for a film.)
-        if (guest.paused) conversionBegins();
-        break;
+      case 'pause': guest.paused = m.on === true; break;
       case 'ticket': {
         const first = [...forTicket].find(({ purpose }) => purpose === m.for);
         if (typeof m.ticket === 'string') first?.has(m.ticket);
@@ -961,6 +973,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     stopped = true;
     clearTimeout(reconnect);
     clearInterval(looksAtRuns);
+    clearInterval(looksAtDesktop);
     hearNoTests();
     endWatch?.();
     guest.close();
