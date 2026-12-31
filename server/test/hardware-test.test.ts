@@ -16,7 +16,7 @@ import type { WorkKind } from '../src/services/keepUp.ts';
 const { lacking, removeAll, sleep, until } = await import('./film-fake.ts');
 const { config } = await import('../src/config.ts');
 const { untested } = await import('../src/services/gpuSelect.ts');
-const { cmd, compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, lookAtSpeeds, measureAgain, measureSpeeds, onHardwareTest, parseCores, parseCpuinfo, parseRunsIn, parseWindowsAdapters, remoteDesktop, runFfmpeg, runsAs, speedTestRunning, speedWatch, testCard, testDevices, tryCards, watchHardware, watchTiming, windowsQuestion } = await import('../src/services/hwdetect.ts');
+const { cmd, compareCards, desktopTiming, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, lookAtSpeeds, measureAgain, measureSpeeds, onHardwareTest, parseCores, parseCpuinfo, parseRunsIn, parseWindowsAdapters, remoteDesktop, runFfmpeg, runsAs, speedTestRunning, speedWatch, testCard, testDevices, tryCards, watchHardware, watchTiming, windowsQuestion } = await import('../src/services/hwdetect.ts');
 const { forgetCards, isAside, setAside } = await import('../src/services/cardsAside.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
@@ -464,6 +464,30 @@ if (process.platform !== 'darwin') {
     computer(t, { platform: 'win32', cards: [INTEL_770, nvidia(1, 1, true)], run: (what) => (what === 'av1_qsv' || what.endsWith('_nvenc') ? fails : fine) });
     const recommended = [(await detectHardware()).recommendation.id, (await testDevices([deviceKeyOf(nvidia(1, 1, true))!])).recommendation.id];
     assert.deepEqual([recommended, inDoubt('qsv')], [['qsv:0', 'qsv:0'], [true, undefined]]);
+  });
+
+  test('nobody says whether Remote Desktop is on: after a while the cards are tested all the same, and one that fails then is tried again once that is known', NVENC, async (t) => {
+    const { longestMs } = desktopTiming;
+    t.after(() => void (desktopTiming.longestMs = longestMs));
+    assert.ok(longestMs >= 30_000 && longestMs <= 90_000, 'as long as an icon can take to say something, and not much longer');
+    desktopTiming.longestMs = 1000;
+    await worker(t);
+    let remote: boolean | null = null;
+    const looksTwice = remoteWhen(t, () => remote);
+    const { tried } = computer(t, { cards: [nvidia(0)], run: (_, card) => (card !== null && remote !== false ? fails : fine) });
+    const tests = testsFromNow(t);
+    const from = performance.now();
+    await detectHardware();
+    assert.ok(performance.now() - from >= 990 && tried.some((x) => x.endsWith('on 0')));
+    assert.deepEqual([method('nvenc')!.works, inDoubt('nvenc')], [false, [true, undefined]], 'nobody calls it broken by that');
+    await looksTwice();
+    assert.equal(tests(), 1);
+    remote = false;
+    await until('another test', () => tests() === 2);
+    await until('its end', () => !testing);
+    assert.deepEqual([method('nvenc')!.works, inDoubt('nvenc')], [true, [undefined, undefined]]);
+    await looksTwice();
+    assert.equal(tests(), 2);
   });
 
   test('a card that somebody has seen fail at the computer itself is tried again after Remote Desktop, once each time; one that fails there again is broken', NVENC, async (t) => {

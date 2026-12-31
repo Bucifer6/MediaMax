@@ -344,6 +344,42 @@ test('what a test of the cards has written is read only when it is that', { skip
   assert.deepEqual(said.split('\n').map((line) => line.trim()), TEXTS.map(([, is]) => is.trim()));
 });
 
+test('what a broken-off test of the cards has left is taken away before the next one, after it and by the uninstaller', { skip }, () => {
+  const said = inSetup('cards-left', `
+    ${TASK}
+    $ProgramData = Join-Path $PSScriptRoot 'cards-left'
+    $PageDir = Join-Path $ProgramData 'its page'
+    $script:tasks = @($CardsTaskName, 'Another')
+    function Get-ScheduledTask($TaskName) { if ($script:tasks -contains $TaskName) { [pscustomobject]@{ TaskName = $TaskName } } }
+    function Unregister-ScheduledTask($TaskName) { $script:tasks = @($script:tasks | Where-Object { $_ -ne $TaskName }) }
+    function Remove-SignIn { }
+    function Remove-Kept { }
+    # One whose program hasn't let go of its files yet, and then has.
+    $script:runs = 0
+    function Get-RunningFrom { if ($script:runs) { $script:runs--; [pscustomobject]@{ ProcessName = 'ffmpeg' } } }
+    function Stop-Process { process { $script:ended++ } }
+    function Test-MadeByAdmins($Item) { $Item.Name -notlike '*of a person' }
+    function Test-Path($LiteralPath) { if ($LiteralPath -notlike 'HKLM:*') { Microsoft.PowerShell.Management\\Test-Path -LiteralPath $LiteralPath } }
+    function Leave-One([string]$Name) {
+      $script:tasks = @($CardsTaskName) + @($script:tasks)
+      New-Item -ItemType Directory -Force (Join-Path $ProgramData "$CardsTaskName $Name/its-own") | Out-Null
+      Set-Content -LiteralPath (Join-Path $ProgramData "$CardsTaskName $Name/its-own/worker.db") 'x'
+    }
+    function Show-It($What) { "\${What}: $($script:tasks -join ', '); $((Get-ChildItem -LiteralPath $ProgramData | ForEach-Object { $_.Name } | Sort-Object) -join ', ')" }
+    New-Item -ItemType Directory -Force (Join-Path $ProgramData 'Vibe Worker') | Out-Null
+    Leave-One 'of a person'; Leave-One '1'
+    # Here a new one can't be begun.
+    function New-List { }
+    function New-Access { Show-It 'a new test begins' | Write-Host; throw 'not here' }
+    Test-CardsAs 'its folder' $LocalServiceSid | Out-Null
+    Leave-One '2'; Leave-One '3'
+    $script:runs = 2
+    Remove-Worker 'its folder'; Show-It 'uninstalled'
+  `);
+  const stays = 'Vibe Worker, Vibe Worker graphics cards of a person';
+  assert.deepEqual(said.split('\n'), [`a new test begins: Another; ${stays}`, `uninstalled: Another; ${stays}`]);
+});
+
 test('switching to the background tries the cards, an update keeps the account, and a tray app needs none', { skip }, () => {
   const said = inSetup('which-account', `
     ${TASK}
@@ -688,6 +724,11 @@ test('in the background the icon starts whoever signs in, as a tray app only the
     $broken = $true; $keys["Registry::HKEY_LOCAL_MACHINE\\$run"].Remove('Vibe Worker')
     $Mode = 'background'; try { Set-Mode 'its folder' } catch { }; Show-It 'a change that fails'
     $broken = $false; Set-Mode 'its folder'
+    # As a tray app for one person, and then somebody else has it run in the background.
+    $Mode = 'tray'; Set-Mode 'its folder'
+    $keys["Registry::HKEY_USERS\\$person\\$run"] = @{ 'Vibe Worker' = 'theirs'; Other = 'y' }
+    $Mode = 'background'; $before = $person; $person = 'S-1-5-21-1-1002'; Set-Mode 'its folder'; Show-It 'for another person'
+    $person = $before; Set-Mode 'its folder'
     $keys["Registry::HKEY_USERS\\$person\\$run"] = @{ 'Vibe Worker' = 'theirs'; Other = 'y' }
     foreach ($sid in $person, 'S-1-5-21-1-1002') { $keys["Registry::HKEY_USERS\\$sid\\Software\\Vibe Worker"] = @{ Told = 'removed' } }
     Remove-Worker 'its folder'; Show-It 'uninstalled'
@@ -699,6 +740,7 @@ test('in the background the icon starts whoever signs in, as a tray app only the
   assert.deepEqual(said.split('\n'), [
     `background: ${icon}`, `background: ${icon}`, `tray: ${all}`, `tray: ${all}`, `background: ${icon}`,
     `a change that fails: ${all}`,
+    `for another person: ${icon}; Registry::HKEY_USERS\\S-1-5-21-1-1001 Other=y`,
     `uninstalled: ${all}; Registry::HKEY_USERS\\S-1-5-21-1-1001 Other=y`,
     `the person is not signed in: ${all}`,
   ]);

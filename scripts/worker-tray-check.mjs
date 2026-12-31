@@ -24,6 +24,7 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -166,7 +167,7 @@ static class Session
  * then, and what Windows shows. `account`: 1 when it gets the address of the page without a ticket, and 2 more when it can pause.
  * `idle`: for how long nobody has used a session, by its clock. `remote`: 1 when it takes its own session for one that is used from afar. `settings`: an icon in whose menu
  * somebody presses "Change settings…". `refused`: somebody says no to Windows' question then. `close`: somebody closes an icon whose worker converts only while nobody
- * uses this PC, and doesn't answer just then. `stuck`: an icon that is told to go while Windows takes 6 s to start a program, and then doesn't come back.
+ * uses this PC, and doesn't answer just then. `cards`: tries the graphics cards, for 5 s at most. `stuck`: an icon that is told to go while Windows takes 6 s to start a program, and then doesn't come back.
  */
 const INSIDE = `
 using System;
@@ -192,6 +193,7 @@ namespace Vibe.WorkerTray
                 return (address != null && !address.Contains("ticket") ? 1 : 0) + (WorkerPage.Pause(true) ? 2 : 0);
             }
             if (args[0] == "remote") return OwnSession.Remote() ? 1 : 0;
+            if (args[0] == "cards") WorkerProgram.TryCards(5000);
             if (args[0] == "values")
             {
                 byte[] key = new byte[32], two = new byte[16];
@@ -262,18 +264,32 @@ namespace Vibe.WorkerTray
 
 /**
  * vibe-worker.exe beside the icon: notes in worker.txt how it was started, and that it could say goodbye when its input ended. With a file `ends` beside it it ends at
- * once. As a test of the cards it says what is in cards.json.
+ * once. As a test of the cards it says what is in cards.json; with a file `hangs` beside it nothing comes of that, and it has a converter, which hangs too.
  */
 const WORKER = `
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 static class Worker
 {
     static int Main(string[] args)
     {
         string here = AppDomain.CurrentDomain.BaseDirectory;
         Action<string> note = delegate(string what) { File.AppendAllText(Path.Combine(here, "worker.txt"), what + "\\n"); };
+        if (args[0] == "converter") Thread.Sleep(Timeout.Infinite);
+        if (args[0] == "--test-cards" && File.Exists(Path.Combine(here, "hangs")))
+        {
+            string its = Path.Combine(Path.GetDirectoryName(args[1]), "its-own");
+            Directory.CreateDirectory(its);
+            ProcessStartInfo converter = new ProcessStartInfo(Path.Combine(here, "vibe-worker.exe"), "converter");
+            converter.UseShellExecute = false;
+            using (File.Create(Path.Combine(its, "worker.db")))
+            {
+                note("hangs " + Process.GetCurrentProcess().Id + " " + Process.Start(converter).Id + " " + Path.GetDirectoryName(args[1]));
+                Thread.Sleep(Timeout.Infinite);
+            }
+        }
         if (args[0] == "--test-cards")
         {
             note("cards");
@@ -633,7 +649,7 @@ async function workerPage() {
     'POST /local/session': () => ({ ...QUIET, ...page.more }),
     'POST /local/pause': () => ({}),
     'POST /local/cards': () => ({}),
-    'POST /local/do/mode': () => ({}),
+    'POST /local/do/mode': () => (page.refuses-- > 0 ? undefined : {}),
     'POST /local/do/forget': () => {
       page.state = page.left;
       return {};
@@ -647,6 +663,8 @@ async function workerPage() {
     ...its, isTicket,
     /** How often it still shows that it has the key. */
     proofs: Infinity,
+    /** How often it still refuses to have another way to run chosen. */
+    refuses: 0,
     /** What it says to a report beside what is always so. */
     more: {},
     /** What its page says beside that, and what it says once somebody has let it leave its server. */
@@ -1131,12 +1149,26 @@ async function tryTrayApp({ folder, own, page, start, quit }) {
       await until('the page to hear it once more', () => toldBack().length === 2, 40_000);
       await page.report(undefined, (await page.report()).at);
       expect(its.script().length === 2 && !startsAtSignIn() && !its.worker().length, `script: ${its.script()}, worker: ${its.worker()}, at sign-in: ${startsAtSignIn()}`);
+      // And when the page refuses that at first.
+      page.refuses = 2;
+      page.choose('tray');
+      await until('the page to be told until it takes it', () => toldBack().length === 5, 60_000);
+      await page.report(undefined, (await page.report()).at);
+      expect(toldBack().length === 5 && toldBack().every((h) => h.body === back.body) && its.script().length === 3, `${toldBack().map((h) => h.body)}; script: ${its.script()}`);
+      // Somebody who chooses anew meanwhile counts, and not what came to nothing before.
+      page.refuses = Infinity;
+      page.choose('tray');
+      await until('the page to be told', () => toldBack().length === 6, 40_000);
+      page.refuses = 0;
+      page.more = {};
+      await page.report(undefined, (await page.report()).at);
+      expect(toldBack().length <= 7, `the page was told ${toldBack().length} times`);
       chosen(true);
       const tray = await both();
       page.choose('background');
       await until('the worker again', () => tray.starts()[1], 40_000);
       expect(tray.worker().includes('goodbye') && tray.script().join() === `background ${me}`, `${tray.worker()}; ${tray.script()}`);
-      return 'the page has its mode from before, Windows asks again only when somebody chooses anew, and the worker of a tray app is started again';
+      return 'the page has its mode from before, also when it takes it only later, Windows asks again only when somebody chooses anew, and the worker of a tray app is started again';
     });
 
     await checkTray('a card that fails in the background', async () => {
@@ -1152,6 +1184,32 @@ async function tryTrayApp({ folder, own, page, start, quit }) {
       await page.report(undefined, (await page.report()).at);
       expect(its.worker().join() === 'cards', `it noted ${its.worker()}`);
       return 'is tried in this session, once, and the page hears of it';
+    });
+    await checkTray('a test of the cards that hangs', async () => {
+      chosen(false);
+      put('hangs', true);
+      // One that was broken off long ago, one that can still be at work, and what isn't of such a test.
+      const temp = os.tmpdir();
+      const [old, young, another] = ['vibe-worker-cards-old', 'vibe-worker-cards-young', 'vibe-worker-check-old'].map((name) => path.join(temp, name));
+      const its = from();
+      const since = performance.now();
+      try {
+        for (const dir of [old, young, another]) fs.mkdirSync(path.join(dir, 'its-own'), { recursive: true });
+        for (const dir of [old, another]) fs.utimesSync(dir, new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
+        const tries = spawn(path.join(own, 'inside.exe'), ['cards'], { stdio: 'ignore', windowsHide: true });
+        await until('it to give up', () => tries.exitCode !== null, 40_000);
+        const [, worker, converter, dir] = /^hangs (\d+) (\d+) (.+)$/.exec(its.worker()[0]) ?? [];
+        expect(dir, `it noted ${its.worker()}`);
+        const left = [isGone(Number(worker)), isGone(Number(converter)), fs.existsSync(dir), ...[old, young, another].map((one) => fs.existsSync(one))];
+        if (!left[1]) process.kill(Number(converter));
+        expect(left.join() === 'true,true,false,false,true,true', `worker and converter gone, its folder, an old one, a young one and another there: ${left}`);
+        const told = page.heard.find((h) => h.what === 'POST /local/cards' && h.at > since);
+        expect(told?.body === '{"cards":[]}', JSON.stringify(told));
+      } finally {
+        put('hangs', false);
+        for (const dir of [old, young, another]) fs.rmSync(dir, { recursive: true, force: true });
+      }
+      return 'is ended with its converter, its folder goes, and so do old ones of others that were broken off';
     });
   } finally {
     await setAside();

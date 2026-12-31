@@ -706,13 +706,13 @@ namespace Vibe.WorkerTray
             return page != null && key != null && page.HasKey(key) ? page : null;
         }
 
-        /// <summary>Chooses there how the worker runs, as somebody does it on the page.</summary>
-        internal static void Choose(bool tray)
+        /// <summary>Chooses there how the worker runs, as somebody does it on the page. False: nobody has heard that, or it was refused.</summary>
+        internal static bool Choose(bool tray)
         {
             byte[] key;
             WorkerPage page = Proven(out key);
             string secret = page == null ? null : page.Secret(key, AnswerMs);
-            if (secret != null) page.Ask("POST", "/local/do/mode", "{\"mode\":\"" + Chosen.Word(tray) + "\"}", secret, AnswerMs);
+            return secret != null && page.Ask("POST", "/local/do/mode", "{\"mode\":\"" + Chosen.Word(tray) + "\"}", secret, AnswerMs) != null;
         }
 
         /// <summary>Says what the graphics cards do in this session.</summary>
@@ -999,6 +999,8 @@ namespace Vibe.WorkerTray
     static class WorkerProgram
     {
         const int CardsMs = 60000;
+        /// <summary>Each test of the cards has a folder with this name and one more word, for its answer and for all that the worker writes meanwhile.</summary>
+        const string CardsFolder = "vibe-worker-cards-";
 
         internal static ProcessStartInfo With(string arguments)
         {
@@ -1010,26 +1012,60 @@ namespace Vibe.WorkerTray
         }
 
         /// <summary>Tries the graphics cards here, and tells the worker what they do. When that can't be said it hears of no card, and doesn't ask again.</summary>
-        internal static void TryCards()
+        internal static void TryCards(int withinMs = CardsMs)
         {
-            string file = Path.Combine(Path.GetTempPath(), "vibe-worker-cards-" + Guid.NewGuid().ToString("N") + ".json");
+            RemoveOldTests();
+            string folder = Path.Combine(Path.GetTempPath(), CardsFolder + Guid.NewGuid().ToString("N"));
+            string file = Path.Combine(folder, "cards.json");
             string said = null;
             try
             {
+                Directory.CreateDirectory(folder);
                 using (Process p = Process.Start(With("--test-cards \"" + file + "\"")))
                 {
-                    if (p.WaitForExit(CardsMs)) said = File.ReadAllText(file);
-                    else p.Kill();
+                    if (p.WaitForExit(withinMs)) said = File.ReadAllText(file);
+                    else EndWithAllOfIts(p);
                 }
             }
             catch (Win32Exception) { }
             catch (InvalidOperationException) { } // it has ended just now
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
-            try { File.Delete(file); }
+            // (What was ended just now can keep its files for another moment.)
+            for (int i = 0; i < 20 && !IsRemoved(folder); i++) Thread.Sleep(200);
+            WorkerPage.TellCards(Json.Read(said) == null ? "{\"cards\":[]}" : said);
+        }
+
+        /// <summary>Ends it hard, and first what it has started: a converter that hangs would go on without it.</summary>
+        static void EndWithAllOfIts(Process p)
+        {
+            ProcessStartInfo end = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"), "/F /T /PID " + Line.Number(p.Id));
+            end.UseShellExecute = false;
+            end.CreateNoWindow = true;
+            try { using (Process its = Process.Start(end)) its.WaitForExit(10000); }
+            finally { if (!p.WaitForExit(1000)) p.Kill(); }
+        }
+
+        /// <summary>Takes away the folders of tests that nobody has ended, as when the PC went off. (One that is younger can still be at work, in another session.)</summary>
+        static void RemoveOldTests()
+        {
+            try
+            {
+                foreach (string folder in Directory.GetDirectories(Path.GetTempPath(), CardsFolder + "*"))
+                {
+                    if (Directory.GetLastWriteTimeUtc(folder) < DateTime.UtcNow.AddMinutes(-10)) IsRemoved(folder);
+                }
+            }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
-            WorkerPage.TellCards(Json.Read(said) == null ? "{\"cards\":[]}" : said);
+        }
+        static bool IsRemoved(string folder)
+        {
+            try { Directory.Delete(folder, true); }
+            catch (DirectoryNotFoundException) { }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+            return true;
         }
     }
 
@@ -1198,6 +1234,8 @@ namespace Vibe.WorkerTray
         int switching;
         /// <summary>The last choice on the page that was seen to (Answer.Choice): each is done once, and the same way to run chosen anew is another one.</summary>
         string choice;
+        /// <summary>That choice has come to nothing, and the page hasn't taken that yet: it goes on saying what isn't so.</summary>
+        volatile bool untold;
         /// <summary>The worker for which the graphics cards were tried here (WorkerPage.StartId). null: none asks for that.</summary>
         string triedFor;
         Stopwatch silent = Stopwatch.StartNew();
@@ -1267,8 +1305,10 @@ namespace Vibe.WorkerTray
         /// <summary>What the worker asks for. Every icon hears it, and only that of the person at setup does it.</summary>
         void Follow(Answer answer)
         {
+            bool anew = answer.Choice != choice;
+            if (untold && (anew || answer.ToTray == null || WorkerPage.Choose(answer.ToTray == false))) untold = false;
             // (One that comes while another is being done waits for the next report.)
-            if (answer.Choice != choice && (answer.ToTray == null || !Chosen.ByMe || Switch(answer.ToTray == true))) choice = answer.Choice;
+            if (anew && (answer.ToTray == null || !Chosen.ByMe || Switch(answer.ToTray == true))) choice = answer.Choice;
 
             WorkerPage page = answer.TryCards && Chosen.ByMe ? WorkerPage.Find() : null;
             if (!answer.TryCards) triedFor = null;
@@ -1284,6 +1324,7 @@ namespace Vibe.WorkerTray
         bool Switch(bool tray)
         {
             if (Interlocked.Exchange(ref switching, 1) == 1) return false;
+            untold = false;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 bool started = Autostart.IsOn();
@@ -1300,7 +1341,7 @@ namespace Vibe.WorkerTray
                 if (!done)
                 {
                     if (permitted && !tray && started) Autostart.Set(true);
-                    WorkerPage.Choose(!tray); // or the page would go on saying what isn't so
+                    untold = !WorkerPage.Choose(!tray); // (Then it is told again with the next reports: Follow.)
                     ui.Post(delegate { icon.ShowBalloonTip(20000, "Vibe Worker", "Nothing was changed.", ToolTipIcon.Info); }, null);
                 }
                 worker.Release();

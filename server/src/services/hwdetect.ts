@@ -84,11 +84,11 @@ export const hardwareTest = { run: runFfmpeg, cards: (): Cards => askCards(), sp
 
 /**
  * Whether somebody uses this computer over Remote Desktop, where Windows may keep the cards from Vibe. null: that isn't known yet, and no card is tested until it
- * is. (Only a worker that runs on somebody's desktop puts its own answer here. Once that is yes or no it is never null again.)
+ * is, or until that has taken too long: what fails then counts as if it were on. (Only a worker that runs on somebody's desktop puts its own answer here. Once that is yes or no it is never null again.)
  */
 export const remoteDesktop = { now: (): boolean | null => false };
-/** How often it is asked again while that isn't known. */
-const ASK_DESKTOP_MS = 250;
+/** How often it is asked again while that isn't known, and for how long at most: whoever would say it may never do so. (Tests shorten it.) */
+export const desktopTiming = { askMs: 250, longestMs: 60_000 };
 
 /**
  * As which account Vibe runs, for one that can be given another: Windows can let that one have cards that it kept from the first, or the other way round. null: nobody
@@ -1430,7 +1430,8 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   const progressAfter = (done: number) => progress?.(Math.round(5 + (done / (1 + cards.length)) * 95));
   progressAfter(1);
   // (What failed on a card before that is known would count as broken. This alone doesn't keep the program going.)
-  while (cards.length && remoteDesktop.now() === null) await sleep(ASK_DESKTOP_MS, undefined, { ref: false });
+  const waitsUntil = performance.now() + desktopTiming.longestMs;
+  while (cards.length && remoteDesktop.now() === null && performance.now() < waitsUntil) await sleep(desktopTiming.askMs, undefined, { ref: false });
   for (const [done, i] of cards.entries()) {
     if (await hangs(i)) {
       methods[i] = { ...methods[i], incomplete: true };

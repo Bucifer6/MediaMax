@@ -640,13 +640,21 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   }, LOOK_AT_RUNS_MS).unref();
 
   /** Somebody has used this computer over Remote Desktop, and what that means for its cards wasn't looked at since. (It can have ended while this program wasn't there.) */
-  let wasRemote = !!getDetectReport(false)?.methods.some((m) => m.failedOverRemote);
+  const failedOverRemote = () => !!getDetectReport(false)?.methods.some((m) => m.failedOverRemote);
+  let wasRemote = failedOverRemote();
+  /** Nobody could say whether it is on, and a test may have gone on without that. */
+  let unsaid = false;
   /** Before this there is no other test because of that: ffmpeg hasn't answered the last one. */
   let notBefore = 0;
   /** A card can have failed only because of that (hwdetect.ts remoteDesktop). So once somebody sits at the computer again they are all tested, if one is in doubt. */
   const looksAtDesktop = setInterval(() => {
     const remote = remoteDesktop.now();
     if (remote) wasRemote = true;
+    if (remote === null) unsaid = true;
+    else if (unsaid && !detecting) {
+      unsaid = false;
+      wasRemote ||= failedOverRemote();
+    }
     // (null: nobody has said yet whether it is over. A test that had begun before ends first: its report says which.)
     if (remote !== false || !wasRemote || detecting || performance.now() < notBefore) return;
     if (!getDetectReport(false)?.methods.some((m) => m.hwAccel !== 'none' && m.available && (m.failedOverRemote || m.incomplete || !m.works))) {

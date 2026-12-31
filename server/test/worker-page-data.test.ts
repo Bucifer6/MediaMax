@@ -36,7 +36,7 @@ const report = (methods: HwMethodResult[], more: Partial<HwDetectReport> = {}) =
 /** A program that knows nothing yet, but for what a test says. */
 const parts = (more: Partial<PageParts> = {}): PageParts => ({
   version: '1.0.71', startId: 'start1', hostname: 'GARAGE', thisComputer: false,
-  kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW }), mode: () => 'background', guest: () => ({ state: IDLE, busy: null, rests: false }), search: () => null, chosen: () => null, typed: () => null,
+  kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW }), mode: () => 'background', guest: () => ({ state: IDLE, busy: null, rests: false, remote: false }), search: () => null, chosen: () => null, typed: () => null,
   pairing: () => null, paired: () => null, program: () => null, about: () => null, serverVersion: () => null, complete: () => true, report: () => null, detecting: () => false, testBegan: () => null, keptFromTest: () => false,
   remote: () => false, cardsThere: () => null, sleepAfterS: () => null, leaveHeard: () => null, choice: () => null, ...more,
 });
@@ -189,7 +189,7 @@ test('what the server says of this computer', () => {
 });
 
 test('what keeps this computer from helping', () => {
-  const guest = (state: Partial<GuestState>, busy: 'input' | 'noReport' | null = null) => statusOf({ guest: () => ({ state: { ...IDLE, ...state }, busy, rests: false }) });
+  const guest = (state: Partial<GuestState>, busy: 'input' | 'noReport' | null = null) => statusOf({ guest: () => ({ state: { ...IDLE, ...state }, busy, rests: false, remote: false }) });
   assert.deepEqual([guest({ paused: true }).paused, guest({ battery: true }).battery], [true, true]);
   const uses = ({ inUse, noIcon }: { inUse: boolean; noIcon: boolean }) => [inUse, noIcon];
   assert.deepEqual(uses(guest({ inUse: true }, 'input')), [false, false], 'it helps all the same');
@@ -207,7 +207,7 @@ test('what keeps this computer from helping', () => {
 
 test('what the icon of a session is told: a word for each state, and the first that counts', () => {
   const says = (more: Partial<PageParts> = {}) => sessionAnswer(helps(more), 'background');
-  const guest = (state: Partial<GuestState>) => ({ guest: () => ({ state: { ...IDLE, ...state }, busy: null, rests: false }) });
+  const guest = (state: Partial<GuestState>) => ({ guest: () => ({ state: { ...IDLE, ...state }, busy: null, rests: false, remote: false }) });
   const refused = (why: string) => ({ program: program({ state: 'refused', why } as LinkNow) });
   const about = (more: object) => ({ about: () => ({ type: 'about' as const, name: 'Garage PC', server: 'Vibe at home', version: '1.0.72', films: 0, othersHaveCard: false, ...more }) });
   assert.deepEqual(says(), { state: 'ready', films: 0, serverName: 'Vibe at home', paused: false, onlyWhenUnused: false, message: null, switchTo: null, choice: null, tryCards: false });
@@ -257,7 +257,7 @@ test('what an icon reports is taken field by field, and only whole', () => {
 
 test('what is chosen for this computer, whether the server it has left knows that, and when it goes to sleep', () => {
   assert.deepEqual([null, true, false].map((heard) => full(parts({ leaveHeard: () => heard })).leaveHeard), [undefined, true, false]);
-  const p = full(helps({ mode: () => 'tray', guest: () => ({ state: { ...IDLE, onlyWhenUnused: true }, busy: null, rests: false }), sleepAfterS: () => 1800 }));
+  const p = full(helps({ mode: () => 'tray', guest: () => ({ state: { ...IDLE, onlyWhenUnused: true }, busy: null, rests: false, remote: false }), sleepAfterS: () => 1800 }));
   assert.deepEqual([p.mode, p.onlyWhenUnused, p.sleepsAfterMin], ['tray', true, 30]);
   assert.deepEqual([null, 0, 20].map((s) => full(helps({ sleepAfterS: () => s })).sleepsAfterMin), [null, 0, 1]);
 });
@@ -396,6 +396,10 @@ test('a card that fails in the background is tried in the session of the person 
   assert.equal(asks({}), false, 'all cards work');
   assert.equal(asks({ report: () => null }), false);
   assert.equal(asks({ report: () => report([processor(), FAILS], { incomplete: true, part: true }) }), false, 'its own test comes first');
+  for (const remote of [true, null]) {
+    const guest = () => ({ state: IDLE, busy: null, rests: false, remote });
+    assert.equal(asks({ report: () => failing(), guest }), false, `not over Remote Desktop, where Windows may keep the cards from it (${remote})`);
+  }
   const told = (cards: object[], now = failing()) => cardsThere(readCards({ cards })!, now);
   const its = { key: FAILS.deviceKey, name: 'Intel(R) UHD Graphics 630', works: true, error: null };
   assert.equal(asks({ report: () => failing(), cardsThere: () => told([its]) }), false, 'not again');
@@ -420,7 +424,7 @@ test('what an icon says of the cards is looked at field by field', () => {
 });
 
 test('what else the test shows', () => {
-  const h = hardware([processor()], { remote: () => true, guest: () => ({ state: { ...IDLE, battery: true }, busy: null, rests: true }), program: program({ state: 'connected' }, { line: { down: 640, up: 480 } }) });
+  const h = hardware([processor()], { remote: () => true, guest: () => ({ state: { ...IDLE, battery: true }, busy: null, rests: true, remote: true }), program: program({ state: 'connected' }, { line: { down: 640, up: 480 } }) });
   assert.deepEqual([h.remote, h.battery, h.networkMbps, h.cardNeedsDesktop], [true, true, 480, null]);
   assert.equal(hardware([processor()], { program: program({ state: 'connected' }, { line: { down: 640, up: null } }) }).networkMbps, 640);
   assert.equal(hardware([processor()]).networkMbps, null);

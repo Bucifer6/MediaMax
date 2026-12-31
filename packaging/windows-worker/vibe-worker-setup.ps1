@@ -21,7 +21,8 @@
 
     vibe-worker-setup.ps1 -Mode background|tray [-Person <SID>] [-Update]
         Sets who may open the folders, makes the task and starts it, or takes it away in tray mode. In the background the icon
-        starts for whoever signs in (HKLM's Run); as a tray app the person has an entry of their own, which the icon writes.
+        starts for whoever signs in (HKLM's Run); as a tray app the person has an entry of their own, which the icon writes, and
+        which goes when it runs in the background again.
         The program folder is the one that this script lies in. -Person: who set it up, when the one who is signed in here
         isn't meant. -Update: the task keeps its account; else the graphics cards are tried first, which takes some seconds.
         When it fails after it has stopped the worker, the folders go back to the account from before, and a task that was on
@@ -29,7 +30,8 @@
 
     vibe-worker-setup.ps1 -Uninstall [-RemoveData]
         Takes away the task, the page's folder and the values in the registry, also what starts the icon at sign-in and what
-        that has kept for each person (theirs as long as they are signed in), with -RemoveData the settings too. The program
+        that has kept for each person (theirs as long as they are signed in), and what is left of a test of the graphics cards
+        that was broken off; with -RemoveData the settings too. The program
         folder is left to the uninstaller, which waits in there meanwhile.
 
   Whatever it refuses, or can't do, ends with a sentence and exit code 1. -Verbose tells each step.
@@ -61,7 +63,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $TaskName = 'Vibe Worker'
-# Tries the graphics cards while the worker is set up, and is taken away right after that.
+# Tries the graphics cards while the worker is set up, and is taken away right after that. (Its folder has the name, too.)
 $CardsTaskName = 'Vibe Worker graphics cards'
 $CardsSeconds = 60
 $RegistryKey = 'HKLM:\SOFTWARE\Vibe Worker'
@@ -359,14 +361,36 @@ function Read-Cards([string]$File) {
   return ,$cards
 }
 
+# Takes away what there is of a test of the cards: its task, its programs and its folder. Also of an earlier one that nobody has
+# ended, as when the PC went off in the middle of setup. (Of the worker itself nothing runs then.)
+function Remove-CardsTests([string]$Dir) {
+  try {
+    if (Get-ScheduledTask -TaskName $CardsTaskName -TaskPath '\' -ErrorAction SilentlyContinue) {
+      Stop-ScheduledTask -TaskName $CardsTaskName
+      Unregister-ScheduledTask -TaskName $CardsTaskName -Confirm:$false
+    }
+    # (Also the converters. Until they are gone Windows keeps their files.)
+    for ($i = 0; $i -lt 25; $i++) {
+      $left = @(Get-RunningFrom $Dir -ButIcons)
+      if (-not $left) { break }
+      $left | Stop-Process -Force -ErrorAction SilentlyContinue
+      Start-Sleep -Milliseconds 200
+    }
+    foreach ($folder in @(Get-ChildItem -LiteralPath $ProgramData -Filter "$CardsTaskName *" -Directory -Force)) {
+      if (Test-MadeByAdmins $folder) { Remove-Folder $folder.FullName }
+    }
+  } catch { Write-Log "The test of the graphics cards is not all taken away: $($_.Exception.Message)" }
+}
+
 # Tries the cards as this account, which is how the task would run. $null: nothing was said within a minute. (A card that hangs
 # can hold it up for that long.)
 function Test-CardsAs([string]$Dir, [string]$Account) {
   $cards = $null
-  $folder = Join-Path $ProgramData "Vibe Worker graphics cards $([guid]::NewGuid().ToString('N'))"
+  Remove-CardsTests $Dir
+  $folder = Join-Path $ProgramData "$CardsTaskName $([guid]::NewGuid().ToString('N'))"
   $file = Join-Path $folder 'cards.json'
   try {
-    # Closed from its first moment, but for the account that writes into it.
+    # Closed from its first moment, but for the account that writes into it. (The program has all of its own files in there, too.)
     [IO.Directory]::CreateDirectory($folder, (New-Access ([pscustomobject]@{ PSIsContainer = $true }) (New-List @($Account, 'Modify')))) | Out-Null
     $action = New-ScheduledTaskAction -Execute (Join-Path $Dir 'vibe-worker.exe') -Argument "--test-cards `"$file`"" -WorkingDirectory $Dir
     $how = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Seconds $CardsSeconds) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -Priority 4
@@ -382,15 +406,7 @@ function Test-CardsAs([string]$Dir, [string]$Account) {
     if ($code -eq 0) { $cards = Read-Cards $file }
     Write-Log "The graphics cards for $(Get-AccountName $Account), exit code ${code}: $(if ($null -eq $cards) { 'nothing was said' } else { @($cards | ForEach-Object { "$($_.key) $(if ($_.works) { 'works' } else { 'fails' })" }) -join ', ' })."
   } catch { Write-Log "The graphics cards can't be tried for $(Get-AccountName $Account): $($_.Exception.Message)" }
-  try {
-    if (Get-ScheduledTask -TaskName $CardsTaskName -TaskPath '\' -ErrorAction SilentlyContinue) {
-      Stop-ScheduledTask -TaskName $CardsTaskName
-      Unregister-ScheduledTask -TaskName $CardsTaskName -Confirm:$false
-    }
-    # (Also its converters. Of the worker itself nothing runs now.)
-    Get-RunningFrom $Dir -ButIcons | Stop-Process -Force -ErrorAction SilentlyContinue
-    if (Test-Path -LiteralPath $folder) { Remove-Folder $folder }
-  } catch { Write-Log "The test of the graphics cards is not all taken away: $($_.Exception.Message)" }
+  Remove-CardsTests $Dir
   return ,$cards
 }
 
@@ -564,6 +580,8 @@ function Set-Mode([string]$Dir) {
     if ($Mode -eq 'background') {
       Set-SignIn $Dir
       Start-ScheduledTask -TaskName $TaskName
+      # (The person of the tray app until now can be another one than whoever does this, and their own icon isn't asked.)
+      if ($whoBefore) { Remove-SignIn "HKEY_USERS\$whoBefore" }
       $now = "Vibe Worker runs in the background, as $(Get-AccountName $account)."
     } else {
       Remove-SignIn 'HKEY_LOCAL_MACHINE'
@@ -589,6 +607,7 @@ function Remove-Worker([string]$Dir) {
   $who = Get-Stored 'TrayUser'
   foreach ($whose in @('HKEY_LOCAL_MACHINE') + @(if ($who) { "HKEY_USERS\$who" })) { Remove-SignIn $whose }
   Remove-Kept
+  Remove-CardsTests $Dir
   if (Test-Path -LiteralPath $RegistryKey) { Remove-Item -LiteralPath $RegistryKey -Recurse -Force }
   foreach ($own in @($PageDir) + @(if ($RemoveData) { $SettingsDir })) {
     $there = Get-Item -LiteralPath $own -Force -ErrorAction SilentlyContinue

@@ -245,15 +245,30 @@ function Test-StartMenu([string]$App) {
   Expect ($p.WaitForExit(30000) -and $p.ExitCode -eq 0) 'and opens the page with it'
 }
 
+# What a test of the graphics cards leaves when the PC goes off in the middle of setup.
+function New-BrokenOffTest {
+  $folder = "$env:ProgramData\Vibe Worker graphics cards broken off"
+  New-Item -ItemType Directory -Path "$folder\its-own" -Force | Out-Null
+  Set-Content -LiteralPath "$folder\its-own\worker.db" -Value 'x'
+  icacls.exe $folder /setowner '*S-1-5-32-544' /T | Out-Null
+  $who = New-ScheduledTaskPrincipal -UserId $LocalService -LogonType ServiceAccount
+  Register-ScheduledTask -TaskName 'Vibe Worker graphics cards' -Action (New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c exit') -Principal $who -Force | Out-Null
+}
+# What there is of tests of the cards.
+function Get-CardsTests {
+  Get-ChildItem -Path "$env:ProgramData\Vibe Worker graphics cards*" -Force
+  Get-ScheduledTask -TaskName 'Vibe Worker graphics cards' -ErrorAction SilentlyContinue
+}
+
 function Remove-Test {
-  foreach ($task in 'Vibe Worker', 'Vibe Worker test', 'Vibe Worker test tray') {
+  foreach ($task in 'Vibe Worker', 'Vibe Worker test', 'Vibe Worker test tray', 'Vibe Worker graphics cards') {
     if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $task -Confirm:$false }
   }
   Stop-Setup
   Get-Process -Name 'vibe-worker', 'ffmpeg', 'VibeWorkerTray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Get-Process -Name 'vibe-worker', 'VibeWorkerTray' -ErrorAction SilentlyContinue | ForEach-Object { $_.WaitForExit(10000) | Out-Null }
   foreach ($dir in 'C:\Games', $onDrive, $inProgramFiles, "$inProgramFiles 2", $beside, $settingsDir, $pageDir) { if (Test-Path -LiteralPath $dir) { cmd.exe /c rmdir /s /q "$dir" } }
-  Get-ChildItem -LiteralPath $env:ProgramData -Filter 'Vibe Worker*(before *' -Force | ForEach-Object { cmd.exe /c rmdir /s /q "$($_.FullName)" }
+  @(Get-ChildItem -LiteralPath $env:ProgramData -Filter 'Vibe Worker*(before *' -Force) + @(Get-CardsTests) | ForEach-Object { cmd.exe /c rmdir /s /q "$($_.FullName)" }
   foreach ($key in $registryKey, $uninstallKey, $keptKey) { if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Recurse } }
   foreach ($whose in 'HKLM', 'HKCU') { Remove-ItemProperty -LiteralPath "${whose}:\$signIn" -Name 'Vibe Worker' -ErrorAction SilentlyContinue }
   if (Test-Path -LiteralPath $startMenu) { Remove-Item -LiteralPath $startMenu }
@@ -264,6 +279,7 @@ function Uninstall-Works([string]$App) {
   # (As the icon keeps it for a person who was told something.)
   New-Item -Path $keptKey -Force | Out-Null
   Set-ItemProperty -LiteralPath $keptKey -Name 'Told' -Value 'removed'
+  New-BrokenOffTest
   $its = [regex]::Match((Get-ItemProperty -LiteralPath $uninstallKey).UninstallString, '^"([^"]+)"').Groups[1].Value
   Expect-Same (Split-Path -Parent $its) $App "Windows knows its uninstaller ($its)"
   $p = Start-Process -FilePath $its -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$work\setup.log`"" -PassThru
@@ -277,6 +293,8 @@ function Uninstall-Works([string]$App) {
   Expect-Same "$(Get-SignIn 'HKLM')$(Get-SignIn 'HKCU')" '' 'nothing that starts at sign-in'
   Expect (-not (Test-Path -LiteralPath $startMenu)) 'no entry in the Start menu'
   Expect (-not (Test-Path -LiteralPath $pageDir)) 'and no page'
+  $left = @(Get-CardsTests)
+  Expect (-not $left) "nor anything of a test of the graphics cards that was broken off ($left)"
 }
 
 # ------------------------------ Fresh ------------------------------
@@ -342,6 +360,7 @@ function Test-Fresh([string]$App, [string]$Mode, [string]$Who) {
     Expect ((Test-Path -LiteralPath $App) -and -not (Get-Everything $App)) 'it is there, and empty'
     Expect-Same (Invoke-As $other "Attempt 'put something into it' { [IO.File]::WriteAllText('$App\x', 'x') }") 'no put something into it' 'a second account puts nothing there'
   }
+  if ($Mode -eq 'background') { New-BrokenOffTest }
   # In the background it runs when nobody has chosen.
   # (As a tray app it doesn't start at sign-in: that would be an entry of whoever is signed in here, who isn't the person below.)
   Install-Works $App $(if ($Mode -eq 'tray') { '/TASKS="tray"' } else { @() })
@@ -350,11 +369,8 @@ function Test-Fresh([string]$App, [string]$Mode, [string]$Who) {
   if ($Mode -eq 'background') {
     $said = [regex]::Matches((Get-SetupLog), 'The graphics cards for .*') | ForEach-Object { $_.Value.Trim() }
     Expect ("$said" -match ', exit code 0: [^,]*\.$' -and "$said" -notmatch 'nothing was said') "the cards were tried once, by that account ($said)"
-    $itsTemp = Invoke-As $LocalService '[IO.Path]::GetTempPath()'
-    Expect (Test-Path -LiteralPath $itsTemp) "its folder for a while is $itsTemp"
-    $left = @(Get-ChildItem -Path "$env:ProgramData\Vibe Worker graphics cards*", (Join-Path $itsTemp 'vibe-worker-cards-*') -Force) +
-      @(Get-ScheduledTask -TaskName 'Vibe Worker graphics cards' -ErrorAction SilentlyContinue)
-    Expect (-not $left) "and nothing is left of that ($left)"
+    $left = @(Get-CardsTests)
+    Expect (-not $left) "and nothing is left of that, nor of one that was broken off before ($left)"
   }
   # As a tray app it runs in the session of its person, where the icon that setup has started takes care of it.
   if ($Mode -eq 'tray') {

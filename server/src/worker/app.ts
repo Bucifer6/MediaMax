@@ -741,12 +741,16 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
 
   /* ---------------------------------- it begins ---------------------------------- */
 
-  /** It says goodbye, and the program is over. */
-  const leave = (why: string) => {
-    if (ending) return;
+  /** The one goodbye, from the moment at which this program is to end. */
+  let goodbye: Promise<void> | null = null;
+  const sayGoodbye = (why?: 'shutdown') => {
     ending = true;
-    log.info(`Vibe Worker ends, for ${why}`);
-    void end().finally(() => process.exit(0));
+    return (goodbye ??= end(why));
+  };
+  /** It says goodbye, and the program is over. (When Windows shuts down it may have said it already, or be at it.) */
+  const leave = (why: string) => {
+    if (!goodbye) log.info(`Vibe Worker ends, for ${why}`);
+    void sayGoodbye().finally(() => process.exit(0));
   };
   // (Setup can give it another one, and Windows other cards with that.)
   const account = accountName();
@@ -773,10 +777,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       asleepUntil = 0;
       going?.program.comeBack();
     },
-    shutdown: () => {
-      ending = true;
-      return end('shutdown');
-    },
+    shutdown: () => sayGoodbye('shutdown'),
     quit: () => leave('the setup program wants it to'),
   });
 

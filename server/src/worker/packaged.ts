@@ -36,10 +36,13 @@ for (const name of Object.keys(process.env)) if (/^((VIBE|KINORA|MEDIAMAX)_.*|PO
 
 /* ---------------------------------- its folders --------------------------------- */
 
-/** Where its folders are. A test of the cards gets a place of its own, which goes at the end. */
+/**
+ * Where its folders are. A test of the cards gets a place of its own, which goes at the end. It lies beside the file for the result: whoever has started the test and
+ * has to end it hard takes both away.
+ */
 function whereTheyAre(): string {
   if ('testCards' in how) {
-    const own = fs.mkdtempSync(path.join(os.tmpdir(), 'vibe-worker-cards-'));
+    const own = fs.mkdtempSync(path.join(path.dirname(path.resolve(how.testCards)), 'its-own-'));
     process.on('exit', () => {
       try {
         fs.rmSync(own, { recursive: true, force: true });

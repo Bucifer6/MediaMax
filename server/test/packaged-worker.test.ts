@@ -272,16 +272,16 @@ test('it runs once on a computer, and again after a hard end', async () => {
   await next.kill();
 });
 
-test('a test of the cards has a folder of its own, which goes at the end', async () => {
+test('a test of the cards has a folder of its own beside the file for its result, which goes at the end', async () => {
   const home = newHome();
   const worker = start(home);
   await worker.isUp();
   const temp = path.join(home.home, 'temp');
   fs.mkdirSync(temp);
   const before = contents(home.settings);
-  const file = path.join(home.home, 'cards.json');
+  // (Whoever starts it takes away the folder with that file when the test has to be ended hard, and so this one, too.)
+  const file = path.join(temp, 'cards.json');
   const cards = start(home, ['--test-cards', file], {
-    env: { TMPDIR: temp, TEMP: temp, TMP: temp },
     // (Whoever waits for the file reads it as soon as it is there: so it comes whole, by another name.)
     first: `const fs = require('node:fs'); const { renameSync } = fs;
       fs.renameSync = (from, to) => { if (to === ${JSON.stringify(file)}) console.log('there before: ' + fs.existsSync(to) + ', whole: ' + !!JSON.parse(fs.readFileSync(from, 'utf8'))); return renameSync(from, to); };
@@ -292,9 +292,8 @@ test('a test of the cards has a folder of its own, which goes at the end', async
   const { cards: tried } = JSON.parse(fs.readFileSync(file, 'utf8')) as { cards: Record<string, unknown>[] };
   // (Which cards there are is this computer's.)
   for (const card of tried) assert.deepEqual([Object.keys(card), typeof card.key, typeof card.name, typeof card.works], [['key', 'name', 'works', 'error'], 'string', 'string', 'boolean']);
-  assert.deepEqual(fs.readdirSync(home.home).filter((name) => name.startsWith('cards')), ['cards.json'], 'and nothing else is left beside it');
   assert.ok(cards.said().includes(`at its end: ${temp}`) && cards.said().includes(' is there'), `it had a folder there: ${cards.said()}`);
-  assert.deepEqual(contents(temp), [], 'and that is gone');
+  assert.deepEqual(fs.readdirSync(temp), ['cards.json'], 'and that is gone');
   // (The one that runs marks there itself what it reads.)
   const stored = (all: string[]) => all.filter((file) => !file.startsWith('worker.db-shm '));
   assert.deepEqual(stored(contents(home.settings)), stored(before));

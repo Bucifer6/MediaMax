@@ -51,7 +51,7 @@ export interface PageParts {
   mode(): Full['mode'];
   /** Names the last choice of that: another word each time. null: nobody has chosen since the program started. */
   choice(): string | null;
-  guest(): Pick<Guest, 'state' | 'busy' | 'rests'>;
+  guest(): Pick<Guest, 'state' | 'busy' | 'rests' | 'remote'>;
   /** null: it doesn't search for the page. */
   search(): { sinceMs: number; found: FoundServer[] } | null;
   /** The server at the address that somebody has typed. */
@@ -366,7 +366,8 @@ export function sessionAnswer(p: PageParts, started: Full['mode']): SessionAnswe
   const state = sessionState(status);
   const message = state === 'removed' || state === 'unknown' || state === 'changed' ? state : status?.update?.failed ? 'update' : null;
   const there = p.cardsThere();
-  const tryCards = started === 'background' && !p.detecting() && [...failingCards(p.report()).keys()].some((key) => !there?.failedHere.includes(key));
+  // (Over Remote Desktop Windows may keep the cards from that session as well, and what is said of one counts until the program ends.)
+  const tryCards = started === 'background' && !p.detecting() && p.guest().remote === false && [...failingCards(p.report()).keys()].some((key) => !there?.failedHere.includes(key));
   return { state, films: status?.films ?? 0, serverName: paired?.name ?? null, paused, onlyWhenUnused, message, switchTo: mode === started ? null : mode, choice: p.choice(), tryCards };
 }
 

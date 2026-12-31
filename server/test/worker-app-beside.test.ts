@@ -35,10 +35,10 @@ const BESIDE_ITSELF = `
   setInterval(() => fs.existsSync('silent') || say({ type: 'state', battery: fs.existsSync('battery'), awake: false, cpu: [], sessions: [] }), 200);
   process.stdin.on('data', (d) => fs.appendFileSync('heard.txt', d)).on('end', () => process.exit());
 `;
-async function beside(port = home.port) {
+async function beside(port = home.port, args: string[] = []) {
   const its = newHome();
   fs.writeFileSync(path.join(its.home, 'beside.cjs'), BESIDE_ITSELF);
-  const pc = await helper(its, { first: BESIDE, port });
+  const pc = await helper(its, { first: BESIDE, port, args });
   const heard = () => (fs.existsSync(path.join(its.home, 'heard.txt')) ? fs.readFileSync(path.join(its.home, 'heard.txt'), 'utf8') : '');
   return { pc, heard, says: (type: string) => fs.appendFileSync(path.join(its.home, 'says.txt'), `${JSON.stringify({ type })}\n`) };
 }
@@ -162,4 +162,16 @@ test('Windows shuts down, or setup wants the program to end: it says goodbye fir
   says('quit');
   assert.equal(await next.exitCode(), 0, next.said());
   assert.ok(!workerOnline(id));
+});
+
+test('Windows shuts down, and the icon of a tray app goes with it: the program ends once its goodbye is out', async () => {
+  for (const waits of [true, false]) {
+    const { pc, heard, says } = await beside(home.port, ['--tray']);
+    const id = itsId(pc);
+    says('shutdown');
+    if (waits) await until('Windows to be let go', () => heard().includes('done shutdown'));
+    pc.endInput();
+    assert.equal(await pc.exitCode(), 0, pc.said());
+    assert.ok(listWorkers().find((w) => w.id === id)?.gone?.why, 'its server has heard it');
+  }
 });
