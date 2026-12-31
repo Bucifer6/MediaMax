@@ -88,6 +88,12 @@ export const PAGES = {
   'approval: off': approval({ ended: 'off' }),
   'approval: broken off': approval({ ended: 'brokenOff' }),
   'approval: a problem of the server': approval(null, { server: { ...HOME, problem: 'notHome' } }),
+  'approval: elsewhere': approval(null, { server: { ...HOME, problem: 'elsewhere' } }),
+  'approval: certificate': approval(null, { server: { ...HOME, problem: 'certificate' } }),
+  'approval: proxied': approval(null, { server: { ...HOME, problem: 'proxied' } }),
+  'approval: server too old': approval(null, { server: { ...HOME, problem: 'serverTooOld' } }),
+  'approval: elsewhere, asking the typed address': approval(null, { server: { ...HOME, problem: 'elsewhere' }, typed: { text: '192.168.1.99', problem: null } }),
+  'approval: elsewhere, nothing at the typed address': approval(null, { server: { ...HOME, problem: 'elsewhere' }, typed: { text: '192.168.1.99', problem: 'nothing' } }),
   'approval: names another address': approval(null, { confirm: { typed: '192.168.1.20', seen: '172.17.0.2' } }),
 
   'hardware: testing': hardware({ test: 'running', processor: null, fourKHdr: null, networkMbps: null }),

@@ -59,6 +59,9 @@ const problemLine = (problem: ServerProblem, { name, address, url }: At, version
 /** Those whose line names an address. */
 const NAMES_ADDRESS: ServerProblem[] = ['blocked', 'certificate', 'notHome', 'notSetUp', 'nothing'];
 
+/** Those whose line asks for an address. (That of `elsewhere` does too, and has its button at every step.) */
+const ASKS_ADDRESS: ServerProblem[] = ['certificate', 'notHome', 'proxied'];
+
 const asking = (server: string): PageLine => ({ key: 'worker.server.asking', vars: { server } });
 
 /** What can keep a server from being found, or from being reached. */
@@ -111,9 +114,13 @@ export function approvalLines(p: WorkerPage): PageLine[] {
   if (full.confirm) return headline(confirmLines(full.confirm));
   const { pairing, server: at } = full;
   const server = serverOf(p);
-  const over = (line: PageLine): PageLine[] => headline([{ ...line, tone: 'warn', does: [ASK_AGAIN, BACK] }]);
+  const over = (line: PageLine, does = [ASK_AGAIN, BACK]): PageLine[] => headline([{ ...line, tone: 'warn', does }]);
   if (pairing?.ended) return over({ key: `worker.approval.${pairing.ended}`, vars: { server, count: minutes(pairing.againInMs ?? pageLimits.againMs) } });
-  if (at?.problem) return over(problemLine(at.problem, at, version));
+  if (at?.problem) {
+    // Unlike the step before, this one has no "Type the address" of its own. A server that names another address says the same however often it is asked.
+    const does = at.problem === 'elsewhere' ? [TYPE_ADDRESS, BACK] : ASKS_ADDRESS.includes(at.problem) ? [TYPE_ADDRESS, ASK_AGAIN, BACK] : undefined;
+    return [...over(problemLine(at.problem, at, version), does), ...typedLines(full, version)];
+  }
   if (!pairing?.code) return headline([asking(server)]);
   return headline([{ key: 'worker.approval.waiting' }, { key: 'worker.approval.how', vars: { server } }, { key: 'worker.approval.where' }]);
 }

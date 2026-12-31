@@ -40,6 +40,7 @@ const OTHER_ADDRESS = [
   'This is normal when Vibe runs in Docker or behind a proxy. If it doesn\'t, stop here. [Stop] [Go on]',
 ];
 const OVER = '[Ask again] [Back]';
+const ELSEWHERE = 'Type the address with which you open Vibe at home in your browser. [Type the address] [Back]';
 const READY = 'Garage PC is ready to help.';
 const OTHERS_4K = '4K HDR films go to other computers when they can.';
 const NETWORK = 'Network to Vibe at home: 640 Mbit/s.';
@@ -89,7 +90,15 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'approval: too often': [`You have asked five times. Try again in 1 minute. ${OVER}`],
   'approval: off': [`Vibe at home takes no new computers now. An admin can switch that on under Other computers. ${OVER}`],
   'approval: broken off': [`The connection to Vibe at home broke off. ${OVER}`],
-  'approval: a problem of the server': [`192.168.1.20 isn't an address at home. Type the server's address at home. For everything else pair with a command. ${OVER}`],
+  'approval: a problem of the server': [`192.168.1.20 isn't an address at home. Type the server's address at home. For everything else pair with a command. [Type the address] ${OVER}`],
+  'approval: elsewhere': [ELSEWHERE],
+  'approval: certificate': [`The certificate of 192.168.1.20 isn't accepted here. Type the plain address that you use at home. [Type the address] ${OVER}`],
+  'approval: proxied': [
+    `Something between the two computers passed the request on (a proxy or a second router). Type the server's own address, or try again. [Type the address] ${OVER}`,
+  ],
+  'approval: server too old': [`Vibe on Vibe at home is too old for Vibe Worker 1.0.71: update it first. ${OVER}`],
+  'approval: elsewhere, asking the typed address': [ELSEWHERE, 'Asking 192.168.1.99…'],
+  'approval: elsewhere, nothing at the typed address': [ELSEWHERE, 'No Vibe server answers at 192.168.1.99.'],
   'approval: names another address': OTHER_ADDRESS,
 
   'hardware: testing': [TESTING],
@@ -184,6 +193,8 @@ test('what a button does goes with it', () => {
   assert.deepEqual(does('server: none for 10 s'), ['address']);
   assert.deepEqual(does('server: names another address'), ['stop', 'goOn']);
   assert.deepEqual(does('approval: declined'), ['askAgain', 'stop']);
+  assert.deepEqual(does('approval: elsewhere'), ['address', 'stop']);
+  assert.deepEqual(does('approval: proxied'), ['address', 'askAgain', 'stop']);
   assert.deepEqual(does('hardware: broken'), ['why', 'test']);
   assert.deepEqual(does('hardware: card needs somebody signed in'), [['mode', { mode: 'background' }], ['mode', { mode: 'tray' }]]);
   assert.deepEqual(does('done'), ['forget']);
@@ -343,14 +354,48 @@ test('films and minutes have the plural forms of the language', () => {
 });
 
 test('a computer without a card is never made to look like less: no "only", "no" or "fallback" about its processor, in any language', () => {
-  const less: Record<Language, [words: string, processor: RegExp]> = {
-    en: ['only|no|not|fallback', /processor/i], es: ['solo|sólo|solamente|sin|no', /procesador/i], fr: ['seulement|uniquement|que|sans|aucune?|secours', /processeur/i],
-    it: ['solo|soltanto|senza|non|nessuna?|riserva', /processore/i], ro: ['doar|numai|fără|nu|niciun|nicio|rezervă', /procesor/i],
+  /** `never`: sentences that must be caught, each by one word alone: for "only", for "no", and for every word by which this language's texts say "fallback". */
+  const less: Record<Language, { words: string; processor: RegExp; never: string[] }> = {
+    en: {
+      words: 'only|no|not|fallback', processor: /processor/i,
+      never: ['It converts only with its processor.', 'It converts with its processor: no graphics card.', 'It converts with its processor as a fallback.'],
+    },
+    es: {
+      words: 'solo|sólo|solamente|únicamente|sin|no|ning[uú]n|ninguna|respaldo|reserva|alternativa', processor: /procesador/i,
+      never: [
+        'Convierte únicamente con su procesador.', 'Convierte con su procesador: ninguna tarjeta gráfica.', 'Convierte con su procesador, como respaldo.',
+        'Convierte con su procesador, de reserva.', 'Convierte con su procesador como alternativa.',
+      ],
+    },
+    fr: {
+      words: 'seulement|uniquement|que|sans|aucune?|pas|secours|repli', processor: /processeur/i,
+      never: [
+        'Il convertit uniquement avec son processeur.', 'Il convertit avec son processeur : pas de carte graphique.', 'Il convertit avec son processeur, en secours.',
+        'Il convertit avec son processeur, solution de repli.',
+      ],
+    },
+    it: {
+      words: 'solo|soltanto|solamente|unicamente|senza|non|nessuna?|riserva|fallback|alternativa', processor: /processore/i,
+      never: [
+        'Converte unicamente con il suo processore.', 'Converte con il suo processore: nessuna scheda video.', 'Converte con il suo processore, di riserva.',
+        'Converte con il suo processore come fallback.', 'Converte con il suo processore come alternativa.',
+      ],
+    },
+    ro: {
+      words: 'doar|numai|fără|nu|niciun|nicio|rezerv[ăa]', processor: /procesor/i,
+      never: [
+        'Convertește doar cu procesorul său.', 'Convertește cu procesorul său: nicio placă video.', 'Convertește cu procesorul său, ca rezervă.', 'Procesorul său este rezerva.',
+      ],
+    },
   };
   for (const language of LANGUAGES) {
-    const [words, processor] = less[language];
+    const { words, processor, never } = less[language];
     const said = new RegExp(`(?<!\\p{L})(${words})(?!\\p{L})`, 'iu');
     assert.match(shows(PAGES['hardware: card needs somebody signed in'], language)[2], said, `${language}: these are the words`);
+    for (const text of never) {
+      assert.match(text, processor, language);
+      assert.match(text, said, `${language}: ${text}`);
+    }
     // Every sentence of the page that names the processor, and what is said of one that is slow or whose computer has no card.
     const sentences = Object.entries(CATALOGUES[language]).filter(([key]) => key.startsWith('worker.'))
       .flatMap(([, message]) => (typeof message === 'object' ? Object.values(message) : [message])).flatMap((text) => text!.split(/(?<=[.:]) /)).filter((text) => processor.test(text));
