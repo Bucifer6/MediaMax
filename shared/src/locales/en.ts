@@ -1471,6 +1471,8 @@ export const en = {
   'worker.hardware.broken': 'Vibe Worker can\'t convert on this computer yet.',
   'worker.hardware.partMissing': 'A part of Vibe Worker is missing. A virus scanner may have removed it. Run the setup program again.',
   'worker.hardware.onlyWhenUnused': 'Convert only when nobody uses this computer',
+  'worker.report.none': 'There is no test report yet.',
+  'worker.report.failed': 'The test report can\'t be shown now. This page keeps trying.',
   'worker.mode.title': 'How should Vibe Worker run?',
   'worker.mode.background': 'As a background service: helps from the moment Windows starts',
   'worker.mode.tray': 'As a tray app: helps only while you are signed in',

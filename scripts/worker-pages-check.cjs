@@ -73,14 +73,14 @@ async function until(what, is, ms = 8000) {
   }
 }
 
-/** The page's server with a made-up program behind it. `now.page`: what it shows. `looks`: with which access each question for the state came. (Its state isn't cut for somebody who only looks: the server does that.) */
+/** The page's server with a made-up program behind it. `now.page`: what it shows. `looks`: with which access each question for the state came. `report`: what it answers when it is asked for the hardware report. (Its state isn't cut for somebody who only looks: the server does that.) */
 async function program({ key = crypto.randomBytes(32), firstPort = 0 } = {}) {
   const { startPage } = await import('../server/dist/worker/page.js');
   const { makeTicket } = await import('../server/dist/worker/pageKeys.js');
   const startId = crypto.randomUUID();
-  const p = { key, now: { page: PAGES.welcome }, looks: [], pressed: [], paused: false, onPress: () => {} };
+  const p = { key, now: { page: PAGES.welcome }, looks: [], pressed: [], paused: false, onPress: () => {}, report: () => REPORT };
   const { port, close } = await startPage({
-    files, key, startId, firstPort, report: () => REPORT,
+    files, key, startId, firstPort, report: () => p.report(),
     state: (access) => {
       p.looks.push(access);
       return p.now.page;
@@ -205,7 +205,7 @@ async function everyState(browser, pictures) {
         if (pictures) await page.screenshot({ path: path.join(pictures, `${name.replace(/\W+/g, '-')}.${width}.${language}.png`), fullPage: true });
       }
     }
-    bad.push(...(await whatOpens(p, page, language, pictures).catch((e) => [e.message])).map((text) => `${language}, ${text}`));
+    bad.push(...(await whatOpens(p, page, language, pictures, said).catch((e) => [e.message])).map((text) => `${language}, ${text}`));
     assert.deepEqual(said, []);
     if (language === 'en') {
       p.now.page = PAGES.welcome;
@@ -221,7 +221,7 @@ async function everyState(browser, pictures) {
 }
 
 /** What is there only after a press: the report behind "Details", why something fails, the settings of the status page, and the question before a server is left. */
-async function whatOpens(p, page, language, pictures) {
+async function whatOpens(p, page, language, pictures, said) {
   const t = translators[language];
   const bad = [];
   const cases = [
@@ -230,19 +230,40 @@ async function whatOpens(p, page, language, pictures) {
     ['status: ready', 'nav.settings', [t('worker.mode.title'), t('worker.mode.background'), t('worker.mode.tray'), t('worker.hardware.onlyWhenUnused')]],
     ['done', 'worker.do.isntThere', [t('worker.leave.title', { server: 'Vibe at home' }), t('worker.leave.text'), t('worker.leave.yes'), t('player.cancel')], '.modal'],
   ];
-  for (const [name, button, texts, where] of cases) {
+  const open = async (name, button, texts, where, as = name) => {
     p.now.page = PAGES[name];
     await page.reload();
     await page.getByRole('button', { name: t(button), exact: true }).click();
-    await page.locator(where ?? '.setup-card').getByText(texts.at(-1)).first().waitFor();
+    // (What doesn't come is named below.)
+    await page.locator(where ?? '.setup-card').getByText(texts.at(-1)).first().waitFor({ timeout: 8000 }).catch(() => {});
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 800 });
       const { text, wrong } = await look(page, where);
       const missing = texts.map((one) => one.replace(/\s+/g, ' ')).filter((one) => !text.includes(one));
-      bad.push(...[...wrong, ...missing.map((one) => `not there: ${one}`), ...(text.includes('AMD AMF') ? ['what this computer has not is there'] : [])].map((one) => `${width} px, ${name}, opened: ${one}`));
-      if (pictures) await page.screenshot({ path: path.join(pictures, `${name.replace(/\W+/g, '-')}-opened.${width}.${language}.png`), fullPage: true });
+      bad.push(...[...wrong, ...missing.map((one) => `not there: ${one}`), ...(text.includes('AMD AMF') ? ['what this computer has not is there'] : [])].map((one) => `${width} px, ${as}, opened: ${one}`));
+      if (pictures) await page.screenshot({ path: path.join(pictures, `${as.replace(/\W+/g, '-')}-opened.${width}.${language}.png`), fullPage: true });
     }
+  };
+  for (const one of cases) await open(...one);
+
+  // Without a report "Details" says so, and shows it as soon as it can be had: nobody has to press anything for that.
+  const noReport = [
+    ['hardware: broken', 'nothing tested', () => null, 'worker.report.none'],
+    ['hardware: card for 4K', 'no answer', () => { throw new Error('made up'); }, 'worker.report.failed'],
+  ];
+  assert.deepEqual(said, []);
+  for (const [name, why, report, key] of noReport) {
+    p.report = report;
+    const as = `${name}, ${why}`;
+    await open(name, 'common.details', [t(key)], undefined, as);
+    if (await page.locator('.worker-report .spinner').count()) bad.push(`${as}: it looks as if the report were on its way`);
+    p.report = () => REPORT;
+    await page.locator('.worker-report').getByText('Intel Core i5-8500').waitFor({ timeout: 8000 }).catch(() => bad.push(`${as}: the report doesn't come later`));
+    if (await page.getByText(t(key)).count()) bad.push(`${as}: it still says that there is none`);
   }
+  // (The browser notes the refused questions by itself.)
+  const refused = said.splice(0);
+  assert.ok(refused.length > 0 && refused.every((text) => text.includes('500')), refused.join('\n'));
   return bad;
 }
 

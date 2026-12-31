@@ -1388,6 +1388,8 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'worker.hardware.broken': 'Vibe Worker ne peut pas encore convertir sur cet ordinateur.',
   'worker.hardware.partMissing': 'Une partie de Vibe Worker manque. Un antivirus l’a peut-être supprimée. Relancez le programme d’installation.',
   'worker.hardware.onlyWhenUnused': 'Convertir seulement quand personne n’utilise cet ordinateur',
+  'worker.report.none': 'Il n’y a pas encore de rapport de test.',
+  'worker.report.failed': 'Le rapport de test ne peut pas être affiché pour le moment. Cette page continue d’essayer.',
   'worker.mode.title': 'Comment Vibe Worker doit-il fonctionner ?',
   'worker.mode.background': 'Comme service en arrière-plan : aide dès le démarrage de Windows',
   'worker.mode.tray': 'Comme application à côté de l’horloge : aide seulement quand votre session est ouverte',

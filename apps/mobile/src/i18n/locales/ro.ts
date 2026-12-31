@@ -1460,6 +1460,8 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'worker.hardware.broken': 'Vibe Worker nu poate converti încă pe acest calculator.',
   'worker.hardware.partMissing': 'Lipsește o parte din Vibe Worker. Poate a eliminat-o un antivirus. Rulează din nou programul de instalare.',
   'worker.hardware.onlyWhenUnused': 'Convertește doar când nimeni nu folosește acest calculator',
+  'worker.report.none': 'Încă nu există un raport al testului.',
+  'worker.report.failed': 'Raportul testului nu poate fi afișat acum. Această pagină încearcă în continuare.',
   'worker.mode.title': 'Cum să ruleze Vibe Worker?',
   'worker.mode.background': 'Ca serviciu în fundal: ajută de la pornirea Windows',
   'worker.mode.tray': 'Ca aplicație lângă ceas: ajută doar cât timp ești conectat',
