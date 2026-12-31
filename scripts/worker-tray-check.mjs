@@ -724,11 +724,25 @@ async function tryIcon(folder, own, person, account) {
   await check('icon, told to quit for an update', async () => {
     startAs(LOCAL_SERVICE, 'powershell.exe', '-NoProfile -Command Start-Sleep 120', UPDATER);
     await until('the task to run', () => powershell(`(Get-ScheduledTask -TaskName '${UPDATER}').State`) === 'Running', 20_000);
-    tell('INFO', 'icon, before it goes for an update', run(inside, ['updater']).trim());
-    const told = performance.now();
-    const over = once(start('--quit'), 'exit');
-    await until('the icon to go', () => icons().length === 0, 40_000);
-    tell('INFO', 'icon, gone for an update', `after ${Math.round(performance.now() - told)} ms, exit code ${(await over)[0]}`);
+    // Several times: each leaves something behind that waits for the task, and only one icon is to come of it.
+    const took = [];
+    while (took.length < 4) {
+      if (took.length) {
+        start();
+        await page.report();
+      }
+      const told = performance.now();
+      const over = once(start('--quit'), 'exit');
+      let gone = false;
+      const waits = sleep(3000, null, { ref: false }).then(() => gone || tell('INFO', 'icon, still there after 3 s, and what it leaves behind',
+        powershell("(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\").CommandLine -match 'EncodedCommand' | ForEach-Object { $_.Length }")));
+      await until('the icon to go', () => icons().length === 0, 40_000);
+      gone = true;
+      took.push(Math.round(performance.now() - told));
+      expect((await over)[0] === 0, `gone after ${took.at(-1)} ms, exit code ${(await over)[0]}`);
+      if (took.at(-1) > 3000) await waits;
+    }
+    tell('INFO', 'icon, gone for an update', `after ${took.join(', ')} ms`);
     await sleep(8000);
     expect(icons().length === 0, 'an icon is there while the task still runs');
     powershell(`Stop-ScheduledTask -TaskName '${UPDATER}'`);

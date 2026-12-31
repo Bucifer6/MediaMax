@@ -973,11 +973,10 @@ namespace Vibe.WorkerTray
         /// <summary>--quit: when that is for an update, the icon is to be there again afterwards.</summary>
         internal void Quit()
         {
-            ui.Post(delegate
-            {
-                if (Updater.Runs()) Updater.LeaveScript();
-                End();
-            }, null);
+            if (Updater.Runs()) Updater.LeaveScript();
+            ui.Post(delegate { End(); }, null);
+            Thread.Sleep(2000);
+            Line.End(); // it is busy with something else: setup doesn't wait for long
         }
 
         void End()
