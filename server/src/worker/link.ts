@@ -4,20 +4,31 @@
  * only who it is. No secret goes over the line.
  */
 import crypto from 'node:crypto';
-import { isKey, JOIN_PROTOCOL, proves, serverSays, signed, workerSays, type Talk } from '../services/workers/proof.js';
-import { WORKER_API } from '../services/workers/protocol.js';
+import { on, once } from 'node:events';
+import os from 'node:os';
+import { WebSocket } from 'ws';
+import { config } from '../config.js';
+import { addressOf, isKey, JOIN_PROTOCOL, proves, serverSays, signed, workerSays, type Talk } from '../services/workers/proof.js';
+import { trimBase, WORKER_API } from '../services/workers/protocol.js';
+import { newId } from '../util/ids.js';
+import { logger } from '../util/log.js';
 import { objectOr } from '../util/misc.js';
 import { shownName } from '../util/shownName.js';
-import { identity, keepServer, type PairedServer } from './identity.js';
+import { identity, keepServer, pairedServer, type PairedServer } from './identity.js';
 import { NotLetIn, type OpenLine, type Said, type WayIn, type WhyNot, type WorkerProgram } from './main.js';
 import { homeLookup } from './search.js';
+
+const log = logger('worker');
 
 /**
  * When a worker that wasn't let in comes again. unknownMs: the server doesn't know it, as with a backup from before it was paired. takenMs: another start of it has its
  * line. After a power cut that is its own old one, which is over soon, so nobody is told before saysTakenMs. otherMs: after everything else. (Never by itself when it was
- * removed.) leavesMs: how long the server has to forget a worker that leaves for good. (Tests shorten them.)
+ * removed.) leavesMs: how long the server has to forget a worker that leaves for good. goodbyeMs: how long all of that may take when a line has
+ * to be opened for it. (Tests shorten them.)
  */
-export const linkTiming = { unknownMs: 600_000, takenMs: 5000, saysTakenMs: 20_000, otherMs: 30_000, leavesMs: 1000 };
+export const linkTiming = { unknownMs: 600_000, takenMs: 5000, saysTakenMs: 20_000, otherMs: 30_000, leavesMs: 1000, goodbyeMs: 4000 };
+/** The longest message that is taken on a line that is only there for a goodbye. */
+const LONGEST_MESSAGE = 64 * 1024;
 
 const notLetIn = (why: WhyNot, says?: string): NotLetIn => {
   if (why === 'removed') return new NotLetIn(why, null);
@@ -65,13 +76,54 @@ export const provenWay = (server: () => PairedServer | null): WayIn => ({
   },
 });
 
-/** The worker leaves its server for good: that forgets it, if it is there, and the worker forgets the server. Its keys stay, so it is the same computer to every other one. */
-export async function leaveForGood(p: WorkerProgram): Promise<void> {
-  if (p.link.state === 'connected') {
+/** Opens a line to its server only to say that this computer leaves it for good. Over when the server has forgotten it. Throws when that isn't so in time: NotLetIn, when the server has said why. */
+async function sayGoodbye(its: PairedServer): Promise<void> {
+  const signal = AbortSignal.timeout(linkTiming.goodbyeMs);
+  const way = provenWay(() => its);
+  const url = trimBase(its.at.url);
+  const sock = new WebSocket(`${url.replace(/^http/i, 'ws')}${way.path}`, { perMessageDeflate: false, maxPayload: LONGEST_MESSAGE, lookup: homeLookup });
+  let [dialled, code]: [string, number | undefined] = ['', undefined];
+  let port: number | undefined;
+  sock.on('upgrade', ({ socket }) => {
+    dialled = addressOf(socket.remoteAddress, socket.remotePort);
+    port = socket.localPort;
+  }).on('close', (its) => void (code = its)).on('error', () => {});
+  const words = on(sock, 'message', { signal, close: ['close'] });
+  const next = async (): Promise<unknown> => {
+    const { value, done } = await words.next();
+    if (done) throw way.refusal({ close: code }) ?? new Error('the line has closed');
+    return JSON.parse(String((value as unknown[])[0]));
+  };
+  try {
+    await once(sock, 'open', { signal });
+    const say = (m: object) => sock.send(JSON.stringify(m));
+    await way.greet({ at: its.at, dialled, say, next }, {
+      version: config.version, host: os.hostname(), platform: process.platform, arch: process.arch, ffmpegVersion: null, serverUrl: url, detecting: false, runs: [], startId: newId(), oneAddress: true, port,
+    });
+    say({ type: 'leaves' });
+    while ((objectOr(await next()) as { type?: unknown }).type !== 'removed');
+  } finally {
+    sock.terminate();
+  }
+}
+
+/** At a server that says one of these this computer isn't on the list, or another one goes on under its name. */
+const NOT_LISTED: WhyNot[] = ['unknown', 'removed', 'taken'];
+/**
+ * The worker leaves its server for good: that forgets it, if it is there, and the worker forgets the server. Its keys stay, so it is the same computer to every other one.
+ * `p`: the program that goes there; null: none does, as without its FFmpeg. When the server can't be told, the log says what is left to do there.
+ */
+export async function leaveForGood(p: WorkerProgram | null): Promise<void> {
+  const its = pairedServer();
+  let over = false;
+  if (p?.link.state === 'connected') {
     p.say({ type: 'leaves' });
     // (The server ends the line once it has forgotten this computer, and the program ends with it.)
     for (const begun = performance.now(); p.link.state === 'connected' && performance.now() - begun < linkTiming.leavesMs; ) await new Promise((r) => setTimeout(r, 20));
-  }
-  await p.stop();
+    over = p.link.state !== 'connected';
+  } else if (p) over = p.link.state === 'refused' && NOT_LISTED.includes(p.link.why);
+  else if (its) over = await sayGoodbye(its).then(() => true, (e: unknown) => e instanceof NotLetIn && NOT_LISTED.includes(e.why));
+  await p?.stop();
   keepServer(null);
+  if (!over && its) log.warn(`${its.name} could not be told that this computer leaves it. An administrator has to remove it there, under "Other computers".`);
 }

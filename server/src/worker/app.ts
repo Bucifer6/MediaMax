@@ -120,8 +120,10 @@ async function loadParts() {
 
 /** A program that goes to a server, and what finds that again. `id`: another one than this has to begin when anything of it is another. */
 interface Going { id: string; follower: Follower; program: WorkerProgram }
+/** `anew`: it asks as another computer than it was (identity.ts renewIdentity). */
+type Asking = Pairing & { anew: boolean };
 /** Whom somebody wants to ask. */
-type Target = Pick<Pairing, 'server' | 'at' | 'typed'>;
+type Target = Pick<Asking, 'server' | 'at' | 'typed' | 'anew'>;
 
 /** The parts, wired to each other and to the page: what somebody presses there, what the server says, and what Windows says. */
 async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>): Promise<void> {
@@ -163,7 +165,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   let ending = false;
   /** It is just leaving its server for good. */
   let forgetting = false;
-  let pairing: Pairing | null = null;
+  let pairing: Asking | null = null;
   let joins: { stop(): void } | null = null;
   /** How many pairings there were: after each one the line begins anew. */
   let pairings = 0;
@@ -185,7 +187,14 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   let lastWatched: WatchState | null = null;
   /** Who knows it while there is no program for a server. */
   let spare: Guest | null = null;
-  const guest = (): Guest => going?.program.guest ?? (spare ??= new parts.guests.Guest(() => {}));
+  const guest = (): Guest => {
+    if (going) return going.program.guest;
+    if (!spare) {
+      spare = new parts.guests.Guest(() => {});
+      if (lastWatched) spare.watched(lastWatched);
+    }
+    return spare;
+  };
 
   let runIds: string[] = [];
   let lastEndedAt: number | null = null;
@@ -274,12 +283,13 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     refusedVersion = is;
   };
 
+  const NOTE_STAYS = 'What was asked of the server can\'t be taken off what is stored';
   /** What was asked has no yes, and nobody can say any more what has become of it. */
   const giveUpAsked = () => {
     if (pairing?.now.state !== 'trying') return;
     log.info(`${pairing.server.name} has not approved what was asked of it before the line broke off`);
     Object.assign(pairing, { now: { state: 'brokenOff' }, since: Date.now() });
-    tryTo('What was asked of the server can\'t be taken off what is stored', keys.forgetAsked);
+    tryTo(NOTE_STAYS, keys.forgetAsked);
     settle();
   };
   const lookAtAsked = () => {
@@ -287,7 +297,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     const asked = keys.askedServer();
     const link = going?.program.link;
     if (link?.state === 'connected' && asked) {
-      const { until: _until, ...server } = asked;
+      const { until: _until, keys: _keys, ...server } = asked;
       // (What can't be stored is tried again at the next look.)
       tryTo('The server that has approved this computer could not be stored', () => {
         keys.keepServer(server);
@@ -400,12 +410,15 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     if (!pairing) return;
     const was = joins;
     [pairing, joins] = [null, null];
-    tryTo('What was asked of the server can\'t be taken off what is stored', () => {
-      was?.stop();
-      keys.forgetAsked();
+    tryTo(NOTE_STAYS, () => {
+      try {
+        was?.stop();
+      } finally {
+        keys.forgetAsked();
+      }
     });
   };
-  const hears = (mine: Pairing, says: Joining) => {
+  const hears = (mine: Asking, says: Joining) => {
     if (pairing !== mine) return;
     Object.assign(mine, { now: says, since: Date.now() });
     if (says.state === 'approved') {
@@ -413,29 +426,32 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       log.info(`${mine.server.name} has approved this computer`);
     } else if (says.state === 'brokenOff' && keys.askedServer()) mine.now = { state: 'trying' };
     else if (says.state === 'refused' && !data.refusal(says.why)) log.warn(`${mine.server.name} doesn't let this computer ask, with a word that isn't known here: ${says.why}`);
+    // (Before its line begins again: that is one of the computer that it was.)
+    if (pairing && !isRunning(mine)) tryTo(NOTE_STAYS, keys.forgetAsked);
     settle();
   };
-  const ask = ({ server, at, typed: text }: Target) => {
+  const ask = ({ server, at, typed: text, anew }: Target) => {
     // The page names this server, so only this one may answer. But where the paired one is stored it can have been set up anew, and has another id since then.
     const serverId = keys.pairedServer()?.at.url === at.url ? undefined : server.id;
     endPairing();
     pairings++;
     typed = null;
-    const mine: Pairing = { server: { ...server, checking: false, problem: null }, at, typed: text, now: { state: 'asking' }, since: Date.now() };
+    const mine: Asking = { server: { ...server, checking: false, problem: null }, at, typed: text, anew, now: { state: 'asking' }, since: Date.now() };
     pairing = mine;
+    if (anew) keys.renewIdentity();
     // (The line to the paired server is over from here on.)
     settle();
     try {
       const its = parts.joining.join({ at, name: nameNow(), serverId }, (says) => hears(mine, says));
       if (pairing === mine) joins = its;
     } catch (e) {
-      pairing = null;
+      endPairing();
       settle();
       throw e;
     }
   };
   /** The paired server is asked anew, at this address. It stays the paired one until there is a yes. */
-  const askPaired = (its: PairedServer, at: ServerAddress, text: string | null) => ask({ server: data.storedServer({ ...its, at }, version), at, typed: text });
+  const askPaired = (its: PairedServer, at: ServerAddress, text: string | null, anew: boolean) => ask({ server: data.storedServer({ ...its, at }, version), at, typed: text, anew });
 
   /* --------------------------------- the search --------------------------------- */
 
@@ -504,6 +520,10 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     chosen: () => chosen?.server ?? null, typed: () => typed, pairing: () => pairing, paired: keys.pairedServer,
     program: () => going?.program ?? null, about: () => about, serverVersion: () => version,
     complete: () => complete, report, detecting: hardware.hardwareTestRunning, testBegan: () => testBegan,
+    keptFromTest: (device) => {
+      const its = report();
+      return !!its && hardware.keptFromSpeedTest(its, device);
+    },
     remote: () => hardware.remoteDesktop.now() === true, sleepAfterS: () => watch.sleepAfterS,
   };
 
@@ -515,8 +535,10 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     // (An address that was typed before counts no more.)
     going?.follower.typed(null);
     const found = await searching.serverAt(text).catch((e: unknown) => {
-      if (!(e instanceof searching.AddressError)) throw e;
-      return e;
+      if (e instanceof searching.AddressError) return e;
+      // (Nobody asks there any more, whatever has gone wrong.)
+      mine.problem = 'nothing';
+      throw e;
     });
     // (Somebody has typed another one meanwhile, or gone on.)
     if (typed !== mine) return;
@@ -526,8 +548,8 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     const problem = data.problemOf(found, thisComputer) ?? (its && found.id !== its.id ? 'another' : null);
     if (pairing) {
       if (problem) return void (mine.problem = problem);
-      if (its) return askPaired(its, at, text);
-      if (pairing.server.id === found.id) return ask({ server: data.seenServer(found, thisComputer), at, typed: text });
+      if (its) return askPaired(its, at, text, pairing.anew);
+      if (pairing.server.id === found.id) return ask({ server: data.seenServer(found, thisComputer), at, typed: text, anew: pairing.anew });
       // It is another one, so that is for somebody to say.
       endPairing();
     }
@@ -546,13 +568,12 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     const isTyped = !!chosen && keyOf(chosen.server) === key;
     const server = isTyped ? chosen!.server : search?.its.found().find((s) => keyOf(s) === key);
     if (!server || server.state === 'checking' || data.problemOf(server, thisComputer)) return;
-    ask({ server: data.seenServer(server, thisComputer), at: { url: server.url, found: !isTyped }, typed: isTyped ? chosen!.text : null });
+    ask({ server: data.seenServer(server, thisComputer), at: { url: server.url, found: !isTyped }, typed: isTyped ? chosen!.text : null, anew: false });
   };
 
   const goOn = () => {
     if (pairing?.now.state === 'otherAddress' && !pairing.at.found) {
-      const { server, at, typed: text } = pairing;
-      ask({ server, at: { ...at, agreed: true }, typed: text });
+      ask({ ...pairing, at: { ...pairing.at, agreed: true } });
     } else if (typed?.url && typed.seen !== null) {
       typed.seen = null;
       asleepUntil = 0;
@@ -576,8 +597,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     const its = keys.pairedServer();
     const link = going?.program.link;
     if (!its || link?.state !== 'refused' || !data.asksAnew(link)) return;
-    if (link.why === 'taken') keys.renewIdentity();
-    askPaired(its, its.at, its.at.found ? null : its.at.url);
+    askPaired(its, its.at, its.at.found ? null : its.at.url, link.why === 'taken');
   };
 
   const forget = async () => {
@@ -589,8 +609,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       const was = going;
       [going, about, version, typed, chosen, testBegan] = [null, null, null, null, null, null];
       was?.follower.close();
-      if (was) await parts.ways.leaveForGood(was.program);
-      else keys.keepServer(null);
+      await parts.ways.leaveForGood(was?.program ?? null);
       keep({ at: 'hardware', setupAt: Date.now() });
     } finally {
       forgetting = false;
@@ -695,7 +714,10 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   log.info(`Vibe Worker ${config.version} runs ${started === 'tray' ? 'in the tray' : 'in the background'}`);
 
   const asked = keys.askedServer({ over: true });
-  if (asked) pairing = { server: data.storedServer(asked, null), at: asked.at, typed: asked.at.found ? null : asked.at.url, now: { state: 'trying' }, since: Date.now() };
+  if (asked) {
+    if (asked.keys) keys.renewIdentity(asked.keys);
+    pairing = { server: data.storedServer(asked, null), at: asked.at, typed: asked.at.found ? null : asked.at.url, anew: !!asked.keys, now: { state: 'trying' }, since: Date.now() };
+  }
   lookAtAsked();
   settle();
 

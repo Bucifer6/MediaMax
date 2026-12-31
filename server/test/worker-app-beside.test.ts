@@ -1,0 +1,128 @@
+// Vibe Worker and the program beside it, which knows what Windows does: battery and sleep, a film that keeps the computer awake, and the end.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { another, code, helper, home, itsId, MINUTE, ready, write } from './worker-app-page.ts';
+import { newHome } from './worker-app.ts';
+import { sleep, until } from './film-fake.ts';
+import { ask, filmJob, inLibrary, realFilm } from './film-jobs.ts';
+type WorkerPage = import('../src/worker/workerPage.ts').WorkerPage;
+
+const { config } = await import('../src/config.ts');
+const { serverId } = await import('../src/services/settings.ts');
+const { deleteWorker, workerOnline } = await import('../src/services/workers/registry.ts');
+const { softwareTarget } = await import('../src/services/gpuSelect.ts');
+
+/** The program beside a worker on Windows, as far as these tests need it: it says what a test writes into `says.txt`, and writes what it hears into `heard.txt`. */
+const BESIDE = `
+  const system = process.platform;
+  // (Only whoever starts that program is to think that this is Windows.)
+  Object.defineProperty(process, 'platform', { get: () => (/ Watch\\.start /.test(new Error().stack) ? 'win32' : system) });
+  const begins = child.spawn;
+  child.spawn = (file, args, o) => (/VibeWorkerTray/.test(file) ? begins(process.execPath, [path.join(__dirname, 'beside.cjs')], { ...o, cwd: __dirname }) : begins(file, args, o));
+`;
+const BESIDE_ITSELF = `
+  const fs = require('node:fs');
+  const say = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+  say({ type: 'hello', session: 0, sleepNotice: true, sleepAfterS: 1800 });
+  let read = 0;
+  setInterval(() => {
+    const lines = fs.existsSync('says.txt') ? fs.readFileSync('says.txt', 'utf8').split('\\n').slice(0, -1) : [];
+    for (const line of lines.slice(read)) process.stdout.write(line + '\\n');
+    read = lines.length;
+  }, 20);
+  setInterval(() => fs.existsSync('silent') || say({ type: 'state', battery: fs.existsSync('battery'), awake: false, cpu: [], sessions: [] }), 200);
+  process.stdin.on('data', (d) => fs.appendFileSync('heard.txt', d)).on('end', () => process.exit());
+`;
+async function beside(port = home.port) {
+  const its = newHome();
+  fs.writeFileSync(path.join(its.home, 'beside.cjs'), BESIDE_ITSELF);
+  const pc = await helper(its, { first: BESIDE, port });
+  const heard = () => (fs.existsSync(path.join(its.home, 'heard.txt')) ? fs.readFileSync(path.join(its.home, 'heard.txt'), 'utf8') : '');
+  return { pc, heard, says: (type: string) => fs.appendFileSync(path.join(its.home, 'says.txt'), `${JSON.stringify({ type })}\n`) };
+}
+
+test('the computer runs on battery, goes to sleep and wakes up: the page and the server know, and nothing found meanwhile wakes the line', async () => {
+  const { pc, heard, says } = await beside();
+  const { full } = await pc.page.state() as { full: NonNullable<WorkerPage['full']> };
+  assert.equal(full.sleepsAfterMin, 30);
+  fs.writeFileSync(path.join(pc.its.home, 'battery'), '');
+  await pc.page.is('the battery', (p) => p.status?.battery && p.full.hardware?.battery);
+  fs.rmSync(path.join(pc.its.home, 'battery'));
+  await pc.page.is('mains', (p) => !p.status?.battery);
+
+  const id = itsId(pc);
+  home.asked.length = 0;
+  says('sleep');
+  await until('Windows to be let go', () => heard().includes('done sleep'));
+  assert.ok(!workerOnline(id));
+  await sleep(2000);
+  assert.deepEqual(home.asked.filter((what) => what === 'link'), []);
+  says('wake');
+  await ready(pc);
+
+  // Its line ends, and the program beside it says nothing new meanwhile.
+  fs.writeFileSync(path.join(pc.its.home, 'battery'), '');
+  await pc.page.is('the battery', (p) => p.status?.battery);
+  fs.writeFileSync(path.join(pc.its.home, 'silent'), '');
+  deleteWorker(id);
+  await pc.page.is('that it was removed', (p) => p.status?.link === 'removed');
+  await pc.page.press('askAgain');
+  await code(pc);
+  assert.equal((await pc.page.state()).status!.battery, true);
+});
+
+test('its server is away and is looked for while the computer goes to sleep: what is found then opens no line before it is awake', async (t) => {
+  const there = await another(t);
+  const { pc, heard, says } = await beside(there.port);
+  write(pc.its, 'found.json', []);
+  await there.closes();
+  await pc.page.is('that it is away', (p) => p.status?.link === 'away');
+  // (It searches when it has been without its server for 30 s.)
+  write(pc.its, 'ahead.json', MINUTE);
+  const asked = () => fs.readFileSync(path.join(pc.its.home, 'asked.txt'), 'utf8').trim().split('\n');
+  await until('it to search', () => asked().at(-1)!.includes(serverId()), 30_000);
+  says('sleep');
+  await until('Windows to be let go', () => heard().includes('done sleep'));
+  home.asked.length = 0;
+  write(pc.its, 'found.json', [{ id: serverId(), name: 'Vibe', version: config.version, port: home.port }]);
+  const { length } = asked();
+  await until('it to search again', () => asked().length > length + 1);
+  await sleep(300);
+  assert.deepEqual(home.asked.filter((what) => what === 'link'), []);
+  says('wake');
+  await ready(pc);
+  assert.equal(pc.stored().paired!.at.url, `http://127.0.0.1:${home.port}`);
+});
+
+test('a film is converted here: the program beside it hears of its converter, and keeps the computer awake; what goes wrong meanwhile ends nothing', async (t) => {
+  const { pc, heard } = await beside();
+  const job = filmJob({ input: inLibrary(realFilm(60)) });
+  t.after(() => job.stop());
+  Object.assign(job, { chain: [{ ...softwareTarget(), entryId: 'garage', label: 'Garage PC', workerId: itsId(pc), physicalKey: `worker:${itsId(pc)}:cpu` }] });
+  job.start(0);
+  await ask(job, 0);
+  assert.match(heard(), /^films \d+$/m);
+  assert.match(heard(), /^awake 1$/m);
+  fs.writeFileSync(path.join(pc.its.home, 'breaks'), '');
+  await until('both to be in its log', () => /Uncaught exception/.test(pc.said()) && /Unhandled rejection/.test(pc.said()));
+  await ask(job, 1);
+  job.stop();
+  await until('it to hear that this is over', () => /^films $/m.test(heard()));
+  await ready(pc);
+});
+
+test('Windows shuts down, or setup wants the program to end: it says goodbye first', async () => {
+  const { pc, heard, says } = await beside();
+  const id = itsId(pc);
+  says('shutdown');
+  await until('Windows to be let go', () => heard().includes('done shutdown'));
+  assert.ok(!workerOnline(id));
+  fs.rmSync(path.join(pc.its.home, 'says.txt'));
+  const next = await pc.again();
+  await ready(next);
+  says('quit');
+  assert.equal(await next.exitCode(), 0, next.said());
+  assert.ok(!workerOnline(id));
+});

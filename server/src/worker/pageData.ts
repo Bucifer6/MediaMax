@@ -70,6 +70,8 @@ export interface PageParts {
   detecting(): boolean;
   /** Since when that is waited for, by the clock on the wall. */
   testBegan(): number | null;
+  /** This device (its key) isn't measured by itself: the computer went down at that once (speedNote.ts). */
+  keptFromTest(device: string): boolean;
   /** Somebody uses this computer over Remote Desktop. */
   remote(): boolean;
   /** Watch.sleepAfterS. */
@@ -177,17 +179,28 @@ export function isUntested(report: HwDetectReport | null): boolean {
 }
 /** The test was given up long enough ago. */
 export const startsAgain = (began: number, now: number): boolean => now - began >= testLimits.mostMs + testLimits.againMs;
-/** No speed is measured now, for this computer is to have its rest, or converts a film. (A film whose converter stands still is no work: main.ts idle.) */
-const testWaits = (p: Pick<PageParts, 'guest' | 'program'>): boolean => p.guest().rests || !!p.program()?.runs.some(({ stillSince }) => stillSince === null);
+/** The key of the processor, when the hardware test is through with it and only its speed is missing. */
+function onlyItsSpeed(report: HwDetectReport | null): string | null {
+  const its = processorIn(report);
+  return report && its?.works && !its.incomplete && !report.part ? methodDeviceKey(its, report.platform) : null;
+}
+/**
+ * What is missing isn't tested now: this computer is to have its rest, or converts a film (one whose converter stands still is no work: main.ts idle), or only the
+ * processor's speed is missing, and that is measured only when somebody asks for it.
+ */
+function testWaits(p: Pick<PageParts, 'guest' | 'program' | 'report' | 'keptFromTest'>): boolean {
+  const its = onlyItsSpeed(p.report());
+  return p.guest().rests || !!p.program()?.runs.some(({ stillSince }) => stillSince === null) || (its !== null && p.keptFromTest(its));
+}
 /**
  * What is to begin again now, by itself, for somebody who has waited in vain. 'all': the whole test, which hasn't come to its end. Else the devices whose speed alone is
  * missing: the processor. All others keep their results then, or its cards would be tested again and again for as long as something keeps the processor from its test.
  */
-export function testsAgain(p: Pick<PageParts, 'guest' | 'program' | 'report' | 'testBegan'>, now: number): 'all' | string[] | null {
+export function testsAgain(p: Pick<PageParts, 'guest' | 'program' | 'report' | 'testBegan' | 'keptFromTest'>, now: number): 'all' | string[] | null {
   const [began, report] = [p.testBegan(), p.report()];
   if (began === null || !startsAgain(began, now) || !isUntested(report) || testWaits(p)) return null;
-  const its = processorIn(report);
-  return report && its?.works && !its.incomplete && !report.part ? [methodDeviceKey(its, report.platform)] : 'all';
+  const its = onlyItsSpeed(report);
+  return its === null ? 'all' : [its];
 }
 
 /** Its cards, each once: first those that work, each by the best of its methods. */

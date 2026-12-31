@@ -74,6 +74,9 @@ const COMPUTER = `
   const { askedServer, forgetAsked, identity, keepServer, noteAsked, pairedServer, renewIdentity } = await import('./src/worker/identity.ts');
   const { join, joiningLimits } = await import('./src/worker/joining.ts');
   const usual = { ...joiningLimits };
+  // (As the app does it at its start.)
+  const before = askedServer({ over: true });
+  if (before?.keys) renewIdentity(before.keys);
   const stored = () => ({ now: Date.now(), key: identity().publicKey, paired: pairedServer(), asked: askedServer() });
   let pairing;
 
@@ -106,11 +109,15 @@ const COMPUTER = `
     ahead += sleptMs;
     if (limits) Object.assign(joiningLimits, usual, limits);
     if (fullDisk === false) db.exec('DROP TRIGGER IF EXISTS disk_full');
-    if (keeps !== undefined) keepServer(keeps);
+    if (fullDisk) db.exec("CREATE TRIGGER disk_full BEFORE INSERT ON settings WHEN NEW.key = 'workerServer' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+    try {
+      if (keeps !== undefined) keepServer(keeps);
+    } catch (e) {
+      console.log(e.message);
+    }
     if (notes) noteAsked(notes);
     if (forgets) forgetAsked();
     if (renews) renewIdentity();
-    if (fullDisk) db.exec("CREATE TRIGGER disk_full BEFORE INSERT ON settings WHEN NEW.key = 'workerServer' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
     if (comesFrom) from = comesFrom;
     if (holdsEnds) ends ??= [];
     else if (holdsEnds === false && ends) {

@@ -1050,6 +1050,9 @@ function dueTests(quiet: boolean): SpeedTest[] {
   });
 }
 
+/** A note keeps this device from its speed test (speedNote.ts): that isn't measured again by itself. */
+export const keptFromSpeedTest = (report: HwDetectReport, device: string): boolean => speedTestsOf(report).some((t) => t.device === device && wentDownWith(notedAs(t)));
+
 /**
  * Measure these devices (their keys) anew as soon as nothing is converted, also where the last test has failed; all of them when none is
  * named. Until then their figures count. (Not one that a note keeps from its test: only somebody can want that again, runDetection.)

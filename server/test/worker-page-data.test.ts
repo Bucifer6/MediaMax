@@ -36,7 +36,7 @@ const report = (methods: HwMethodResult[], more: Partial<HwDetectReport> = {}) =
 const parts = (more: Partial<PageParts> = {}): PageParts => ({
   version: '1.0.71', startId: 'start1', hostname: 'GARAGE', thisComputer: false,
   kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW }), mode: () => 'background', guest: () => ({ state: IDLE, busy: null, rests: false }), search: () => null, chosen: () => null, typed: () => null,
-  pairing: () => null, paired: () => null, program: () => null, about: () => null, serverVersion: () => null, complete: () => true, report: () => null, detecting: () => false, testBegan: () => null,
+  pairing: () => null, paired: () => null, program: () => null, about: () => null, serverVersion: () => null, complete: () => true, report: () => null, detecting: () => false, testBegan: () => null, keptFromTest: () => false,
   remote: () => false, sleepAfterS: () => null, ...more,
 });
 const program = (link: LinkNow, more: Partial<WorkerProgram> = {}) => () => ({ link, lostMs: null, runs: [], testing: false, line: null, ...more });
@@ -305,6 +305,23 @@ test('nothing begins again while this computer has its rest or converts a film, 
   mains(false);
   assert.deepEqual(given({ program: run(null) }), waits, 'a film is converted');
   assert.deepEqual(given({ program: run(5) }), goesOn, 'its converter stands still');
+});
+
+test('this computer went down once when its processor was tested: nothing begins again for want of that figure, and the page says so', () => {
+  const asked: string[] = [];
+  const kept = { testBegan: () => NOW, keptFromTest: (device: string) => !!asked.push(device) };
+  const its = (methods: HwMethodResult[], more = {}, now = LATER) => {
+    const h = hardware(methods, { ...kept, ...more }, now);
+    return [h.test, h.againInMs];
+  };
+  assert.equal(again(kept), null);
+  assert.deepEqual([...new Set(asked)], ['cpu']);
+  assert.deepEqual([NOW + testLimits.mostMs, LATER, LATER + 5 * MINUTE].map((now) => its([processor({ speed: undefined })], {}, now)), Array(3).fill(['unfinished', null]));
+  assert.deepEqual(its([processor()]), ['done', null]);
+  // What hasn't come to its end is another matter: a hardware test loads nothing for long.
+  const broken = report([processor({ speed: undefined }), CARD], { incomplete: true, part: true });
+  assert.equal(again({ ...kept, report: () => broken }), 'all');
+  assert.equal(again({ ...kept, report: () => null }), 'all');
 });
 
 test('no device passes: that is said, with the reason', () => {

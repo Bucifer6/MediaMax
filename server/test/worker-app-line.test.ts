@@ -272,11 +272,36 @@ test('it is ended hard as soon as an administrator can see the request: the next
   assert.deepEqual([same, paired, asked], [key, null, { ...thisServer(), until: asked!.until }]);
   about(asked!.until - Date.now(), joinLimits.waitingMs);
   assert.equal((await second.stored({ forgets: true })).asked, null);
-  // Only when it is told so it becomes another one.
-  const { key: another } = await second.stored({ renews: true });
-  assert.notEqual(another, key);
-  await second.end();
-  assert.equal((await (await computer(first.folder)).stored()).key, another);
+});
+
+test('a request under new keys: they are its own, also after a restart, and take the place of the old ones only together with its yes', async () => {
+  let pc = await computer();
+  const again = async () => {
+    await pc.end();
+    pc = await computer(pc.folder);
+    return pc.stored();
+  };
+  const { key } = await pc.stored();
+  const asks = async () => {
+    const { key: another } = await pc.stored({ renews: true });
+    await pc.stored({ notes: { ...thisServer(), until: Date.now() + MINUTE } });
+    assert.equal((await again()).key, another);
+    return another;
+  };
+  const first = await asks();
+  assert.notEqual(first, key);
+  // Its yes comes, and only a part of it can be stored: then nothing is.
+  const { key: still, paired, asked } = await pc.stored({ fullDisk: true, keeps: thisServer() });
+  assert.deepEqual([still, paired, asked?.id], [first, null, serverId()]);
+  await again();
+  assert.equal((await pc.stored({ fullDisk: false, forgets: true })).key, key, 'there is no yes');
+  assert.equal((await again()).key, key);
+
+  const second = await asks();
+  assert.ok(![key, first].includes(second));
+  await pc.stored({ keeps: thisServer() });
+  const last = await again();
+  assert.deepEqual([last.key, last.paired, last.asked], [second, thisServer(), null]);
 });
 
 test('what was approved can\'t be stored: nobody is told of it, and the server that was asked is still known', async () => {
