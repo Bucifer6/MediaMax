@@ -42,6 +42,9 @@ export interface Line {
 export const lineText = (line: Line, say: (key: string, vars?: Line['vars']) => string, because: (error: string) => string): string =>
   [line, ...(line.more ?? [])].map(({ key, vars }) => say(key, vars)).join(' · ') + (line.error ? ` ${because(line.error)}` : '');
 
+/** The code that two people compare, in two halves that stay on one line: 482 913. */
+export const codeText = (code: string): string => `${code.slice(0, 3)}\u00a0${code.slice(3)}`;
+
 /** With so much a device converts a film comfortably: as share.ts of the server has it (shareLimits). */
 const COMFORTABLE = 1.5;
 

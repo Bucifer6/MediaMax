@@ -1,0 +1,361 @@
+// What the page of Vibe Worker says in each state (web/worker/lines.ts), in every language. The made-up pages are in worker-states.ts.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { codeText, lineText } from '../src/admin/computerLines.ts';
+import { createTranslator, type Catalog, type Message } from '../src/i18n/core.ts';
+import { en } from '../src/i18n/locales/en.ts';
+import { es } from '../src/i18n/locales/es.ts';
+import { fr } from '../src/i18n/locales/fr.ts';
+import { it } from '../src/i18n/locales/it.ts';
+import { ro } from '../src/i18n/locales/ro.ts';
+import { approvalLines, detailLines, doneLines, hardwareLines, serverLines, statusLines, type PageLine } from '../worker/lines.ts';
+import type { PageStatus, PageStep, WorkerPage } from '../worker/workerPage.ts';
+import { approval, BROKEN_CARD, CARD, hardware, PAGES, PROCESSOR, server, status } from './worker-states.ts';
+
+const CATALOGUES: Record<string, Catalog> = { en, es, fr, it, ro };
+type Language = 'en' | 'es' | 'fr' | 'it' | 'ro';
+const LANGUAGES = Object.keys(CATALOGUES) as Language[];
+const translator = (language: Language) => createTranslator(language, CATALOGUES[language], en);
+
+const LINES: Record<PageStep, (p: WorkerPage) => PageLine[]> = {
+  welcome: () => [], server: serverLines, approval: approvalLines, hardware: hardwareLines, done: doneLines, status: statusLines,
+};
+const linesOf = (p: WorkerPage) => LINES[p.step](p);
+/** What people read, line by line, with the buttons of a line behind it. (Not why something fails: the page words that itself.) */
+const shows = (p: WorkerPage, language: Language = 'en', lines = linesOf(p)) => {
+  const say = translator(language);
+  return lines.map((line) => [lineText({ ...line, error: undefined }, say, String), ...(line.does ?? []).map(({ key }) => `[${say(key)}]`)].join(' '));
+};
+const keysOf = (lines: PageLine[]) => lines.flatMap((line) => [line, ...(line.more ?? []), ...(line.does ?? [])].map(({ key }) => key));
+
+const HINTS = [
+  'Is the computer with Vibe switched on?', 'Are both computers on the same network?', 'Is the network of the computer with Vibe set to Private in Windows\' settings?',
+  'Vibe on the server is older than 1.0.71: update it first.', 'Switch off a VPN on either computer. [Type the address]',
+];
+const NONE = ['No Vibe server found yet. The search goes on. What to check:', ...HINTS];
+const FOUND = 'Vibe at home · 192.168.1.20 · Vibe 1.0.70';
+const BLOCKED = 'Vibe at home answers, but its page can\'t be reached. A firewall on that computer probably blocks port 8484.';
+const OTHER_ADDRESS = [
+  'You typed 192.168.1.20, but the server there says that it was reached at 172.17.0.2.',
+  'This is normal when Vibe runs in Docker or behind a proxy. If it doesn\'t, stop here. [Stop] [Go on]',
+];
+const OVER = '[Ask again] [Back]';
+const READY = 'Garage PC is ready to help.';
+const OTHERS_4K = '4K HDR films go to other computers when they can.';
+const NETWORK = 'Network to Vibe at home: 640 Mbit/s.';
+const CARD_4K = 'NVIDIA GeForce RTX 4070 works: good for 4K films.';
+const BY_PROCESSOR = 'It converts with its processor: about 2 Full HD films at a time.';
+const TESTING = 'Testing Garage PC. It converts a short test picture and measures the network to Vibe at home.';
+const PLUG_IN = 'Plug it in: on battery Vibe Worker neither tests its speed nor converts.';
+const CANT = 'Vibe Worker can\'t convert on this computer yet. [Why?] [Test again]';
+const REST = 'Live TV and some other films are still converted on the server.';
+const LISTED = 'Vibe at home lists this computer under Other computers. [It isn\'t there]';
+const AWAY = 'Can\'t reach the server';
+const ANEW = '[Ask again] [Change server]';
+const LOOK = 'To change something, open Vibe Worker from the Start menu, signed in as the person who set it up.';
+
+const SAYS: Record<keyof typeof PAGES, string[]> = {
+  'welcome': [],
+
+  'server: searching': ['Looking for your Vibe server…'],
+  'server: none for 10 s': NONE,
+  'server: one': [`${FOUND} [Connect]`],
+  'server: several': ['More than one Vibe server answers. Pick the one that this computer is to help.', `${FOUND} [Connect]`, 'Holiday house · 192.168.1.30 · Vibe 1.0.70 [Connect]'],
+  'server: one from two addresses': ['More than one Vibe server answers. Pick the one that this computer is to help.', `${FOUND} [Connect]`, 'Vibe at home · 192.168.1.21 · Vibe 1.0.70 [Connect]'],
+  'server: checking': [FOUND, 'Asking Vibe at home…'],
+  'server: blocked': [FOUND, BLOCKED],
+  'server: proxied': [FOUND, 'Something between the two computers passed the request on (a proxy or a second router). Type the server\'s own address, or try again.'],
+  'server: elsewhere': [FOUND, 'Type the address with which you open Vibe at home in your browser. [Type the address]'],
+  'server: self': [FOUND, 'Vibe Worker is for other computers: here it wouldn\'t take any load off.'],
+  'server: not set up': [FOUND, 'Open http://192.168.1.20:8484 and finish setting it up first.'],
+  'server: server too old': [FOUND, 'Vibe on Vibe at home is too old for Vibe Worker 1.0.71: update it first.'],
+  'server: worker too old': [FOUND, 'Vibe Worker is too old for this server. Get the new one there under Other computers.'],
+  'server: typed': [...NONE, 'Asking 192.168.1.20…'],
+  'server: typed, no address': [...NONE, 'This isn\'t an address. Example: 192.168.1.20'],
+  'server: typed, not at home': [...NONE, 'vibe.example.com isn\'t an address at home. Type the server\'s address at home. For everything else pair with a command.'],
+  'server: typed, certificate': [...NONE, 'The certificate of https://192.168.1.20 isn\'t accepted here. Type the plain address that you use at home.'],
+  'server: typed, nothing there': [...NONE, 'No Vibe server answers at 192.168.1.99.'],
+  'server: typed, blocked': [...NONE, '192.168.1.20:80 answers, but its page can\'t be reached. A firewall on that computer probably blocks port 80.'],
+  'server: names another address': OTHER_ADDRESS,
+
+  'approval: asking': ['Asking Vibe at home…'],
+  'approval: waiting': [
+    'Waiting for approval', 'On Vibe at home, an admin opens Admin → Overview and approves this computer. Both must show the same code.',
+    'In a browser, or in the newest version of Vibe\'s phone app.',
+  ],
+  'approval: declined': [`Vibe at home said no. ${OVER}`],
+  'approval: expired': [`Nobody approved it within 10 minutes. ${OVER}`],
+  'approval: full': [`Too many computers have asked there. Try again in 3 minutes. ${OVER}`],
+  'approval: too often': [`You have asked five times. Try again in 1 minute. ${OVER}`],
+  'approval: off': [`Vibe at home takes no new computers now. An admin can switch that on under Other computers. ${OVER}`],
+  'approval: broken off': [`The connection to Vibe at home broke off. ${OVER}`],
+  'approval: a problem of the server': [`192.168.1.20 isn't an address at home. Type the server's address at home. For everything else pair with a command. ${OVER}`],
+  'approval: names another address': OTHER_ADDRESS,
+
+  'hardware: testing': [TESTING],
+  'hardware: testing goes on behind the figure': [READY, BY_PROCESSOR],
+  'hardware: processor, 3.0': [READY, BY_PROCESSOR, OTHERS_4K, NETWORK],
+  'hardware: processor, 1.5': [READY, 'It converts with its processor: about 1 Full HD film at a time.', OTHERS_4K, NETWORK],
+  'hardware: processor, 1.49': [READY, 'It converts with its processor: one Full HD film when the other computers are busy.', OTHERS_4K, NETWORK],
+  'hardware: processor, 0.99': [READY, 'Full HD films are too much for this computer. It helps with smaller ones.', OTHERS_4K, NETWORK],
+  'hardware: processor, no figure': [READY, 'It converts with its processor.', NETWORK],
+  'hardware: card for 4K': [READY, CARD_4K, NETWORK],
+  'hardware: card': [READY, 'NVIDIA GeForce RTX 4070 works: about 6 Full HD films at a time.', NETWORK],
+  'hardware: card, no figures': [READY, 'NVIDIA GeForce RTX 4070 works.', NETWORK],
+  'hardware: card fails': [READY, BY_PROCESSOR, 'Its graphics card (Intel UHD Graphics 630) can\'t convert films. [Why?] [Test again]', OTHERS_4K, NETWORK],
+  'hardware: card over Remote Desktop': [
+    READY, BY_PROCESSOR, 'The graphics card can\'t be tested over Remote Desktop. Vibe Worker tests it when you sign in at the computer. Until then it converts with its processor.', OTHERS_4K, NETWORK,
+  ],
+  'hardware: card needs somebody signed in': [
+    READY, BY_PROCESSOR,
+    'Intel UHD Graphics 630 works only while you are signed in to Windows. [Stay in the background and use the processor] [Use the card: help only while you are signed in]', OTHERS_4K, NETWORK,
+  ],
+  'hardware: slow network': [READY, CARD_4K, 'Network to Vibe at home: 149 Mbit/s.', 'Large 4K films go to other computers or stay on the server. A cable helps.'],
+  'hardware: battery': [PLUG_IN],
+  'hardware: unfinished': ['Garage PC helps with what was tested so far.', 'It converts with its processor.', 'The test starts again in 10 minutes.'],
+  'hardware: broken': [CANT],
+
+  'done': ['You\'re all set. Garage PC now converts films for Vibe at home when it is needed.', REST, LISTED],
+  'done: goes to sleep': [
+    'You\'re all set. Garage PC now converts films for Vibe at home when it is needed.', REST, LISTED,
+    'Windows puts this computer to sleep after 30 minutes without use. It helps only while it is awake.',
+  ],
+  'done: broken': ['Garage PC is approved, but can\'t convert films yet.', LISTED],
+
+  'status: ready': ['Ready'],
+  'status: ready without a card': ['Ready', 'Helps when the other computers are busy.'],
+  'status: converting': ['Converting 2 films'],
+  'status: testing': [TESTING],
+  'status: in use': ['Waiting because somebody uses this computer'],
+  'status: in use, no icon': [
+    'Waiting because somebody uses this computer',
+    'Vibe Worker\'s icon is closed for somebody who is signed in, so this computer counts as in use. Open Vibe Worker from the Start menu.',
+  ],
+  'status: battery': ['On battery'],
+  'status: paused': ['Paused'],
+  'status: paused with films': ['Paused', '2 films are finished here first.'],
+  'status: away': [AWAY],
+  'status: away for 30 s': [AWAY, ...HINTS],
+  'status: away, not at home': [AWAY, 'This computer isn\'t at home now.'],
+  'status: away, blocked': [AWAY, `${BLOCKED} [Type the address]`],
+  'status: away, nothing there': [AWAY, 'No Vibe server answers at 192.168.1.20.', ...HINTS],
+  'status: away, typed another server': [AWAY, 'This is another Vibe server. To help that one, press Change server.'],
+  'status: away, names another address': [AWAY, ...OTHER_ADDRESS],
+  'status: no device passes': [CANT],
+  'status: FFmpeg is missing': ['A part of Vibe Worker is missing. A virus scanner may have removed it. Run the setup program again.'],
+  'status: server too old': ['Vibe on Vibe at home is too old for Vibe Worker 1.0.71: update it first.'],
+  'status: worker too old': ['Vibe Worker is too old for this server. Get the new one there under Other computers.'],
+  'status: twice': ['Another computer uses the same pairing. Was this disk copied? [Pair this computer anew] [Change server]'],
+  'status: posing': [`Vibe at home was set up again, or another computer is posing as it. ${ANEW}`],
+  'status: unknown': [`Vibe at home doesn't recognise this computer any more. ${ANEW}`],
+  'status: removed': [`An admin has removed this computer. ${ANEW}`],
+  'status: update waits for films': ['Converting 1 film', 'Update ready · Vibe 1.0.72 comes when no film is converted here.'],
+  'status: update waits for an admin': ['Ready', 'Update ready · An admin can update it under Other computers.'],
+  'status: update ready': ['Ready', 'Update ready'],
+  'status: update failed': ['Ready', 'The update to 1.0.72 didn\'t work. It is tried again tomorrow.'],
+
+  'server, only looking': [LOOK],
+  'approval, only looking': [LOOK],
+  'hardware, only looking': [LOOK],
+  'done, only looking': [LOOK],
+  'status, only looking': ['Converting 1 film', LOOK],
+  'status: removed, only looking': ['An admin has removed this computer.', LOOK],
+  // (It isn't told where the server is.)
+  'status: blocked, only looking': [AWAY, LOOK],
+};
+const EACH = Object.entries(PAGES) as [keyof typeof PAGES, WorkerPage][];
+
+test('what the page says in each state, with the buttons of each line', () => {
+  for (const [name, page] of EACH) assert.deepEqual(shows(page), SAYS[name], name);
+});
+
+test('the first line is the headline, and no other is', () => {
+  for (const [name, page] of EACH) {
+    if (page.step === 'welcome' || !page.full && page.step !== 'status') continue;
+    const lines = linesOf(page);
+    assert.ok(lines.length, name);
+    assert.deepEqual(lines.map(({ strong }) => !!strong), lines.map((_line, n) => n === 0), name);
+  }
+});
+
+test('what a button does goes with it', () => {
+  const does = (name: keyof typeof PAGES) => linesOf(PAGES[name]).flatMap((line) => line.does ?? []).map(({ what, body }) => (body ? [what, body] : what));
+  assert.deepEqual(does('server: several'), [['connect', { key: 'srv1@192.168.1.20:8484' }], ['connect', { key: 'srv2@192.168.1.30:8484' }]]);
+  assert.deepEqual(does('server: none for 10 s'), ['address']);
+  assert.deepEqual(does('server: names another address'), ['stop', 'goOn']);
+  assert.deepEqual(does('approval: declined'), ['askAgain', 'stop']);
+  assert.deepEqual(does('hardware: broken'), ['why', 'test']);
+  assert.deepEqual(does('hardware: card needs somebody signed in'), [['mode', { mode: 'background' }], ['mode', { mode: 'tray' }]]);
+  assert.deepEqual(does('done'), ['forget']);
+  for (const name of ['status: removed', 'status: unknown', 'status: posing', 'status: twice'] as const) assert.deepEqual(does(name), ['askAgain', 'forget'], name);
+});
+
+test('why a card or everything fails goes with the line, as the hardware report has it', () => {
+  const why = (name: keyof typeof PAGES) => linesOf(PAGES[name]).flatMap(({ error }) => error ?? []);
+  assert.deepEqual(why('hardware: broken'), ['No capable devices found']);
+  assert.deepEqual(why('hardware: card fails'), [BROKEN_CARD.error]);
+  assert.deepEqual(why('hardware: card for 4K'), []);
+});
+
+test('with a card that works the processor stands under Details, else on the page', () => {
+  const details = (page: WorkerPage) => shows(page, 'en', detailLines(page));
+  assert.deepEqual(details(hardware({ cards: [CARD] })), [BY_PROCESSOR]);
+  assert.deepEqual(details(hardware({ cards: [BROKEN_CARD, CARD] })), [BY_PROCESSOR]);
+  for (const page of [hardware({}), hardware({ cards: [BROKEN_CARD] }), hardware({ cards: [CARD], processor: null }), PAGES['hardware, only looking']]) assert.deepEqual(details(page), []);
+});
+
+test('the limits: 4K HDR below 1.3, a network below 150 Mbit/s where 4K HDR would work, a server that is away for 30 s', () => {
+  const others = (fourKHdr: number) => shows(hardware({ fourKHdr })).includes(OTHERS_4K);
+  assert.deepEqual([0.34, 1.29, 1.3, 3].map(others), [true, true, false, false]);
+  const slow = (networkMbps: number, fourKHdr: number | null) => shows(hardware({ networkMbps, fourKHdr })).some((line) => line.startsWith('Large 4K films'));
+  assert.deepEqual([slow(149.9, 1.3), slow(150, 1.3), slow(94, 1.29), slow(94, null)], [true, false, false, false]);
+  const hints = (lostMs: number | null) => shows(status({ link: 'away', lostMs })).length > 1;
+  assert.deepEqual([null, 29_999, 30_000].map(hints), [false, false, true]);
+});
+
+test('how many films a device manages: 0 is never said', () => {
+  const said = (fullHd: number) => shows(hardware({ cards: [{ ...CARD, fullHd, fourKHdr: null }] }))[1];
+  assert.deepEqual([1.49, 1.5, 3].map(said), [
+    'NVIDIA GeForce RTX 4070 works.', 'NVIDIA GeForce RTX 4070 works: about 1 Full HD film at a time.', 'NVIDIA GeForce RTX 4070 works: about 2 Full HD films at a time.',
+  ]);
+  assert.equal(shows(hardware({ processor: { ...PROCESSOR, fullHd: 1 } }))[1], 'It converts with its processor: one Full HD film when the other computers are busy.');
+});
+
+test('over Remote Desktop: a card that works needs no word about it, and in the background it is tested all the same', () => {
+  const remote = (more: Parameters<typeof hardware>[0], mode: 'tray' | 'background' = 'tray') => shows(hardware({ remote: true, ...more }, { mode })).join(' ');
+  assert.doesNotMatch(remote({ cards: [CARD, BROKEN_CARD] }), /Remote Desktop|can't convert/);
+  assert.doesNotMatch(remote({}), /Remote Desktop/);
+  assert.match(remote({ cards: [BROKEN_CARD] }, 'background'), /\(Intel UHD Graphics 630\) can't convert films\./);
+});
+
+test('of two states at once the page says the one that counts first', () => {
+  const order: [string, Partial<PageStatus>][] = [
+    ['An admin has removed this computer.', { link: 'removed' }],
+    ['Vibe at home doesn\'t recognise this computer any more.', { link: 'unknown' }],
+    ['Vibe at home was set up again, or another computer is posing as it.', { link: 'posing' }],
+    ['Another computer uses the same pairing. Was this disk copied?', { link: 'twice' }],
+    ['Vibe Worker is too old for this server. Get the new one there under Other computers.', { link: 'versions', why: 'workerTooOld' }],
+    ['Vibe Worker can\'t convert on this computer yet.', { broken: 'nothing' }],
+    [AWAY, { link: 'away' }],
+    ['Paused', { paused: true }],
+    ['On battery', { battery: true }],
+    ['Waiting because somebody uses this computer', { inUse: true }],
+    [TESTING, { testing: true }],
+    ['Converting 2 films', { films: 2 }],
+    ['Ready', {}],
+  ];
+  let pairs = 0;
+  for (const [n, [text, first]] of order.entries()) for (const [, second] of order.slice(n + 1)) {
+    if (first.link && second.link) continue; // (The line is in one state at a time.)
+    pairs++;
+    assert.equal(lineText(statusLines(status({ ...second, ...first }))[0], translator('en'), String), text, JSON.stringify([first, second]));
+  }
+  assert.equal(pairs, 78 - 15);
+});
+
+test('the films there are finished first while it takes no new ones; else nothing is said of that', () => {
+  const finished = (now: Partial<PageStatus>) => shows(status({ films: 1, ...now })).slice(1);
+  for (const now of [{ paused: true }, { battery: true }, { inUse: true }]) assert.deepEqual(finished(now), ['1 film is finished here first.'], JSON.stringify(now));
+  for (const now of [{ link: 'away' }, { testing: true }, {}] as Partial<PageStatus>[]) assert.deepEqual(finished(now), [], JSON.stringify(now));
+});
+
+test('that it helps when the others are busy: ready, without a card, and only where another one has a card', () => {
+  const busy = (now: Partial<PageStatus>) => shows(status({ hasCard: false, ...now })).includes('Helps when the other computers are busy.');
+  assert.deepEqual([{}, { hasCard: true }, { othersHaveCard: false }, { films: 1 }].map(busy), [true, false, false, false]);
+});
+
+test('what isn\'t known leaves no gap: the server\'s name, when to try again, which of the two is too old', () => {
+  const nameless = (p: WorkerPage): WorkerPage => ({ ...p, serverName: null, full: p.full && { ...p.full, server: null } });
+  for (const [name, page] of EACH) for (const text of shows(nameless(page))) assert.doesNotMatch(text, /[{}]|null|undefined/, name);
+  assert.deepEqual(shows(approval({ ended: 'full' })), [`Too many computers have asked there. Try again in 10 minutes. ${OVER}`]);
+  assert.match(shows(status({ link: 'versions' }))[0], /too old for Vibe Worker/);
+});
+
+test('a server that somebody has typed stands among the others, once', () => {
+  const page = PAGES['server: one'];
+  const { found } = page.full!.search!;
+  assert.deepEqual(shows(server({ search: { sinceMs: 0, found }, server: found[0] })), SAYS['server: one']);
+  assert.deepEqual(shows(server({ search: null, server: found[0] })), SAYS['server: one']);
+});
+
+test('a code is written in two halves that stay on one line', () => {
+  assert.deepEqual([codeText('482913'), codeText('000001')], ['482\u00a0913', '000\u00a0001']);
+});
+
+/** Texts that are the same in another language: names and signs, and a word that this language has too. */
+const SAME: Record<string, Language[]> = { 'worker.server.found': ['es', 'fr', 'it', 'ro'], 'worker.step.server': ['it', 'ro'] };
+
+test('every line and every button is in every language, says all that it is given, and is English in none of the others', () => {
+  const english = /(?<!\p{L})(the|this|and|with|of|for|your|on)(?!\p{L})/iu;
+  assert.match(SAYS['approval: waiting'][1], english);
+  for (const [name, page] of EACH) {
+    const lines = linesOf(page);
+    for (const language of LANGUAGES) {
+      const keys = keysOf(lines);
+      assert.deepEqual(keys.filter((key) => !(key in CATALOGUES[language])), [], `${language}: ${name}`);
+      // (The names of the made-up server and of Windows' things are left out.)
+      const texts = shows(page, language).map((text) => text.replaceAll('Vibe at home', '').replaceAll('Holiday house', ''));
+      for (const text of texts) {
+        assert.doesNotMatch(text, /[{}]/, `${language}: ${name}`);
+        if (language !== 'en') assert.doesNotMatch(text, english, `${language}: ${name}`);
+      }
+    }
+  }
+});
+
+test('all texts of the page, also those that it says by itself, are translated', () => {
+  const keys = Object.keys(en).filter((key) => key.startsWith('worker.'));
+  for (const key of ['worker.page.starting', 'worker.page.silent', 'worker.page.nothingChanged', 'worker.welcome.text', 'worker.do.open']) assert.ok(keys.includes(key), key);
+  const forms = (message: Message | undefined) => (typeof message === 'object' ? Object.values(message) : [message]);
+  for (const language of LANGUAGES) for (const key of keys) {
+    if (language === 'en') continue;
+    const same = forms(CATALOGUES[language][key]).some((text) => forms((en as Catalog)[key]).includes(text));
+    assert.equal(same, SAME[key]?.includes(language) ?? false, `${language}: ${key}`);
+  }
+});
+
+test('films and minutes have the plural forms of the language', () => {
+  const numbers = [1, 2, 5];
+  const films = (language: Language, count: number) => [
+    shows(hardware({ processor: { ...PROCESSOR, fullHd: count * 1.5 }, fourKHdr: null, networkMbps: null }), language)[1],
+    shows(hardware({ cards: [{ ...CARD, fullHd: count * 1.5, fourKHdr: null }], fourKHdr: null, networkMbps: null }), language)[1],
+    ...shows(status({ paused: true, films: count }), language).slice(1),
+  ];
+  assert.deepEqual(numbers.map((n) => films('ro', n)), [
+    ['Convertește cu procesorul său: aproximativ 1 film Full HD pe rând.', 'NVIDIA GeForce RTX 4070 funcționează: aproximativ 1 film Full HD pe rând.', 'Mai întâi se termină aici 1 film.'],
+    ['Convertește cu procesorul său: aproximativ 2 filme Full HD simultan.', 'NVIDIA GeForce RTX 4070 funcționează: aproximativ 2 filme Full HD simultan.', 'Mai întâi se termină aici 2 filme.'],
+    ['Convertește cu procesorul său: aproximativ 5 filme Full HD simultan.', 'NVIDIA GeForce RTX 4070 funcționează: aproximativ 5 filme Full HD simultan.', 'Mai întâi se termină aici 5 filme.'],
+  ]);
+  assert.deepEqual(films('ro', 20)[2], 'Mai întâi se termină aici 20 de filme.');
+  assert.deepEqual(numbers.map((n) => films('fr', n)), [
+    ['Il convertit avec son processeur : environ 1 film Full HD à la fois.', 'NVIDIA GeForce RTX 4070 fonctionne : environ 1 film Full HD à la fois.', '1 film est d’abord terminé ici.'],
+    ['Il convertit avec son processeur : environ 2 films Full HD à la fois.', 'NVIDIA GeForce RTX 4070 fonctionne : environ 2 films Full HD à la fois.', '2 films sont d’abord terminés ici.'],
+    ['Il convertit avec son processeur : environ 5 films Full HD à la fois.', 'NVIDIA GeForce RTX 4070 fonctionne : environ 5 films Full HD à la fois.', '5 films sont d’abord terminés ici.'],
+  ]);
+  /** The four lines that name minutes. */
+  const minutes = (language: Language, count: number) => [
+    ...shows(approval({ ended: 'full', againInMs: count * 60_000 }), language), ...shows(approval({ ended: 'tooOften', againInMs: count * 60_000 }), language),
+    shows(hardware({ test: 'unfinished', againInMs: count * 60_000 }), language).at(-1)!,
+    shows({ ...PAGES.done, full: { ...PAGES.done.full!, sleepsAfterMin: count } }, language).at(-1)!,
+  ].map((text) => /\d+ (?:de )?minut\p{L}*/u.exec(text)?.[0]);
+  assert.deepEqual([1, 2, 5, 20].map((n) => minutes('ro', n)), ['1 minut', '2 minute', '5 minute', '20 de minute'].map((text) => Array(4).fill(text)));
+  assert.deepEqual(numbers.map((n) => minutes('fr', n)), ['1 minute', '2 minutes', '5 minutes'].map((text) => Array(4).fill(text)));
+});
+
+test('a computer without a card is never made to look like less: no "only", "no" or "fallback" about its processor, in any language', () => {
+  const less: Record<Language, [words: string, processor: RegExp]> = {
+    en: ['only|no|not|fallback', /processor/i], es: ['solo|sólo|solamente|sin|no', /procesador/i], fr: ['seulement|uniquement|que|sans|aucune?|secours', /processeur/i],
+    it: ['solo|soltanto|senza|non|nessuna?|riserva', /processore/i], ro: ['doar|numai|fără|nu|niciun|nicio|rezervă', /procesor/i],
+  };
+  for (const language of LANGUAGES) {
+    const [words, processor] = less[language];
+    const said = new RegExp(`(?<!\\p{L})(${words})(?!\\p{L})`, 'iu');
+    assert.match(shows(PAGES['hardware: card needs somebody signed in'], language)[2], said, `${language}: these are the words`);
+    // Every sentence of the page that names the processor, and what is said of one that is slow or whose computer has no card.
+    const sentences = Object.entries(CATALOGUES[language]).filter(([key]) => key.startsWith('worker.'))
+      .flatMap(([, message]) => (typeof message === 'object' ? Object.values(message) : [message])).flatMap((text) => text!.split(/(?<=[.:]) /)).filter((text) => processor.test(text));
+    assert.ok(sentences.length >= 5, language);
+    const slow = [0.99, 1.49, 3, null].map((fullHd) => shows(hardware({ processor: { ...PROCESSOR, fullHd } }), language)[1]);
+    for (const text of [...sentences, ...slow, shows(PAGES['status: ready without a card'], language)[1]]) assert.doesNotMatch(text, said, `${language}: ${text}`);
+  }
+});

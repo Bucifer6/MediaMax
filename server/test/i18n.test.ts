@@ -71,9 +71,12 @@ const IN_EVERY_CATALOGUE = [
   'admin.workers.pause', 'admin.workers.goOn', 'admin.workers.testAgain', 'admin.workers.notConnected', 'admin.workers.tooOldToPause', 'admin.workers.notPaired', 'admin.workers.noAnswer', 'admin.workers.defaultName',
   'server.notif.computerAsks', 'server.notif.computerAsksWhere',
   ...Object.keys(en).filter((k) => k.startsWith('player.reason.')),
+  // The page of Vibe Worker, all of it.
+  ...Object.keys(en).filter((k) => k.startsWith('worker.')),
 ];
 test('texts that must be in every catalogue', () => {
   for (const key of ['bitrate', 'startsSmallerOn']) assert.ok(IN_EVERY_CATALOGUE.includes(`player.reason.${key}`), `found the reasons: ${key}`);
+  for (const key of ['welcome.text', 'problem.blocked', 'status.away']) assert.ok(IN_EVERY_CATALOGUE.includes(`worker.${key}`), `found the page of Vibe Worker: ${key}`);
   for (const [code, cat] of Object.entries({ en, ...CATALOGS })) {
     const missing = IN_EVERY_CATALOGUE.filter((k) => !(k in cat));
     assert.deepEqual(missing, [], `${code}: texts missing`);
@@ -135,6 +138,16 @@ test('the line in the bell about a computer that asks to join names the page whe
     assert.ok(String(cat['server.notif.computerAsks']).includes('{name}'), code);
     const where = String(cat['server.notif.computerAsksWhere']);
     assert.ok(where.includes(`${cat['nav.admin'] as string} → ${cat['admin.overview.overview'] as string}`), `${code}: ${where}`);
+  }
+});
+
+test('the page of Vibe Worker names the pages of Admin, and its own button, as each language calls them', () => {
+  const named: Record<string, string[]> = {
+    'nav.admin': ['worker.approval.how'], 'admin.overview.overview': ['worker.approval.how'], 'worker.do.changeServer': ['worker.problem.another'],
+    'admin.workers.title': ['worker.problem.workerTooOld', 'worker.approval.off', 'worker.done.listed', 'worker.status.updateAdmin'],
+  };
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    for (const [name, texts] of Object.entries(named)) for (const key of texts) assert.ok(String(cat[key]).includes(cat[name] as string), `${code}: ${cat[key] as string}`);
   }
 });
 
