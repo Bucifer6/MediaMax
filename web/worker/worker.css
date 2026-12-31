@@ -1,0 +1,45 @@
+/* The page of Vibe Worker: what it needs beside the styles of the server's own setup (screens-account.css). Everything that is pressed is 44 px high, and a field
+   has 16 px, or a phone zooms into it. */
+.worker .btn { --btn-h: 44px; height: auto; min-height: var(--btn-h); padding-block: 8px; line-height: 1.25; white-space: normal; text-align: center; }
+.worker .btn-lg { --btn-h: 48px; }
+.worker .input { height: 48px; font-size: var(--t-md); }
+.worker .field-label { font-size: var(--t-base); }
+.worker-loading { min-height: 100vh; display: grid; place-items: center; }
+
+.worker-brand { display: flex; align-items: center; gap: var(--s-3); font-family: var(--font-display); font-size: var(--t-2xl); font-weight: 650; letter-spacing: -0.025em; }
+
+.worker .setup-body { font-size: var(--t-md); line-height: 1.5; overflow-wrap: anywhere; }
+.worker .setup-body:focus, .worker .setup-body h1:focus { outline: none; box-shadow: none; }
+.worker .setup-body > * + form { margin-top: var(--s-2); }
+.worker-form { display: grid; gap: var(--s-4); }
+
+.worker-of-line { display: grid; gap: var(--s-3); }
+.worker-line { display: flex; align-items: flex-start; gap: var(--s-2); }
+.worker-line > span { min-width: 0; }
+.worker-line > .icon { flex: none; margin-top: 0.25em; }
+h1.worker-line > .icon { margin-top: 0.15em; }
+.worker-line.is-ok > .icon { color: var(--ok); }
+.worker-line.is-warn > .icon { color: var(--warn); }
+/* What can be checked, under its headline. */
+.worker-line.is-hint::before { content: '•'; flex: none; width: 16px; text-align: center; color: var(--text-3); }
+.worker-of-line:has(.is-hint) + .worker-of-line:has(.is-hint) { margin-top: calc(-1 * var(--s-2)); }
+.worker-buttons { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.worker-last { margin-top: var(--s-2); padding-top: var(--s-4); border-top: 1px solid var(--line); }
+
+.worker-server { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-4); border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface-1); }
+.worker-server > .worker-line { flex: 1; min-width: 0; font-size: var(--t-lg); }
+.worker-list { display: grid; gap: var(--s-2); }
+.worker-list .worker-server { cursor: pointer; }
+.worker-list .worker-server > .worker-line { font-size: var(--t-md); }
+.worker-list .worker-server:has(:checked) { border-color: var(--accent); }
+.worker-list input { flex: none; width: 20px; height: 20px; margin: 0; }
+
+.worker-address { display: flex; align-items: flex-end; gap: var(--s-2); }
+.worker-address .field { flex: 1; }
+
+.worker-code { font-family: var(--font-display); font-size: 48px; font-weight: 650; line-height: 1.2; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 560px) {
+  .worker-server:not(.worker-list *), .worker-address { flex-direction: column; align-items: stretch; }
+  .worker .form-actions .btn { width: 100%; }
+}

@@ -377,3 +377,4 @@ jobs:
       - run: npm run build
       - run: npm install --no-save playwright@1.63.0
       - run: node scripts/e2e-smoke.cjs
+      - run: node scripts/worker-pages-check.cjs

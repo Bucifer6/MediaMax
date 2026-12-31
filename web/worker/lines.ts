@@ -35,7 +35,7 @@ const TEST_AGAIN: Button = { key: 'worker.do.testAgain', what: 'test' };
 const ONLY_LOOKS: PageLine = { key: 'worker.page.viewOnly' };
 
 /** The server, as people call it. */
-const serverOf = ({ serverName, full }: WorkerPage): string => serverName || full?.server?.name || 'Vibe';
+export const serverOf = ({ serverName, full }: WorkerPage): string => serverName || full?.server?.name || 'Vibe';
 const minutes = (ms: number): number => Math.max(1, Math.ceil(ms / 60_000));
 
 /** This doesn't work here, and why, where the test has said so: without that there is nothing to show. */

@@ -54,7 +54,7 @@ export interface PageDeps {
   /**
    * What it does by and by isn't waited for: the state tells of it. While that runs, the same press again doesn't get here, unless another action was begun in between.
    * What is over at once (nothing is returned) does get here a second time, by a double click or from another tab. So `act` has to see to it that this does no harm:
-   * `continue`, which moves on by one, has to say in its body at which step it was pressed, and counts only there.
+   * `continue`, which moves on by one, says in its body at which step it was pressed (`step`, a `PageStep`), and counts only there.
    */
   act(what: PageAction, body: Record<string, unknown>): Promise<void> | void;
   pause(on: boolean): void;
