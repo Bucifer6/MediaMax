@@ -84,6 +84,16 @@ function ask(port: number, method: string, at: string, headers: http.OutgoingHtt
 const get = (p: Page, at: string, headers?: http.OutgoingHttpHeaders) => ask(p.port, 'GET', at, headers);
 /** As the page itself sends it. */
 const post = (p: Page, at: string, body?: string | object, headers?: http.OutgoingHttpHeaders) => ask(p.port, 'POST', at, { origin: p.origin, 'sec-fetch-site': 'same-origin', ...headers }, body);
+/** What comes back for something that no client would send, until the line is closed from over there. */
+async function written(port: number, text: string): Promise<Answer> {
+  const line = net.connect(port, '127.0.0.1').setEncoding('utf8');
+  let heard = '';
+  line.on('data', (d) => (heard += d)).write(text);
+  await once(line, 'close');
+  const [head, ...body] = heard.split('\r\n\r\n');
+  const [first, ...headers] = head!.split('\r\n');
+  return { status: Number(/^HTTP\/1\.1 (\d{3}) /.exec(first!)?.[1]), headers: Object.fromEntries(headers.map((h) => h.split(/: (.*)/, 2))), text: body.join('\r\n\r\n') };
+}
 const open = (p: Page, ticket: unknown) => post(p, '/local/open', { ticket });
 async function secretOf(p: Page): Promise<string> {
   const { status, text } = await open(p, p.ticket());
@@ -202,6 +212,11 @@ test('every answer says that the page is nobody else\'s, and none lets another s
     [400, await post(p, '/local/pause', 'on')], [403, await get(p, '/', { host: 'evil.example' })], [403, await post(p, '/local/pause', { on: true }, { origin: 'https://evil.example' })],
     [403, await ask(p.port, 'OPTIONS', '/local/pause', { origin: 'https://evil.example', 'access-control-request-method': 'POST' })], [404, await get(p, '/nothing')], [404, await get(p, '/local/nothing')],
     [413, await post(p, '/local/session', 'x'.repeat(16 * 1024 + 1))],
+    // What is refused before there is a request to look at: an address that is too long, what isn't HTTP, and a body that isn't.
+    [431, await get(p, `/?${'x'.repeat(17 * 1024)}`)], [400, await written(p.port, 'what is this?\r\n\r\n')],
+    [400, await written(p.port, `POST /local/session HTTP/1.1\r\nHost: 127.0.0.1:${p.port}\r\nOrigin: ${p.origin}\r\nTransfer-Encoding: chunked\r\n\r\nno length\r\n`)],
+    // Who expects something of the server is answered as everybody else.
+    [200, await get(p, '/', { expect: 'x' })], [403, await get(p, '/', { expect: 'x', host: 'evil.example' })],
   ];
   for (const [status, answer] of all) {
     assert.equal(answer.status, status);
@@ -331,6 +346,20 @@ test('an action is answered when it has begun, and the same one again does nothi
   ends.forEach((end) => end());
   await press('connect', { key: 'a' });
   assert.equal(asked.length, 5);
+});
+
+test('an action counts again as soon as another one was begun after it, also while it still runs', async (t) => {
+  const asked: string[] = [];
+  const p = await page(t, {
+    act: (what) => {
+      asked.push(what);
+      if (what !== 'continue') return new Promise(() => {}); // (That one is over at once.)
+    },
+  });
+  const tab = { 'x-vibe-tab': await secretOf(p) };
+  const press = async (what: string) => assert.equal((await post(p, `/local/do/${what}`, { key: 'a' }, tab)).status, 204);
+  for (const what of ['connect', 'stop', 'connect', 'connect', 'continue', 'connect', 'connect']) await press(what);
+  assert.deepEqual(asked, ['connect', 'stop', 'connect', 'continue', 'connect']);
 });
 
 test('what goes wrong in the program ends neither the page nor the program', async (t) => {

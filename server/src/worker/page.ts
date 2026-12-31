@@ -34,6 +34,8 @@ const HEADERS = {
   'cross-origin-resource-policy': 'same-origin',
   'cache-control': 'no-store',
 };
+/** What is answered to a request that can't be read, by Node's word for why. Any other: 400. */
+const UNREADABLE: Record<string, number> = { HPE_HEADER_OVERFLOW: 431, HPE_CHUNK_EXTENSIONS_OVERFLOW: 413, ERR_HTTP_REQUEST_TIMEOUT: 408 };
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png',
 };
@@ -49,7 +51,11 @@ export interface PageDeps {
   /** Another one at each start of the program. */
   startId: string;
   state(access: 'view' | 'full'): WorkerPage;
-  /** What it does by and by isn't waited for: the state tells of it. */
+  /**
+   * What it does by and by isn't waited for: the state tells of it. While that runs, the same press again doesn't get here, unless another action was begun in between.
+   * What is over at once (nothing is returned) does get here a second time, by a double click or from another tab. So `act` has to see to it that this does no harm:
+   * `continue`, which moves on by one, has to say in its body at which step it was pressed, and counts only there.
+   */
   act(what: PageAction, body: Record<string, unknown>): Promise<void> | void;
   pause(on: boolean): void;
   report(): HwDetectReport | null;
@@ -151,17 +157,20 @@ export async function startPage(d: PageDeps): Promise<{ port: number; askedAgoMs
     if (!isFull(req)) throw new Refusal(403);
   };
 
-  /** What each action was begun with last, until that is over: pressed twice, or in two tabs, it is the same press. */
-  const running = new Map<PageAction, { body: string }>();
+  /**
+   * The action that was begun last, until it is over: pressed twice, or in two tabs, it is the same press. Only the last one of all: whoever connects, stops and
+   * connects again means it.
+   */
+  let last: { what: PageAction; body: string } | null = null;
   function begin(what: PageAction, body: Record<string, unknown>) {
-    const mine = { body: JSON.stringify(body) };
-    if (running.get(what)?.body === mine.body) return;
-    running.delete(what);
+    const mine = { what, body: JSON.stringify(body) };
+    if (last?.what === what && last.body === mine.body) return;
+    last = null;
     const work = d.act(what, body);
     if (!work) return;
-    running.set(what, mine);
+    last = mine;
     void work.catch((e: Error) => log.warn(`"${what}" on the page failed: ${e.message}`)).finally(() => {
-      if (running.get(what) === mine) running.delete(what);
+      if (last === mine) last = null;
     });
   }
 
@@ -227,12 +236,21 @@ export async function startPage(d: PageDeps): Promise<{ port: number; askedAgoMs
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' }).end(content);
   }
 
-  server.on('request', (req, res) => {
+  const onRequest = (req: http.IncomingMessage, res: http.ServerResponse) => {
     for (const [name, value] of Object.entries(HEADERS)) res.setHeader(name, value);
     answer(req, res).catch((e: Error) => {
       if (!(e instanceof Refusal)) log.warn(`The page couldn't be answered: ${e.message}`);
       res.writeHead(e instanceof Refusal ? e.status : 500).end();
     });
+  };
+  server.on('request', onRequest);
+  // (Node would answer these two by itself, without the headers. The first: a request with an `Expect` that it doesn't know.)
+  server.on('checkExpectation', onRequest);
+  server.on('clientError', (e: NodeJS.ErrnoException, line) => {
+    if (!line.writable) return; // (It is closed, or about to be.)
+    const status = UNREADABLE[e.code ?? ''] ?? 400;
+    const head = Object.entries({ ...HEADERS, connection: 'close' }).map(([name, value]) => `${name}: ${value}\r\n`).join('');
+    line.end(`HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\n${head}\r\n`, () => line.destroy());
   });
   // A connection that it couldn't take is no reason to end the program with all its films.
   server.on('error', (e) => log.warn(`The page couldn't take a connection: ${e.message}`));
