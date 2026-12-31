@@ -3,9 +3,25 @@
  * lock, and only then the parts: as they load they already open its log and its database.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { folders, how, refuse } from './packaged.js';
+import type { HwDetectReport } from '@mediamax/shared';
+import type { About } from '../services/workers/protocol.js';
+import type { Follower } from './follow.js';
+import type { Guest } from './guest.js';
+import type { PairedServer } from './identity.js';
+import type { Joining } from './joining.js';
+import type { LoadSample } from './load.js';
+import type { LinkNow, ServerAddress, WhyNot, WorkerProgram } from './main.js';
+import { folders, how, refuse, trial } from './packaged.js';
+import type { KeptPage, PageParts, Pairing } from './pageData.js';
+import type { FoundServer, ServerSearch } from './search.js';
+import type { WatchState } from './watch.js';
+import type { PageAction, ServerProblem, WorkerPage } from './workerPage.js';
+
+type Page = Awaited<ReturnType<typeof import('./page.js').startPage>>;
+type Mode = NonNullable<WorkerPage['full']>['mode'];
 
 /** What SQLite says when another one has the lock, when a database can only be read, and when it can't be opened. */
 const [SQLITE_BUSY, SQLITE_READONLY, SQLITE_CANTOPEN] = [5, 8, 14];
@@ -24,8 +40,18 @@ function refuseWhatIsClosed(e: unknown): never {
   throw e;
 }
 
-/** How often it looks whether its FFmpeg is still there. */
+/** How often it looks whether its FFmpeg is still there, and tries again what couldn't begin. */
 const LOOK_MS = 60_000;
+/** How often it looks at what only time changes. */
+const TICK_MS = 1000;
+/** The page is open for so long after somebody has last looked at it. */
+const PAGE_OPEN_MS = 10_000;
+/** For so long after the setup began a server can hear of this computer though nobody looks at the page. */
+const QUIET_FOR_MS = 24 * 3_600_000;
+/** Setup makes a key of that length. */
+const PAGE_KEY_BYTES = 32;
+/** What it keeps of its page (pageData.ts KeptPage), in its database. */
+const PAGE_ROW = 'workerPage';
 
 /**
  * The lock that says that it runs: a transaction on a file, which nobody else can begin meanwhile. The system lets go of it however this program ends, so nothing
@@ -64,14 +90,394 @@ export async function startApp(): Promise<void> {
   // (Held here as well, or the lock would go as soon as the memory of what nobody uses any more is taken back.)
   process.on('exit', () => lock.close());
 
-  const parts = Promise.all([import('../config.js'), import('../util/log.js'), import('./main.js'), import('../db.js')]);
-  const [{ config }, { logger }, { raiseToNormal }] = await parts.catch(refuseWhatIsClosed);
-  const log = logger('worker');
-  if (process.platform === 'win32') raiseToNormal();
-  log.debug(`Its folders: ${JSON.stringify(folders)}`);
-  log.info(`Vibe Worker ${config.version} runs ${how.run === 'tray' ? 'in the tray' : 'in the background'}`);
+  await run(how.run, await loadParts().catch(refuseWhatIsClosed));
+}
 
+/** Every part, now that nobody else has its log and its database. */
+async function loadParts() {
+  const [{ config }, { logger }, main] = await Promise.all([import('../config.js'), import('../util/log.js'), import('./main.js'), import('../db.js')]);
+  return {
+    config, main, log: logger('worker'),
+    settings: await import('../services/settings.js'),
+    names: await import('../util/shownName.js'),
+    ids: await import('../util/ids.js'),
+    misc: await import('../util/misc.js'),
+    hardware: await import('../services/hwdetect.js'),
+    transcoder: await import('../services/transcoder.js'),
+    speed: await import('../services/speedTest.js'),
+    follow: await import('./follow.js'),
+    guests: await import('./guest.js'),
+    keys: await import('./identity.js'),
+    joining: await import('./joining.js'),
+    ways: await import('./link.js'),
+    loads: await import('./load.js'),
+    pages: await import('./page.js'),
+    data: await import('./pageData.js'),
+    searching: await import('./search.js'),
+    watching: await import('./watch.js'),
+  };
+}
+
+/** A program that goes to a server, and what finds that again. `id`: another one than this has to begin when anything of it is another. */
+interface Going { id: string; follower: Follower; program: WorkerProgram }
+/** Whom somebody wants to ask. */
+type Target = Pick<Pairing, 'server' | 'at' | 'typed'> & { serverId?: string };
+
+/** The parts, wired to each other and to the page: what somebody presses there, what the server says, and what Windows says. */
+async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>): Promise<void> {
+  const { config, log, data, keys, searching, hardware, loads, watching } = parts;
+  const { startWorker, workerTiming } = parts.main;
+  const now = () => performance.now();
+  const messageOf = (e: unknown) => (e as Error).message;
+  const failed = new Set<string>();
+  /** What can't be stored now: the program goes on with what it knows. (Some of it is tried again every second, and said once.) */
+  const tryTo = (what: string, does: () => void) => {
+    try {
+      does();
+      failed.delete(what);
+    } catch (e) {
+      if (!failed.has(what)) log.warn(`${what}: ${messageOf(e)}`);
+      failed.add(what);
+    }
+  };
+
+  if (process.platform === 'win32') parts.main.raiseToNormal();
+  log.debug(`Its folders: ${JSON.stringify(folders)}`);
+
+  const startId = parts.ids.newId();
+  const hostname = os.hostname();
+  const thisComputer = !!trial.thisComputer;
+  let kept = data.readKept(parts.settings.getKv<unknown>(PAGE_ROW, null));
+  /** (Stored first: what would be forgotten after a restart doesn't count before it either.) */
+  const keep = (news: Partial<KeptPage>) => {
+    const next = { ...kept, ...news };
+    parts.settings.setKv(PAGE_ROW, { ...parts.misc.objectOr(parts.settings.getKv<unknown>(PAGE_ROW, null)), format: 1, ...next });
+    kept = next;
+  };
+  const nameNow = () => kept.name || hostname;
+  let mode = started;
+
+  /** Its FFmpeg is there. */
   let complete = true;
+  /** Nothing goes to a server any more: this program or the computer is about to end. */
+  let ending = false;
+  /** It is just leaving its server for good. */
+  let forgetting = false;
+  let pairing: Pairing | null = null;
+  let joins: { stop(): void } | null = null;
+  /** How many pairings there were: after each one the line begins anew. */
+  let pairings = 0;
+  let going: Going | null = null;
+  /** The server at the address that somebody has typed while none was paired. */
+  let chosen: { server: FoundServer; text: string } | null = null;
+  /** What somebody has typed. `url`: the paired server is there, by its own word, and the line is tried there. */
+  let typed: { text: string; problem: ServerProblem | null; seen: string | null; url: string | null } | null = null;
+  let about: About | null = null;
+  /** The version of the paired server. */
+  let version: string | null = null;
+  /** Since when somebody waits for the hardware test, by the clock on the wall. */
+  let testBegan: number | null = null;
+  /** The computer is about to sleep: until then, by performance.now(), nothing that is found opens a line. */
+  let asleepUntil = 0;
+
+  /* ------------------------------ how the computer is used ------------------------------ */
+
+  let lastWatched: WatchState | null = null;
+  /** Who knows it while there is no program for a server. */
+  let spare: Guest | null = null;
+  const guest = (): Guest => going?.program.guest ?? (spare ??= new parts.guests.Guest(() => {}));
+
+  let runIds: string[] = [];
+  let lastEndedAt: number | null = null;
+  /** Tells the program beside this one which converters there are, and whether they are to keep the computer awake. */
+  const lookAtRuns = () => {
+    const runs = going?.program.runs ?? [];
+    const ids = runs.map(({ jobId }) => jobId);
+    if (runIds.some((id) => !ids.includes(id))) lastEndedAt = now();
+    runIds = ids;
+    watch.awake(watching.keepsAwake(runs, lastEndedAt, now()));
+    watch.films(runs.flatMap(({ pid }) => pid ?? []));
+  };
+  let sample: LoadSample | null = null;
+  const lookAtLoad = (s: WatchState | null) => {
+    // (What a test uses would look like others' work.)
+    if (!s || going?.program.testing) {
+      sample = null;
+      return guest().load(null);
+    }
+    const { user, system } = process.cpuUsage();
+    const { busy, threads } = parts.speed.cpuTimes;
+    const next: LoadSample = { at: now(), busyMs: busy(), threads: threads(), ownMs: (user + system) / 1000, films: new Map(s.cpu) };
+    const runs = going?.program.runs ?? [];
+    guest().load(sample && loads.loadBetween(sample, next, (pid) => runs.some((r) => r.pid === pid && r.onCard)));
+    sample = next;
+  };
+
+  /* ---------------------------------- the line ---------------------------------- */
+
+  /** The server to which the line goes. (What was asked counts only while that is tried: a note of it can be left that couldn't be taken off.) */
+  const itsServer = () => (pairing?.now.state === 'trying' ? keys.askedServer() : null) ?? keys.pairedServer();
+  const wanted = (): string | null => {
+    if (!complete || ending || (pairing && pairing.now.state !== 'trying')) return null;
+    const its = itsServer();
+    return its && [pairings, its.id, its.key, keys.identity().publicKey].join(' ');
+  };
+
+  const storeAddress = (at: ServerAddress) => tryTo('The new address of the server could not be stored', () => {
+    const asked = pairing?.now.state === 'trying' ? keys.askedServer() : null;
+    const its = keys.pairedServer();
+    if (asked) keys.noteAsked({ ...asked, at });
+    else if (its) keys.keepServer({ ...its, at });
+  });
+
+  /** How a try has ended at the address that somebody has typed for the paired server. */
+  const triedTyped = (url: string, how: 'in' | 'refused' | 'unreachable') => {
+    if (how === 'in') typed = null;
+    if (!typed || typed.url !== url) return;
+    const link = going?.program.link;
+    if (how === 'unreachable') typed.problem = 'nothing';
+    else if (link?.state !== 'refused') typed.problem = null;
+    else if (link.why === 'otherAddress') [typed.seen, typed.problem] = [link.says ?? '', null];
+    // (All else the line itself says.)
+    else if (!(typed.problem = data.lineProblem(link.why))) typed = null;
+  };
+
+  let saidOfLink: string | null = null;
+  /** It isn't let in again before somebody does something. Nothing else in the log says what to do. */
+  const sayRefusal = (link: LinkNow) => {
+    if (link.state === 'connected') saidOfLink = null;
+    if (link.state !== 'refused' || !data.asksAnew(link) || link.why === saidOfLink) return;
+    saidOfLink = link.why;
+    const name = itsServer()?.name ?? 'The server';
+    const what: Partial<Record<WhyNot, string>> = {
+      removed: `${name} doesn't let this computer help any more: an administrator has removed it.`,
+      unknown: `${name} doesn't know this computer.`,
+      changed: `What answers at the address of ${name} has another key, so it may be another server.`,
+      taken: `Another computer has the line to ${name}, with the same pairing as this one.`,
+    };
+    log.warn(`${what[link.why]} It helps again when somebody presses "Ask again" on the page of Vibe Worker and an administrator approves that.`);
+  };
+
+  let refusedVersion = false;
+  /** The two don't understand each other. Which one is too old only its version says. */
+  const lookUpVersion = (link: LinkNow) => {
+    const is = link.state === 'refused' && link.why === 'version';
+    const its = keys.pairedServer();
+    if (is && !refusedVersion && its) {
+      searching.serverAt(its.at.url).then((s) => {
+        version = s.version;
+      }, () => {
+        // (The next refusal asks again.)
+        refusedVersion = false;
+      });
+    }
+    refusedVersion = is;
+  };
+
+  /** What was asked has no yes, and nobody can say any more what has become of it. */
+  const giveUpAsked = () => {
+    if (pairing?.now.state !== 'trying') return;
+    log.info(`${pairing.server.name} has not approved what was asked of it before the line broke off`);
+    Object.assign(pairing, { now: { state: 'brokenOff' }, since: Date.now() });
+    tryTo('What was asked of the server can\'t be taken off what is stored', keys.forgetAsked);
+    settle();
+  };
+  const lookAtAsked = () => {
+    if (pairing?.now.state !== 'trying') return;
+    const asked = keys.askedServer();
+    const link = going?.program.link;
+    if (link?.state === 'connected' && asked) {
+      const { until: _until, ...server } = asked;
+      // (What can't be stored is tried again at the next look.)
+      tryTo('The server that has approved this computer could not be stored', () => {
+        keys.keepServer(server);
+        pairing = null;
+        log.info(`${server.name} has approved this computer`);
+      });
+    } else if (!asked || (link?.state === 'refused' && (link.why === 'unknown' || link.why === 'removed'))) giveUpAsked();
+  };
+
+  const onChanged = () => {
+    const link = going?.program.link;
+    if (link) {
+      if (link.state !== 'connected') about = null;
+      lookAtAsked();
+      // (While it is only tried whether it was approved, a no is no news.)
+      if (!pairing) sayRefusal(link);
+      lookUpVersion(link);
+    }
+    lookAtRuns();
+  };
+
+  const onAbout = (m: About) => {
+    about = m;
+    version = m.version;
+    const [server, name] = [parts.names.shownName(m.server), parts.names.shownName(m.name)];
+    const its = keys.pairedServer();
+    tryTo('The names that the server says could not be stored', () => {
+      if (its && server && server !== its.name) keys.keepServer({ ...its, name: server });
+      if (name && name !== kept.name) keep({ name });
+    });
+  };
+
+  const begin = async (id: string) => {
+    const follower = parts.follow.followServer({
+      paired: itsServer,
+      keep: storeAddress,
+      program: () => ({
+        lostMs: going?.program.lostMs ?? null,
+        tryNow: () => {
+          if (now() >= asleepUntil) going?.program.tryNow();
+        },
+      }),
+    });
+    try {
+      const program = await startWorker({
+        server: follower.server,
+        // (By the time that somebody asks, the one that was asked can be the paired one.)
+        way: parts.ways.provenWay(itsServer),
+        tried: (at, how) => {
+          follower.tried(at, how);
+          triedTyped(at.url, how);
+        },
+        changed: onChanged,
+        hears: (m) => {
+          if (m.type === 'about') onAbout(m);
+        },
+      });
+      going = { id, follower, program };
+      spare?.close();
+      spare = null;
+      if (lastWatched) program.guest.watched(lastWatched);
+      if (typed?.url) follower.typed({ url: typed.url, found: false });
+    } catch (e) {
+      follower.close();
+      log.error(`The line to the server can't begin: ${messageOf(e)}`);
+    }
+  };
+  const end = async (why?: Parameters<WorkerProgram['stop']>[0]) => {
+    const was = going;
+    if (!was) return;
+    [going, about, saidOfLink] = [null, null, null];
+    was.follower.close();
+    await was.program.stop(why);
+  };
+
+  let settling = Promise.resolve();
+  let [settles, unsettled] = [false, false];
+  const settleAll = async () => {
+    try {
+      while (unsettled && !forgetting) {
+        unsettled = false;
+        const id = wanted();
+        if (going && going.id !== id) {
+          await end();
+          unsettled = true;
+        } else if (id && !going) {
+          await begin(id);
+          unsettled = wanted() !== id;
+        }
+      }
+    } catch (e) {
+      log.error(`The line to the server: ${messageOf(e)}`);
+    } finally {
+      settles = false;
+    }
+  };
+  /** Sees to it that what goes to a server is what is wanted now. One step after the other: a program has ended before the next one begins. */
+  const settle = () => {
+    unsettled = true;
+    if (settles) return;
+    settles = true;
+    settling = settleAll();
+  };
+
+  /* --------------------------------- the pairing --------------------------------- */
+
+  const isRunning = ({ now: { state } }: Pairing) => state === 'asking' || state === 'waiting' || state === 'trying';
+  /** Whatever has become of it, nothing of it is left. */
+  const endPairing = () => {
+    if (!pairing) return;
+    const was = joins;
+    [pairing, joins] = [null, null];
+    tryTo('What was asked of the server can\'t be taken off what is stored', () => {
+      was?.stop();
+      keys.forgetAsked();
+    });
+  };
+  const hears = (mine: Pairing, says: Joining) => {
+    if (pairing !== mine) return;
+    Object.assign(mine, { now: says, since: Date.now() });
+    if (says.state === 'approved') {
+      [pairing, joins, testBegan, version] = [null, null, null, null];
+      log.info(`${mine.server.name} has approved this computer`);
+    } else if (says.state === 'brokenOff' && keys.askedServer()) mine.now = { state: 'trying' };
+    else if (says.state === 'refused' && !data.refusal(says.why)) log.warn(`${mine.server.name} doesn't let this computer ask, with a word that isn't known here: ${says.why}`);
+    settle();
+  };
+  const ask = ({ server, at, typed: text, serverId }: Target) => {
+    endPairing();
+    pairings++;
+    typed = null;
+    const mine: Pairing = { server: { ...server, checking: false, problem: null }, at, typed: text, now: { state: 'asking' }, since: Date.now() };
+    pairing = mine;
+    // (The line to the paired server is over from here on.)
+    settle();
+    try {
+      const its = parts.joining.join({ at, name: nameNow(), serverId }, (says) => hears(mine, says));
+      if (pairing === mine) joins = its;
+    } catch (e) {
+      pairing = null;
+      settle();
+      throw e;
+    }
+  };
+  /** The paired server is asked anew, wherever that is. It stays the paired one until there is a yes. */
+  const askPaired = (its: PairedServer, at: ServerAddress, text: string | null) => ask({ server: data.storedServer({ ...its, at }, version), at, typed: text });
+
+  /* --------------------------------- the search --------------------------------- */
+
+  let search: { how: 'page' | 'quiet'; name: string; its: ServerSearch } | null = null;
+  const lookAtSearch = () => {
+    const wants = keys.pairedServer() || ending ? null
+      : (page?.askedAgoMs() ?? Infinity) < PAGE_OPEN_MS ? 'page'
+      : !pairing && kept.setupAt !== null && Math.abs(Date.now() - kept.setupAt) < QUIET_FOR_MS ? 'quiet' : null;
+    const name = nameNow();
+    if (search && search.how === wants && search.name === name) return;
+    search?.its.stop();
+    search = wants && { how: wants, name, its: searching.searchServers({ how: wants, name }) };
+  };
+
+  /* -------------------------------- the hardware -------------------------------- */
+
+  let lastReport: HwDetectReport | null = null;
+  /** (Without its FFmpeg none would count, and the stored one would be thrown away for that.) */
+  const report = () => (complete ? (lastReport = parts.transcoder.getDetectReport(false)) : lastReport);
+
+  /** `asked`: somebody has pressed it. */
+  const testAgain = async (asked: boolean) => {
+    look();
+    settle();
+    if (!complete) return;
+    testBegan = Date.now();
+    try {
+      await hardware.detectHardware(undefined, { asked });
+    } catch (e) {
+      log.warn(`The hardware test failed: ${messageOf(e)}`);
+    }
+    hardware.lookAtSpeeds();
+  };
+  const lookAtTest = () => {
+    if (!going || pairing || !complete) return;
+    if (!data.isUntested(report())) {
+      if (!hardware.hardwareTestRunning()) testBegan = null;
+      return;
+    }
+    testBegan ??= Date.now();
+    // (On battery nothing is measured, so there is nothing to begin again.)
+    if (data.startsAgain(testBegan, Date.now()) && !guest().state.battery) void testAgain(false);
+  };
+
   const look = () => {
     const there = fs.existsSync(config.ffmpeg);
     if (there === complete) return;
@@ -80,6 +486,229 @@ export async function startApp(): Promise<void> {
     if (there) log.info(`${name} is there again`);
     else log.error(`A part of Vibe Worker is missing (${name}). A virus scanner may have removed it. Run the setup program again.`);
   };
+
+  /* ----------------------------------- the page ---------------------------------- */
+
+  const stepNow = () => data.stepOf(kept, pairing, keys.pairedServer());
+  const source: PageParts = {
+    version: config.version, startId, hostname, thisComputer,
+    kept: () => kept, mode: () => mode, guest,
+    search: () => (search?.how === 'page' ? { sinceMs: search.its.since(), found: search.its.found() } : null),
+    chosen: () => chosen?.server ?? null, typed: () => typed, pairing: () => pairing, paired: keys.pairedServer,
+    program: () => going?.program ?? null, about: () => about, serverVersion: () => version,
+    complete: () => complete, report, detecting: hardware.hardwareTestRunning, testBegan: () => testBegan,
+    remote: () => hardware.remoteDesktop.now() === true, sleepAfterS: () => watch.sleepAfterS,
+  };
+
+  /** Somebody has typed where the server is. */
+  const goTo = async (text: string) => {
+    const mine: NonNullable<typeof typed> = { text, problem: null, seen: null, url: null };
+    typed = mine;
+    chosen = null;
+    // (An address that was typed before counts no more.)
+    going?.follower.typed(null);
+    const found = await searching.serverAt(text).catch((e: unknown) => {
+      if (!(e instanceof searching.AddressError)) throw e;
+      return e;
+    });
+    // (Somebody has typed another one meanwhile, or gone on.)
+    if (typed !== mine) return;
+    if (found instanceof searching.AddressError) return void (mine.problem = data.ADDRESS_PROBLEMS[found.code] ?? 'nothing');
+    const problem = data.problemOf(found, thisComputer);
+    const at: ServerAddress = { url: found.url, found: false };
+    const its = keys.pairedServer();
+    if (pairing) {
+      if (problem) return void (mine.problem = problem);
+      if (its) return askPaired(its, at, text);
+      if (pairing.server.id === found.id) return ask({ server: data.seenServer(found, thisComputer), at, typed: text, serverId: found.id });
+      // It is another one, so that is for somebody to say.
+      endPairing();
+    }
+    if (!its) {
+      [chosen, typed] = [{ server: found, text }, null];
+      return;
+    }
+    mine.problem = problem ?? (found.id === its.id ? null : 'another');
+    if (mine.problem) return;
+    mine.url = found.url;
+    asleepUntil = 0;
+    going?.follower.typed(at);
+  };
+
+  const connect = (key: unknown) => {
+    const keyOf = (s: FoundServer) => data.seenServer(s, thisComputer).key;
+    const isTyped = !!chosen && keyOf(chosen.server) === key;
+    const server = isTyped ? chosen!.server : search?.its.found().find((s) => keyOf(s) === key);
+    if (!server || server.state === 'checking' || data.problemOf(server, thisComputer)) return;
+    ask({ server: data.seenServer(server, thisComputer), at: { url: server.url, found: !isTyped }, typed: isTyped ? chosen!.text : null, serverId: server.id });
+  };
+
+  const goOn = () => {
+    if (pairing?.now.state === 'otherAddress' && !pairing.at.found) {
+      const { server, at, typed: text } = pairing;
+      ask({ server, at: { ...at, agreed: true }, typed: text, ...(!keys.pairedServer() && { serverId: server.id }) });
+    } else if (typed?.url && typed.seen !== null) {
+      typed.seen = null;
+      asleepUntil = 0;
+      going?.follower.typed({ url: typed.url, found: false, agreed: true });
+    }
+  };
+  const stop = () => {
+    if (pairing) {
+      if (pairing.now.state === 'otherAddress') chosen = null;
+      typed = null;
+      endPairing();
+      settle();
+    } else if (typed) {
+      typed = null;
+      going?.follower.typed(null);
+    }
+  };
+  const askAgain = () => {
+    const its = keys.pairedServer();
+    if (pairing) {
+      // (By a second press none is begun anew.)
+      return isRunning(pairing) ? undefined : ask({ ...pairing, ...(!its && { serverId: pairing.server.id }) });
+    }
+    const link = going?.program.link;
+    if (!its || link?.state !== 'refused' || !data.asksAnew(link)) return;
+    if (link.why === 'taken') keys.renewIdentity();
+    askPaired(its, its.at, its.at.found ? null : its.at.url);
+  };
+
+  const forget = async () => {
+    if (!keys.pairedServer() || forgetting) return;
+    forgetting = true;
+    try {
+      endPairing();
+      await settling;
+      const was = going;
+      [going, about, version, typed, chosen, testBegan] = [null, null, null, null, null, null];
+      was?.follower.close();
+      if (was) await parts.ways.leaveForGood(was.program);
+      else keys.keepServer(null);
+      keep({ at: 'hardware', setupAt: Date.now() });
+    } finally {
+      forgetting = false;
+      settle();
+    }
+  };
+
+  const act = (what: PageAction, body: Record<string, unknown>): Promise<void> | void => {
+    switch (what) {
+      case 'name': return stepNow() === 'welcome' ? keep({ name: parts.names.shownName(body.name) || hostname }) : undefined;
+      case 'search':
+        if (stepNow() !== 'server') return;
+        [chosen, typed] = [null, null];
+        return search?.its.ask();
+      case 'address': return stepNow() === 'welcome' || (pairing && isRunning(pairing)) || typeof body.text !== 'string' ? undefined : goTo(body.text.trim());
+      case 'connect': return stepNow() === 'server' ? connect(body.key) : undefined;
+      case 'goOn': return goOn();
+      case 'stop': return stop();
+      case 'askAgain': return askAgain();
+      case 'test': return keys.pairedServer() ? testAgain(true) : undefined;
+      case 'onlyWhenUnused':
+        if (typeof body.on === 'boolean') guest().onlyWhenUnused = body.on;
+        return;
+      case 'continue': {
+        const at = data.goesOnTo(stepNow(), body.step);
+        return at ? keep({ at }) : undefined;
+      }
+      case 'mode':
+        if (body.mode === 'background' || body.mode === 'tray') mode = body.mode;
+        return;
+      case 'forget': return forget();
+    }
+  };
+
+  let page: Page | null = null;
+  let opens = false;
+  /** Why there is none, as the log has said. */
+  let noPage: string | null = null;
+  /** Without its page it can't be set up, but it helps its server all the same. So it goes on, and tries again. */
+  const openPage = async () => {
+    if (page || opens) return;
+    opens = true;
+    let opened: Page | null = null;
+    try {
+      const file = path.join(folders.key, 'page.key');
+      const key = fs.readFileSync(file);
+      if (key.length < PAGE_KEY_BYTES) throw new Error(`${file} has no key in it`);
+      opened = await parts.pages.startPage({
+        files: path.join(folders.program, 'pages'), key, startId, act, report,
+        state: (access) => {
+          lookAtSearch();
+          return data.workerPage(source, access);
+        },
+        pause: (on) => {
+          guest().paused = on;
+        },
+      });
+      fs.writeFileSync(path.join(folders.page, 'page.json'), JSON.stringify({ port: opened.port, startId }));
+      page = opened;
+      noPage = null;
+    } catch (e) {
+      void opened?.close();
+      const why = messageOf(e);
+      if (why !== noPage) log.error(`Its page can't be shown: ${why}. Vibe Worker goes on without it, and tries again every minute. If that doesn't help, run the setup program again.`);
+      noPage = why;
+    } finally {
+      opens = false;
+    }
+  };
+
+  /* ---------------------------------- it begins ---------------------------------- */
+
   look();
-  setInterval(look, LOOK_MS); // (It also keeps the program up.)
+  await openPage();
+  const watch = new watching.Watch({
+    state: (s) => {
+      lastWatched = s;
+      guest().watched(s);
+      lookAtRuns();
+      lookAtLoad(s);
+    },
+    sleep: async () => {
+      asleepUntil = now() + workerTiming.asleepMs;
+      await going?.program.leave('sleep');
+    },
+    wake: () => {
+      asleepUntil = 0;
+      going?.program.comeBack();
+    },
+    shutdown: () => {
+      ending = true;
+      return end('shutdown');
+    },
+    quit: () => {
+      ending = true;
+      log.info('Vibe Worker ends, for the setup program wants it to');
+      void end().finally(() => process.exit(0));
+    },
+  });
+
+  if (!keys.pairedServer() && kept.setupAt === null) tryTo('When the setup began could not be stored', () => keep({ setupAt: Date.now() }));
+  log.info(`Vibe Worker ${config.version} runs ${started === 'tray' ? 'in the tray' : 'in the background'}`);
+
+  const asked = keys.askedServer({ over: true });
+  if (asked) pairing = { server: data.storedServer(asked, null), at: asked.at, typed: asked.at.found ? null : asked.at.url, now: { state: 'trying' }, since: Date.now() };
+  lookAtAsked();
+  settle();
+
+  setInterval(() => {
+    lookAtAsked();
+    lookAtSearch();
+    lookAtTest();
+    lookAtRuns();
+  }, TICK_MS).unref();
+  // (It also keeps the program up.)
+  setInterval(() => {
+    look();
+    settle();
+    void openPage();
+  }, LOOK_MS);
+
+  // As the server does it (index.ts): one film or one press that goes wrong is no reason to end all others. What goes wrong before this ends the program.
+  process.on('uncaughtException', (e) => log.error('Uncaught exception', e));
+  process.on('unhandledRejection', (e) => log.error('Unhandled rejection', e));
 }

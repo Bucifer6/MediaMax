@@ -13,8 +13,8 @@ export const followTiming = { lostMs: 30_000, aloneMs: 300_000 };
 export interface Follower {
   /** Where the next try goes. Each call is a turn of that address, so only startWorker may ask, once for each try: whoever only wants to show the address would have it passed over. */
   server(): ServerAddress;
-  /** Somebody has typed this address of the server: it is tried at once. */
-  typed(at: ServerAddress): void;
+  /** Somebody has typed this address of the server: it is tried at once. null: what was typed counts no more. */
+  typed(at: ServerAddress | null): void;
   tried(at: ServerAddress, how: 'in' | 'refused' | 'unreachable'): void;
   close(): void;
 }
@@ -81,6 +81,7 @@ export function followServer({ paired, keep, program, search = searchServers }: 
     server,
     typed: (at) => {
       typedAt = at;
+      if (!at) return;
       letTry(at.url);
       turns.set(at.url, -1);
       program().tryNow();

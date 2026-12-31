@@ -29,6 +29,7 @@ import {
 import { JOIN_PROTOCOL, addressOf, isKey, proves, serverSays, signed, workerSays, type Talk } from '../services/workers/proof.js';
 import { OUTPUT_FILE, uploadLimit, type Hello, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 import { takeTicket } from '../services/workers/tickets.js';
+import { nameOfProcessor, plainName } from '../util/deviceName.js';
 import { noRoom } from '../util/freeSpace.js';
 import { logger } from '../util/log.js';
 import { trimTrailingSlashes } from '../util/misc.js';
@@ -47,9 +48,6 @@ const LOOKS_PER_PING = 5;
 const HELLO_LOOK_MS = 1000;
 
 const MIME: Record<string, string> = { '.mkv': 'video/x-matroska', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.ts': 'video/mp2t', '.m2ts': 'video/mp2t', '.avi': 'video/x-msvideo', '.webm': 'video/webm', '.mov': 'video/quicktime' };
-
-/** A device's name as people know it, without marks and a processor's clock. */
-const plainName = (name: string) => name.replace(/\((?:R|TM)\)/gi, '').replace(/(?:\bCPU\s*)?@.*$/, '').replace(/\s+/g, ' ').trim();
 
 /** The films by which the pages say how fast a device is. Nothing else is known of them, and their picture keeps its size. */
 const FULL_HD = { sourceWidth: 1920, sourceHeight: 1080, hdr: false };
@@ -81,9 +79,8 @@ const convertsWith = (workerId: string, report: HwDetectReport | null): Pick<Tra
   const its = report.methods.find((m) => m.hwAccel === 'none');
   const processor = devices.find((e) => e.hw === 'none');
   return {
-    // (hwdetect.ts processorName puts its threads into its name.)
     ...(its && processor ? { processor: {
-      name: plainName((its.deviceName ?? its.label).replace(/^CPU \((.*), \d+ threads\)$/, '$1')), cores: its.cores ?? null, fullHd: its.works ? speed(processor, FULL_HD) : null,
+      name: nameOfProcessor(its), cores: its.cores ?? null, fullHd: its.works ? speed(processor, FULL_HD) : null,
       ...(untested(its) ? {} : its.works ? { works: true } : { works: false, error: its.error }),
     } } : {}),
     cards: [...cards, ...[...failed.values()].map(({ name, error }) => ({ name, works: false, fullHd: null, fourKHdr: null, error }))],

@@ -210,6 +210,17 @@ test('typed twice, it is tried at once twice; when the old address is back, what
   assert.deepEqual([w.kept, w.follower.server(), w.follower.server()], [[], OLD, OLD]);
 });
 
+test('what was typed counts no more once somebody says so: nothing is tried for that, and the line goes where it went before', (t) => {
+  const w = lost(t);
+  w.tries('unreachable');
+  w.follower.typed(TYPED);
+  w.follower.tried(TYPED, 'refused');
+  w.follower.typed(null);
+  assert.equal(w.atOnce.length, 1);
+  w.pass(followTiming.aloneMs);
+  assert.deepEqual([w.tries('unreachable'), w.tries('unreachable')], [OLD.url, OLD.url]);
+});
+
 test('the stored address typed once more goes as it was typed now', (t) => {
   const w = lost(t, TYPED);
   w.tries('refused');

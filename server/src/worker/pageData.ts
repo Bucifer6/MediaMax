@@ -1,0 +1,264 @@
+/**
+ * What the page of Vibe Worker shows (workerPage.ts), made of what the parts of the program know. Pure: app.ts asks the parts, and everything that has to be decided
+ * for the page is decided here.
+ */
+import type { HwDetectReport, HwMethodResult } from '@mediamax/shared';
+import { speedFactors } from '../services/deviceSpeed.js';
+import { devicesOf, makerOf, methodDeviceKey, untested } from '../services/gpuSelect.js';
+import { lineMbps } from '../services/workers/line.js';
+import type { About } from '../services/workers/protocol.js';
+import { nameOfProcessor, plainName } from '../util/deviceName.js';
+import { objectOr } from '../util/misc.js';
+import { compareSemver } from '../util/semver.js';
+import type { Guest } from './guest.js';
+import type { PairedServer } from './identity.js';
+import type { Joining } from './joining.js';
+import type { LinkNow, ServerAddress, WhyNot, WorkerProgram } from './main.js';
+import type { FoundServer } from './search.js';
+import type { PageStatus, PageStep, SeenServer, ServerProblem, WorkerPage } from './workerPage.js';
+
+type Full = NonNullable<WorkerPage['full']>;
+type Hardware = NonNullable<Full['hardware']>;
+
+/** mostMs: so long somebody waits for the test. againMs: how long after that it begins again. */
+export const testLimits = { mostMs: 180_000, againMs: 600_000 };
+
+/** What the program keeps of its page. `name`: '' until somebody has given it one. `at`: how far setup has come once a server is paired. `setupAt`: when it began. */
+export interface KeptPage { name: string; at: 'hardware' | 'done' | 'status'; setupAt: number | null }
+export const KEPT: KeptPage = { name: '', at: 'hardware', setupAt: null };
+export function readKept(row: unknown): KeptPage {
+  const { name, at, setupAt }: { [member in keyof KeptPage]?: unknown } = objectOr(row);
+  return { name: typeof name === 'string' ? name : KEPT.name, at: at === 'done' || at === 'status' ? at : KEPT.at, setupAt: typeof setupAt === 'number' ? setupAt : KEPT.setupAt };
+}
+
+/**
+ * The last pairing, until its yes or until somebody has seen how it has ended. `at`: where it went; `typed`: what somebody has typed for that. `now`: what it has said last
+ * (joining.ts), and when (`since`). `trying`: the line broke off when the server could approve already, so it is tried whether it has.
+ */
+export interface Pairing { server: SeenServer; at: ServerAddress; typed: string | null; now: Joining | { state: 'trying' }; since: number }
+
+/** Where the page has it all from. */
+export interface PageParts {
+  version: string;
+  startId: string;
+  /** What the computer calls itself. */
+  hostname: string;
+  /** It may help a server on this same computer (packaged.ts). */
+  thisComputer: boolean;
+  kept(): KeptPage;
+  /** As somebody has chosen it, also while that isn't done yet. */
+  mode(): Full['mode'];
+  guest(): Pick<Guest, 'state' | 'busy'>;
+  /** null: it doesn't search for the page. */
+  search(): { sinceMs: number; found: FoundServer[] } | null;
+  /** The server at the address that somebody has typed. */
+  chosen(): FoundServer | null;
+  /** `seen`: the server there names this address instead, and it isn't the first time that it is paired. */
+  typed(): { text: string; problem: ServerProblem | null; seen: string | null } | null;
+  pairing(): Pairing | null;
+  paired(): PairedServer | null;
+  /** null: nothing goes to a server now. */
+  program(): Pick<WorkerProgram, 'link' | 'lostMs' | 'runs' | 'testing' | 'line'> | null;
+  /** What the server has said last on this line. */
+  about(): About | null;
+  /** The version of the paired server, as far as that is known. */
+  serverVersion(): string | null;
+  /** Its FFmpeg is there. */
+  complete(): boolean;
+  report(): HwDetectReport | null;
+  /** Its hardware is being tested. */
+  detecting(): boolean;
+  /** Since when that is waited for, by the clock on the wall. */
+  testBegan(): number | null;
+  /** Somebody uses this computer over Remote Desktop. */
+  remote(): boolean;
+  /** Watch.sleepAfterS. */
+  sleepAfterS(): number | null;
+}
+
+/* ---------------------------------- the steps ---------------------------------- */
+
+export function stepOf({ name, at }: KeptPage, pairing: Pairing | null, paired: PairedServer | null): PageStep {
+  if (!name) return 'welcome';
+  if (pairing) return 'approval';
+  return paired ? at : 'server';
+}
+/** Where "Continue" leads that was pressed at `pressed`. null: nowhere, for that step is over, as with a double click. */
+export function goesOnTo(step: PageStep, pressed: unknown): KeptPage['at'] | null {
+  if (step !== pressed) return null;
+  return step === 'hardware' ? 'done' : step === 'done' ? 'status' : null;
+}
+
+/* ---------------------------------- the server ---------------------------------- */
+
+const FOUND: Record<FoundServer['state'], ServerProblem | null> = { checking: null, ready: null, 'this-pc': 'self', 'not-set-up': 'notSetUp', unreachable: 'blocked' };
+/** What keeps a server from being helped that was found, or is at an address that somebody has typed. */
+export const problemOf = ({ state }: FoundServer, thisComputer: boolean): ServerProblem | null => (state === 'this-pc' && thisComputer ? null : FOUND[state]);
+
+const keyOf = (id: string, address: string, port: number | string) => `${id}@${address}:${port}`;
+export const seenServer = (s: FoundServer, thisComputer: boolean): SeenServer => ({
+  key: keyOf(s.id, s.address, s.port), id: s.id, name: s.name, address: s.address, url: s.url, version: s.version, checking: s.state === 'checking', problem: problemOf(s, thisComputer),
+});
+/** A server as it is stored. */
+export function storedServer({ id, name, at: { url } }: PairedServer, version: string | null): SeenServer {
+  const { hostname, port, protocol } = URL.parse(url) ?? { hostname: url, port: '', protocol: '' };
+  return { key: keyOf(id, hostname, port || (protocol === 'https:' ? 443 : 80)), id, name, address: hostname, url, version: version ?? '', checking: false, problem: null };
+}
+
+/** Which of the two is too old when they don't understand each other. (A server that says no version has never heard of this.) */
+const tooOld = (server: string | null, own: string): ServerProblem => (server && compareSemver(server, own) > 0 ? 'workerTooOld' : 'serverTooOld');
+
+/** What has become of an address, by the word for it (search.ts AddressError). */
+export const ADDRESS_PROBLEMS: Record<string, ServerProblem> = { bad_address: 'badAddress', not_home: 'notHome', certificate: 'certificate' };
+
+/* ---------------------------------- the approval ---------------------------------- */
+
+/** The server's words for a refusal that are about the server or the way to it (services/workers/fromHome.ts, asking.ts), and this side's own (joining.ts). */
+const REFUSED: Record<string, ServerProblem> = { this_computer: 'self', not_set_up: 'notSetUp', not_home: 'notHome', proxied: 'proxied', certificate: 'certificate', another: 'another' };
+
+type Ended = NonNullable<Full['pairing']>['ended'];
+/** What a refusal means for the page. null: this version doesn't know the word. */
+export function refusal(why: string): { ended: Ended } | { problem: ServerProblem } | null {
+  if (Object.hasOwn(REFUSED, why)) return { problem: REFUSED[why]! };
+  if (why === 'pairing_off') return { ended: 'off' };
+  if (why === 'too_many_codes') return { ended: 'tooOften' };
+  // (The last one: a server lets one address ask only so often, whatever it asks for.)
+  if (why.startsWith('too_many_') || why === 'rate_limited') return { ended: 'full' };
+  return null;
+}
+
+/** `problem` stands at the server. A pairing has ended when there is a word for that; with a problem it has as well, and that says it. */
+function approvalOf({ now, at, typed, server, since }: Pairing, version: string, clock: number): { pairing: NonNullable<Full['pairing']>; problem: ServerProblem | null; confirm: Full['confirm'] } {
+  const has = (its: Partial<NonNullable<Full['pairing']>> = {}, more: { problem?: ServerProblem; confirm?: Full['confirm'] } = {}) =>
+    ({ pairing: { code: null, ended: null, againInMs: null, ...its }, problem: more.problem ?? null, confirm: more.confirm ?? null });
+  switch (now.state) {
+    case 'waiting': return has({ code: clock < now.until ? now.code : null });
+    case 'declined': case 'expired': case 'off': case 'brokenOff': return has({ ended: now.state });
+    case 'version': return has({}, { problem: tooOld(now.server, version) });
+    case 'otherAddress': return at.found ? has({}, { problem: 'elsewhere' }) : has({}, { confirm: { typed: typed ?? server.address, seen: now.says } });
+    case 'refused': {
+      const is = refusal(now.why);
+      if (is && 'problem' in is) return has({}, is);
+      return has({ ended: is?.ended ?? 'brokenOff', againInMs: is && now.againMs !== null ? Math.max(0, now.againMs - Math.max(0, clock - since)) : null });
+    }
+    default: return has();
+  }
+}
+
+/* ---------------------------------- the line ---------------------------------- */
+
+/** Those after which it isn't let in again before somebody does something. */
+const NOT_ITS_SERVER: Partial<Record<WhyNot, PageStatus['link']>> = { removed: 'removed', unknown: 'unknown', changed: 'posing', taken: 'twice' };
+const AWAY: Partial<Record<WhyNot, ServerProblem>> = { otherAddress: 'elsewhere', not_home: 'notHome', proxied: 'proxied', this_computer: 'self', certificate: 'certificate' };
+/** What keeps a line from being let in, where that is about the server or the way to it. */
+export const lineProblem = (why: WhyNot): ServerProblem | null => AWAY[why] ?? null;
+/** Somebody has to ask the server again. */
+export const asksAnew = (link: LinkNow): boolean => link.state === 'refused' && link.why in NOT_ITS_SERVER;
+
+function linkOf(link: LinkNow | undefined, server: string | null, own: string): Pick<PageStatus, 'link' | 'why'> {
+  if (link?.state === 'connected') return { link: 'ok', why: null };
+  if (link?.state !== 'refused') return { link: 'away', why: null };
+  if (link.why === 'version') return { link: 'versions', why: tooOld(server, own) };
+  const not = NOT_ITS_SERVER[link.why];
+  return not ? { link: not, why: null } : { link: 'away', why: lineProblem(link.why) };
+}
+
+/* ---------------------------------- the hardware test ---------------------------------- */
+
+const processorIn = (report: HwDetectReport | null) => report?.methods.find((m) => m.hwAccel === 'none');
+/** The whole test is over, and nothing here converts. */
+const nothingWorks = (report: HwDetectReport | null) => !!report && !report.incomplete && !report.part && !report.methods.some((m) => m.works);
+
+/** What somebody waits for isn't there yet: how fast its processor is, or that this can't be measured. */
+export function isUntested(report: HwDetectReport | null): boolean {
+  const its = processorIn(report);
+  if (!its) return !report || !!report.incomplete;
+  return its.works ? its.speed?.fullHd === undefined : untested(its);
+}
+/** The test was given up long enough ago. */
+export const startsAgain = (began: number, now: number): boolean => now - began >= testLimits.mostMs + testLimits.againMs;
+
+/** Its cards, each once: first those that work, each by the best of its methods. */
+function cardsOf(report: HwDetectReport): Hardware['cards'] {
+  const best = new Set(devicesOf(report, null).map(({ id }) => id));
+  const keyIn = (m: HwMethodResult) => methodDeviceKey(m, report.platform);
+  const good = report.methods.filter((m) => m.hwAccel !== 'none' && best.has(`local:${m.id}`));
+  const working = new Set(good.map(keyIn));
+  const failed = new Map<string, HwMethodResult>();
+  for (const m of report.methods) {
+    const key = keyIn(m);
+    if (m.hwAccel === 'none' || !m.deviceName || untested(m) || working.has(key)) continue;
+    // (Most likely that is no card at all, and a PC without one has no fault.)
+    if (report.platform === 'win32' && makerOf(m) === 'unknown') continue;
+    // The first of its methods that was tested says why, if one was: that this FFmpeg lacks another one's encoder says nothing about the card.
+    if (!failed.has(key) || (m.available && !failed.get(key)!.available)) failed.set(key, m);
+  }
+  return [
+    ...good.map((m) => ({ name: plainName(m.deviceName ?? m.label), works: true, error: null, fullHd: m.speed?.fullHd?.times ?? null, fourKHdr: m.speed?.hdr4k?.times ?? null })),
+    ...[...failed.values()].map((m) => ({ name: plainName(m.deviceName!), works: false, error: m.error, fullHd: null, fourKHdr: null })),
+  ];
+}
+
+function hardwareOf(p: PageParts, now: number): Hardware {
+  const report = p.report();
+  const its = processorIn(report);
+  const processor = its?.works ? { name: nameOfProcessor(its), fullHd: its.speed?.fullHd?.times ?? null } : null;
+  const cards = report ? cardsOf(report) : [];
+  const figures = [...cards.map(({ fourKHdr }) => fourKHdr), processor?.fullHd ? processor.fullHd * speedFactors.processor.above1080Hdr : null].filter((times) => times !== null);
+  const test = (): Pick<Hardware, 'test' | 'error' | 'againInMs'> => {
+    const is = (state: Hardware['test'], error: string | null = null, againInMs: number | null = null) => ({ test: state, error, againInMs });
+    // (In the words of the hardware report, for which the page has its own.)
+    if (!p.complete()) return is('broken', 'ffmpeg was not found.');
+    const runs = p.detecting();
+    if (!runs && nothingWorks(report)) return is('broken', its?.error ?? report!.methods.find((m) => m.error)?.error);
+    if (!runs && !isUntested(report)) return is('done');
+    const passed = Math.max(0, now - (p.testBegan() ?? now));
+    return passed < testLimits.mostMs ? is('running') : is('unfinished', null, Math.max(0, testLimits.mostMs + testLimits.againMs - passed));
+  };
+  return {
+    ...test(), processor, cards, fourKHdr: figures.length ? Math.max(...figures) : null,
+    // (Only the icon of somebody who is signed in could tell.)
+    cardNeedsDesktop: null,
+    remote: p.remote(), battery: p.guest().state.battery, networkMbps: lineMbps(p.program()?.line ? { ...p.program()!.line!, at: null } : undefined),
+  };
+}
+
+/* ---------------------------------- the page ---------------------------------- */
+
+function statusNow(p: PageParts): PageStatus {
+  const [program, about, report] = [p.program(), p.about(), p.report()];
+  const { state: guest, busy } = p.guest();
+  const inUse = guest.inUse && guest.onlyWhenUnused;
+  return {
+    ...linkOf(program?.link, p.serverVersion(), p.version), lostMs: program?.lostMs ?? null,
+    films: about?.films ?? program?.runs.length ?? 0, paused: guest.paused, battery: guest.battery, inUse, noIcon: inUse && busy === 'noReport', testing: program?.testing ?? false,
+    broken: !p.complete() ? 'ffmpeg' : nothingWorks(report) ? 'nothing' : null,
+    hasCard: !!report?.methods.some((m) => m.hwAccel !== 'none' && m.works), othersHaveCard: about?.othersHaveCard ?? false, update: about?.update ? { ...about.update } : null,
+  };
+}
+
+export function workerPage(p: PageParts, access: 'view' | 'full', now = Date.now()): WorkerPage {
+  const [kept, pairing, paired] = [p.kept(), p.pairing(), p.paired()];
+  const page = {
+    version: p.version, startId: p.startId, access, step: stepOf(kept, pairing, paired), name: kept.name || p.hostname,
+    serverName: pairing?.server.name ?? paired?.name ?? null, status: paired ? statusNow(p) : null,
+  };
+  if (access === 'view') return { ...page, full: null };
+  const [search, chosen, typed, after] = [p.search(), p.chosen(), p.typed(), p.sleepAfterS()];
+  const approval = pairing && approvalOf(pairing, p.version, now);
+  const seen = (s: FoundServer) => seenServer(s, p.thisComputer);
+  return {
+    ...page,
+    full: {
+      mode: p.mode(),
+      server: pairing ? { ...pairing.server, problem: approval!.problem } : paired ? storedServer(paired, p.serverVersion()) : chosen && seen(chosen),
+      onlyWhenUnused: p.guest().state.onlyWhenUnused,
+      sleepsAfterMin: after === null ? null : Math.ceil(after / 60),
+      search: search && { sinceMs: search.sinceMs, found: search.found.map(seen) },
+      typed: typed && typed.seen === null ? { text: typed.text, problem: typed.problem } : null,
+      confirm: approval?.confirm ?? (typed && typed.seen !== null ? { typed: typed.text, seen: typed.seen } : null),
+      pairing: approval && approval.pairing,
+      hardware: paired ? hardwareOf(p, now) : null,
+    },
+  };
+}

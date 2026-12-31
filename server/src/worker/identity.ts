@@ -48,10 +48,10 @@ export function pairedServer(): PairedServer | null {
 /** This one is the paired server from now on; null: none is. Whatever was asked is over with that. */
 export const keepServer = (s: PairedServer | null): void => store({ paired: s, asked: null });
 
-/** null: none, or its time is over. */
-export function askedServer(): AskedServer | null {
+/** null: none, or its time is over. `over`: that one as well. */
+export function askedServer({ over = false } = {}): AskedServer | null {
   const { asked } = stored();
-  return isServer(asked) && (asked as AskedServer).until > Date.now() ? (asked as AskedServer) : null;
+  return isServer(asked) && (over || (asked as AskedServer).until > Date.now()) ? (asked as AskedServer) : null;
 }
 /** The paired server stays as it is, beside this one. */
 export const noteAsked = (s: AskedServer): void => store({ asked: s });
