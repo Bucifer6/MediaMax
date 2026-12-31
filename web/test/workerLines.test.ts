@@ -48,7 +48,7 @@ const CARD_4K = 'NVIDIA GeForce RTX 4070 works: good for 4K films.';
 const BY_PROCESSOR = 'It converts with its processor: about 2 Full HD films at a time.';
 const TESTING = 'Testing Garage PC. It converts a short test picture and measures the network to Vibe at home.';
 const PLUG_IN = 'Plug it in: on battery Vibe Worker neither tests its speed nor converts.';
-const CANT = 'Vibe Worker can\'t convert on this computer yet. [Why?] [Test again]';
+const CANT = 'Vibe Worker can\'t convert on this computer yet.';
 const REST = 'Live TV and some other films are still converted on the server.';
 const LISTED = 'Vibe at home lists this computer under Other computers. [It isn\'t there]';
 const AWAY = 'Can\'t reach the server';
@@ -112,6 +112,7 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'hardware: card': [READY, 'NVIDIA GeForce RTX 4070 works: about 6 Full HD films at a time.', NETWORK],
   'hardware: card, no figures': [READY, 'NVIDIA GeForce RTX 4070 works.', NETWORK],
   'hardware: card fails': [READY, BY_PROCESSOR, 'Its graphics card (Intel UHD Graphics 630) can\'t convert films. [Why?] [Test again]', OTHERS_4K, NETWORK],
+  'hardware: card fails, and nobody knows why': [READY, BY_PROCESSOR, 'Its graphics card (Intel UHD Graphics 630) can\'t convert films. [Test again]', OTHERS_4K, NETWORK],
   'hardware: card over Remote Desktop': [
     READY, BY_PROCESSOR, 'The graphics card can\'t be tested over Remote Desktop. Vibe Worker tests it when you sign in at the computer. Until then it converts with its processor.', OTHERS_4K, NETWORK,
   ],
@@ -122,7 +123,7 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'hardware: slow network': [READY, CARD_4K, 'Network to Vibe at home: 149 Mbit/s.', 'Large 4K films go to other computers or stay on the server. A cable helps.'],
   'hardware: battery': [PLUG_IN],
   'hardware: unfinished': ['Garage PC helps with what was tested so far.', 'It converts with its processor.', 'The test starts again in 10 minutes.'],
-  'hardware: broken': [CANT],
+  'hardware: broken': [`${CANT} [Why?] [Test again]`],
 
   'done': ['You\'re all set. Garage PC now converts films for Vibe at home when it is needed.', REST, LISTED],
   'done: goes to sleep': [
@@ -146,11 +147,13 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'status: away': [AWAY],
   'status: away for 30 s': [AWAY, ...HINTS],
   'status: away, not at home': [AWAY, 'This computer isn\'t at home now.'],
+  'status: away, not at home for 30 s': [AWAY, 'This computer isn\'t at home now.', 'Switch off a VPN on either computer. [Type the address]'],
   'status: away, blocked': [AWAY, `${BLOCKED} [Type the address]`],
   'status: away, nothing there': [AWAY, 'No Vibe server answers at 192.168.1.20.', ...HINTS],
   'status: away, typed another server': [AWAY, 'This is another Vibe server. To help that one, press Change server.'],
   'status: away, names another address': [AWAY, ...OTHER_ADDRESS],
-  'status: no device passes': [CANT],
+  'status: no device passes': [`${CANT} [Test again]`],
+  'status: no device passes, and why': [`${CANT} [Why?] [Test again]`],
   'status: FFmpeg is missing': ['A part of Vibe Worker is missing. A virus scanner may have removed it. Run the setup program again.'],
   'status: server too old': ['Vibe on Vibe at home is too old for Vibe Worker 1.0.71: update it first.'],
   'status: worker too old': ['Vibe Worker is too old for this server. Get the new one there under Other computers.'],
@@ -171,6 +174,8 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'status: removed, only looking': ['An admin has removed this computer.', LOOK],
   // (It isn't told where the server is.)
   'status: blocked, only looking': [AWAY, LOOK],
+  'status: away, server too old, only looking': [AWAY, 'Vibe on Vibe at home is too old for Vibe Worker 1.0.71: update it first.', LOOK],
+  'status: away, not at home, only looking': [AWAY, 'This computer isn\'t at home now.', 'Switch off a VPN on either computer.', LOOK],
 };
 const EACH = Object.entries(PAGES) as [keyof typeof PAGES, WorkerPage][];
 
@@ -206,6 +211,8 @@ test('why a card or everything fails goes with the line, as the hardware report 
   assert.deepEqual(why('hardware: broken'), ['No capable devices found']);
   assert.deepEqual(why('hardware: card fails'), [BROKEN_CARD.error]);
   assert.deepEqual(why('hardware: card for 4K'), []);
+  // So "Why?" always has something to show.
+  for (const [name, page] of EACH) for (const { does, error } of linesOf(page)) assert.equal(!!does?.some(({ what }) => what === 'why'), !!error, name);
 });
 
 test('with a card that works the processor stands under Details, else on the page', () => {
@@ -314,9 +321,20 @@ test('every line and every button is in every language, says all that it is give
   }
 });
 
+test('what the page says by itself, whatever its state', () => {
+  const say = translator('en');
+  assert.deepEqual(['worker.welcome.text', 'worker.page.starting', 'worker.page.silent', 'worker.page.viewOnly', 'worker.page.nothingChanged'].map((key) => say(key)), [
+    'This computer will convert films for your Vibe server. It reads each film over the network and keeps no copy.',
+    'Vibe Worker is starting again…',
+    'Vibe Worker doesn\'t answer. Open it from the Start menu, or from its icon next to the clock (it may be behind the small arrow).',
+    LOOK,
+    'Nothing was changed.',
+  ]);
+});
+
 test('all texts of the page, also those that it says by itself, are translated', () => {
   const keys = Object.keys(en).filter((key) => key.startsWith('worker.'));
-  for (const key of ['worker.page.starting', 'worker.page.silent', 'worker.page.nothingChanged', 'worker.welcome.text', 'worker.do.open']) assert.ok(keys.includes(key), key);
+  assert.ok(keys.includes('worker.do.open'));
   const forms = (message: Message | undefined) => (typeof message === 'object' ? Object.values(message) : [message]);
   for (const language of LANGUAGES) for (const key of keys) {
     if (language === 'en') continue;
@@ -354,11 +372,11 @@ test('films and minutes have the plural forms of the language', () => {
 });
 
 test('a computer without a card is never made to look like less: no "only", "no" or "fallback" about its processor, in any language', () => {
-  /** `never`: sentences that must be caught, each by one word alone: for "only", for "no", and for every word by which this language's texts say "fallback". */
+  /** `never`: sentences that must be caught, each by one word alone: for "only", for "no", and for the words by which this language says "fallback" in Admin. */
   const less: Record<Language, { words: string; processor: RegExp; never: string[] }> = {
     en: {
-      words: 'only|no|not|fallback', processor: /processor/i,
-      never: ['It converts only with its processor.', 'It converts with its processor: no graphics card.', 'It converts with its processor as a fallback.'],
+      words: 'only|no|not|fallback|falls? back', processor: /processor/i,
+      never: ['It converts only with its processor.', 'It converts with its processor: no graphics card.', 'It converts with its processor as a fallback.', 'It falls back to its processor.'],
     },
     es: {
       words: 'solo|sólo|solamente|únicamente|sin|no|ning[uú]n|ninguna|respaldo|reserva|alternativa', processor: /procesador/i,
@@ -368,23 +386,23 @@ test('a computer without a card is never made to look like less: no "only", "no"
       ],
     },
     fr: {
-      words: 'seulement|uniquement|que|sans|aucune?|pas|secours|repli', processor: /processeur/i,
+      words: 'seulement|uniquement|que|sans|aucune?|pas|secours|repli|bascul\\p{L}*', processor: /processeur/i,
       never: [
         'Il convertit uniquement avec son processeur.', 'Il convertit avec son processeur : pas de carte graphique.', 'Il convertit avec son processeur, en secours.',
-        'Il convertit avec son processeur, solution de repli.',
+        'Il convertit avec son processeur, solution de repli.', 'Il bascule sur son processeur.', 'Basculer sur le processeur.', 'Basculement sur son processeur.',
       ],
     },
     it: {
-      words: 'solo|soltanto|solamente|unicamente|senza|non|nessuna?|riserva|fallback|alternativa', processor: /processore/i,
+      words: 'solo|soltanto|solamente|unicamente|senza|non|nessuna?|riserva|fallback|alternativa|ripieg\\p{L}*', processor: /processore/i,
       never: [
         'Converte unicamente con il suo processore.', 'Converte con il suo processore: nessuna scheda video.', 'Converte con il suo processore, di riserva.',
-        'Converte con il suo processore come fallback.', 'Converte con il suo processore come alternativa.',
+        'Converte con il suo processore come fallback.', 'Converte con il suo processore come alternativa.', 'Ripiega sul suo processore.', 'Il suo processore è un ripiego.',
       ],
     },
     ro: {
-      words: 'doar|numai|fără|nu|niciun|nicio|rezerv[ăa]', processor: /procesor/i,
+      words: 'doar|numai|fără|nu|niciun|nicio|rezerv[ăa]|rev(?:in|en)\\p{L}*', processor: /procesor/i,
       never: [
-        'Convertește doar cu procesorul său.', 'Convertește cu procesorul său: nicio placă video.', 'Convertește cu procesorul său, ca rezervă.', 'Procesorul său este rezerva.',
+        'Convertește doar cu procesorul său.', 'Convertește cu procesorul său: nicio placă video.', 'Convertește cu procesorul său, ca rezervă.', 'Procesorul său este rezerva.', 'Revine la procesorul său.', 'Revenire la procesor.',
       ],
     },
   };
@@ -392,13 +410,12 @@ test('a computer without a card is never made to look like less: no "only", "no"
     const { words, processor, never } = less[language];
     const said = new RegExp(`(?<!\\p{L})(${words})(?!\\p{L})`, 'iu');
     assert.match(shows(PAGES['hardware: card needs somebody signed in'], language)[2], said, `${language}: these are the words`);
-    for (const text of never) {
-      assert.match(text, processor, language);
-      assert.match(text, said, `${language}: ${text}`);
-    }
+    /** The sentences in these texts that name the processor. (What stands behind a colon is said of it too.) */
+    const about = (texts: string[]) => texts.flatMap((text) => text.split(/(?<=\.) /)).filter((text) => processor.test(text));
+    // (Among other sentences, as in the catalogue.)
+    for (const text of never) assert.deepEqual(about([`Vibe. ${text} Vibe.`]).filter((sentence) => said.test(sentence)), [text], language);
     // Every sentence of the page that names the processor, and what is said of one that is slow or whose computer has no card.
-    const sentences = Object.entries(CATALOGUES[language]).filter(([key]) => key.startsWith('worker.'))
-      .flatMap(([, message]) => (typeof message === 'object' ? Object.values(message) : [message])).flatMap((text) => text!.split(/(?<=[.:]) /)).filter((text) => processor.test(text));
+    const sentences = about(Object.entries(CATALOGUES[language]).filter(([key]) => key.startsWith('worker.')).flatMap(([, message]) => (typeof message === 'object' ? Object.values(message) : [message!])));
     assert.ok(sentences.length >= 5, language);
     const slow = [0.99, 1.49, 3, null].map((fullHd) => shows(hardware({ processor: { ...PROCESSOR, fullHd } }), language)[1]);
     for (const text of [...sentences, ...slow, shows(PAGES['status: ready without a card'], language)[1]]) assert.doesNotMatch(text, said, `${language}: ${text}`);

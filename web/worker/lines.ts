@@ -28,7 +28,8 @@ const TYPE_ADDRESS: Button = { key: 'worker.do.typeAddress', what: 'address' };
 const ASK_AGAIN: Button = { key: 'worker.do.askAgain', what: 'askAgain' };
 const BACK: Button = { key: 'worker.do.back', what: 'stop' };
 const CHANGE_SERVER: Button = { key: 'worker.do.changeServer', what: 'forget' };
-const WHY_AND_TEST: Button[] = [{ key: 'worker.do.why', what: 'why' }, { key: 'worker.do.testAgain', what: 'test' }];
+const WHY: Button = { key: 'worker.do.why', what: 'why' };
+const TEST_AGAIN: Button = { key: 'worker.do.testAgain', what: 'test' };
 
 /** All that is said to somebody who may only look, but for the status. */
 const ONLY_LOOKS: PageLine = { key: 'worker.page.viewOnly' };
@@ -36,6 +37,9 @@ const ONLY_LOOKS: PageLine = { key: 'worker.page.viewOnly' };
 /** The server, as people call it. */
 const serverOf = ({ serverName, full }: WorkerPage): string => serverName || full?.server?.name || 'Vibe';
 const minutes = (ms: number): number => Math.max(1, Math.ceil(ms / 60_000));
+
+/** This doesn't work here, and why, where the test has said so: without that there is nothing to show. */
+const fails = (line: Line, error?: string | null): PageLine => ({ ...line, tone: 'warn', ...(error ? { does: [WHY, TEST_AGAIN], error } : { does: [TEST_AGAIN] }) });
 
 const headline = ([first, ...rest]: PageLine[]): PageLine[] => (first ? [{ ...first, strong: true }, ...rest] : []);
 
@@ -64,10 +68,10 @@ const ASKS_ADDRESS: ServerProblem[] = ['certificate', 'notHome', 'proxied'];
 
 const asking = (server: string): PageLine => ({ key: 'worker.server.asking', vars: { server } });
 
+const SWITCH_OFF_VPN: PageLine = { key: 'worker.hint.vpn', does: [TYPE_ADDRESS] };
 /** What can keep a server from being found, or from being reached. */
 const hints = (version: string): PageLine[] => [
-  { key: 'worker.hint.on' }, { key: 'worker.hint.sameNetwork' }, { key: 'worker.hint.private' }, { key: 'worker.hint.older', vars: { version } },
-  { key: 'worker.hint.vpn', does: [TYPE_ADDRESS] },
+  { key: 'worker.hint.on' }, { key: 'worker.hint.sameNetwork' }, { key: 'worker.hint.private' }, { key: 'worker.hint.older', vars: { version } }, SWITCH_OFF_VPN,
 ];
 
 /** What has become of an address that somebody has typed. */
@@ -151,11 +155,11 @@ function failingLines({ cards, cardNeedsDesktop, remote }: Hardware, mode: Full[
   // (In the background it runs outside of what somebody sees over Remote Desktop, so there the test counts.)
   const untested = remote && mode === 'tray' && failing.length > 0;
   if (untested) return cards.some(({ works }) => works) ? needsDesktop : [...needsDesktop, { key: 'worker.hardware.remote' }];
-  return [...needsDesktop, ...failing.map(({ name: card, error }): PageLine => ({ key: 'worker.hardware.cardFails', vars: { card }, tone: 'warn', does: WHY_AND_TEST, ...(error ? { error } : {}) }))];
+  return [...needsDesktop, ...failing.map(({ name: card, error }) => fails({ key: 'worker.hardware.cardFails', vars: { card } }, error))];
 }
 
 const testing = (p: WorkerPage): PageLine => ({ key: 'worker.hardware.testing', vars: { name: p.name, server: serverOf(p) } });
-const cantConvert = (error?: string | null): PageLine => ({ key: 'worker.hardware.broken', tone: 'warn', does: WHY_AND_TEST, ...(error ? { error } : {}) });
+const cantConvert = (error?: string | null): PageLine => fails({ key: 'worker.hardware.broken' }, error);
 
 export function hardwareLines(p: WorkerPage): PageLine[] {
   const { full, name } = p;
@@ -205,13 +209,15 @@ export function doneLines(p: WorkerPage): PageLine[] {
 
 /* ----------------------------- the status ----------------------------- */
 
-function awayLines({ full, version }: WorkerPage, { why, lostMs }: PageStatus): PageLine[] {
+function awayLines(p: WorkerPage, { why, lostMs }: PageStatus): PageLine[] {
+  const { full, version } = p;
   const away: PageLine = { key: 'worker.status.away', tone: 'warn' };
-  if (why === 'notHome') return [away, { key: 'worker.status.notHome' }];
   const long = lostMs !== null && lostMs >= pageLimits.awayMs;
+  // (With a VPN a computer that is at home can look as if it weren't.)
+  if (why === 'notHome') return [away, { key: 'worker.status.notHome' }, ...(long ? [SWITCH_OFF_VPN] : [])];
   const at = full?.server ?? null;
   // (Somebody who only looks isn't told where the server is.)
-  const reason = why && (at || !NAMES_ADDRESS.includes(why)) ? [problemLine(why, at ?? { name: 'Vibe', address: '', url: '' }, version)] : [];
+  const reason = why && (at || !NAMES_ADDRESS.includes(why)) ? [problemLine(why, at ?? { name: serverOf(p), address: '', url: '' }, version)] : [];
   // That nothing answers there has all the causes that a server has which isn't found. Every other problem says by itself what is to be done.
   if (!why || why === 'nothing') return [away, ...reason, ...(long ? hints(version) : [])];
   return [away, ...reason.map((line) => (long ? { ...line, does: [TYPE_ADDRESS] } : line))];
