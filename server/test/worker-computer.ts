@@ -42,6 +42,16 @@ const COMPUTER = `
   const { default: net } = await import('node:net');
   const { connect } = net;
   let from;
+  // While this is a list, the program hears nothing of the end of a line: that waits here.
+  let ends = null;
+  const heldUp = (line) => {
+    const { emit } = line;
+    line.emit = (...what) => {
+      if (!ends || !['end', 'close', 'error'].includes(what[0])) return emit.apply(line, what);
+      return !!ends.push(() => emit.apply(line, what));
+    };
+    return line;
+  };
   net.connect = (o) => {
     if (!o.headers?.['Sec-WebSocket-Key']) return connect(o);
     const finds = o.lookup && ((name, how, found) => o.lookup(name, how, (e, its, family) => {
@@ -51,7 +61,14 @@ const COMPUTER = `
       if (how.all) found(null, [{ address: '127.0.0.1', family: 4 }]);
       else found(null, '127.0.0.1', 4);
     }));
-    return connect({ ...o, ...(from && { localAddress: from }), ...(finds && { lookup: finds }) });
+    return heldUp(connect({ ...o, ...(from && { localAddress: from }), ...(finds && { lookup: finds }) }));
+  };
+  // It tells of all that it asks for, a line too, and whether it knew then that it had none.
+  const { default: http } = await import('node:http');
+  const { request } = http;
+  http.request = (to, ...more) => {
+    process.send({ asks: { url: to.pathname ?? to.path, knows: !!own && own.link.state !== 'connected' } });
+    return request(to, ...more);
   };
   const { db } = await import('./src/db.ts');
   const { askedServer, forgetAsked, identity, keepServer, noteAsked, pairedServer, renewIdentity } = await import('./src/worker/identity.ts');
@@ -85,7 +102,7 @@ const COMPUTER = `
     follower.close();
   };
 
-  process.on('message', async ({ join: o, stop, sleptMs = 0, keeps, notes, forgets, renews, limits, fullDisk, comesFrom, helps, tryNow, leaves: forGood, tell }) => {
+  process.on('message', async ({ join: o, stop, sleptMs = 0, keeps, notes, forgets, renews, limits, fullDisk, comesFrom, holdsEnds, helps, tryNow, leaves: forGood, tell }) => {
     ahead += sleptMs;
     if (limits) Object.assign(joiningLimits, usual, limits);
     if (fullDisk === false) db.exec('DROP TRIGGER IF EXISTS disk_full');
@@ -95,6 +112,12 @@ const COMPUTER = `
     if (renews) renewIdentity();
     if (fullDisk) db.exec("CREATE TRIGGER disk_full BEFORE INSERT ON settings WHEN NEW.key = 'workerServer' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
     if (comesFrom) from = comesFrom;
+    if (holdsEnds) ends ??= [];
+    else if (holdsEnds === false && ends) {
+      const all = ends;
+      ends = null;
+      for (const goesOn of all) goesOn();
+    }
     if (o) pairing = join(o, (said) => process.send({ said, stored: stored() }));
     if (stop) {
       pairing?.stop();
@@ -112,10 +135,10 @@ const COMPUTER = `
 
 /** `now`: its clock. */
 export interface Stored { now: number; key: string; paired: PairedServer | null; asked: AskedServer | null }
-/** `comesFrom`: the address that its lines go out from. `helps`: it begins to help its server. `leaves`: it leaves it for good. */
+/** `comesFrom`: the address that its lines go out from. `holdsEnds`: as long as that is so, the program hears nothing of the end of a line. `helps`: it begins to help its server. `leaves`: it leaves it for good. */
 export interface Told {
   join?: { at: ServerAddress; name: string; serverId?: string }; stop?: true; sleptMs?: number; keeps?: PairedServer | null; notes?: AskedServer; forgets?: true; renews?: true; limits?: Partial<JoiningLimits>;
-  fullDisk?: boolean; comesFrom?: string; helps?: object; tryNow?: true; leaves?: true; tell?: true;
+  fullDisk?: boolean; comesFrom?: string; holdsEnds?: boolean; helps?: object; tryNow?: true; leaves?: true; tell?: true;
 }
 
 const folders = new Set<string>();
@@ -147,12 +170,15 @@ export async function computer(folder = newFolder()) {
   const links: LinkNow[] = [];
   /** Where its lines were to go: what the server's name leads to. */
   const dials: string[] = [];
+  /** All that it has asked its server for, a line too, and whether it knew then that it had none. */
+  const asked: { url: string; knows: boolean }[] = [];
   let line: { down: number | null; up: number | null } | null = null;
-  p.on('message', (m: { said?: Joining; stored: Stored; link?: LinkNow; line?: typeof line; dials?: string[] }) => {
+  p.on('message', (m: { said?: Joining; stored: Stored; link?: LinkNow; line?: typeof line; dials?: string[]; asks?: (typeof asked)[number] }) => {
     if (m.link) {
       if (JSON.stringify(links.at(-1)) !== JSON.stringify(m.link)) links.push(m.link);
       line = m.line!;
     } else if (m.dials) dials.push(...m.dials);
+    else if (m.asks) asked.push(m.asks);
     else if (m.said) said.push({ ...m.said, stored: m.stored });
     else answers.push(m.stored);
   });
@@ -165,7 +191,7 @@ export async function computer(folder = newFolder()) {
     return answers.shift()!;
   };
   const pc = {
-    folder, said, tell, links, dials,
+    folder, said, tell, links, dials, asked,
     /** What the last test of its line has shown. */
     line: () => line,
     /** What is stored there now, once it has done what it is told. */

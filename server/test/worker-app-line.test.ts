@@ -678,8 +678,8 @@ async function another(t: TestContext) {
   await its.opens();
   return its;
 }
-/** Somebody else has that address now: takes every line, and says nothing on it, or what `line` does. `asked`: what for, besides the lines. */
-async function somebodyElse(port: number, line?: (ws: WebSocket) => void) {
+/** Somebody else has that address now, until the end of the test at most: takes every line, and says nothing on it, or what `line` does. `asked`: what for, besides the lines. */
+async function somebodyElse(t: TestContext, port: number, line?: (ws: WebSocket) => void) {
   const asked: string[] = [];
   let lines = 0;
   const server = http.createServer((req, res) => {
@@ -695,14 +695,12 @@ async function somebodyElse(port: number, line?: (ws: WebSocket) => void) {
   });
   server.listen(port, '127.0.0.1');
   await once(server, 'listening');
-  return {
-    asked,
-    lines: () => lines,
-    closes: async () => {
-      for (const s of taken) s.destroy();
-      await new Promise((closed) => server.close(closed));
-    },
+  const closes = async () => {
+    for (const s of taken) s.destroy();
+    await new Promise((closed) => server.close(closed));
   };
+  t.after(closes);
+  return { asked, lines: () => lines, closes };
 }
 
 /** A film that is converted at this computer. Its parts say which run has made them. */
@@ -801,6 +799,7 @@ for (const [who, asks] of [['a computer that was approved: nobody is asked for a
     // (Parts come so often that there is always one to be sent.)
     const fake = { FAKE_PART_MS: '100', FAKE_READS: '1' };
     let id: string;
+    let pc: Computer | null = null;
     if (asks) {
       const { worker, key } = createWorker('By command');
       ({ id } = worker);
@@ -812,15 +811,18 @@ for (const [who, asks] of [['a computer that was approved: nobody is asked for a
         deleteWorker(id);
       });
     } else {
-      const pc = await computer();
+      pc = await computer();
       id = await joins(pc, at(there.port));
       await pc.helps({ fake, timing: { nextMs: 500 } });
     }
+    /** What it has asked for in spite of knowing that it had no line. (What it had sent before is on its way.) */
+    const inSpite = (asked: Computer['asked']) => asked.map(({ url, knows }) => ({ kind: kindOf(url), knows })).filter(({ kind, knows }) => knows && kind !== 'link');
     const isThere = () => until('its line', () => workerOnline(id), 30_000);
     await isThere();
     const film = filmAt(id);
     await film.plays(3);
 
+    pc?.asked.splice(0);
     there.cut();
     // (What was on its way just then can still arrive.)
     await sleep(300);
@@ -830,15 +832,30 @@ for (const [who, asks] of [['a computer that was approved: nobody is asked for a
     const line = next.findIndex(({ kind }) => kind === (asks ? 'connect' : 'link'));
     assert.ok(line >= 0, JSON.stringify(next));
     const meanwhile = next.slice(0, line);
-    if (asks) assert.ok(meanwhile.some(isRuns), JSON.stringify(meanwhile));
-    else assert.deepEqual(meanwhile, []);
+    if (pc) {
+      const { asked } = pc;
+      const tries = () => asked.findIndex(({ url }) => kindOf(url) === 'link');
+      await until('its word about that line', () => tries() >= 0);
+      assert.deepEqual(inSpite(asked.slice(0, tries())), []);
+    } else assert.ok(meanwhile.some(isRuns), JSON.stringify(meanwhile));
     await film.plays(3);
 
+    if (pc) {
+      await pc.is('connected');
+      pc.asked.splice(0);
+      await pc.stored({ holdsEnds: true });
+    }
     await there.closes();
-    const other = await somebodyElse(there.port);
+    const other = await somebodyElse(t, there.port);
+    if (pc) {
+      // Here it is held up until it has asked for something.
+      await until('what it asks for until it knows', () => other.asked.length > 0);
+      await pc.stored({ holdsEnds: false });
+    }
     await until('its next try, there', () => other.lines() > 0);
     await sleep(2000);
-    assert.equal(other.asked.length > 0, asks, JSON.stringify(other.asked));
+    if (pc) assert.deepEqual([inSpite(pc.asked), pc.asked.some(({ url }) => isRuns({ kind: kindOf(url) }))], [[], true]);
+    else assert.ok(other.asked.length > 0);
     await other.closes();
     const openedAt = there.asked.length;
     await there.opens();
@@ -869,7 +886,7 @@ test('a film is under way, and somebody with other keys answers at the server\'s
   await film.plays(3);
   await there.closes();
   const heard: string[] = [];
-  const other = await somebodyElse(there.port, linesOf(heard, (link) => saysWhoItIs(link, { id: serverId(), keys: newKeys(), address: `127.0.0.1:${there.port}` })));
+  const other = await somebodyElse(t, there.port, linesOf(heard, (link) => saysWhoItIs(link, { id: serverId(), keys: newKeys(), address: `127.0.0.1:${there.port}` })));
   await pc.is('refused', 'changed');
   await until('four tries more', () => heard.length >= 5);
   await other.closes();
