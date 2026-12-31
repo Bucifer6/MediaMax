@@ -21,6 +21,7 @@ import { getBranding } from '../branding.js';
 import { notify } from '../notifications.js';
 import { getKv, serverId, setKv } from '../settings.js';
 import { tx } from '../translate.js';
+import { knownWorkerDownload } from '../updates.js';
 import { computerWithKey, serverKeys } from './computers.js';
 import { offerDevices } from './entries.js';
 import type { Caller } from './fromHome.js';
@@ -348,10 +349,10 @@ function forAdmins(w: Waiting): JoinRequest {
   return { ...said, ...caller, before: computerWithKey(publicKey)?.name ?? null, helpsAlready: same[0]?.name ?? null, namesake: alike && !same.length };
 }
 
-/** What Admin shows of the computers that ask. */
-export function computersAsking(): ComputersAsking {
+/** What Admin shows of the computers that ask. It is asked for all the time, so it waits for nobody. */
+export function computersAsking(isOut = APP_IS_OUT): ComputersAsking {
   const requests = waiting();
   // (One that waits can still look for servers, and would be here twice.)
   for (const { caller, name } of requests) forgetAsker(caller.address, name);
-  return { out: APP_IS_OUT, mayAsk: mayAsk(), requests: requests.map(forAdmins), seen: askers(), limited: limited(), download: null };
+  return { out: isOut, mayAsk: mayAsk(), requests: requests.map(forAdmins), seen: askers(), limited: limited(), download: isOut ? knownWorkerDownload() : null };
 }

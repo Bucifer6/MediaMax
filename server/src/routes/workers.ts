@@ -29,6 +29,7 @@ import {
 import { JOIN_PROTOCOL, addressOf, isKey, proves, serverSays, signed, workerSays, type Talk } from '../services/workers/proof.js';
 import { OUTPUT_FILE, uploadLimit, type Hello, type ServerToWorker, type WorkerToServer } from '../services/workers/protocol.js';
 import { takeTicket } from '../services/workers/tickets.js';
+import { lookAtUpdate, pressUpdate } from '../services/workers/updates.js';
 import { nameOfProcessor, plainName } from '../util/deviceName.js';
 import { noRoom } from '../util/freeSpace.js';
 import { logger } from '../util/log.js';
@@ -112,7 +113,8 @@ export default async function workerRoutes(app: FastifyInstance) {
   const places = new WeakMap<FastifyRequest, () => void>();
   /**
    * A worker's socket, whichever way it gets in: `whose` answers the id of the computer that says this hello, or closes the line and answers null. `before` hears
-   * all that comes before the hello (null: it couldn't be read). `tells`: what the computer is told after the welcome, and again when that has changed.
+   * all that comes before the hello (null: it couldn't be read). `tells`: what the computer is told after the welcome, and again when that has changed. Such a
+   * computer is asked for its update after that.
    * Only so many may be open without a hello (gate.ts), each for 10 s. A worker that sends nothing (not even the pong to our ping) for 60 s is dropped, which
    * hands its running jobs to the next entry. One that keeps its runs is dropped after 10 s, and its films are away then (registry.ts).
    * After a goodbye the line has that time left to close, whatever still comes on it.
@@ -129,10 +131,13 @@ export default async function workerRoutes(app: FastifyInstance) {
     };
     let told = '';
     const tell = (computer: string) => {
-      const news = tells?.(computer);
-      if (!news || JSON.stringify(news) === told) return;
-      told = JSON.stringify(news);
-      send(news);
+      if (!tells) return;
+      const news = tells(computer);
+      if (JSON.stringify(news) !== told) {
+        told = JSON.stringify(news);
+        send(news);
+      }
+      lookAtUpdate(computer);
     };
     /** How long it has said nothing; before its hello, how long it has been open, whatever else it sent. */
     let silentMs = 0;
@@ -469,6 +474,16 @@ export default async function workerRoutes(app: FastifyInstance) {
     requireAdmin(req);
     if (!workerPaired(req.params.id)) throw notPaired();
     if (!requestDetection(req.params.id)) throw new HttpError(400, 'The worker is offline', 'worker_offline');
+    return { ok: true };
+  });
+
+  /** Ask a computer to come to this server's version, also when nothing is updated by itself. How far it is stands in `update` of its TranscodeWorkerInfo. */
+  app.post<{ Params: { id: string } }>('/admin/workers/:id/update', async (req) => {
+    requireAdmin(req);
+    const { id } = req.params;
+    if (!workerPaired(id)) throw notPaired();
+    if (!workerOnline(id)) throw new HttpError(409, 'The worker is offline', 'worker_offline');
+    if (!pressUpdate(id)) throw new HttpError(409, 'This worker has this version already, or can\'t update itself', 'worker_cant_update');
     return { ok: true };
   });
 }

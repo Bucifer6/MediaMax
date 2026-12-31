@@ -47,6 +47,7 @@ import { forgetLosses, helperNow, lookForChanges, noteLoss, speaksAgainst, store
 import { forgetLine, forgetSource, lineIsGone, lineIsNeeded, lineIsNew, lineMbps, lineTested, waitsForLine, type HelperLine } from './line.js';
 import { rewriteArgsForWorker, type GuestState, type Hello, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
 import { endTickets, giveTicket } from './tickets.js';
+import { forgetUpdate, updateLineEnds, updateOf, updateState } from './updates.js';
 
 const log = logger('workers');
 const KV = 'transcodeWorkers';
@@ -145,6 +146,7 @@ function info(r: WorkerRecord | ApprovedComputer): TranscodeWorkerInfo {
   const h = c?.hello ?? r.hello;
   const { use, onlyWhenBusy } = helperNow(r.id);
   const films = filmsAt(r.id);
+  const updates = updateOf(r.id);
   return {
     id: r.id, name: r.name, online: workerOnline(r.id), createdAt: r.createdAt, lastSeenAt: c ? new Date().toISOString() : r.lastSeenAt,
     host: h?.host || null, platform: h?.platform || null, arch: h?.arch || null, version: h?.version || null, ffmpegVersion: h?.ffmpegVersion ?? null,
@@ -152,7 +154,7 @@ function info(r: WorkerRecord | ApprovedComputer): TranscodeWorkerInfo {
     activeJobs: [...remoteJobs.values()].filter((j) => j.workerId === r.id && !j.exited).length,
     ...(h?.guest ? { paused: h.guest.paused } : {}), ...(r.gone ? { gone: r.gone } : {}),
     use, last: onlyWhenBusy === 'chosen' ? null : onlyWhenBusy, networkMbps: lineMbps(r.line), ...stateOf(r, films), films,
-    paired: isApproved(r) ? 'approved' : 'command', address: lineAddresses.get(r.id)?.address ?? null,
+    paired: isApproved(r) ? 'approved' : 'command', address: lineAddresses.get(r.id)?.address ?? null, ...(updates ? { update: updates } : {}),
   };
 }
 
@@ -213,6 +215,14 @@ export const storeLine = (id: string, line: HelperLine): void => note(id, { line
 export const requestLineTest = (id: string): void => readyConnection(id)?.send({ type: 'line.test' });
 /** Ask a worker to measure anew how fast these devices are (their keys there). Its next report says it. */
 export const requestSpeedTest = (id: string, devices: string[]): void => readyConnection(id)?.send({ type: 'speeds.test', devices });
+/** The version of a worker that is there and can come to another one by itself. null: it can't, or isn't there. */
+export function updatesFrom(id: string): string | null {
+  const hello = readyConnection(id)?.hello;
+  return hello?.selfUpdate ? hello.version : null;
+}
+/** Ask such a worker to fetch this version, or to install it. It answers with `update.state`. */
+export const requestUpdate = (id: string, version: string, install: boolean, byHand: boolean): void =>
+  readyConnection(id)?.send({ type: 'update', version, install, ...(byHand ? { byHand } : {}) });
 /** The runs that a worker has now. */
 export const runsAt = (id: string): RemoteProcess[] => [...remoteJobs.values()].filter((run) => run.workerId === id && !run.exited);
 
@@ -304,6 +314,7 @@ export function deleteWorker(id: string): boolean {
   names.delete(id);
   forgetCards(`worker:${id}:`);
   forgetLosses(id);
+  forgetUpdate(id);
   const c = connections.get(id);
   connections.delete(id);
   lineAddresses.delete(id);
@@ -426,7 +437,7 @@ function guestIsNow(c: Connection, guest: GuestState): void {
 const helloOf = (m: Hello): Hello => ({
   type: 'hello', version: str(m.version) ?? '', host: str(m.host) ?? '', platform: str(m.platform) ?? '', arch: str(m.arch) ?? '',
   ffmpegVersion: str(m.ffmpegVersion), serverUrl: m.serverUrl, detecting: m.detecting === true, startId: str(m.startId) ?? undefined, cardTests: m.cardTests === true,
-  guest: guestOf(m.guest), oneAddress: m.oneAddress === true || undefined,
+  guest: guestOf(m.guest), oneAddress: m.oneAddress === true || undefined, selfUpdate: m.selfUpdate === true || undefined,
 });
 
 /**
@@ -454,6 +465,7 @@ function lineGone(id: string, goodbye?: Goodbye): void {
   note(id, { gone: { why: REASONS.find((r) => r === goodbye?.why) ?? null, at: new Date().toISOString() } });
   endCardQuestions(id);
   endTickets(id);
+  updateLineEnds(id);
   lineIsGone(id);
   tellRunsOf(id, (run) => (run.outlivesLine ? run.goesAway(goodbye ? 'goodbye' : 'line') : run.finish(1, null, DISCONNECTED, true)));
   tellWatchers();
@@ -486,6 +498,7 @@ export function attach(id: string, said: Hello, send: Connection['send'], close:
   old?.close();
   endCardQuestions(id);
   endTickets(id);
+  updateLineEnds(id);
   connections.set(id, { send, close, hello, detecting: !!hello.detecting, keepsRuns: !!named, leaving: false });
   lineAddresses.set(id, { address: plainAddress(address), silentProxy });
   lineIsNew(id, here);
@@ -550,6 +563,7 @@ export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection
   if (m.type === 'ticket' && c && !c.leaving && (m.for === 'network' || (m.for === 'report' && approved()))) c.send({ type: 'ticket', for: m.for, ticket: giveTicket(id, m.for) });
   if (m.type === 'leaves' && c && approved()) leavesForGood(id);
   if (m.type === 'line.tested' && c) lineTested(id, m);
+  if (m.type === 'update.state' && c) updateState(id, m.state, m.message);
   if (m.type === 'goodbye' && c && !c.leaving) {
     c.leaving = true;
     log.info(`Worker ${workerName(id)} says goodbye`);

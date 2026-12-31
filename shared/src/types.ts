@@ -2152,6 +2152,12 @@ export interface TranscodeWorkerInfo {
   /** Where its line comes from, as the server sees it, or its last one if that is gone. null: it wasn't there since this server started. */
   address?: string | null;
   /**
+   * It has an older version than this server and can come to this one by itself. `wanted`: it hasn't begun yet. `running`: it fetches it, waits until no film is there, or installs it.
+   * `notYet`: this server's version can't be had yet. `serverFirst`: it can't be had any more, and there is a newer one for this server. `failed`: it has gone wrong,
+   * also when it has this version by now, but not all of it. Missing: it has this version, isn't there, or can't be updated from here.
+   */
+  update?: 'wanted' | 'running' | 'notYet' | 'serverFirst' | 'failed';
+  /**
    * Its processor. `cores`: real ones, not threads. `fullHd`, here and below: how many times as fast as it plays a Full HD film is converted there, by which
    * films are given to it. null: not known, or it doesn't work. `works`, `error`: as for a card, below; `works` is missing while it hasn't been tried yet.
    * Missing: there is no hardware report yet.

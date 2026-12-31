@@ -8,6 +8,7 @@ import { candidates } from '../placing.js';
 import { getSettings } from '../settings.js';
 import type { About } from './protocol.js';
 import { workerName, workerOnline, workerReport } from './registry.js';
+import { updateFor } from './updates.js';
 
 /** All reports are read for it, and the answer hardly ever changes. */
 const CARDS_AGAIN_MS = 60_000;
@@ -29,5 +30,5 @@ function machinesWithCard(): (string | null)[] {
 }
 
 export const aboutOf = (id: string): About => ({
-  type: 'about', name: workerName(id), server: getBranding().serverName, version: config.version, films: filmsAt(id), othersHaveCard: machinesWithCard().some((machine) => machine !== id), update: null,
+  type: 'about', name: workerName(id), server: getBranding().serverName, version: config.version, films: filmsAt(id), othersHaveCard: machinesWithCard().some((machine) => machine !== id), update: updateFor(id),
 });

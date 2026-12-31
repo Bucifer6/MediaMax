@@ -12,6 +12,7 @@
 import path from 'node:path';
 import type { HwAccel, HwDetectReport } from '@mediamax/shared';
 import { trimTrailingSlashes } from '../../util/misc.js';
+import type { UpdateState } from '../../worker/update.js';
 import { vendorFromName } from '../hwaccel.js';
 
 /** What becomes of a run that a worker still had when it came back: it goes on, stands still (its film has enough for now) or ends. */
@@ -113,8 +114,9 @@ export type WorkerToServer =
    * When this line comes from the home network, the server gives a run's film to that address only, and takes its uploads only from there
    * (registry.ts jobAccess). To any other one it says "not now", so that a run gets over those seconds.
    * `port`: the one that this line has at its computer. When the server sees another one, somebody stands between them (routes/workers.ts).
+   * `selfUpdate`: it comes to another version by itself when it is asked to (`update`). Only Vibe Worker says so, and only where its task that updates is there.
    */
-  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: true; port?: number; proof?: string }
+  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: true; port?: number; proof?: string; selfUpdate?: true }
   | { type: 'job.started'; jobId: string }
   /**
    * What its converter says. After `keep` and `pause` its last words come once more, since nobody knows what of them has arrived: always
@@ -137,6 +139,8 @@ export type WorkerToServer =
    * down, or the worker is updated or stopped. Missing: an older worker.
    */
   | { type: 'goodbye'; why?: 'sleep' | 'shutdown' | 'update' | 'stop' }
+  /** How far it is with the version that `update` has asked for. `message`: what went wrong, for the log. */
+  | { type: 'update.state'; state: UpdateState; message?: string }
   /** An approved computer leaves for good: the server forgets it, as if an administrator had removed it. */
   | { type: 'leaves' }
   | { type: 'detecting'; running: boolean }

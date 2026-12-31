@@ -66,13 +66,16 @@ function readResult(file: string): UpdateResult | null {
   }
 }
 
-/** Tells Windows to start a task. By its own program, never by one of that name that lies elsewhere. */
-function runTask(task: string): Promise<void> {
+/** Has Windows do something with a task. By its own program, never by one of that name that lies elsewhere. */
+function schtasks(what: '/Run' | '/Query', task: string): Promise<void> {
   const file = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'schtasks.exe');
   return new Promise((done, fail) => {
-    execFile(file, ['/Run', '/TN', task], { windowsHide: true, timeout: 60_000 }, (e, _out, said) => (e ? fail(new Error(String(said).trim() || e.message)) : done()));
+    execFile(file, [what, '/TN', task], { windowsHide: true, timeout: 60_000 }, (e, _out, said) => (e ? fail(new Error(String(said).trim() || e.message)) : done()));
   });
 }
+const runTask = (task: string) => schtasks('/Run', task);
+/** Whether the task that updates is there: without it this program can't come to another version. */
+export const taskIsThere = (): Promise<boolean> => schtasks('/Query', TASK).then(() => true, () => false);
 
 export class Updates {
   /** What the task is at. */
@@ -90,10 +93,10 @@ export class Updates {
   private readonly resultFile: string;
 
   /**
-   * `serverVersion`: that of the paired server, by its own word. `stop`: says goodbye to it, because of the update. `say`: what the server is to know; after 'installing' every other word means that
+   * `serverVersion`: that of the paired server, by its own word. `stop`: says goodbye to it, because of the update. `say`: what the server is to know, and what went wrong; after 'installing' every other word means that
    * the installation has come to nothing and the worker goes on. `run`: starts a task of Windows. `folder`: where the results are. `busy`: films are being converted here.
    */
-  constructor(private readonly o: { serverVersion(): string | null; stop(): Promise<void>; say(s: UpdateState): void; run?: (task: string) => Promise<void>; folder?: string; busy?: () => boolean }) {
+  constructor(private readonly o: { serverVersion(): string | null; stop(): Promise<void>; say(s: UpdateState, message?: string): void; run?: (task: string) => Promise<void>; folder?: string; busy?: () => boolean }) {
     this.resultFile = path.join(o.folder ?? path.join(path.dirname(process.execPath), 'updates'), 'result.json');
     this.last = readResult(this.resultFile);
     this.awaitResult();
@@ -120,7 +123,7 @@ export class Updates {
     const last = this.last?.version === version ? this.last : null;
     if (last && !last.ok && m.byHand !== true && this.restMs(last) > 0) {
       const state = stateOf(last);
-      if (state) this.o.say(state);
+      if (state) this.o.say(state, last.message);
       return;
     }
     if (!last?.ok || last.step !== 'fetch') void this.begin(version, 'fetch');
@@ -240,7 +243,7 @@ export class Updates {
     else log.warn(`Vibe Worker ${its.version} is not ${its.step === 'fetch' ? 'fetched' : 'installed'} (${its.reason}): ${its.message}`);
     this.waitAgain();
     const state = stateOf(its);
-    if (state) this.o.say(state);
+    if (state) this.o.say(state, its.ok ? undefined : its.message);
     if (next && next !== its.version) this.asked({ version: next, install: false });
     else if (its.ok && its.version === config.version) this.finish(its.version);
   }

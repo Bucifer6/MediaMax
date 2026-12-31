@@ -554,6 +554,11 @@ export function pickAppAsset(list: Asset[], flavor: 'phone' | 'tv', version: str
   return list.find((a) => a.name.toLowerCase() === want && trustedDownloadUrl(a.browser_download_url)) ?? null;
 }
 
+/** The setup program of Vibe Worker, from the same place only. */
+function pickWorkerSetup(list: Asset[], version: string): Asset | null {
+  return list.find((a) => a.name === `vibe-worker-${version}-windows-x64-setup.exe` && trustedDownloadUrl(a.browser_download_url)) ?? null;
+}
+
 const appCache = new Map<string, { at: number; info: AppUpdateInfo | null }>();
 const APP_CACHE_MS = 3600000;
 
@@ -602,7 +607,45 @@ export async function latestAppBuild(flavor: 'phone' | 'tv', beta: boolean): Pro
   appCache.set(key, { at: Date.now(), info });
   return info;
 }
+
+/** Where Vibe Worker can be had, by whether trial versions are wanted. Asked for as seldom as the app builds. */
+const workerCache = new Map<boolean, { at: number; info: { version: string; url: string } | null }>();
+
+/**
+ * The setup program of Vibe Worker: this server's version, for that is the one it is to have; when GitHub has it no more, the newest one that is there. null: there is none, or
+ * the admin turned update checks off, and then nobody is asked.
+ */
+export async function workerDownload(): Promise<{ version: string; url: string } | null> {
+  const { autoCheck, includePrereleases } = getSettings().updates;
+  if (!autoCheck) return null;
+  const hit = workerCache.get(includePrereleases);
+  if (hit && Date.now() - hit.at < APP_CACHE_MS) return hit.info;
+  const isOurs = (r: GhRelease) => compareSemver(r.tag_name, config.version) === 0;
+  const list = (await fetchReleases()).filter((r) => !r.draft && /^v?\d+\.\d+\.\d+/.test(r.tag_name) && (isOurs(r) || includePrereleases || !r.prerelease));
+  list.sort((a, b) => Number(isOurs(b)) - Number(isOurs(a)) || compareSemver(b.tag_name, a.tag_name));
+  let info: { version: string; url: string } | null = null;
+  for (const r of list) {
+    const version = r.tag_name.replace(/^v/, '');
+    const setup = pickWorkerSetup(r.assets ?? [], version);
+    if (!setup) continue;
+    info = { version, url: setup.browser_download_url };
+    break;
+  }
+  workerCache.set(includePrereleases, { at: Date.now(), info });
+  return info;
+}
+
+/** What is known of that, at once. The rest is looked up meanwhile, for the next time. */
+export function knownWorkerDownload(): { version: string; url: string } | null {
+  const { autoCheck, includePrereleases } = getSettings().updates;
+  if (!autoCheck) return null;
+  // (When GitHub can't be reached it is left alone for a while, and the pages link to the releases page.)
+  workerDownload().catch(() => {});
+  return workerCache.get(includePrereleases)?.info ?? null;
+}
+
 export const clearAppBuildCache = () => {
   appCache.clear();
+  workerCache.clear();
   releasesFailedAt = 0;
 };

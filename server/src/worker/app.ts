@@ -198,6 +198,8 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   let forgetting = false;
   /** Setup is to end it for a newer version, and it has said goodbye for that. */
   let updating = false;
+  /** Setup has made the task that updates (not where this program was only unpacked): its server is told so. */
+  const canUpdate = parts.updating.taskIsThere();
   /** Whether the server that it left last has heard of that. */
   let leaveHeard: boolean | null = null;
   let pairing: Asking | null = null;
@@ -359,6 +361,8 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   const onAbout = (m: About) => {
     about = m;
     version = m.version;
+    // (A server that has this version already asks for nothing, so it couldn't know that not all of it is here.)
+    if (version === config.version && updates.failed === version) going?.program.say({ type: 'update.state', state: 'failed' });
     const [server, name] = [parts.names.shownName(m.server), parts.names.shownName(m.name)];
     const its = keys.pairedServer();
     tryTo('The names that the server says could not be stored', () => {
@@ -379,6 +383,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       }),
     });
     try {
+      const says = (await canUpdate) ? { selfUpdate: true as const } : {};
       const program = await startWorker({
         server: follower.server,
         // (By the time that somebody asks, the one that was asked can be the paired one.)
@@ -387,6 +392,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
           follower.tried(at, how);
           triedTyped(at.url, how);
         },
+        says,
         changed: onChanged,
         hears: (m) => {
           if (m.type === 'about') onAbout(m);
@@ -446,7 +452,8 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       updating = true;
       return end('update');
     },
-    say: (state) => {
+    say: (state, message) => {
+      going?.program.say({ type: 'update.state', state, ...(message ? { message } : {}) });
       if (state === 'installing' || !updating) return;
       // Nothing has come of the installation, so it goes on helping as it is.
       updating = false;

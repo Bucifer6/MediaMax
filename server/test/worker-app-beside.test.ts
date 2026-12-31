@@ -13,6 +13,7 @@ const { config } = await import('../src/config.ts');
 const { serverId } = await import('../src/services/settings.ts');
 const { deleteWorker, listWorkers, workerOnline } = await import('../src/services/workers/registry.ts');
 const { softwareTarget } = await import('../src/services/gpuSelect.ts');
+const { recentLogLines } = await import('../src/util/log.ts');
 
 /** The program beside a worker on Windows, as far as these tests need it: it says what a test writes into `says.txt`, and writes what it hears into `heard.txt`. */
 const BESIDE = `
@@ -155,6 +156,7 @@ const TASK_THAT_FAILS = (settings: string) => `
   const { execFile } = child;
   child.execFile = (file, args, o, done) => {
     if (!/schtasks/.test(file)) return execFile(file, args, o, done);
+    if (args[0] === '/Query') return void setImmediate(done, args[2] === 'Vibe Worker updater' ? null : new Error('There is no such task.'), '', '');
     const asked = fs.readFileSync(path.join(${JSON.stringify(settings)}, 'update-request.json'), 'utf8');
     const { version, step } = JSON.parse(asked);
     fs.appendFileSync(path.join(__dirname, 'tasks.txt'), args.join(' ') + ' ' + asked + '\\n');
@@ -165,7 +167,7 @@ const TASK_THAT_FAILS = (settings: string) => `
     setImmediate(done, null, '', '');
   };
 `;
-test('its server comes back with a newer version: that one is fetched, the worker says goodbye for it, and when nothing comes of it it helps on and says so', async (t) => {
+test('its server comes back with a newer version and asks for it: that one is fetched, the worker says goodbye for it, and when nothing comes of it it helps on and says so', async (t) => {
   const its = newHome();
   const pc = await helper(its, { first: TASK_THAT_FAILS(its.settings) });
   const id = itsId(pc);
@@ -179,24 +181,30 @@ test('its server comes back with a newer version: that one is fetched, the worke
   const tasks = () => (fs.existsSync(path.join(its.home, 'tasks.txt')) ? fs.readFileSync(path.join(its.home, 'tasks.txt'), 'utf8') : '');
   const asked = (step: string) => `/Run /TN Vibe Worker updater ${JSON.stringify({ version: later, step })}\n`;
   home.say({ type: 'update', version: later, install: true });
-  config.version = later;
+  await sleep(300);
+  assert.equal(tasks(), '', 'what its server is not is not taken');
   home.cut();
+  config.version = later;
   await until('it to be away', () => !workerOnline(id));
-  await until('it to be back', () => workerOnline(id));
-  await ready(pc);
-  assert.equal(tasks(), '', 'what its server was not is not taken');
-
-  home.say({ type: 'update', version: later, install: false });
-  await until('it to be fetched', () => pc.said().includes(`Vibe Worker ${later} is fetched`));
-  assert.equal(tasks(), asked('fetch'));
-  assert.ok(workerOnline(id));
-  home.say({ type: 'update', version: later, install: true });
-  await until('it to say goodbye', () => listWorkers().find((w) => w.id === id)?.gone?.why === 'update');
+  const inAdmin = () => listWorkers().find((w) => w.id === id)!;
+  await until('Admin to say so', () => inAdmin().update === 'running');
+  await until('it to say goodbye', () => inAdmin().gone?.why === 'update');
   await until('it to be back', () => workerOnline(id), 20_000);
   assert.equal(tasks(), asked('fetch') + asked('install'));
   const { status } = await ready(pc);
   assert.deepEqual(status!.update, { to: later, waits: null, failed: true });
   assert.equal((await icon(pc, quiet)).message, 'update');
+  await until('Admin to say so', () => inAdmin().update === 'failed');
+  assert.ok(recentLogLines(2000).some((l) => l.includes(`could not be updated to ${later}: It ended with 7.`)));
+});
+
+test('a computer without the task that updates doesn\'t say that it can, so its server asks it for nothing', async (t) => {
+  const pc = await helper(newHome());
+  const id = itsId(pc);
+  const before = config.version;
+  t.after(() => void (config.version = before));
+  config.version = VERSION.replace(/\d+$/, (n) => String(Number(n) + 1));
+  assert.deepEqual([workerOnline(id), listWorkers().find((w) => w.id === id)!.update], [true, undefined]);
 });
 
 test('Windows shuts down, or setup wants the program to end: it says goodbye first', async () => {

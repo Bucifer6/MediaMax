@@ -14,6 +14,8 @@ import type { AddressInfo } from 'node:net';
 /* A mock GitHub: /repos/<repo>/releases[/latest] and the release files. */
 let releases: object[] = [];
 let failWith = 0;
+/** How often it was asked for its list of releases, and whether it leaves that unanswered. */
+let [listAsked, silent] = [0, false];
 const setupBytes = crypto.randomBytes(300_000);
 let sums = '';
 const server = http.createServer((req, res) => {
@@ -28,6 +30,8 @@ const server = http.createServer((req, res) => {
     return res.end(JSON.stringify(stable[0] ?? { message: 'Not Found' }));
   }
   if (url.startsWith('/repos/test/vibe/releases?')) {
+    listAsked++;
+    if (silent) return;
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(releases));
   }
@@ -48,11 +52,13 @@ process.env.MEDIAMAX_UPDATE_API = base;
 process.env.MEDIAMAX_UPDATE_REPO = 'test/vibe';
 
 const updates = await import('../src/services/updates.ts');
+const { computersAsking } = await import('../src/services/workers/asking.ts');
 const { config } = await import('../src/config.ts');
 const { updateSettings } = await import('../src/services/settings.ts');
 const { listActivity } = await import('../src/services/activity.ts');
 const { buildApp } = await import('../src/app.ts');
 const { createUser, issueToken } = await import('../src/services/auth.ts');
+const { until } = await import('./film-fake.ts');
 const [{ en }, { es }, { fr }, { it }, { ro }] = await Promise.all([
   import('../src/services/i18n/locales/en.ts'), import('../src/services/i18n/locales/es.ts'), import('../src/services/i18n/locales/fr.ts'),
   import('../src/services/i18n/locales/it.ts'), import('../src/services/i18n/locales/ro.ts'),
@@ -83,6 +89,8 @@ const NEXT = `${major + 1}.0.0`;
 
 beforeEach(() => {
   updates.resetUpdateState();
+  updates.clearAppBuildCache();
+  [listAsked, silent] = [0, false];
   failWith = 0;
   releases = [];
   updateSettings({ updates: { autoCheck: true, autoInstall: true, includePrereleases: false } });
@@ -279,6 +287,83 @@ test('an automatic update that found a newer release than the last check, and fa
   assert.equal(updates.updateStatus().state, 'idle');
   assert.equal(await updates.maybeAutoInstall(false, at + HOUR / 2), 'skipped');
   await assert.rejects(updates.maybeAutoInstall(false, at + 25 * HOUR), /no checksum/);
+});
+
+/* ------------------------------ where Vibe Worker can be had ------------------------------ */
+
+/** A release with the setup program of Vibe Worker, beside the server's. */
+const withWorker = (version: string, { from = base, ...opts }: { from?: string; prerelease?: boolean } = {}) => {
+  const its = release(version, opts);
+  const name = `vibe-worker-${version}-windows-x64-setup.exe`;
+  its.assets.push({ name, browser_download_url: `${from}/dl/v${version}/${name}`, size: 1 });
+  return its;
+};
+const at = (version: string) => ({ version, url: `${base}/dl/v${version}/vibe-worker-${version}-windows-x64-setup.exe` });
+
+test('Vibe Worker is offered in this server\'s version, also when there is a newer one, and GitHub is asked once an hour', async () => {
+  releases = [withWorker(NEXT), withWorker(config.version)];
+  assert.deepEqual(await updates.workerDownload(), at(config.version));
+  releases = [];
+  assert.deepEqual(await updates.workerDownload(), at(config.version));
+  assert.equal(listAsked, 1);
+  updates.clearAppBuildCache();
+  assert.equal(await updates.workerDownload(), null, 'no release has one');
+  assert.equal(await updates.workerDownload(), null);
+  assert.equal(listAsked, 2);
+});
+
+test('this server\'s version is gone from GitHub, or has no Vibe Worker: the newest release that has one, and a trial version only where those are wanted', async () => {
+  const [newest, trial] = [`${major + 1}.0.5`, `${major + 2}.0.0-beta.1`];
+  releases = [release(`${major + 1}.0.6`), withWorker(NEXT), withWorker(newest), withWorker(trial, { prerelease: true }), release(config.version), { ...withWorker(`${major + 3}.0.0`), draft: true }];
+  assert.deepEqual(await updates.workerDownload(), at(newest));
+  updateSettings({ updates: { autoCheck: true, autoInstall: true, includePrereleases: true } });
+  assert.deepEqual(await updates.workerDownload(), at(trial));
+});
+
+test('a release without Vibe Worker offers none, nor one that lies elsewhere than with this repository\'s releases', async () => {
+  releases = [release(NEXT), withWorker(config.version, { from: 'https://files.example' })];
+  assert.equal(await updates.workerDownload(), null);
+});
+
+test('with the checks switched off nobody is asked where Vibe Worker is, and what was known isn\'t said any more', async () => {
+  releases = [withWorker(config.version)];
+  assert.ok(await updates.workerDownload());
+  updateSettings({ updates: { autoCheck: false, autoInstall: true, includePrereleases: false } });
+  assert.deepEqual([await updates.workerDownload(), computersAsking(true).download], [null, null]);
+  updates.clearAppBuildCache();
+  assert.equal(await updates.workerDownload(), null);
+  assert.equal(listAsked, 1);
+});
+
+test('the page of the computers that ask is asked for 20 times: GitHub once, and its answer is there as soon as it has come', async () => {
+  releases = [withWorker(config.version)];
+  assert.deepEqual(Array.from({ length: 20 }, () => computersAsking(true).download), Array(20).fill(null));
+  await until('the answer', () => computersAsking(true).download !== null);
+  assert.deepEqual([computersAsking(true).download, listAsked], [at(config.version), 1]);
+});
+
+test('GitHub says nothing, or that it can\'t: the page of the computers that ask comes at once all the same', async (t) => {
+  silent = true;
+  const { requests, download } = computersAsking(true);
+  assert.deepEqual([requests, download], [[], null]);
+  await until('GitHub to be asked', () => listAsked === 1);
+  assert.equal(computersAsking(true).download, null);
+  const lost: unknown[] = [];
+  const note = (e: unknown) => void lost.push(e);
+  process.on('unhandledRejection', note);
+  t.after(() => process.off('unhandledRejection', note));
+  server.closeAllConnections();
+  await assert.rejects(updates.workerDownload(), /GitHub|resting/);
+  for (let i = 0; i < 20; i++) assert.equal(computersAsking(true).download, null);
+  await new Promise((done) => setTimeout(done, 50));
+  assert.deepEqual([lost, listAsked], [[], 1], 'after a failure it is left alone for a while');
+});
+
+test('as long as Vibe Worker isn\'t out nobody looks for it', async () => {
+  releases = [withWorker(config.version)];
+  assert.deepEqual([computersAsking().out, computersAsking().download], [false, null]);
+  await new Promise((done) => setTimeout(done, 100));
+  assert.equal(listAsked, 0);
 });
 
 test('readUpdaterResult reads what update-vibe.ps1 writes (UTF-8 with a byte order mark)', () => {

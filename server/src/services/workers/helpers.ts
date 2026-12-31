@@ -9,6 +9,7 @@ import { logger } from '../../util/log.js';
 import { objectOr } from '../../util/misc.js';
 import { computersRow, storeInRow } from './asking.js';
 import { onWorkerChange, workerGuest, workerIds, workerOnline, workerPaired } from './registry.js';
+import { installsUpdate } from './updates.js';
 
 const log = logger('workers');
 
@@ -81,7 +82,7 @@ export function forgetLosses(id: string): void {
 export interface HelperNow {
   use: UseIt | null;
   reachable: boolean;
-  /** It is there, and nothing at that computer speaks against a new film (speaksAgainst). Whether it is to help at all is `use`. */
+  /** It is there and isn't about to go for its update, and nothing at that computer speaks against a new film (speaksAgainst). Whether it is to help at all is `use`. */
   takesNew: boolean;
   /** Why it gets a film only when nobody else does it comfortably: the first of these that holds. null: it needn't wait for that. */
   onlyWhenBusy: 'lostOften' | 'fullScreen' | 'chosen' | null;
@@ -108,7 +109,7 @@ export function helperNow(id: string): HelperNow {
   const guest = workerGuest(id);
   return {
     use, reachable,
-    takesNew: reachable && speaksAgainst(id) === null,
+    takesNew: reachable && !installsUpdate(id) && speaksAgainst(id) === null,
     onlyWhenBusy: losses.get(id)?.often ? 'lostOften' : guest?.fullScreen ? 'fullScreen' : use === 'busy' ? 'chosen' : null,
     free: guest?.free ?? 1, freeMemory: guest?.freeMemory ?? null,
   };

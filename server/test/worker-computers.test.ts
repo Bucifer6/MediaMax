@@ -69,16 +69,16 @@ for (const kind of KINDS) test(`every function of the registry that takes the id
   assert.deepEqual([its.workerPaired(id), its.workerName(id), its.workerOnline(id), its.workerReport(id), its.workerFfmpegVersion(id), its.workerGuest(id)], [true, 'Garage PC', false, null, null, null]);
   assert.deepEqual([its.workerOneAddress(id), its.fromItsLine(id, ELSEWHERE), its.workerPauses(id), its.storedLine(id), its.runsAt(id)], [false, true, true, undefined, []]);
   assert.deepEqual([its.pauseWorker(id, true), its.requestDetection(id), await its.requestCardTest(id, { hwAccel: 'nvenc', deviceKey: 'pci:1' })], [false, false, 'unreachable']);
-  assert.deepEqual([infoOf(id).paired, infoOf(id).address, infoOf(id).lastSeenAt, its.isTaken(id, 'start-1')], [kind, null, null, false]);
+  assert.deepEqual([infoOf(id).paired, infoOf(id).address, infoOf(id).lastSeenAt, its.isTaken(id, 'start-1'), its.updatesFrom(id)], [kind, null, null, false, null]);
 
   // Its line is there.
   const guest = { paused: false, battery: false, inUse: false, onlyWhenUnused: false, fullScreen: false, free: 0.5, freeMemory: 8e9 };
   its.attach(id, {
-    type: 'hello', version: '1.0.50', host: 'garage', platform: 'win32', arch: 'x64', ffmpegVersion: 'ffmpeg version 8.1.3', serverUrl: 'http://192.168.1.20:8484', cardTests: true, guest, oneAddress: true, startId: 'start-1',
+    type: 'hello', version: '1.0.50', host: 'garage', platform: 'win32', arch: 'x64', ffmpegVersion: 'ffmpeg version 8.1.3', serverUrl: 'http://192.168.1.20:8484', cardTests: true, guest, oneAddress: true, startId: 'start-1', selfUpdate: true,
   }, send, () => {}, `::ffff:${HERE}`);
   assert.deepEqual(hears.splice(0), [{ type: 'welcome', workerId: id, name: 'Garage PC', partReports: true }]);
   assert.deepEqual([its.workerOnline(id), its.workerFfmpegVersion(id), its.workerGuest(id), its.workerOneAddress(id), its.workerPauses(id)], [true, 'ffmpeg version 8.1.3', guest, true, false]);
-  assert.deepEqual([its.isTaken(id, 'start-1'), its.isTaken(id, 'start-2')], [false, true]);
+  assert.deepEqual([its.isTaken(id, 'start-1'), its.isTaken(id, 'start-2'), its.updatesFrom(id)], [false, true, '1.0.50']);
   assert.deepEqual([its.fromItsLine(id, HERE), its.fromItsLine(id, ELSEWHERE), infoOf(id).address], [true, false, HERE]);
   its.lineComesFrom(id, send, ELSEWHERE);
   assert.deepEqual([its.fromItsLine(id, HERE), its.fromItsLine(id, ELSEWHERE), infoOf(id).address], [false, true, ELSEWHERE]);
@@ -96,13 +96,14 @@ for (const kind of KINDS) test(`every function of the registry that takes the id
   // What it is asked.
   its.requestLineTest(id);
   its.requestSpeedTest(id, ['cpu']);
+  its.requestUpdate(id, '1.0.70', false, true);
   assert.equal(its.requestDetection(id), true);
   const tested = its.requestCardTest(id, { hwAccel: 'nvenc', deviceKey: 'pci:1' });
   its.onWorkerMessage(id, { type: 'card.tested', card: { hwAccel: 'nvenc', deviceKey: 'pci:1' }, result: 'works', error: null }, send);
   assert.deepEqual(await tested, { works: true, error: null });
   const run = its.startRemoteJob(id, `film-${kind}`, ['-i', '/m/a.mkv', '/t/ff.m3u8'], { input: '/m/a.mkv', outDir: '/t' });
   assert.deepEqual(its.runsAt(id), [run]);
-  assert.deepEqual(hears.splice(0).map((m) => m.type), ['pause', 'line.test', 'speeds.test', 'detect', 'detect', 'job.start']);
+  assert.deepEqual(hears.splice(0).map((m) => m.type), ['pause', 'line.test', 'speeds.test', 'update', 'detect', 'detect', 'job.start']);
 
   // It is gone, and what is known of it is still there.
   its.detach(id, send);
