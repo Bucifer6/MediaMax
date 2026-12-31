@@ -706,14 +706,15 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     const pause = refused ? refused.againMs : Math.max(0, since + pauseBefore(tries++, ms - sleptMs) - performance.now());
     reconnect = pause === null ? undefined : setTimeout(tryAgain, pause);
     link = refused && ms >= refused.quietMs ? { state: 'refused', why: refused.why, ...(refused.says !== undefined && { says: refused.says }) } : { state: 'lost' };
+    if (!stopped) {
+      const said = `Disconnected from ${trimBase(to.url)}${why ? ` (${why})` : ''}`;
+      const seconds = Math.round((pause ?? 0) / 1000);
+      if (pause === null) log.warn(`${said}; it is not tried again by itself`);
+      else log.info(`${said}; reconnecting ${seconds ? `in ${seconds} s` : 'now'}`);
+    }
     // (Only now: whoever hears this can want it to be tried at once, or to stop.)
     if (!wasIn) o.tried?.(to, refused ? 'refused' : 'unreachable');
     changed();
-    if (stopped) return;
-    const said = `Disconnected from ${trimBase(to.url)}${why ? ` (${why})` : ''}`;
-    if (pause === null) return log.warn(`${said}; it is not tried again by itself`);
-    const seconds = Math.round(pause / 1000);
-    log.info(`${said}; reconnecting ${seconds ? `in ${seconds} s` : 'now'}`);
   };
   /** Somebody can have typed an address that can't be one. That is a try that has failed, as with a server that isn't there. */
   const tryAgain = () => {

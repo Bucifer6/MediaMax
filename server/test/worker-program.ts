@@ -44,7 +44,7 @@ export interface Link {
   heard: { type: string; detecting?: boolean; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: boolean; port?: number; why?: string; running?: boolean; jobId?: string; data?: string; message?: string; code?: number | null; signal?: string | null; waitsFor?: string | null; again?: boolean; dialled?: string; for?: string }[];
 }
 /** What a program that was started by startWorker says of itself. */
-type SaysOfItself = Pick<WorkerProgram, 'link' | 'lostMs' | 'runs' | 'testing' | 'line'> & { paused: boolean; /** Every timer that is set in that process, by where that was done, each connection, and each port that it listens at. */ alive: string[] };
+type SaysOfItself = Pick<WorkerProgram, 'link' | 'lostMs' | 'runs' | 'testing' | 'line'> & { paused: boolean; /** The last line of its log. */ logged: string; /** Every timer that is set in that process, by where that was done, each connection, and each port that it listens at. */ alive: string[] };
 /**
  * How such a program is let in. `waits`: between its "knock" and its hello it waits for a word of the server. `refuses`: at which tries, from 0, it doesn't
  * believe the server; `codes`: which close codes and HTTP answers mean that the server doesn't let it in (both as NotLetIn has it). `finds`: it knows itself where
@@ -210,10 +210,11 @@ const WORKER = `
     console.log('Starts with priority ' + os.getPriority());
   }
   const { NotLetIn, runWorker, startWorker, workerTiming } = await import('./src/worker/main.ts');
+  const { recentLogLines } = await import('./src/util/log.ts');
   Object.assign(workerTiming, o.timing);
   let tries = 0;
   /** What that program says of itself: when it calls "changed", and all the time. */
-  const says = (word) => own && process.send({ [word]: { link: own.link, lostMs: own.lostMs, runs: own.runs, testing: own.testing, line: own.line, paused: own.guest.paused, alive: alive() } });
+  const says = (word) => own && process.send({ [word]: { link: own.link, lostMs: own.lostMs, runs: own.runs, testing: own.testing, line: own.line, paused: own.guest.paused, logged: recentLogLines(1)[0], alive: alive() } });
   const stopOwn = (why) => own.stop(why).then(() => process.send({ stopped: true }));
   let [hadRuns, told] = [false, false];
   const atChange = () => {

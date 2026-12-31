@@ -57,7 +57,8 @@ function watched(t: TestContext, { start = startCopy, goodbye = async () => {} }
   });
   t.after(() => {
     watch.close();
-    for (const p of now.copies) p.kill();
+    // (Windows throws at the end of one that has never been started.)
+    for (const p of now.copies) if (p.pid !== undefined) p.kill();
   });
   const says = (...words: object[]) => void now.copies.at(-1)!.send({ says: words });
   const sayState = () => void now.copies.at(-1)!.send({ state: true });
@@ -209,6 +210,22 @@ for (const [how, start] of Object.entries({
     assert.match(w.warnings()[0], how === 'isn\'t there' ? /ENOENT/ : /EBUSY/);
   });
 }
+
+test('it can\'t be started at all: whoever has made the Watch has it by the time that it hears of that; closed at once, it hears nothing', async (t) => {
+  t.mock.method(watchSpawn, 'run', () => {
+    throw new Error('spawn EBUSY');
+  });
+  const heard: unknown[] = [];
+  const others = { sleep: async () => {}, wake: () => {}, shutdown: async () => {}, quit: () => {} };
+  const watch = new Watch({ ...others, state: (s) => void heard.push(s, watch.sleepAfterS) });
+  t.after(() => watch.close());
+  const closed = new Watch({ ...others, state: () => void heard.push('closed') });
+  closed.close();
+  assert.deepEqual(heard, []);
+  await until('its word', () => heard.length > 0);
+  await sleep(50);
+  assert.deepEqual(heard, [null, null]);
+});
 
 if (process.platform !== 'win32') {
   test('here there is none: nothing is said, and nothing is tried again', (t) => {

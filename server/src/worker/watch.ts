@@ -55,7 +55,7 @@ export class Watch {
 
   /**
    * `state`: every 2 s; null: the program is gone, or couldn't be started, so nothing is known until the next one. (Before the first word it is the same.) `sleep`,
-   * `shutdown`: Windows is held up until that is done, for `answerMs` at most. `quit`: the setup program wants the worker to end.
+   * `shutdown`: Windows is held up until that is done, for `answerMs` at most. `quit`: the setup program wants the worker to end. None is called before this has returned.
    */
   constructor(private readonly on: { state(s: WatchState | null): void; sleep(): Promise<void>; wake(): void; shutdown(): Promise<void>; quit(): void }) {
     this.start();
@@ -94,7 +94,8 @@ export class Watch {
     try {
       p = watchSpawn.run();
     } catch (e) {
-      return this.gone((e as Error).message);
+      // (Not at once: whoever makes this one doesn't have it yet.)
+      return queueMicrotask(() => this.gone((e as Error).message));
     }
     if (!p) return;
     this.copy = p;

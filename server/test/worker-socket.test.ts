@@ -1130,8 +1130,9 @@ test('whoever answers with one word after the other before the greeting is throu
 
 test('a server that is never tried again by itself: the log says so', async () => {
   const w = await told({ refuses: { 0: ['removed', null] } });
-  await w.until('its word about that', () => w.own.now?.link.state === 'refused');
-  assert.match(w.said(), /\(not let in: removed\).*not tried again/);
+  await w.until('its word about that', () => w.own.changed.some((c) => c.link.state === 'refused'));
+  // It stands there before anybody hears of it.
+  assert.match(w.own.changed.find((c) => c.link.state === 'refused')!.logged, /\(not let in: removed\).*not tried again/);
 });
 
 test('a second start while the hardware test of the first one still runs: it says so, and hears of its end', async () => {

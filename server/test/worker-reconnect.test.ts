@@ -14,7 +14,7 @@ const { buildApp } = await import('../src/app.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { attach, createWorker, deleteWorker } = await import('../src/services/workers/registry.ts');
 const { softwareTarget } = await import('../src/services/gpuSelect.ts');
-const { pauseBefore } = await import('../src/worker/main.ts');
+const { pauseBefore, workerTiming } = await import('../src/worker/main.ts');
 const { FAKE, removeAll, sleep, until } = await import('./film-fake.ts');
 const { ask, body, filmJob } = await import('./film-jobs.ts');
 const {
@@ -360,6 +360,8 @@ test('leaves before sleep: the goodbye is its last word, its converter goes on, 
   await goesOn(w);
   await sleep(3000);
   assert.deepEqual([w.links.length, link.heard.at(-1)!.type, w.own.now!.link], [1, 'goodbye', { state: 'lost' }]);
+  // (That it comes back by itself after this time: the next test, with a shorter one.)
+  assert.equal(workerTiming.asleepMs, 20_000);
 
   const t = Date.now();
   w.tell({ comeBack: true });

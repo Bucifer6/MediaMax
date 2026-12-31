@@ -42,6 +42,17 @@ test('a film that begins between the two samples: all that it has used counts as
   assert.deepEqual(load({ used: 5000, films: { 71: [null, 3000] } }), { others: 0.25, free: 0.75 });
 });
 
+test('a film with more time than the whole processor had between the two was at work before the first one, which doesn\'t name it: they say nothing', () => {
+  assert.equal(load({ used: 2800, films: { 71: [null, 60_800] }, onCard: [71] }), null);
+  assert.equal(load({ used: 6000, films: { 71: [null, 60_800] } }), null);
+  // Two of them, each with less.
+  assert.equal(load({ used: 6000, films: { 71: [null, 5000], 72: [null, 5000] } }), null);
+});
+
+test('a film that has all of the processor: its time and that of the computer aren\'t taken in the same moment, so it can seem a little more than all', () => {
+  assert.deepEqual(load({ used: 8000, films: { 71: [40_000, 48_100] } }), { others: 0, free: 1 });
+});
+
 test('a film that has ended between the two: nobody knows what it still used, so they say nothing', () => {
   assert.equal(load({ used: 5000, films: { 71: [40_000, null] } }), null);
   assert.equal(load({ used: 5000, films: { 71: [40_000, null], 72: [5000, 6000] } }), null);
