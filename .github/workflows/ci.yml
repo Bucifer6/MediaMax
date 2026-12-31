@@ -304,7 +304,9 @@ jobs:
           for i in $(seq 1 10); do ports "$server" | grep -E '^udp .*:8484 ' && break; sleep 1; done
           ports "$server" | grep -E '^udp .*:8484 ' > /dev/null || fails "The port of the server's search is not seen."
           ! files_in_data "$running" || fails "It has files of the server open."
-          ! ports "$running" || fails "It listens at a port."
+          # (It asks for servers from a UDP port that the system picks, and its page is for that computer alone.)
+          ! ports "$running" | grep -E ':(18484|8484) ' || fails "It listens at a port of the server."
+          ! ports "$running" | grep '^tcp ' | grep -vE ' 127\.0\.0\.1:[0-9]+ ' || fails "It listens to other computers."
           curl -sf http://127.0.0.1:18484/api/v1/system/info | grep -q setupRequired
           code=0; (worker) || code=$?
           test "$code" = 5 || fails "A second one ended with $code."
