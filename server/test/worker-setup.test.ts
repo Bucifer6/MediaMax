@@ -20,6 +20,7 @@ const WANTED = {
   'windows-installer/tray-data-access.ps1': [
     'Test-PersonSid', 'Get-AccountName', 'Get-OwnerSid', 'Get-SessionUserSid', 'New-Rule', 'Get-Access', 'Set-Access', 'Get-AccessSummary', 'New-Access', 'Set-ItemAccess',
     'Set-ExactAccess', 'Get-FullName', 'Test-Inside', 'Test-WholeDrive', 'Test-UnderProgramFiles', 'Assert-OwnFolder', 'Get-FolderItems', 'Get-Rights', 'Protect-ProgramFolder',
+    'Test-OnDrive', 'Get-FoldersAbove', 'Read-Access', 'Find-Stranger', 'Find-OpenAbove', 'Get-OtherPlaces',
   ],
   'windows/install-service.ps1': ['Remove-Folder'],
   'windows/update-vibe.ps1': ['Split-Semver', 'Compare-Semver'],
@@ -31,7 +32,7 @@ test("the worker's scripts get the functions for folders and versions as the ser
   assert.deepEqual([...its.keys()], Object.values(WANTED).flat());
   for (const [file, names] of Object.entries(WANTED)) for (const name of names) assert.equal(its.get(name), functionsOf(read(file)).get(name), name);
   // The accounts that those functions name come before them.
-  for (const account of ['SystemSid', 'AdminsSid', 'UsersSid', 'Admins']) {
+  for (const account of ['SystemSid', 'AdminsSid', 'UsersSid', 'InstallerSid', 'Admins']) {
     const at = shared.search(new RegExp(`\\$${account} = `));
     assert.ok(at >= 0 && at < shared.indexOf('\nfunction '), account);
   }
@@ -265,7 +266,7 @@ test('the places that a refusal names are not on the way that others may change'
     function Test-Inside($Dir, $Parent) { $Dir.StartsWith("$($Parent.TrimEnd('\\'))\\", [StringComparison]::OrdinalIgnoreCase) }
     function Try-It($Dir, $Open) {
       $drive = $Open.Substring(0, 3)
-      Get-OtherPlaces $Dir ([pscustomobject]@{ FullName = $Open; Parent = $(if ($Open -ne $drive) { $drive }); Root = [pscustomobject]@{ FullName = $drive } })
+      Get-OtherPlaces $Dir ([pscustomobject]@{ FullName = $Open; Parent = $(if ($Open -ne $drive) { $drive }); Root = [pscustomobject]@{ FullName = $drive } }) 'Vibe Worker'
     }
     # (Windows has its own answer for where Program Files is; elsewhere there is none.)
     $programs = [Environment]::GetFolderPath('ProgramFiles')

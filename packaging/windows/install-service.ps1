@@ -185,10 +185,12 @@ function Remove-FirewallRules {
 # Each step in words, for whoever runs this with -Verbose.
 function Write-Log([string]$Message) { Write-Verbose $Message }
 
-# From here to Protect-ProgramFolder word for word as in the setup program's tray-data-access.ps1 (not in the zip):
+# From here to Get-PlaceWarning word for word as in the setup program's tray-data-access.ps1 (not in the zip):
 # server/test/setup-scripts.test.ts compares them.
 $SystemSid = 'S-1-5-18'; $AdminsSid = 'S-1-5-32-544'; $UsersSid = 'S-1-5-32-545'
 $Admins = New-Object Security.Principal.SecurityIdentifier $AdminsSid
+# Windows' installer, to whom the drive with Windows and Program Files belong.
+$InstallerSid = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
 
 function New-Rule([string]$Sid, [Security.AccessControl.FileSystemRights]$Rights) {
   New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $Sid),
@@ -352,6 +354,93 @@ function Protect-ProgramFolder([string]$Dir, [string]$DataDir) {
   return 'locked'
 }
 
+function Get-AccountName([string]$Sid) {
+  try { return (New-Object Security.Principal.SecurityIdentifier $Sid).Translate([Security.Principal.NTAccount]).Value } catch { return $Sid }
+}
+
+# From here to Get-PlaceWarning: whether others than administrators and Windows can change where a program folder is.
+
+# Whether a folder is on a drive of this PC. Windows is asked for the drive: a network share isn't one, nor is a letter that
+# stands for a folder, and of neither can it be said here what lies above it.
+function Test-OnDrive([string]$Dir) {
+  $drive = [IO.Path]::GetPathRoot("$(Get-FullName $Dir)\").TrimEnd('\')
+  return $drive -match '^[a-z]:$' -and [bool](Get-CimInstance Win32_Volume -Filter "DriveLetter='$drive'")
+}
+
+# The folders above one, from the drive down, as far as they are there.
+function Get-FoldersAbove([string]$Dir) {
+  $above = @(for ($d = [IO.Path]::GetDirectoryName((Get-FullName $Dir)); $d; $d = [IO.Path]::GetDirectoryName($d)) { $d })
+  for ($i = $above.Count - 1; $i -ge 0; $i--) {
+    try { Get-Item -LiteralPath $above[$i] -Force } catch [Management.Automation.ItemNotFoundException] { return }
+  }
+}
+
+# A list that can't be read is never taken for a good one.
+function Read-Access($Item) {
+  try { return Get-Access $Item } catch { throw "$($Item.FullName) can't be used: Windows doesn't say who may change it ($($_.Exception.GetBaseException().Message))." }
+}
+
+# Who besides administrators and Windows could change where a folder is or who may open it: its owner, and whoever may delete
+# it or what is in it, set its list or take it over. Not whoever may add something: on a drive, as Windows makes it, every
+# account may. Nor does what only comes down to things in there count, and a drive itself can't be deleted. -Program: for the
+# program folder and what is in it, where nobody else may add or write anything either.
+function Find-Stranger($Folder, [switch]$Program) {
+  $trusted = $AdminsSid, $SystemSid, $InstallerSid
+  $acl = Read-Access $Folder
+  $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+  if (-not $owner) { return 'somebody unknown' }
+  if ($owner.Value -notin $trusted) { return $owner.Value }
+  # Delete what is in it, set its list, take it over, everything; delete it.
+  $rights = 0x40 -bor 0x40000 -bor 0x80000 -bor 0x10000000
+  if ($Folder.Parent -or $Program) { $rights = $rights -bor 0x10000 }
+  # Write or add a file, add to one or add a folder, write what belongs to it (two kinds), write in one word.
+  if ($Program) { $rights = $rights -bor 0x2 -bor 0x4 -bor 0x10 -bor 0x100 -bor 0x40000000 }
+  foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+    if ([string]$rule.AccessControlType -ne 'Allow' -or ([int]$rule.PropagationFlags -band 2) -or $rule.IdentityReference.Value -in $trusted) { continue }
+    if ([int]$rule.FileSystemRights -band $rights) { return $rule.IdentityReference.Value }
+  }
+}
+
+# The first folder above one, from the drive down, that somebody else can change, and who; nothing when there is none.
+function Find-OpenAbove([string]$Dir) {
+  foreach ($folder in Get-FoldersAbove $Dir) {
+    $who = Find-Stranger $folder
+    if ($who) { return [pscustomobject]@{ Folder = $folder; Who = $who } }
+  }
+}
+
+# Where a program can lie instead, when others may change this folder.
+function Get-OtherPlaces([string]$Dir, $Folder, [string]$Name) {
+  $programs = [Environment]::GetFolderPath('ProgramFiles')
+  $places = @(
+    # (The drive is looked at first, so with a folder on it the drive itself was good.)
+    if ($Folder.Parent) { Join-Path $Folder.Root.FullName $Name }
+    if ($programs -ne $Folder.FullName -and -not (Test-Inside $programs $Folder.FullName)) { "$(if (Test-Inside $Dir $programs) { 'another' } else { 'a' }) folder in $programs" }
+  )
+  if (-not $places) { return 'Choose a folder on another drive.' }
+  return "Choose $($places -join ' or ')."
+}
+
+# For Vibe itself that is a warning and no refusal: the folder above that others can change, who can, and a sentence that names
+# a place that works; nothing when all is well. A look that fails stops nothing. Each way the log has one line.
+function Get-PlaceWarning([string]$Dir) {
+  $about = "The folders above $Dir"
+  try {
+    if (-not (Test-OnDrive $Dir)) { throw 'that is no drive of this PC' }
+    $open = Find-OpenAbove $Dir
+    if ($open) {
+      $warning = [pscustomobject]@{ Folder = $open.Folder.FullName; Who = (Get-AccountName $open.Who); Places = (Get-OtherPlaces $Dir $open.Folder 'Vibe') }
+      Write-Log "${about}: $($warning.Folder) can also be changed by $($warning.Who). $($warning.Places)"
+      return $warning
+    }
+    # Behind a link the folder is somewhere else, and what is above it there hasn't been looked at.
+    foreach ($folder in Get-FoldersAbove $Dir) {
+      if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$($folder.FullName) is a link to another place" }
+    }
+    Write-Log "${about}: only administrators and Windows can change them."
+  } catch { Write-Log "${about}: who can change them isn't known: $($_.Exception.Message)" }
+}
+
 # Deletes a folder and what is in it, except for $Keep when that lies in there. A link on the way to $Keep stays too, for
 # what is behind it isn't Vibe's.
 function Remove-Folder([string]$Dir, [string]$Keep) {
@@ -448,6 +537,11 @@ New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 try { Protect-ProgramFolder $target $DataDir | Out-Null } catch {
   Write-Host "Other accounts on this PC can change Vibe's program folder ${target}: $($_.Exception.Message)" -ForegroundColor Red
   Write-Host 'Vibe is set up there all the same. Put it in a folder of its own on an NTFS drive, best under Program Files (-InstallDir).' -ForegroundColor Red
+}
+$warning = Get-PlaceWarning $target
+if ($warning) {
+  Write-Host "$($warning.Folder), which Vibe's program folder is in, can also be changed by $($warning.Who), without an administrator's permission." -ForegroundColor Yellow
+  Write-Host "Vibe is set up there all the same. It is safer in a place that only administrators can change (-InstallDir). $($warning.Places)" -ForegroundColor Yellow
 }
 
 # The service loads plugins and its database (password hashes, provider keys) from the data folder as SYSTEM: only

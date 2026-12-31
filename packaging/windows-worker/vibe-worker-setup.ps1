@@ -54,8 +54,6 @@ $ErrorActionPreference = 'Stop'
 $TaskName = 'Vibe Worker'
 $RegistryKey = 'HKLM:\SOFTWARE\Vibe Worker'
 $LocalServiceSid = 'S-1-5-19'
-# Windows' installer, to whom the drive with Windows and Program Files belong.
-$InstallerSid = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
 # As Windows has them, not as a variable says.
 $ProgramData = [Environment]::GetFolderPath('CommonApplicationData')
 $SettingsDir = Join-Path $ProgramData 'Vibe Worker'
@@ -123,68 +121,18 @@ function Test-InProgramFiles([string]$Dir) {
   return $false
 }
 
-# The folders above one, from the drive down, as far as they are there.
-function Get-FoldersAbove([string]$Dir) {
-  $above = @(for ($d = [IO.Path]::GetDirectoryName((Get-FullName $Dir)); $d; $d = [IO.Path]::GetDirectoryName($d)) { $d })
-  for ($i = $above.Count - 1; $i -ge 0; $i--) {
-    try { Get-Item -LiteralPath $above[$i] -Force } catch [Management.Automation.ItemNotFoundException] { return }
-  }
-}
-
-# The path says where the folder really is. Windows is asked for the drive: a network share isn't one, nor is a letter that
-# stands for a folder, and of neither can it be said here what lies above it.
+# The path says where the folder really is.
 function Assert-RealPath([string]$Dir) {
-  $drive = [IO.Path]::GetPathRoot("$(Get-FullName $Dir)\").TrimEnd('\')
-  if ($drive -notmatch '^[a-z]:$' -or -not (Get-CimInstance Win32_Volume -Filter "DriveLetter='$drive'")) { throw "$Dir can't be used: Vibe Worker needs a folder on a drive of this PC." }
+  if (-not (Test-OnDrive $Dir)) { throw "$Dir can't be used: Vibe Worker needs a folder on a drive of this PC." }
   foreach ($folder in Get-FoldersAbove $Dir) {
     if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$Dir can't be used: $($folder.FullName) is a link to another place." }
   }
 }
 
-# A list that can't be read is never taken for a good one.
-function Read-Access($Item) {
-  try { return Get-Access $Item } catch { throw "$($Item.FullName) can't be used: Windows doesn't say who may change it ($($_.Exception.GetBaseException().Message))." }
-}
-
-# Who besides administrators and Windows could change where a folder is or who may open it: its owner, and whoever may delete
-# it or what is in it, set its list or take it over. Not whoever may add something: on a drive, as Windows makes it, every
-# account may. Nor does what only comes down to things in there count, and a drive itself can't be deleted. -Program: for the
-# program folder and what is in it, where nobody else may add or write anything either.
-function Find-Stranger($Folder, [switch]$Program) {
-  $trusted = $AdminsSid, $SystemSid, $InstallerSid
-  $acl = Read-Access $Folder
-  $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
-  if (-not $owner) { return 'somebody unknown' }
-  if ($owner.Value -notin $trusted) { return $owner.Value }
-  # Delete what is in it, set its list, take it over, everything; delete it.
-  $rights = 0x40 -bor 0x40000 -bor 0x80000 -bor 0x10000000
-  if ($Folder.Parent -or $Program) { $rights = $rights -bor 0x10000 }
-  # Write or add a file, add to one or add a folder, write what belongs to it (two kinds), write in one word.
-  if ($Program) { $rights = $rights -bor 0x2 -bor 0x4 -bor 0x10 -bor 0x100 -bor 0x40000000 }
-  foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
-    if ([string]$rule.AccessControlType -ne 'Allow' -or ([int]$rule.PropagationFlags -band 2) -or $rule.IdentityReference.Value -in $trusted) { continue }
-    if ([int]$rule.FileSystemRights -band $rights) { return $rule.IdentityReference.Value }
-  }
-}
-
-# Where Vibe Worker can lie instead, when others may change this folder.
-function Get-OtherPlaces([string]$Dir, $Folder) {
-  $programs = [Environment]::GetFolderPath('ProgramFiles')
-  $places = @(
-    # (The drive is looked at first, so with a folder on it the drive itself was good.)
-    if ($Folder.Parent) { Join-Path $Folder.Root.FullName 'Vibe Worker' }
-    if ($programs -ne $Folder.FullName -and -not (Test-Inside $programs $Folder.FullName)) { "$(if (Test-Inside $Dir $programs) { 'another' } else { 'a' }) folder in $programs" }
-  )
-  if (-not $places) { return 'Choose a folder on another drive.' }
-  return "Choose $($places -join ' or ')."
-}
-
 # Nobody else's folder is locked here, so each one on the way to the program has to be the administrators' own already.
 function Assert-AdminsAbove([string]$Dir) {
-  foreach ($folder in Get-FoldersAbove $Dir) {
-    $who = Find-Stranger $folder
-    if ($who) { throw "$Dir can't be used: only administrators may change where Vibe Worker lies, and $($folder.FullName) can also be changed by $(Get-AccountName $who). $(Get-OtherPlaces $Dir $folder)" }
-  }
+  $open = Find-OpenAbove $Dir
+  if ($open) { throw "$Dir can't be used: only administrators may change where Vibe Worker lies, and $($open.Folder.FullName) can also be changed by $(Get-AccountName $open.Who). $(Get-OtherPlaces $Dir $open.Folder 'Vibe Worker')" }
 }
 
 # In Program Files the program folder keeps the list that Windows gives it. It is looked at all the same, with everything in it.
@@ -192,7 +140,7 @@ function Assert-ProgramClosed([string]$Dir) {
   $folder = Get-Item -LiteralPath $Dir -Force
   foreach ($item in @($folder) + @(Get-FolderItems $Dir)) {
     $who = Find-Stranger $item -Program
-    if ($who) { throw "$Dir can't be used: only administrators may change Vibe Worker's program, and $($item.FullName) can also be changed by $(Get-AccountName $who). $(Get-OtherPlaces $Dir $folder)" }
+    if ($who) { throw "$Dir can't be used: only administrators may change Vibe Worker's program, and $($item.FullName) can also be changed by $(Get-AccountName $who). $(Get-OtherPlaces $Dir $folder 'Vibe Worker')" }
   }
 }
 
@@ -230,7 +178,7 @@ function Assert-Lockable([string]$Dir) {
       }
     } finally { Remove-Item -LiteralPath $attempt -Force }
   } catch { $why = $_.Exception.Message }
-  if ($who) { throw "$Dir can't be used: only administrators may change Vibe Worker's program, and a new folder in $near can also be changed by $(Get-AccountName $who). $(Get-OtherPlaces $Dir (Get-Item -LiteralPath $near -Force))" }
+  if ($who) { throw "$Dir can't be used: only administrators may change Vibe Worker's program, and a new folder in $near can also be changed by $(Get-AccountName $who). $(Get-OtherPlaces $Dir (Get-Item -LiteralPath $near -Force) 'Vibe Worker')" }
   if ($why) { throw "$Dir can't be used: only administrators may change Vibe Worker's program, and Windows can't lock a folder there ($why). Choose a folder on a drive with NTFS." }
 }
 

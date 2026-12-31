@@ -360,6 +360,18 @@ jobs:
             Get-Process vibe, VibeTray -ErrorAction SilentlyContinue | Stop-Process -Force
           }
 
+          # What setup's log says of the folders above the program folder, in one line: that the other user can change $open or,
+          # without one, that nobody can but administrators.
+          function AssertAbove([string]$name, [string]$open) {
+            $about = "tray-data-access: The folders above ${app}: "
+            $said = @(Select-String -LiteralPath (Join-Path $env:RUNNER_TEMP "setup-$name.log") -SimpleMatch $about |
+              ForEach-Object { $_.Line.Substring($_.Line.IndexOf($about) + $about.Length) }) -join '; '
+            $want = 'only administrators and Windows can change them.'
+            if ($open) { $want = "$open can also be changed by $env:COMPUTERNAME\vibeother. Choose $env:SystemDrive\Vibe or a folder in $env:ProgramFiles." }
+            if ($said -ne $want) { throw "${name}: setup's log says of the folders above $app '$said', expected '$want'" }
+            Write-Host "${name}: the folders above ${app}: $said"
+          }
+
           # Who may open the data folder: exactly SYSTEM, Administrators and $sids, on the folder (no access inherited
           # from ProgramData) and on everything inside it (inherited from the folder).
           $data = Join-Path $env:ProgramData 'Vibe'
@@ -475,6 +487,7 @@ jobs:
           foreach ($f in 'vibe.exe', 'VibeTray.exe', 'ffmpeg.exe', 'web\index.html', 'unins000.exe') {
             if (-not (Test-Path (Join-Path $app $f))) { throw "$f not installed" }
           }
+          AssertAbove 'tray'
           $info = WaitUp 8484
           if ($info.version -ne $env:VERSION) { throw "version $($info.version) != $env:VERSION" }
           if (-not (Get-Process VibeTray -ErrorAction SilentlyContinue)) { throw 'tray app not running' }
@@ -620,6 +633,7 @@ jobs:
 
             Install @("/DIR=`"$app`"") 'elsewhere-tray'
             WaitUp 8484 | Out-Null
+            AssertAbove 'elsewhere-tray'
             AssertAppAccess 'tray app elsewhere'
             if ((ProbeApp 'tray app elsewhere') -ne $locked) { throw 'tray app elsewhere: not as protected as it should be, or not usable' }
             if (-not (Test-Path "$data\vibe.db")) { throw 'the data folder in the program folder is not used' }
@@ -670,6 +684,29 @@ jobs:
             Remove-Item -LiteralPath $app, $outside -Recurse -Force -ErrorAction SilentlyContinue
             $app = $usual
             $data = Join-Path $env:ProgramData 'Vibe'
+          }
+
+          # 3c. A program folder below one that the other user can change: Vibe is installed and updated there all the same (Install
+          #     and InstallAsSystem look at the exit code), its own folder is locked, and setup's log has the line.
+          $above = 'C:\Vibe setup above'
+          $app = "$above\Vibe"
+          try {
+            New-Item -ItemType Directory -Force $above | Out-Null
+            & icacls.exe $above /grant "*${other}:(OI)(CI)M" /Q | Out-Null
+            if ($LASTEXITCODE) { throw "could not give the other user access to $above" }
+            Install @("/DIR=`"$app`"") 'above-tray'
+            WaitUp 8484 | Out-Null
+            AssertAbove 'above-tray' $above
+            AssertAppAccess 'below a folder of others'
+            InstallAsSystem @() 'above-update'
+            AssertAbove 'above-update' $above
+            AssertAppAccess 'update below a folder of others'
+            (Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru).WaitForExit(120000) | Out-Null
+            for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $app 'vibe.exe')); $i++) { Start-Sleep 1 }
+            if (Test-Path (Join-Path $app 'vibe.exe')) { throw 'program files left behind below a folder of others' }
+          } finally {
+            Remove-Item -LiteralPath $above -Recurse -Force -ErrorAction SilentlyContinue
+            $app = $usual
           }
 
           # 4. Upgrade of an install made before the rename to Vibe: data in %ProgramData%\Kinora with mediamax.db (and

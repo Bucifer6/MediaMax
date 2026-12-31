@@ -1244,8 +1244,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `packaging/windows/install-service.ps1`: setup has `tray-data-access.ps1` lock the program folder in both modes, right
   after the last file (`ProtectProgramFolder`, before [Run]), and registers the updater only when that worked; who may open the
   data folder is set by `tray-data-access.ps1` as a tray app and by `install-service.ps1` as a service. That one is in the
-  zip, the other isn't, so it locks the program folder as well. Watch out: what both need, from `New-Rule` to
-  `Protect-ProgramFolder`, is in both word for word (`server/test/setup-scripts.test.ts`); they run in Windows PowerShell 5.1,
+  zip, the other isn't, so it locks the program folder as well. Where others can change a folder above it
+  (`Get-PlaceWarning`, by the same rule as Vibe Worker's refusal: `Find-Stranger`), setup asks on the page for the folder
+  (`NextButtonClick`, which silent runs pass through too) or says it at the end of an update by hand (`TellOpenPlace`, never beside
+  `TellFolderNotLocked`); a silent run has only the line in setup's log ("The folders above …"), and nothing is stopped by it. Watch
+  out: what both need, from `New-Rule` to `Get-PlaceWarning`, is in both word for word (`server/test/setup-scripts.test.ts`); they run in Windows PowerShell 5.1,
   `install-service.ps1` in PowerShell 7 too; a data folder inside the program folder is left out of the lock and gets the usual
   data folder's list afterwards, a program folder that is the data folder or lies in it is refused; without the lock an older
   updater is removed, as a service before the server starts (`initUpdates` looks for it once), as a tray app at the very end.
@@ -1253,11 +1256,11 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   (`Assert-OwnFolder`), and one of the two folders that lies in the other only when it shall go as well (`Remove-Folder`).
 - Vibe Worker's setup (`packaging/windows-worker/vibe-worker-setup.ps1`: `-Check`, `-Stop`, `-Mode background|tray`, `-Uninstall`): its
   folders with their rights (the table at the top of the script), the account and the task "Vibe Worker", which runs as LOCAL
-  SERVICE. `scripts/package-worker.mjs` puts it beside the program, with `shared.ps1`: 22 functions cut out of the server's three
+  SERVICE. `scripts/package-worker.mjs` puts it beside the program, with `shared.ps1`: 28 functions cut out of the server's three
   scripts by `scripts/lib/shared-ps1.mjs`, so a repair there reaches both, and one that is renamed there stops the packing. Watch
   out: none of the server's names may stand in a file of the worker (`worker-setup.test.ts`); a server's folder is known by its
   program or its database; PowerShell takes `$Mode` and `$mode` for one name. Every folder above the program
-  has to be the administrators' own (`Find-Stranger`; a drive as Windows makes it is), and the program folder itself empty or
+  has to be the administrators' own (`Find-OpenAbove`, which is the server's setup's too; a drive as Windows makes it is), and the program folder itself empty or
   closed by this setup (`Test-Closed`): so the order is `-Check`, `-Stop`, which makes it closed, then the files, then `-Mode`.
   In Program Files it keeps the list that Windows gives it, which is looked at with everything in it (`Assert-ProgramClosed`),
   and one that isn't empty needs `vibe-worker.exe` in it. That `-Stop` has switched a task off stands as `Stopped` in its
@@ -1414,7 +1417,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `scripts/ffmpeg.json` (bundled ffmpeg) | a new tag is a new release of Vibe's no-fdk-aac build (Bucifer6/jellyfin-ffmpeg, its VIBE.md: rebase onto Jellyfin's tag, run its "Vibe release" workflow); set `tag`, `commit`, all three `sha256` and both `debian` checksums, and the Dockerfile's `FFMPEG_*` build args to match (fetch-ffmpeg refuses a mismatch); run fetch-ffmpeg for each target; Admin → Transcoding → Re-run detection on a real GPU | `node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg` |
 | `packaging/windows-worker/VibeWorkerTray.cs`, `scripts/worker-tray-check.mjs` | C# 5; nothing that hangs may keep the PC awake; what Windows calls back stays in static fields | only on Windows, in the pull request: `worker-app.yml` (steps "Compile the program…", "Try it without an icon") |
 | `packaging/windows-worker/*`, `scripts/lib/shared-ps1.mjs`, `scripts/worker-setup-test.ps1` | none of the server's names in the worker's files | `worker-setup.test.ts`; the rest only on Windows, in the pull request: `worker-app.yml` |
-| `packaging/windows/*.ps1`, `packaging/windows-installer/*` | install, update, service and back, a program folder outside Program Files | `setup-scripts.test.ts` (the functions that are in both scripts, the firewall rules for DLNA and the search), `worker-setup.test.ts` (what Vibe Worker's setup takes from them); the rest only on Windows in `release.yml` ("Smoke test setup program", "Smoke test install-service.ps1"), not for pull requests: Actions → Release → Run workflow with *publish* off |
+| `packaging/windows/*.ps1`, `packaging/windows-installer/*` | install, update, service and back, a program folder outside Program Files | `setup-scripts.test.ts` (the functions that are in both scripts, what is said of a folder above that others can change, the firewall rules for DLNA and the search), `worker-setup.test.ts` (what Vibe Worker's setup takes from them); the rest only on Windows in `release.yml` ("Smoke test setup program", "Smoke test install-service.ps1"), not for pull requests: Actions → Release → Run workflow with *publish* off |
 | `updates.ts latestAppBuild` / release asset names | release.yml asset names (`vibe-android-<flavor>-<v>.apk`) | `server/test/app-updates.test.ts` |
 | `scripts/release-files.mjs`, names of the server's downloads (`package.mjs`, `build-installer.mjs`), `github-release` in release.yml | `updates.ts pickWindowsAssets` asks for the setup program by the same name | `release-files.test.ts`, `updates.test.ts` |
 | `watcher.ts` / `storage/dirwatch.ts` / `StorageSettings.watchMode` | Admin → Storage on web and phone (mode list, poll field), a library on a share and on a local disk, a share that stops answering mid-poll | `storage.test.ts`, `scanner-followups.test.ts`, `watcher-detect.test.ts`, `detect-walk.test.ts`, `detect-poll.test.ts`, `detect-confirm.test.ts`, `detect-native.test.ts` |

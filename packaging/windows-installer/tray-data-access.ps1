@@ -15,6 +15,11 @@
         a folder that isn't Vibe's own, or is the data folder or lies in it (Assert-OwnFolder), and for one that can't be
         locked.
 
+    tray-data-access.ps1 -LookAbove -AppDir <program folder> -ResultFile <file>
+        Whether others than administrators and Windows can change a folder above the program folder, which may not be there
+        yet. Then writes two lines: that folder, and a sentence that names a place that works. Nothing when all is well,
+        and nothing when it can't be told, as on a network share: the reason is in the log. Changes nothing.
+
     tray-data-access.ps1 -DataDir <folder> [-CustomDataDir] [-AppDir <program folder>] [-FromUpdater]
                          [-StoredSid <sid>] [-ServerSid <sid>] -ResultFile <file>
         Chooses the tray account, sets the folder's access and writes that account's SID (empty when none was found).
@@ -41,6 +46,7 @@
 param(
   [switch]$FindServerOwner,
   [switch]$ProtectAppDir,
+  [switch]$LookAbove,
   [string]$AppDir = '',
   [string]$DataDir = '',
   [switch]$CustomDataDir,
@@ -58,10 +64,6 @@ function Write-Log([string]$Message) { Add-Content -LiteralPath $LogFile -Value 
 # A person's account: local, domain or Microsoft account (S-1-5-21-...) or Microsoft Entra ID (S-1-12-1-...); never
 # SYSTEM, a service account or a built-in group.
 function Test-PersonSid([string]$Sid) { return $Sid -match '^S-1-(5-21|12-1)(-\d+)+$' }
-
-function Get-AccountName([string]$Sid) {
-  try { return (New-Object Security.Principal.SecurityIdentifier $Sid).Translate([Security.Principal.NTAccount]).Value } catch { return $Sid }
-}
 
 function Get-OwnerSid($Process) {
   try {
@@ -85,10 +87,12 @@ function Get-SessionUserSid {
 
 function Set-Result([string]$Value) { Set-Content -LiteralPath $ResultFile -Value $Value -Encoding ASCII -NoNewline }
 
-# From here to Protect-ProgramFolder word for word as in install-service.ps1 (only that one is in the zip):
+# From here to Get-PlaceWarning word for word as in install-service.ps1 (only that one is in the zip):
 # server/test/setup-scripts.test.ts compares them.
 $SystemSid = 'S-1-5-18'; $AdminsSid = 'S-1-5-32-544'; $UsersSid = 'S-1-5-32-545'
 $Admins = New-Object Security.Principal.SecurityIdentifier $AdminsSid
+# Windows' installer, to whom the drive with Windows and Program Files belong.
+$InstallerSid = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
 
 function New-Rule([string]$Sid, [Security.AccessControl.FileSystemRights]$Rights) {
   New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier $Sid),
@@ -252,6 +256,93 @@ function Protect-ProgramFolder([string]$Dir, [string]$DataDir) {
   return 'locked'
 }
 
+function Get-AccountName([string]$Sid) {
+  try { return (New-Object Security.Principal.SecurityIdentifier $Sid).Translate([Security.Principal.NTAccount]).Value } catch { return $Sid }
+}
+
+# From here to Get-PlaceWarning: whether others than administrators and Windows can change where a program folder is.
+
+# Whether a folder is on a drive of this PC. Windows is asked for the drive: a network share isn't one, nor is a letter that
+# stands for a folder, and of neither can it be said here what lies above it.
+function Test-OnDrive([string]$Dir) {
+  $drive = [IO.Path]::GetPathRoot("$(Get-FullName $Dir)\").TrimEnd('\')
+  return $drive -match '^[a-z]:$' -and [bool](Get-CimInstance Win32_Volume -Filter "DriveLetter='$drive'")
+}
+
+# The folders above one, from the drive down, as far as they are there.
+function Get-FoldersAbove([string]$Dir) {
+  $above = @(for ($d = [IO.Path]::GetDirectoryName((Get-FullName $Dir)); $d; $d = [IO.Path]::GetDirectoryName($d)) { $d })
+  for ($i = $above.Count - 1; $i -ge 0; $i--) {
+    try { Get-Item -LiteralPath $above[$i] -Force } catch [Management.Automation.ItemNotFoundException] { return }
+  }
+}
+
+# A list that can't be read is never taken for a good one.
+function Read-Access($Item) {
+  try { return Get-Access $Item } catch { throw "$($Item.FullName) can't be used: Windows doesn't say who may change it ($($_.Exception.GetBaseException().Message))." }
+}
+
+# Who besides administrators and Windows could change where a folder is or who may open it: its owner, and whoever may delete
+# it or what is in it, set its list or take it over. Not whoever may add something: on a drive, as Windows makes it, every
+# account may. Nor does what only comes down to things in there count, and a drive itself can't be deleted. -Program: for the
+# program folder and what is in it, where nobody else may add or write anything either.
+function Find-Stranger($Folder, [switch]$Program) {
+  $trusted = $AdminsSid, $SystemSid, $InstallerSid
+  $acl = Read-Access $Folder
+  $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+  if (-not $owner) { return 'somebody unknown' }
+  if ($owner.Value -notin $trusted) { return $owner.Value }
+  # Delete what is in it, set its list, take it over, everything; delete it.
+  $rights = 0x40 -bor 0x40000 -bor 0x80000 -bor 0x10000000
+  if ($Folder.Parent -or $Program) { $rights = $rights -bor 0x10000 }
+  # Write or add a file, add to one or add a folder, write what belongs to it (two kinds), write in one word.
+  if ($Program) { $rights = $rights -bor 0x2 -bor 0x4 -bor 0x10 -bor 0x100 -bor 0x40000000 }
+  foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+    if ([string]$rule.AccessControlType -ne 'Allow' -or ([int]$rule.PropagationFlags -band 2) -or $rule.IdentityReference.Value -in $trusted) { continue }
+    if ([int]$rule.FileSystemRights -band $rights) { return $rule.IdentityReference.Value }
+  }
+}
+
+# The first folder above one, from the drive down, that somebody else can change, and who; nothing when there is none.
+function Find-OpenAbove([string]$Dir) {
+  foreach ($folder in Get-FoldersAbove $Dir) {
+    $who = Find-Stranger $folder
+    if ($who) { return [pscustomobject]@{ Folder = $folder; Who = $who } }
+  }
+}
+
+# Where a program can lie instead, when others may change this folder.
+function Get-OtherPlaces([string]$Dir, $Folder, [string]$Name) {
+  $programs = [Environment]::GetFolderPath('ProgramFiles')
+  $places = @(
+    # (The drive is looked at first, so with a folder on it the drive itself was good.)
+    if ($Folder.Parent) { Join-Path $Folder.Root.FullName $Name }
+    if ($programs -ne $Folder.FullName -and -not (Test-Inside $programs $Folder.FullName)) { "$(if (Test-Inside $Dir $programs) { 'another' } else { 'a' }) folder in $programs" }
+  )
+  if (-not $places) { return 'Choose a folder on another drive.' }
+  return "Choose $($places -join ' or ')."
+}
+
+# For Vibe itself that is a warning and no refusal: the folder above that others can change, who can, and a sentence that names
+# a place that works; nothing when all is well. A look that fails stops nothing. Each way the log has one line.
+function Get-PlaceWarning([string]$Dir) {
+  $about = "The folders above $Dir"
+  try {
+    if (-not (Test-OnDrive $Dir)) { throw 'that is no drive of this PC' }
+    $open = Find-OpenAbove $Dir
+    if ($open) {
+      $warning = [pscustomobject]@{ Folder = $open.Folder.FullName; Who = (Get-AccountName $open.Who); Places = (Get-OtherPlaces $Dir $open.Folder 'Vibe') }
+      Write-Log "${about}: $($warning.Folder) can also be changed by $($warning.Who). $($warning.Places)"
+      return $warning
+    }
+    # Behind a link the folder is somewhere else, and what is above it there hasn't been looked at.
+    foreach ($folder in Get-FoldersAbove $Dir) {
+      if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$($folder.FullName) is a link to another place" }
+    }
+    Write-Log "${about}: only administrators and Windows can change them."
+  } catch { Write-Log "${about}: who can change them isn't known: $($_.Exception.Message)" }
+}
+
 try {
   if (Test-Path -LiteralPath $LogFile) { Remove-Item -LiteralPath $LogFile -Force }
   Set-Result ''
@@ -278,6 +369,14 @@ try {
   if ($ProtectAppDir) {
     if (-not $AppDir) { throw '-AppDir is required.' }
     Set-Result (Protect-ProgramFolder $AppDir $DataDir)
+    exit 0
+  }
+
+  if ($LookAbove) {
+    if (-not $AppDir) { throw '-AppDir is required.' }
+    $warning = Get-PlaceWarning $AppDir
+    # (A folder can have any letters in its name.)
+    if ($warning) { Set-Content -LiteralPath $ResultFile -Value $warning.Folder, $warning.Places -Encoding UTF8 }
     exit 0
   }
 

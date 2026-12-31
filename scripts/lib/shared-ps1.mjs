@@ -9,12 +9,13 @@ const WANTED = {
   'windows-installer/tray-data-access.ps1': [
     'Test-PersonSid', 'Get-AccountName', 'Get-OwnerSid', 'Get-SessionUserSid', 'New-Rule', 'Get-Access', 'Set-Access', 'Get-AccessSummary', 'New-Access', 'Set-ItemAccess',
     'Set-ExactAccess', 'Get-FullName', 'Test-Inside', 'Test-WholeDrive', 'Test-UnderProgramFiles', 'Assert-OwnFolder', 'Get-FolderItems', 'Get-Rights', 'Protect-ProgramFolder',
+    'Test-OnDrive', 'Get-FoldersAbove', 'Read-Access', 'Find-Stranger', 'Find-OpenAbove', 'Get-OtherPlaces',
   ],
   'windows/install-service.ps1': ['Remove-Folder'],
   'windows/update-vibe.ps1': ['Split-Semver', 'Compare-Semver'],
 };
 /** The accounts that the functions for folders name, and the script that sets them. */
-const ACCOUNTS = { file: 'windows-installer/tray-data-access.ps1', names: ['SystemSid', 'Admins'] };
+const ACCOUNTS = { file: 'windows-installer/tray-data-access.ps1', names: ['SystemSid', 'InstallerSid', 'Admins'] };
 
 const linesOf = (script) => script.replace(/\r\n/g, '\n').split('\n');
 
