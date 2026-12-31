@@ -38,7 +38,7 @@ const parts = (more: Partial<PageParts> = {}): PageParts => ({
   version: '1.0.71', startId: 'start1', hostname: 'GARAGE', thisComputer: false,
   kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW }), mode: () => 'background', guest: () => ({ state: IDLE, busy: null, rests: false }), search: () => null, chosen: () => null, typed: () => null,
   pairing: () => null, paired: () => null, program: () => null, about: () => null, serverVersion: () => null, complete: () => true, report: () => null, detecting: () => false, testBegan: () => null, keptFromTest: () => false,
-  remote: () => false, cardsThere: () => null, sleepAfterS: () => null, leaveHeard: () => null, ...more,
+  remote: () => false, cardsThere: () => null, sleepAfterS: () => null, leaveHeard: () => null, choice: () => null, ...more,
 });
 const program = (link: LinkNow, more: Partial<WorkerProgram> = {}) => () => ({ link, lostMs: null, runs: [], testing: false, line: null, ...more });
 const CONNECTED = program({ state: 'connected' });
@@ -210,8 +210,8 @@ test('what the icon of a session is told: a word for each state, and the first t
   const guest = (state: Partial<GuestState>) => ({ guest: () => ({ state: { ...IDLE, ...state }, busy: null, rests: false }) });
   const refused = (why: string) => ({ program: program({ state: 'refused', why } as LinkNow) });
   const about = (more: object) => ({ about: () => ({ type: 'about' as const, name: 'Garage PC', server: 'Vibe at home', version: '1.0.72', films: 0, othersHaveCard: false, ...more }) });
-  assert.deepEqual(says(), { state: 'ready', films: 0, serverName: 'Vibe at home', paused: false, onlyWhenUnused: false, message: null, switchTo: null, tryCards: false });
-  assert.deepEqual(sessionAnswer(parts(), 'background'), { state: 'setup', films: 0, serverName: null, paused: false, onlyWhenUnused: false, message: null, switchTo: null, tryCards: false });
+  assert.deepEqual(says(), { state: 'ready', films: 0, serverName: 'Vibe at home', paused: false, onlyWhenUnused: false, message: null, switchTo: null, choice: null, tryCards: false });
+  assert.deepEqual(sessionAnswer(parts(), 'background'), { state: 'setup', films: 0, serverName: null, paused: false, onlyWhenUnused: false, message: null, switchTo: null, choice: null, tryCards: false });
 
   const states: [SessionAnswer['state'], Partial<PageParts>, SessionAnswer['message']?][] = [
     ['removed', { ...refused('removed'), complete: () => false }, 'removed'],
@@ -240,6 +240,7 @@ test('what the icon of a session is told: a word for each state, and the first t
 test('somebody has chosen another way to run: the icon hears which, until it is so', () => {
   const chosen = (mode: 'background' | 'tray', started: 'background' | 'tray') => sessionAnswer(helps({ mode: () => mode }), started).switchTo;
   assert.deepEqual([chosen('background', 'background'), chosen('tray', 'background'), chosen('background', 'tray'), chosen('tray', 'tray')], [null, 'tray', 'background', null]);
+  assert.equal(sessionAnswer(helps({ mode: () => 'tray', choice: () => 'the second' }), 'background').choice, 'the second');
 });
 
 test('what an icon reports is taken field by field, and only whole', () => {

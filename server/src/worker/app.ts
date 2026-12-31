@@ -92,6 +92,15 @@ async function testCards(file: string): Promise<void> {
   }
 }
 
+/** The account in which this runs, as the system names it. null: it doesn't. */
+function accountName(): string | null {
+  try {
+    return os.userInfo().username;
+  } catch {
+    return null;
+  }
+}
+
 export async function startApp(): Promise<void> {
   if ('testCards' in how) return testCards(how.testCards);
   let lock: DatabaseSync | null;
@@ -176,6 +185,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   };
   const nameNow = () => kept.name || hostname;
   let mode = started;
+  let choice: string | null = null;
   /** What the icon of the person at setup has said of the cards in its session. */
   let cardsThere: CardsThere | null = null;
 
@@ -539,7 +549,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   const stepNow = () => data.stepOf(kept, pairing, keys.pairedServer());
   const source: PageParts = {
     version: config.version, startId, hostname, thisComputer,
-    kept: () => kept, mode: () => mode, guest,
+    kept: () => kept, mode: () => mode, choice: () => choice, guest,
     search: () => (search?.how === 'page' ? { sinceMs: search.its.since(), found: search.its.found() } : null),
     chosen: () => chosen?.server ?? null, typed: () => typed, pairing: () => pairing, paired: keys.pairedServer,
     program: () => going?.program ?? null, about: () => about, serverVersion: () => version,
@@ -687,7 +697,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
         return at ? keep({ at }) : undefined;
       }
       case 'mode':
-        if (body.mode === 'background' || body.mode === 'tray') mode = body.mode;
+        if (body.mode === 'background' || body.mode === 'tray') [mode, choice] = [body.mode, parts.ids.newId()];
         return;
       case 'forget': return forget();
     }
@@ -738,6 +748,9 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     log.info(`Vibe Worker ends, for ${why}`);
     void end().finally(() => process.exit(0));
   };
+  // (Setup can give it another one, and Windows other cards with that.)
+  const account = accountName();
+  hardware.runsAs.now = () => account;
   if (started === 'tray') {
     // It runs in the session of the person whose icon has started it, so that icon knows of the desktop. null: it hasn't said anything yet.
     hardware.remoteDesktop.now = () => guest().remote ?? overRemote;

@@ -49,6 +49,8 @@ export interface PageParts {
   kept(): KeptPage;
   /** As somebody has chosen it, also while that isn't done yet. */
   mode(): Full['mode'];
+  /** Names the last choice of that: another word each time. null: nobody has chosen since the program started. */
+  choice(): string | null;
   guest(): Pick<Guest, 'state' | 'busy' | 'rests'>;
   /** null: it doesn't search for the page. */
   search(): { sinceMs: number; found: FoundServer[] } | null;
@@ -336,6 +338,8 @@ export interface SessionAnswer {
   message: 'removed' | 'unknown' | 'changed' | 'update' | null;
   /** Somebody has chosen that it runs like this, and it doesn't yet. */
   switchTo: Full['mode'] | null;
+  /** PageParts.choice: by this the icon knows one that it has seen to from the same one chosen anew. */
+  choice: string | null;
   /** A card fails here in the background: the icon of the person at setup is to try the cards in its session (POST /local/cards). */
   tryCards: boolean;
 }
@@ -363,7 +367,7 @@ export function sessionAnswer(p: PageParts, started: Full['mode']): SessionAnswe
   const message = state === 'removed' || state === 'unknown' || state === 'changed' ? state : status?.update?.failed ? 'update' : null;
   const there = p.cardsThere();
   const tryCards = started === 'background' && !p.detecting() && [...failingCards(p.report()).keys()].some((key) => !there?.failedHere.includes(key));
-  return { state, films: status?.films ?? 0, serverName: paired?.name ?? null, paused, onlyWhenUnused, message, switchTo: mode === started ? null : mode, tryCards };
+  return { state, films: status?.films ?? 0, serverName: paired?.name ?? null, paused, onlyWhenUnused, message, switchTo: mode === started ? null : mode, choice: p.choice(), tryCards };
 }
 
 /** The report of an icon, which every account can send. null: it is none. */

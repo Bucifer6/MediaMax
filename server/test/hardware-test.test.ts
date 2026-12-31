@@ -16,7 +16,7 @@ import type { WorkKind } from '../src/services/keepUp.ts';
 const { lacking, removeAll, sleep, until } = await import('./film-fake.ts');
 const { config } = await import('../src/config.ts');
 const { untested } = await import('../src/services/gpuSelect.ts');
-const { cmd, compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, lookAtSpeeds, measureAgain, measureSpeeds, onHardwareTest, parseCores, parseCpuinfo, parseRunsIn, parseWindowsAdapters, remoteDesktop, runFfmpeg, speedTestRunning, speedWatch, testCard, testDevices, tryCards, watchHardware, watchTiming, windowsQuestion } = await import('../src/services/hwdetect.ts');
+const { cmd, compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, lookAtSpeeds, measureAgain, measureSpeeds, onHardwareTest, parseCores, parseCpuinfo, parseRunsIn, parseWindowsAdapters, remoteDesktop, runFfmpeg, runsAs, speedTestRunning, speedWatch, testCard, testDevices, tryCards, watchHardware, watchTiming, windowsQuestion } = await import('../src/services/hwdetect.ts');
 const { forgetCards, isAside, setAside } = await import('../src/services/cardsAside.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
@@ -156,6 +156,8 @@ function asNew() {
   setDetectReport(null);
   updateSettings({ transcoding });
   setKv('hwAccelAutoApplied', false);
+  setKv('hardwareTestedAs', null);
+  runsAs.now = () => null;
 }
 const { transcoding } = getSettings();
 const waits: (() => void)[] = [];
@@ -1960,6 +1962,28 @@ if (process.platform !== 'darwin') {
     // Nobody has said how: it is still as it was.
     const again = runs(null);
     assert.deepEqual([await detectIfChanged(), again.tried, stored()!.runsIn], [false, [], 'desktop']);
+  });
+
+  test('another account tests every card by itself, once, also one that has failed', NVENC, async (t) => {
+    // Windows lets only this one have the second card.
+    let as: string | null = 'LOCAL SERVICE';
+    runsAs.now = () => as;
+    const { tried } = computer(t, { cards: answer({ devices: cards(), runsIn: 'background' }), run: (_, card) => (card === 1 && as !== 'SYSTEM' ? fails : fine) });
+    await detectHardware();
+    const works = () => [0, 1].map((n) => method('nvenc', n)!.works);
+    assert.deepEqual(works(), [true, false]);
+    // (null: nobody says which it is.)
+    for (const same of ['LOCAL SERVICE', null]) {
+      as = same;
+      tried.length = 0;
+      assert.deepEqual([await detectIfChanged(), tried], [false, []]);
+    }
+    as = 'SYSTEM';
+    t.after(watchHardware({ firstMs: 0 }));
+    await until('its cards to be tested anew', () => works()[1] && !testing);
+    assert.deepEqual(triedOn(tried), ['on 0', 'on 1']);
+    tried.length = 0;
+    assert.deepEqual([await detectIfChanged(), tried], [false, []], 'that was all');
   });
 
   test('a new driver: only that card is tested, the other\'s result and figures stay', NVENC, async (t) => {

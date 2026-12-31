@@ -1041,6 +1041,11 @@ function Test-Modes {
     "no card: $LocalService", "all work: $LocalService", "none works: $LocalService", "one works in both: $LocalService"
     "one works as SYSTEM alone: $System", "both do: $System", "less works as SYSTEM: $LocalService") -join "`n") 'the account by what the cards do'
 
+  # By this the worker knows that setup has given it another account, and tests its cards anew.
+  Copy-Item -LiteralPath (Get-Command node.exe).Source -Destination "$work\account.exe"
+  $names = @($LocalService, $System | ForEach-Object { Invoke-As $_ "& '$work\account.exe' -p `"require('os').userInfo().username`"" })
+  Expect ($names[0] -and $names[1] -and $names[0] -ne $names[1]) "Node has a name for each of the two accounts ($($names -join ', '))"
+
   # Another administrator starts setup in this session, as a tray app: it is for the one who is signed in.
   Copy-Item -LiteralPath $Setup -Destination "$work\setup.exe"
   net.exe localgroup (Get-LocalGroup -SID $Administrators).Name $second.Name /add | Out-Null

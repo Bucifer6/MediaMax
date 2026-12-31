@@ -262,11 +262,17 @@ test('the icon says how the computer is used and hears how it is, and before a s
     };
   ` });
   const id = itsId(pc);
-  assert.deepEqual(await icon(pc, quiet), { state: 'ready', films: 0, serverName: getBranding().serverName, paused: false, onlyWhenUnused: false, message: null, switchTo: null, tryCards: false });
+  assert.deepEqual(await icon(pc, quiet), { state: 'ready', films: 0, serverName: getBranding().serverName, paused: false, onlyWhenUnused: false, message: null, switchTo: null, choice: null, tryCards: false });
   await pc.page.press('onlyWhenUnused', { on: true });
   await pc.page.press('mode', { mode: 'tray' });
-  const { state, onlyWhenUnused, switchTo } = await icon(pc, { ...quiet, idleMs: 100 });
+  const { state, onlyWhenUnused, switchTo, choice } = await icon(pc, { ...quiet, idleMs: 100 });
   assert.deepEqual([state, onlyWhenUnused, switchTo], ['inUse', true, 'tray']);
+  // Windows was told no, and the same is chosen again before the icon says its next word.
+  for (const mode of ['background', 'tray']) await pc.page.press('mode', { mode });
+  const again = await icon(pc, quiet);
+  assert.equal(again.switchTo, 'tray');
+  assert.ok(choice && again.choice && again.choice !== choice, 'it is another choice');
+  assert.equal((await icon(pc, quiet)).choice, again.choice, 'for as long as nobody chooses anew');
   assert.equal((await icon(pc, { ...quiet, idleMs: 'x' })).state, 'inUse', 'what is no report counts for nothing, and is answered all the same');
   await pc.page.press('onlyWhenUnused', { on: false });
   assert.equal((await icon(pc, quiet)).state, 'ready');
@@ -292,6 +298,36 @@ test('the icon says how the computer is used and hears how it is, and before a s
   await until('its line, by itself', () => workerOnline(id), 40_000);
   const passed = performance.now() - began;
   assert.ok(passed > 19_000 && passed < 30_000, `after ${Math.round(passed)} ms`);
+});
+
+/* ---------------------------------- the account ---------------------------------- */
+
+// (Cards of its own can only be put into a Linux.)
+if (process.platform !== 'win32') test('setup has given it another account: its graphics cards are tested anew, by itself', async (t) => {
+  // Where a program is asked for NVIDIA's cards there is one, which nothing here can use.
+  const its = newHome();
+  const bin = path.join(its.home, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'nvidia-smi'), '#!/bin/sh\necho "GPU 0: NVIDIA GeForce RTX 3060 (UUID: GPU-1)"\n', { mode: 0o755 });
+  const { PATH } = process.env;
+  t.after(() => void (process.env.PATH = PATH));
+  process.env.PATH = `${bin}:${PATH}`;
+  let pc = await helper(its);
+  const isTested = () => /run in another way since the last hardware test: .*NVIDIA GeForce RTX 3060/.test(pc.said());
+  await pc.page.is('its card, which fails', (p) => p.full.hardware?.test === 'done' && p.full.hardware.cards.some((c) => c.name.includes('RTX 3060') && !c.works), 80_000);
+  assert.ok(!isTested());
+  await pc.kill();
+  const db = new DatabaseSync(path.join(its.settings, 'worker.db'));
+  const { changes } = db.prepare("UPDATE settings SET value = ? WHERE key = 'hardwareTestedAs'").run(JSON.stringify('LOCAL SERVICE'));
+  db.close();
+  assert.equal(changes, 1, 'it knows as whom it has tested them');
+  pc = await pc.again();
+  await until('the test', isTested, 40_000);
+  await ready(pc);
+  pc = await pc.again();
+  await ready(pc);
+  await sleep(1000);
+  assert.ok(!isTested(), 'once');
 });
 
 /* ---------------------------------- the search ---------------------------------- */

@@ -73,6 +73,8 @@ export interface CardList {
   runsIn: 'background' | 'desktop' | null;
   /** The processor's cores. Absent: not known. */
   cores?: number;
+  /** Vibe runs as another account than at its last hardware test (runsAs). */
+  otherAccount?: boolean;
 }
 type Cards = HwDevice[] | CardList | Promise<HwDevice[] | CardList>;
 const cardList = (cards: HwDevice[] | CardList): CardList => (Array.isArray(cards) ? { devices: cards, unanswered: [], runsIn: null } : cards);
@@ -87,6 +89,19 @@ export const hardwareTest = { run: runFfmpeg, cards: (): Cards => askCards(), sp
 export const remoteDesktop = { now: (): boolean | null => false };
 /** How often it is asked again while that isn't known. */
 const ASK_DESKTOP_MS = 250;
+
+/**
+ * As which account Vibe runs, for one that can be given another: Windows can let that one have cards that it kept from the first, or the other way round. null: nobody
+ * says it. (Only Vibe Worker as an app puts its answer here.)
+ */
+export const runsAs = { now: (): string | null => null };
+/** As which account the last hardware test was made. (In this computer's own database, and not in the report, which a worker's server gets as well.) */
+const TESTED_AS_KEY = 'hardwareTestedAs';
+/** (What isn't known says nothing.) */
+function hasOtherAccount(): boolean {
+  const [now, before] = [runsAs.now(), getKv<string | null>(TESTED_AS_KEY, null)];
+  return !!now && !!before && now !== before;
+}
 
 /** What a program says; null when it can't be started, fails or isn't done in time. Exported for tests. */
 export async function cmd(bin: string, args: string[], timeout = 5000): Promise<string | null> {
@@ -270,7 +285,7 @@ let cores: number | null = null;
 async function askedFor(cards: () => Cards): Promise<CardList> {
   const list = cardList(await cards());
   cores = list.cores ?? cores;
-  return list;
+  return { ...list, otherAccount: hasOtherAccount() };
 }
 export const findDevices = async (platform = process.platform): Promise<HwDevice[]> => (await askCards(platform)).devices;
 
@@ -286,7 +301,7 @@ const stillKnown = (now: HwDevice, before: HwDevice): HwDevice => ({
 /**
  * What is different now from the cards that a report is about. `devices` and `runsIn`: what is known now, the new answers with those
  * from before where there is none. `test`: a card that wasn't there, is another model than the one in its place before, or has another driver;
- * all of them when Vibe runs in another way, in which Windows may keep them from it. Its name alone says nothing. Pure.
+ * all of them when Vibe runs in another way or as another account, in which Windows may keep them from it. Its name alone says nothing. Pure.
  */
 export function compareCards(before: Pick<HwDetectReport, 'devices' | 'runsIn'>, now: CardList): {
   devices: HwDevice[]; runsIn: CardList['runsIn'];
@@ -317,7 +332,7 @@ export function compareCards(before: Pick<HwDetectReport, 'devices' | 'runsIn'>,
     return card;
   });
   devices.push(...last.filter((d) => !answered(d)));
-  const otherWay = !!before.runsIn && !!now.runsIn && before.runsIn !== now.runsIn;
+  const otherWay = !!now.otherAccount || (!!before.runsIn && !!now.runsIn && before.runsIn !== now.runsIn);
   const keys = (list: HwDevice[]) => [...new Set(list.flatMap((d) => deviceKeyOf(d) ?? []))];
   return { devices, runsIn: now.runsIn ?? before.runsIn ?? null, test: keys(otherWay ? devices : changed), gone: keys(left) };
 }
@@ -1432,6 +1447,9 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   const when = only ? { ranAt: last!.ranAt, durationMs: last!.durationMs } : { ranAt: new Date().toISOString(), durationMs };
   const report = reportOf({ ...when, ...listed({ devices, runsIn }), ...(methods.some((m) => m.incomplete) ? { incomplete: true } : {}) });
   store(report, only ? [...only, ...gone] : undefined);
+  const account = runsAs.now();
+  // (Also after a test of single cards: with another account that was one of all cards.)
+  if (account) setKv(TESTED_AS_KEY, account);
   if (asked()) forgetNotes();
   if (only) measureMissing(report, only);
   else measureAgain();

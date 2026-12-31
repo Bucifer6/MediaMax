@@ -584,7 +584,7 @@ async function tryQuit(folder, elsewhere, account) {
 const PAGE = path.join(process.env.ProgramData ?? '', 'Vibe Worker Page');
 const UPDATER = 'Vibe Worker updater';
 /** What the worker says when there is nothing to say (SessionAnswer in server/src/worker/pageData.ts). */
-const QUIET = { state: 'ready', films: 0, serverName: 'Living room', paused: false, onlyWhenUnused: false, message: null, switchTo: null, tryCards: false };
+const QUIET = { state: 'ready', films: 0, serverName: 'Living room', paused: false, onlyWhenUnused: false, message: null, switchTo: null, choice: null, tryCards: false };
 /** What setup has stored, and what starts when this person signs in. */
 const REGISTRY = 'HKLM\\SOFTWARE\\Vibe Worker';
 const SIGN_IN = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
@@ -636,6 +636,10 @@ async function workerPage() {
     proofs: Infinity,
     /** What it says to a report beside what is always so. */
     more: {},
+    /** Somebody chooses there how it is to run. */
+    choose: (mode) => {
+      page.more = { switchTo: mode, choice: randomBytes(8).toString('hex') };
+    },
     says: (port = its.port) => fs.writeFileSync(path.join(PAGE, 'page.json'), JSON.stringify({ port, startId })),
     /** What the icon says of its session, the next time from now on. */
     report: async (like = () => true, since = performance.now()) => until('a report of the icon', () => {
@@ -1010,7 +1014,14 @@ async function tryTrayApp({ folder, own, page, start, quit }) {
       await until('five ends', () => its.starts().length === 5, 25_000);
       await sleep(8000);
       expect(its.starts().length === 5, `it was started ${its.starts().length} times`);
-      return 'is given up after the fifth time';
+      put('ends', false);
+      // (From the Start menu. No page is there yet, so no browser is opened.)
+      fs.rmSync(path.join(PAGE, 'page.json'));
+      start('--open');
+      const pid = await until('the worker, once somebody opens it', () => its.starts()[5], 20_000);
+      await sleep(3000);
+      expect(its.starts().length === 6 && !isGone(pid) && its.icon.exitCode === null, `it was started ${its.starts().length} times`);
+      return 'is given up after the fifth time, until somebody opens it from the Start menu';
     });
 
     await checkTray('for somebody else', async () => {
@@ -1018,7 +1029,8 @@ async function tryTrayApp({ folder, own, page, start, quit }) {
       const its = from();
       const since = performance.now();
       const icon = start();
-      page.more = { switchTo: 'background', tryCards: true };
+      page.choose('background');
+      page.more.tryCards = true;
       await page.report(undefined, (await page.report(undefined, since)).at);
       await sleep(2000);
       expect(!its.worker().length && !its.script().length && !page.heard.some((h) => h.at > since && h.what === 'POST /local/cards'), `it did ${[...its.worker(), ...its.script()]}`);
@@ -1038,12 +1050,12 @@ async function tryTrayApp({ folder, own, page, start, quit }) {
       start();
       await page.report();
       expect(!its.worker().length && !startsAtSignIn(), 'in the background the icon has started something');
-      page.more = { switchTo: 'tray' };
+      page.choose('tray');
       await until('the worker', () => its.starts()[0], 40_000);
       expect(its.script().join() === `tray ${me}` && startsAtSignIn(), `the script was asked for "${its.script()}", at sign-in: ${startsAtSignIn()}`);
       page.more = {};
       await page.report();
-      page.more = { switchTo: 'background' };
+      page.choose('background');
       await until('the script', () => its.script().length === 2, 40_000);
       await goesWell({ ...its, pid: its.starts()[0] });
       await sleep(3000);
@@ -1056,17 +1068,21 @@ async function tryTrayApp({ folder, own, page, start, quit }) {
       const its = from();
       const since = performance.now();
       start();
-      page.more = { switchTo: 'tray' };
-      const back = await until('the page to hear it', () => page.heard.find((h) => h.what === 'POST /local/do/mode' && h.at > since), 40_000);
+      page.choose('tray');
+      const toldBack = () => page.heard.filter((h) => h.what === 'POST /local/do/mode' && h.at > since);
+      const back = await until('the page to hear it', () => toldBack()[0], 40_000);
       expect(back.body === '{"mode":"background"}' && back.tab === 'of a tab' && back.icon, JSON.stringify(back));
+      // The same once more, before the icon has heard that nothing is chosen any more.
+      page.choose('tray');
+      await until('the page to hear it once more', () => toldBack().length === 2, 40_000);
       await page.report(undefined, (await page.report()).at);
-      expect(its.script().length === 1 && !startsAtSignIn() && !its.worker().length, `script: ${its.script()}, worker: ${its.worker()}, at sign-in: ${startsAtSignIn()}`);
+      expect(its.script().length === 2 && !startsAtSignIn() && !its.worker().length, `script: ${its.script()}, worker: ${its.worker()}, at sign-in: ${startsAtSignIn()}`);
       chosen(true);
       const tray = await both();
-      page.more = { switchTo: 'background' };
+      page.choose('background');
       await until('the worker again', () => tray.starts()[1], 40_000);
       expect(tray.worker().includes('goodbye') && tray.script().join() === `background ${me}`, `${tray.worker()}; ${tray.script()}`);
-      return 'the page has its mode from before, nobody is asked again, and the worker of a tray app is started again';
+      return 'the page has its mode from before, Windows asks again only when somebody chooses anew, and the worker of a tray app is started again';
     });
 
     await checkTray('a card that fails in the background', async () => {

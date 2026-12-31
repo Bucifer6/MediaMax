@@ -7,7 +7,8 @@
 //                                 second one ends at once. That of the person at setup also starts the worker where it runs as a
 //                                 tray app, and takes it along when it goes; has setup's script switch between background and
 //                                 tray; and tries the graphics cards in its session when one of them fails in the background.
-//   VibeWorkerTray.exe --open     the same, and opens the worker's page in the browser once that answers
+//   VibeWorkerTray.exe --open     the same, and opens the worker's page in the browser once that answers. Where an icon runs already, that one hears of it, too:
+//                                 it starts a worker again that it has given up
 //   VibeWorkerTray.exe --autostart on|off
 //                                 whether the icon starts when this person signs in (setup, for a tray app)
 //   VibeWorkerTray.exe --leave    the worker leaves its server for good (the uninstaller). Exit code 0: the server has heard it,
@@ -60,7 +61,7 @@ namespace Vibe.WorkerTray
 
         // For as long as this program runs.
         static Mutex running;
-        static EventWaitHandle quit;
+        static EventWaitHandle quit, opened;
 
         [STAThread]
         static int Main(string[] args)
@@ -91,8 +92,17 @@ namespace Vibe.WorkerTray
             quit = QuitSignal.Make();
             if (quit != null) ThreadPool.RegisterWaitForSingleObject(quit, delegate { if (icon != null) icon.Quit(); else Line.End(); }, null, Timeout.Infinite, true);
 
-            if (icon == null) new OpenWindow(null).Disposed += delegate { Application.ExitThread(); };
-            else if (open) icon.Open();
+            if (icon == null)
+            {
+                OpenSignal.Give();
+                new OpenWindow(null).Disposed += delegate { Application.ExitThread(); };
+            }
+            else
+            {
+                opened = OpenSignal.Make();
+                if (opened != null) ThreadPool.RegisterWaitForSingleObject(opened, delegate { icon.TryAgain(); }, null, Timeout.Infinite, false);
+                if (open) icon.Open();
+            }
             Application.Run();
             return 0;
         }
@@ -426,10 +436,10 @@ namespace Vibe.WorkerTray
         static string MarkOf(int pid) { return @"Global\VibeWorkerTray.Quits." + Line.Number(pid); }
 
         /// <summary>null when it can't be had.</summary>
-        internal static EventWaitHandle Make() { return MakeOwn(NameFor(Process.GetCurrentProcess().Id)); }
+        internal static EventWaitHandle Make() { return Signal.Make(NameFor(Process.GetCurrentProcess().Id), EventResetMode.ManualReset); }
 
         /// <summary>Marks this program as a --quit. (Without its mark others take it for an icon, and wait for it too.)</summary>
-        internal static EventWaitHandle Mark() { return MakeOwn(MarkOf(Process.GetCurrentProcess().Id)); }
+        internal static EventWaitHandle Mark() { return Signal.Make(MarkOf(Process.GetCurrentProcess().Id), EventResetMode.ManualReset); }
 
         /// <summary>
         /// Whether that is a --quit, as far as this account may know. It goes by the mark alone and doesn't check whose that is. So exit code 0 of --quit is no proof
@@ -442,8 +452,23 @@ namespace Vibe.WorkerTray
             catch (UnauthorizedAccessException) { return false; }
         }
 
+        internal static void Give(int pid) { Signal.Give(NameFor(pid)); }
+    }
+
+    /// <summary>What a --open sets that isn't the icon itself: somebody wants the worker of the icon in this session.</summary>
+    static class OpenSignal
+    {
+        const string Name = @"Local\VibeWorkerTray.Open";
+
+        /// <summary>null when it can't be had.</summary>
+        internal static EventWaitHandle Make() { return Signal.Make(Name, EventResetMode.AutoReset); }
+        internal static void Give() { Signal.Give(Name); }
+    }
+
+    static class Signal
+    {
         /// <summary>An event for which only SYSTEM, administrators and this program's own account have rights. null when that can't be had.</summary>
-        static EventWaitHandle MakeOwn(string name)
+        internal static EventWaitHandle Make(string name, EventResetMode resets)
         {
             EventWaitHandleSecurity who = new EventWaitHandleSecurity();
             foreach (SecurityIdentifier sid in new SecurityIdentifier[] {
@@ -453,7 +478,7 @@ namespace Vibe.WorkerTray
                 who.AddAccessRule(new EventWaitHandleAccessRule(sid, EventWaitHandleRights.FullControl, AccessControlType.Allow));
             bool isNew = false;
             EventWaitHandle made = null;
-            try { made = new EventWaitHandle(false, EventResetMode.ManualReset, name, out isNew, who); }
+            try { made = new EventWaitHandle(false, resets, name, out isNew, who); }
             catch (UnauthorizedAccessException) { }
             catch (WaitHandleCannotBeOpenedException) { }
             if (isNew) return made;
@@ -462,10 +487,10 @@ namespace Vibe.WorkerTray
             return null;
         }
 
-        internal static void Give(int pid)
+        internal static void Give(string name)
         {
-            try { using (EventWaitHandle its = EventWaitHandle.OpenExisting(NameFor(pid), EventWaitHandleRights.Modify)) its.Set(); }
-            catch (WaitHandleCannotBeOpenedException) { } // it has just started, or ended
+            try { using (EventWaitHandle its = EventWaitHandle.OpenExisting(name, EventWaitHandleRights.Modify)) its.Set(); }
+            catch (WaitHandleCannotBeOpenedException) { } // whoever hears it has just started, or ended
             catch (UnauthorizedAccessException) { }       // another account's
         }
     }
@@ -782,6 +807,8 @@ namespace Vibe.WorkerTray
         internal bool Paused, OnlyWhenUnused, TryCards;
         /// <summary>Somebody has chosen on the page that it runs as a tray app (true) or in the background (false), and it doesn't yet.</summary>
         internal bool? ToTray;
+        /// <summary>Which choice that is: another one each time that somebody chooses. null: nobody has, since the worker started.</summary>
+        internal string Choice;
 
         /// <summary>null: that is none.</summary>
         internal static Answer From(Dictionary<string, object> said)
@@ -800,6 +827,7 @@ namespace Vibe.WorkerTray
             a.TryCards = true.Equals(Json.Of(said, "tryCards"));
             string to = Json.Of(said, "switchTo") as string;
             a.ToTray = to == Chosen.Word(true) ? true : to == Chosen.Word(false) ? false : (bool?)null;
+            a.Choice = Json.Of(said, "choice") as string;
             return a;
         }
 
@@ -1156,8 +1184,8 @@ namespace Vibe.WorkerTray
         readonly OwnWorker worker = new OwnWorker();
         /// <summary>1: Windows is asked, or setup's script is at work.</summary>
         int switching;
-        /// <summary>What was chosen on the page, as last heard: it is done once.</summary>
-        bool? chosen;
+        /// <summary>The last choice on the page that was seen to (Answer.Choice): each is done once, and the same way to run chosen anew is another one.</summary>
+        string choice;
         /// <summary>The worker for which the graphics cards were tried here (WorkerPage.StartId). null: none asks for that.</summary>
         string triedFor;
         Stopwatch silent = Stopwatch.StartNew();
@@ -1225,9 +1253,8 @@ namespace Vibe.WorkerTray
         /// <summary>What the worker asks for. Every icon hears it, and only that of the person at setup does it.</summary>
         void Follow(Answer answer)
         {
-            bool isNew = answer.ToTray != chosen;
-            chosen = answer.ToTray;
-            if (isNew && chosen != null && Chosen.ByMe) Switch(chosen == true);
+            // (One that comes while another is being done waits for the next report.)
+            if (answer.Choice != choice && (answer.ToTray == null || !Chosen.ByMe || Switch(answer.ToTray == true))) choice = answer.Choice;
 
             WorkerPage page = answer.TryCards && Chosen.ByMe ? WorkerPage.Find() : null;
             if (!answer.TryCards) triedFor = null;
@@ -1238,11 +1265,11 @@ namespace Vibe.WorkerTray
 
         /// <summary>
         /// Has setup's script change how the worker runs, for which Windows asks once. What starts when this person signs in is written here, never by the script: it can
-        /// run as another account. It is written so that there never are two such entries, this one and that for everybody.
+        /// run as another account. It is written so that there never are two such entries, this one and that for everybody. False: it is at that already.
         /// </summary>
-        void Switch(bool tray)
+        bool Switch(bool tray)
         {
-            if (Interlocked.Exchange(ref switching, 1) == 1) return;
+            if (Interlocked.Exchange(ref switching, 1) == 1) return false;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 bool started = Autostart.IsOn();
@@ -1265,6 +1292,7 @@ namespace Vibe.WorkerTray
                 worker.Release();
                 Interlocked.Exchange(ref switching, 0);
             });
+            return true;
         }
 
         void NameItems()
@@ -1292,9 +1320,12 @@ namespace Vibe.WorkerTray
             return news;
         }
 
+        /// <summary>Somebody wants to open the page: a worker that was given up is started again.</summary>
+        internal void TryAgain() { worker.TryAgain(); }
+
         internal void Open()
         {
-            ThreadPool.QueueUserWorkItem(delegate { worker.TryAgain(); });
+            ThreadPool.QueueUserWorkItem(delegate { TryAgain(); });
             opens = OneOf(opens, null);
         }
         void ChangeSettings() { changes = OneOf(changes, Permission.Ask); }
