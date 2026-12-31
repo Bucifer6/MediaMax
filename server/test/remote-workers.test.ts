@@ -558,6 +558,11 @@ test('what a computer converts with: the names of its processor and its cards, a
     reg.saveReport(w.id, reg.normaliseReport({ ...computers.report(methods), platform, ranAt: '2026-12-29T04:00:00.000Z' })!);
   const sends = (...methods: ReturnType<typeof computers.card>[]) => sendsFrom('linux', ...methods);
   const hangs = { works: false, error: 'Timed out after 30s' };
+  // It has failed while somebody used that computer over Remote Desktop: that doesn't say that it is broken.
+  for (const [failedOverRemote, names] of [[true, []], [undefined, ['Intel UHD Graphics 630']]] as const) {
+    sends(i5, intel('qsv', { failedOverRemote }));
+    assert.deepEqual((await shown(w.id)).cards!.map(({ name }) => name), names);
+  }
   t.after(() => forgetCards(`worker:${w.id}:`));
   setAside({ key: `worker:${w.id}:pci:1`, hwAccel: 'nvenc', deviceKey: 'pci:1', name: 'NVIDIA GeForce RTX 4070', driverVersion: null, why: 'It hangs', film: path.resolve('/films/one.mkv'), reportRanAt: null, computer: 'Garage' });
   assert.deepEqual((await shown(w.id)).cards, [uhd]);
@@ -816,6 +821,11 @@ test('a worker\'s report from the middle of a test: what hasn\'t been tried yet 
   assert.deepEqual([r.incomplete, r.methods.map((m) => [!!m.incomplete, untested(m)])], [true, [[true, true], [true, true], [false, false], [true, false]]]);
   assert.deepEqual([1, 2].map((n) => workerEncoderWorks('none', 'h264', r.methods[n], r)), [true, false], 'the processor is offered until it has failed');
   assert.equal('incomplete' in reg.normaliseReport({ ffmpeg: {}, methods: [] })!, false);
+});
+
+test('a worker\'s report says of which cards something has failed over Remote Desktop', () => {
+  const r = reg.normaliseReport({ ffmpeg: {}, methods: [true, 'yes', undefined].map((failedOverRemote) => ({ hwAccel: 'nvenc', failedOverRemote, encode: {} })) })!;
+  assert.deepEqual(r.methods.map((m) => ['failedOverRemote' in m, m.failedOverRemote, m.incomplete]), [[true, true, undefined], [false, undefined, undefined], [false, undefined, undefined]]);
 });
 
 test('a worker\'s report says which drivers it was tested with and how the worker runs, and still not NVIDIA\'s own numbers', () => {

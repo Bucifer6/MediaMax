@@ -623,15 +623,15 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     if (jobs.size < size) changed();
   }, LOOK_AT_RUNS_MS).unref();
 
-  /** Somebody has used this computer over Remote Desktop, and what that means for its cards wasn't looked at since. */
-  let wasRemote = false;
+  /** Somebody has used this computer over Remote Desktop, and what that means for its cards wasn't looked at since. (It can have ended while this program wasn't there.) */
+  let wasRemote = !!getDetectReport(false)?.methods.some((m) => m.failedOverRemote);
   /** A card can have failed only because of that (hwdetect.ts remoteDesktop). So once somebody sits at the computer again they are all tested, if one is in doubt. */
   const looksAtDesktop = setInterval(() => {
     if (remoteDesktop.now()) wasRemote = true;
     // (A test that had begun before ends first: its report says which.)
     else if (wasRemote && !detecting) {
       wasRemote = false;
-      if (getDetectReport(false)?.methods.some((m) => m.hwAccel !== 'none' && m.available && (m.incomplete || !m.works))) void detect(false);
+      if (getDetectReport(false)?.methods.some((m) => m.hwAccel !== 'none' && m.available && (m.failedOverRemote || m.incomplete || !m.works))) void detect(false);
     }
   }, LOOK_AT_DESKTOP_MS).unref();
 

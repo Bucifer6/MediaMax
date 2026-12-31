@@ -363,7 +363,10 @@ namespace Vibe.WorkerTray
         /// <summary>Marks this program as a --quit. (Without its mark others take it for an icon, and wait for it too.)</summary>
         internal static EventWaitHandle Mark() { return MakeOwn(MarkOf(Process.GetCurrentProcess().Id)); }
 
-        /// <summary>Whether that is a --quit, as far as this account may know.</summary>
+        /// <summary>
+        /// Whether that is a --quit, as far as this account may know. It goes by the mark alone and doesn't check whose that is. So exit code 0 of --quit is no proof
+        /// that nothing runs any more: who has to be sure of that looks at the processes, as Stop-Worker in vibe-worker-setup.ps1 does.
+        /// </summary>
         internal static bool IsMarked(int pid)
         {
             try { using (EventWaitHandle.OpenExisting(MarkOf(pid), EventWaitHandleRights.Synchronize)) return true; }

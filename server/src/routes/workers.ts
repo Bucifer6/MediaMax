@@ -70,7 +70,8 @@ const convertsWith = (workerId: string, report: HwDetectReport | null): Pick<Tra
   const failed = new Map<string, { name: string; tested: boolean; error: string | null }>();
   for (const m of report.methods) {
     const key = cardsOf(workerId) + methodDeviceKey(m, report.platform);
-    if (!m.deviceName || untested(m) || isAside(key) || devices.some((e) => e.physicalKey === key)) continue;
+    // (What has failed over Remote Desktop is tested again when that has ended: until then nobody knows whether the card is broken.)
+    if (!m.deviceName || untested(m) || m.failedOverRemote || isAside(key) || devices.some((e) => e.physicalKey === key)) continue;
     // (Most likely that is no card at all, and a PC without one has no fault.)
     if (report.platform === 'win32' && makerOf(m) === 'unknown') continue;
     // The first of its methods that was tested says why, if one was: that the FFmpeg there lacks another one's encoder says nothing about the card.

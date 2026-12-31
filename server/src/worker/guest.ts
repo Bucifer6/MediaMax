@@ -43,6 +43,8 @@ export class Guest {
   private readonly reports = new Map<number, SessionReport & { at: number }>();
   /** What the program beside this one has said last. null: nobody knows. */
   private copy: WatchState | null = null;
+  /** The computer runs on battery, by the last word of that program: that it has ended doesn't say that somebody has plugged the computer in. */
+  private onBattery = false;
   /** What others have used and left of the processor, one time after the other. */
   private loads: (Load & { from: number; to: number })[] = [];
   /** Until when that was heard. null: the next word about it begins it. */
@@ -104,12 +106,17 @@ export class Guest {
   /** What the program beside this one says, every 2 s. null: it is gone. */
   watched(s: WatchState | null): void {
     this.copy = s;
-    if (!s) [this.loads, this.loadHeard] = [[], null];
+    if (s) this.onBattery = s.battery;
+    else [this.loads, this.loadHeard] = [[], null];
     this.judge(s ? {} : { free: null });
   }
 
-  /** What others have used since the last call of this. null: nobody knows, as at the first call. (So it is to be called for the times that are left out, too.) */
+  /**
+   * What others have used since the last call of this. null: nobody knows, as at the first call. (So it is to be called for the times that are left out, too.) Without the
+   * program beside this one it is the same whatever is said: only that one knows what our own films use, and they would count as others' work.
+   */
   load(l: Load | null): void {
+    if (!this.copy) l = null;
     const { busyShare, busyWindowMs, inputMs, shareWindowMs, freeStep } = guestTiming;
     const at = performance.now();
     this.loads = this.loads.filter(({ to }) => to > at - busyWindowMs);
@@ -152,7 +159,7 @@ export class Guest {
     // (Whether a session is locked can be unknown.)
     const silent = this.copy ? this.copy.sessions.some(([id, locked]) => locked !== true && !this.reports.has(id)) : this.now.onlyWhenUnused;
     this.why = reports.some((r) => r.idleMs + at - r.at < inputMs) ? 'input' : fullScreen ? 'fullScreen' : at < this.busyUntil ? 'programs' : silent ? 'noReport' : null;
-    return { battery: this.copy?.battery ?? false, inUse: this.why !== null, fullScreen };
+    return { battery: this.onBattery, inUse: this.why !== null, fullScreen };
   }
 
   /** Says what has changed: how the computer is used at once, `more` when its time has come. */

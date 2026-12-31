@@ -2059,6 +2059,11 @@ export interface HwMethodResult {
   incomplete?: boolean;
   /** When one of its tests last ran into its time limit. The next test of the same card begins with its other methods. */
   timedOutAt?: string;
+  /**
+   * Something in its test has failed while somebody used that computer over Remote Desktop, which can be the only reason. So its cards are tested once more when that
+   * has ended. What works counts: this alone doesn't make it `incomplete`. (Older versions don't know it, and go by the rest.)
+   */
+  failedOverRemote?: boolean;
 }
 
 export interface HwDetectReport {

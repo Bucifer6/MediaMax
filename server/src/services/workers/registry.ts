@@ -635,7 +635,7 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
       toneMapping: { path: TONEMAP_PATHS.includes(tm.path as string) ? (tm.path as HwDetectReport['methods'][number]['toneMapping']['path']) : null, tried },
       fps: typeof m.fps === 'number' ? m.fps : null, ...(speed ? { speed } : {}), ...(Number.isInteger(m.cores) && within(m.cores, 1, 1024) ? { cores: m.cores } : {}),
       recommended: m.recommended === true, notes: strs(m.notes, 20),
-      ...(incomplete ? { incomplete } : {}),
+      ...(incomplete ? { incomplete } : {}), ...(m.failedOverRemote === true ? { failedOverRemote: true } : {}),
     }];
   });
   const f = r.ffmpeg as Record<string, unknown>;

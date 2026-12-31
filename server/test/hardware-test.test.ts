@@ -278,6 +278,8 @@ if (process.platform !== 'darwin') {
       await until('two looks', () => mock.callCount() >= looks + 2);
     };
   };
+  /** Whether something of it has failed over Remote Desktop, and whether its test is incomplete. */
+  const inDoubt = (hw: string) => (({ failedOverRemote, incomplete }) => [failedOverRemote, incomplete])(method(hw)!);
   /** How many hardware tests begin from now on. */
   const testsFromNow = (t: TestContext) => {
     let begun = 0;
@@ -294,18 +296,69 @@ if (process.platform !== 'darwin') {
 
     sits(true);
     const { incomplete } = await detectHardware();
-    assert.deepEqual([method('nvenc')!.works, method('nvenc')!.error, method('nvenc')!.incomplete, incomplete, method('none')!.incomplete], [false, fails.error, true, true, undefined]);
+    assert.deepEqual([method('nvenc')!.works, method('nvenc')!.error, inDoubt('nvenc'), incomplete, inDoubt('none')], [false, fails.error, [true, undefined], undefined, [undefined, undefined]]);
     await looksTwice();
-    assert.equal(tests(), 1);
+    assert.deepEqual([await detectIfChanged(), tests()], [false, 1], 'not again and again meanwhile');
     sits(false);
     await until('the test', () => method('nvenc')!.works);
     await until('its end', () => !testing);
-    assert.deepEqual([method('nvenc')!.incomplete, stored()!.incomplete, tests()], [undefined, undefined, 2]);
+    assert.deepEqual([inDoubt('nvenc'), stored()!.incomplete, tests()], [[undefined, undefined], undefined, 2]);
     for (const remote of [true, false]) {
       sits(remote);
       await looksTwice();
     }
     assert.equal(tests(), 2);
+  });
+
+  const INTEL_770: HwDevice = { kind: 'windows-gpu', path: null, name: 'Intel(R) UHD Graphics 770', driver: null, vendor: 'intel', index: 0, pci: 'PCI\\VEN_8086&DEV_4680\\3&11' };
+  /** What fails on a card that works all the same, and what is known of that card over Remote Desktop and after the test that follows it. */
+  const PARTS = [
+    { name: 'a card without AV1 works', skip: NVENC.skip, cards: [nvidia(0)], hw: 'nvenc', platform: undefined, run: (what: string) => (what === 'av1_nvenc' ? fails : fine), api: [undefined, undefined] },
+    {
+      name: 'Quick Sync works over DXVA2 and not over D3D11', skip: lacking('h264_qsv'), cards: [INTEL_770], hw: 'qsv', platform: 'win32',
+      run: (what: string, args: string[], remote: boolean) => (remote && what.endsWith('_qsv') && !args.join(' ').includes('dxva2') ? fails : fine), api: ['dxva2', 'd3d11'],
+    },
+  ];
+  for (const { name, skip, cards, hw, platform, run, api } of PARTS) {
+    test(`${name} over Remote Desktop: it is recommended, not tested again meanwhile, and once when that has ended`, { skip }, async (t) => {
+      await worker(t);
+      let remote = true;
+      const looksTwice = remoteWhen(t, () => remote);
+      computer(t, { cards, platform, run: (what, _, args) => run(what, args, remote) });
+      const tests = testsFromNow(t);
+      const known = () => [method(hw)!.works, inDoubt(hw), method(hw)!.qsvApi, stored()!.incomplete, stored()!.recommendation.id];
+      await detectHardware();
+      assert.deepEqual(known(), [true, [true, undefined], api[0], undefined, `${hw}:0`]);
+      await looksTwice();
+      assert.deepEqual([await detectIfChanged(), tests()], [false, 1]);
+      remote = false;
+      await until('the test', () => tests() === 2);
+      await until('its end', () => !testing);
+      assert.deepEqual(known(), [true, [undefined, undefined], api[1], undefined, `${hw}:0`]);
+      for (remote of [true, false]) await looksTwice();
+      assert.equal(tests(), 2);
+    });
+  }
+
+  test('Remote Desktop has ended while the worker wasn\'t there: its cards are tested once at its next start', NVENC, async (t) => {
+    let remote = true;
+    const looksTwice = remoteWhen(t, () => remote);
+    computer(t, { cards: [nvidia(0)], run: (what) => (what === 'av1_nvenc' ? fails : fine) });
+    const tests = testsFromNow(t);
+    await detectHardware();
+    remote = false;
+    await worker(t);
+    await until('the test', () => tests() === 2);
+    await until('its end', () => !testing);
+    await looksTwice();
+    assert.deepEqual([tests(), inDoubt('nvenc')], [2, [undefined, undefined]]);
+  });
+
+  test('a card of which something failed over Remote Desktop is still recommended after a test of another card', { skip: lacking('h264_qsv', 'av1_qsv', 'h264_nvenc') }, async (t) => {
+    t.mock.method(remoteDesktop, 'now', () => true);
+    computer(t, { platform: 'win32', cards: [INTEL_770, nvidia(1, 1, true)], run: (what) => (what === 'av1_qsv' || what.endsWith('_nvenc') ? fails : fine) });
+    const recommended = [(await detectHardware()).recommendation.id, (await testDevices([deviceKeyOf(nvidia(1, 1, true))!])).recommendation.id];
+    assert.deepEqual([recommended, inDoubt('qsv')], [['qsv:0', 'qsv:0'], [true, undefined]]);
   });
 
   test('a card that somebody has seen fail at the computer itself is tried again after Remote Desktop, once each time; one that fails there again is broken', NVENC, async (t) => {
@@ -424,20 +477,22 @@ if (process.platform !== 'darwin') {
         return over(args) === 'D3D11' ? d3d11 : dxva2;
       } });
       await detectHardware();
-      const { works, error, incomplete, timedOutAt } = method('qsv')!;
-      return [runs.slice(0, 3), works, error, incomplete, !!timedOutAt];
+      const { works, error, incomplete, timedOutAt, failedOverRemote } = method('qsv')!;
+      return [runs.slice(0, 3), works, error, incomplete, !!timedOutAt, !!failedOverRemote];
     };
-    assert.deepEqual(await tested(late(), fine), [['D3D11'], false, 'Timed out after 20s', true, true]);
+    assert.deepEqual(await tested(late(), fine), [['D3D11'], false, 'Timed out after 20s', true, true, false]);
     // When it fails there at once, it is. If it hangs here, that isn't a complete answer either.
     const all = ['D3D11', 'D3D11, low power', 'DXVA2'];
-    assert.deepEqual(await tested(fails, fine), [all, true, null, undefined, false]);
-    assert.deepEqual(await tested(fails, late()), [all, false, fails.error, true, true]);
-    // Over Remote Desktop too: what works there works. If neither does, that isn't a complete answer, but it hasn't hung.
-    assert.deepEqual(await tested(fails, fine, () => true), [all, true, null, undefined, false]);
-    assert.equal(stored()!.recommendation.id, 'qsv:0');
-    const during = { both: () => true, 'the first': (run: string) => run !== 'DXVA2', 'the second': (run: string) => run.startsWith('DXVA2') };
-    for (const [which, remote] of Object.entries(during)) assert.deepEqual(await tested(fails, fails, remote), [all, false, fails.error, true, false], which);
-    assert.deepEqual(await tested(late(), fine, () => true), [['D3D11'], false, 'Timed out after 20s', true, true]);
+    assert.deepEqual(await tested(fails, fine), [all, true, null, undefined, false, false]);
+    assert.deepEqual(await tested(fails, late()), [all, false, fails.error, true, true, false]);
+    // Over Remote Desktop too: what works there works. What fails there hasn't hung, and it is noted, whichever of the two it was.
+    const during = { both: () => true, 'the first': (run: string) => run.startsWith('D3D11'), 'the second': (run: string) => run.startsWith('DXVA2') };
+    for (const [which, remote] of Object.entries(during)) {
+      assert.deepEqual(await tested(fails, fine, remote), [all, true, null, undefined, false, which !== 'the second'], `${which}, and DXVA2 works`);
+      assert.equal(stored()!.recommendation.id, 'qsv:0');
+      assert.deepEqual(await tested(fails, fails, remote), [all, false, fails.error, undefined, false, true], which);
+    }
+    assert.deepEqual(await tested(late(), fine, () => true), [['D3D11'], false, 'Timed out after 20s', true, true, true]);
   });
 }
 

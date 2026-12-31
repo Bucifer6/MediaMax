@@ -151,6 +151,18 @@ test('on battery: told at once, and neither speed nor line is tested', (t) => {
   assert.deepEqual([said.map((g) => g.battery), guest.rests], [[true, false], false]);
 });
 
+test('the program beside it ends: what it has said last of the battery still counts, until the next one says something else', (t) => {
+  const { guest, said } = guestOf(t);
+  guest.watched(null);
+  assert.deepEqual([guest.state.battery, guest.rests], [false, false], 'nobody has said anything yet');
+  guest.watched(copySays({ battery: true }));
+  guest.watched(null);
+  assert.deepEqual([guest.state.battery, guest.rests, said.at(-1)!.battery], [true, true, true]);
+  guest.watched(copySays());
+  guest.watched(null);
+  assert.deepEqual([guest.state.battery, guest.rests, said.at(-1)!.battery], [false, false, false]);
+});
+
 test('without the program beside it nobody knows what others use: in use as long as only an unused computer is to convert, and not else', (t) => {
   const { guest, othersUse, said } = guestOf(t);
   assert.deepEqual([guest.busy, guest.state.inUse, guest.state.free], [null, false, null], 'as a worker by command');
@@ -162,6 +174,20 @@ test('without the program beside it nobody knows what others use: in use as long
   assert.deepEqual([guest.busy, guest.state.inUse, guest.state.free], ['noReport', true, null], 'it is gone');
   guest.onlyWhenUnused = false;
   assert.deepEqual([guest.busy, guest.state.inUse], [null, false]);
+});
+
+test('nor does anybody know it when somebody goes on counting without that program: what our own films use would look like others\' work', (t) => {
+  const { guest, pass, othersUse } = guestOf(t);
+  othersUse(0.2, 20_000);
+  assert.equal(guest.state.free, 0.8);
+  guest.watched(null);
+  pass(90_000, () => {
+    guest.report(quiet());
+    guest.load({ others: 1, free: 0 });
+  });
+  assert.deepEqual([guest.busy, guest.state.inUse, guest.state.free], [null, false, null]);
+  othersUse(0.2, 20_000);
+  assert.deepEqual([guest.busy, guest.state.free], [null, 0.8], 'it is back');
 });
 
 test('pause and "only when unused" are there again after a restart', (t) => {

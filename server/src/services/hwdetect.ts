@@ -546,8 +546,13 @@ function untried(cand: Candidate): HwMethodResult {
 
 /** A result of which a test ran into its time limit. */
 const timedOut = (m: HwMethodResult, at = new Date().toISOString()) => Object.assign(m, { incomplete: true, timedOutAt: at });
-/** What these tests have shown. It isn't complete when one of them wasn't done in time, had no free place on the card, or failed over Remote Desktop. */
-const shownBy = (tests: MethodTests, m: HwMethodResult) => (tests.late ? timedOut(m) : tests.noPlace || tests.remote ? Object.assign(m, { incomplete: true }) : m);
+/** A result of which something has failed over Remote Desktop. */
+const overRemote = (m: HwMethodResult) => Object.assign(m, { failedOverRemote: true });
+/** What these tests have shown. It isn't complete when one of them wasn't done in time, or had no free place on the card. */
+const shownBy = (tests: MethodTests, m: HwMethodResult) => {
+  if (tests.remote) overRemote(m);
+  return tests.late ? timedOut(m) : tests.noPlace ? Object.assign(m, { incomplete: true }) : m;
+};
 
 /** Where a method converts on this computer. */
 const targetOf = (m: Pick<Candidate, 'hwAccel' | 'device' | 'gpuIndex' | 'cudaIndex' | 'qsvApi'>, platform: string): HwTarget =>
@@ -685,14 +690,14 @@ async function testMethod(cand: Candidate, build: Build, samples: Samples): Prom
 export async function withQsvFallback(first: HwMethodResult, cand: Candidate, test: (c: Candidate) => Promise<HwMethodResult>): Promise<HwMethodResult> {
   if (cand.hwAccel !== 'qsv' || cand.qsvApi !== 'd3d11' || !first.available || first.works || first.timedOutAt) return first;
   const second = await test({ ...cand, qsvApi: 'dxva2' });
+  // (Also when this one works: a newer card is to go back to D3D11.)
+  if (first.failedOverRemote || second.failedOverRemote) [first, second].forEach(overRemote);
   if (second.works) {
     second.notes.unshift(`Runs over DXVA2: the D3D11 test failed (${first.error ?? 'unknown error'}). This is normal for 6th–10th gen Intel graphics.`);
     return second;
   }
   first.notes.push(`Also tried over DXVA2: ${second.error ?? 'failed'}.`);
-  if (second.timedOutAt) return timedOut(first, second.timedOutAt);
-  // (Incomplete for another reason, such as Remote Desktop: it doesn't hang.)
-  return second.incomplete ? Object.assign(first, { incomplete: true }) : first;
+  return second.timedOutAt ? timedOut(first, second.timedOutAt) : first;
 }
 
 /* ------------------------------ public ------------------------------- */
