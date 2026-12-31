@@ -348,6 +348,13 @@ test('an action is answered when it has begun, and the same one again does nothi
   assert.equal(asked.length, 5);
 });
 
+test('an action that is over at once counts each time: nobody but the program can tell whether the second press was meant', async (t) => {
+  const p = await page(t);
+  const tab = { 'x-vibe-tab': await secretOf(p) };
+  for (let n = 0; n < 2; n++) assert.equal((await post(p, '/local/do/continue', { at: 'hardware' }, tab)).status, 204);
+  assert.deepEqual(p.asked, Array(2).fill(['continue', { at: 'hardware' }]));
+});
+
 test('an action counts again as soon as another one was begun after it, also while it still runs', async (t) => {
   const asked: string[] = [];
   const p = await page(t, {
@@ -379,6 +386,23 @@ test('what goes wrong in the program ends neither the page nor the program', asy
   assert.equal((await post(p, '/local/do/test', {}, tab)).status, 204);
   assert.equal(failed, 2);
   assert.equal((await get(p, '/local/state')).status, 200);
+});
+
+test('an action that fails before it has begun is answered so, and counts again when it is pressed once more', async (t) => {
+  let fails = true;
+  const asked: string[] = [];
+  const p = await page(t, {
+    act: (what) => {
+      asked.push(what);
+      if (fails) throw new Error('the disk is full');
+    },
+  });
+  const tab = { 'x-vibe-tab': await secretOf(p) };
+  const press = async () => (await post(p, '/local/do/name', { name: 'Garage PC' }, tab)).status;
+  assert.deepEqual([await press(), await press()], [500, 500]);
+  assert.equal((await get(p, '/local/state')).status, 200);
+  fails = false;
+  assert.deepEqual([await press(), asked.length], [204, 3]);
 });
 
 test('a body is JSON, up to 16 KB', async (t) => {
