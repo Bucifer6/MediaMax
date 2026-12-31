@@ -111,7 +111,15 @@ test('it runs in the background unless somebody chooses otherwise, and an update
   assert.match(tasks[2]!, /Flags: unchecked$/);
   assert.match(wizard, /'Both show an icon next to the clock\.'/);
   assert.ok(section('Setup').includes('UsePreviousTasks=no'));
-  assert.match(body('CurPageChanged'), /param:TASKS[^]*'ServiceMode'[^]*WizardSelectTasks\('tray,/);
+  assert.match(body('CurPageChanged'), /param:TASKS[^]*'ServiceMode'[^]*WizardSelectTasks\('tray/);
+});
+
+test('an update of a tray app by hand keeps whether it starts when its person signs in', () => {
+  assert.match(body('CurPageChanged'), /if StartsAtSignIn then WizardSelectTasks\('tray,tray\\autostart'\) else WizardSelectTasks\('tray'\);/);
+  // The entry of the person whom the registry names, by the name that the script knows it by. Without their part of the registry nobody can tell, and it is ticked.
+  const look = body('StartsAtSignIn');
+  assert.match(look, /'TrayUser'[^]*not RegKeyExists\(HKU, \w+\)[^]*RegValueExists\(HKU, \w+ \+ '\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'Vibe Worker'\)/);
+  assert.match(setup, /\$SignInName = 'Vibe Worker'\n/);
 });
 
 test('it looks at the folder before it stops anything, and its program is the first file there', () => {
@@ -129,6 +137,13 @@ test('it looks at the folder before it stops anything, and its program is the fi
 test('what an installation that broke off has left goes, so that the folder does not stay behind and is refused the next time', () => {
   assert.ok(section('InstallDelete').includes('Type: files; Name: "{app}\\is-*.tmp"'));
   assert.deepEqual(section('UninstallDelete'), ['Type: files; Name: "{app}\\unins*.*"']);
+});
+
+test('when the copying breaks off, the task that was switched off before it is switched on again, unless the program is the empty file', () => {
+  assert.match(body('PrepareToInstall'), /'-Stop [^]*\n  if Result = '' then StoppedIn := App;/);
+  // From -Mode on it is the script that does it, or leaves it off where the folder is refused.
+  assert.match(body('StartWorker'), /StoppedIn := '';[^]*SetupScript\(/);
+  assert.match(body('DeinitializeSetup'), /if StoppedIn = '' then exit;[^]*FileSize\(StoppedIn \+ '\\vibe-worker\.exe', Size\)[^]*Size = 0[^]*exit;[^]*SetupScript\([^\n]*'-Resume'\)/);
 });
 
 test('it opens nothing to the network, sets no variable for the PC, and starts the icon as the person', () => {
@@ -257,6 +272,31 @@ test('a change that fails after the worker was stopped starts it again, if its t
     '- setup had stopped it', 'enabled', 'started', 'still open (Disabled)', 'Ready, left []',
     '- nothing was stopped', 'refused', 'Ready, left []',
     '- it works', 'made anew', 'started', 'Vibe Worker runs in the background, as S-1-5-19.', 'Ready, left []',
+  ]);
+});
+
+test('asked to, the script switches on again what it has switched off, and nothing that somebody else has', { skip }, () => {
+  // The end of the script, which looks at how it was called, without its look at who calls. It says its exit code instead of ending all of this.
+  const end = setup.slice(setup.lastIndexOf('\ntry {\n')).replace(/^  \$me = .*\n.*\n/m, '').replace(/^  exit (\d)$/gm, "  Write-Host 'code $1'; return");
+  assert.doesNotMatch(end, /WindowsPrincipal|exit/);
+  fs.writeFileSync(path.join(folder, 'end.ps1'), end);
+  const said = inSetup('resume', `
+    ${TASK}
+    function Assert-Usable { }
+    function New-ProgramFolder { }
+    function Try-It($What) { Write-Host "- $What"; . "$PSScriptRoot/end.ps1"; Write-Host "$script:state, left [$(Get-Stored 'Stopped')]" }
+    $AppDir = 'its folder'
+    $Stop = $true; Try-It 'stopped'
+    $Stop = $false; $Resume = $true; Try-It 'copying broke off'; Try-It 'once more'
+    $script:state = 'Disabled'; Try-It 'somebody has switched it off'
+    $Stop = $true; Try-It 'both at once'
+  `);
+  assert.deepEqual(said.split('\n'), [
+    '- stopped', 'code 0', 'Disabled, left [1]',
+    '- copying broke off', 'enabled', 'started', 'code 0', 'Ready, left []',
+    '- once more', 'code 0', 'Ready, left []',
+    '- somebody has switched it off', 'code 0', 'Disabled, left []',
+    '- both at once', 'It needs one of -Check, -Stop, -Resume, -Mode and -Uninstall.', 'code 1', 'Disabled, left []',
   ]);
 });
 

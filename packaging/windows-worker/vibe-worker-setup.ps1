@@ -15,6 +15,10 @@
         there and closed, for the files of the program. Refuses what -Check refuses, before it ends anything. When something
         can't be ended, a task that was on goes on.
 
+    vibe-worker-setup.ps1 -Resume
+        Switches the task on again that -Stop has switched off, and starts it: for when -Mode isn't reached, because copying the
+        files broke off. One that somebody else has switched off stays off.
+
     vibe-worker-setup.ps1 -Mode background|tray [-Person <SID>] [-Update]
         Sets who may open the folders, makes the task and starts it, or takes it away in tray mode. In the background the icon
         starts for whoever signs in (HKLM's Run); as a tray app the person has an entry of their own, which the icon writes.
@@ -44,6 +48,7 @@
 param(
   [switch]$Check,
   [switch]$Stop,
+  [switch]$Resume,
   [ValidateSet('background', 'tray')][string]$Mode,
   [switch]$Uninstall,
   [string]$AppDir = '',
@@ -289,7 +294,7 @@ function Stop-Worker([string]$Dir, [switch]$ButIcons) {
   throw "$($left[0].Path) can't be ended."
 }
 
-# After a failure: switches the task on again that Stop-Worker has switched off.
+# After a failure, here or in the setup program: switches the task on again that Stop-Worker has switched off.
 function Resume-Worker {
   try {
     if (-not (Get-Stored 'Stopped') -or -not (Get-WorkerTask)) { return }
@@ -415,7 +420,7 @@ function Set-AllFolders([string]$Worker, [string]$Who, [switch]$NewKey) {
   }
 }
 
-# ------------------------------ the four ways to call it ------------------------------
+# ------------------------------ the ways to call it ------------------------------
 
 function Stop-ForFiles([string]$Dir) {
   Assert-Usable $Dir $Mode
@@ -496,13 +501,13 @@ function Remove-Worker([string]$Dir) {
 }
 
 try {
-  if (@($Check, $Stop, $Uninstall, ($Mode -and -not $Check) | Where-Object { $_ }).Count -ne 1) { throw 'It needs one of -Check, -Stop, -Mode and -Uninstall.' }
+  if (@($Check, $Stop, $Resume, $Uninstall, ($Mode -and -not $Check) | Where-Object { $_ }).Count -ne 1) { throw 'It needs one of -Check, -Stop, -Resume, -Mode and -Uninstall.' }
   $me = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
   if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Only an administrator can do this.' }
   if ($Check -or $Stop) {
     if (-not $AppDir) { throw '-AppDir is missing.' }
     if ($Stop) { Stop-ForFiles $AppDir } else { Assert-Usable $AppDir $Mode }
-  } elseif ($Uninstall) { Remove-Worker $PSScriptRoot } else { Set-Mode $PSScriptRoot }
+  } elseif ($Resume) { Resume-Worker } elseif ($Uninstall) { Remove-Worker $PSScriptRoot } else { Set-Mode $PSScriptRoot }
   exit 0
 } catch {
   Write-Log $_.ScriptStackTrace

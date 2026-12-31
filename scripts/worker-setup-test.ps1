@@ -732,15 +732,34 @@ function Test-Uninstall {
   Wait-Up 'background'
   Test-Page
 
+  # Copying that breaks off, at the first file and at a later one, for something else has it open as a virus scanner can. Setup
+  # gives up without asking, and the PC goes on helping.
+  foreach ($file in 'vibe-worker.exe', 'ffmpeg.exe') {
+    $running = @(Get-Worker)[0].Id
+    $held = [IO.File]::Open("$inProgramFiles\$file", 'Open', 'Read', 'Read')
+    try {
+      $r = Install $inProgramFiles
+      if ($r.Code -in 0, 7, 9 -or $r.Log -notmatch 'vibe-worker-setup\.ps1 -Stop' -or $r.Log -match 'vibe-worker-setup\.ps1 -Mode') { throw "with $file in use the copying should break off, and setup ended with $($r.Code):`n$($r.Log)" }
+      Write-Host "  ok: with $file in use the copying breaks off (setup ended with $($r.Code))"
+      Expect ((Get-WorkerTask).State -ne 'Disabled' -and $null -eq (Get-Item -LiteralPath $registryKey).GetValue('Stopped')) 'its task is on again'
+      Wait-Until { @(Get-Worker).Count -eq 1 -and @(Get-Worker)[0].Id -ne $running } 'the worker runs again'
+    } finally { $held.Dispose() }
+  }
+
   # As a tray app for the one who is signed in here, and an update of it by hand.
   Install-Works $inProgramFiles @('/TASKS="tray,tray\autostart"')
   $values = Get-ItemProperty -LiteralPath $registryKey
   Expect-Same "$($values.ServiceMode) $($values.TrayUser)" "0 $me" 'changed to the tray, for this account'
   Expect (-not (Get-WorkerTask) -and -not (Get-SignIn 'HKLM')) 'the task is gone, and what starts the icon for everybody'
-  New-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker' -Value "`"$inProgramFiles\VibeWorkerTray.exe`"" -Force | Out-Null
   New-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker test' -Value 'something else' -Force | Out-Null
-  Install-Works $inProgramFiles
-  Expect ((Get-ItemProperty -LiteralPath $registryKey).ServiceMode -eq 0 -and -not (Get-WorkerTask)) 'without a choice it stays a tray app'
+  foreach ($start in 'off', 'on') {
+    Remove-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker' -ErrorAction SilentlyContinue
+    if ($start -eq 'on') { New-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker' -Value "`"$inProgramFiles\VibeWorkerTray.exe`"" | Out-Null }
+    $r = Install $inProgramFiles
+    if ($r.Code) { throw "setup over the tray app ended with $($r.Code):`n$($r.Log)" }
+    Expect ((Get-ItemProperty -LiteralPath $registryKey).ServiceMode -eq 0 -and -not (Get-WorkerTask)) 'without a choice it stays a tray app'
+    Expect-Same "$([regex]::Matches($r.Log, '--autostart \w+'))" "--autostart $start" "and whether it starts at sign-in stays $start"
+  }
 
   Set-Content "$settingsDir\kept.txt" 'x'
   Uninstall-Works $inProgramFiles

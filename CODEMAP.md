@@ -1257,7 +1257,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   updater is removed, as a service before the server starts (`initUpdates` looks for it once), as a tray app at the very end.
   Uninstalling (`install-service.ps1 -Uninstall`, setup's uninstaller runs it too) deletes only folders of Vibe's own
   (`Assert-OwnFolder`), and one of the two folders that lies in the other only when it shall go as well (`Remove-Folder`).
-- Vibe Worker's setup (`packaging/windows-worker/vibe-worker-setup.ps1`: `-Check`, `-Stop`, `-Mode background|tray`, `-Uninstall`): its
+- Vibe Worker's setup (`packaging/windows-worker/vibe-worker-setup.ps1`: `-Check`, `-Stop`, `-Resume`, `-Mode background|tray`, `-Uninstall`): its
   folders with their rights (the table at the top of the script), the account and the task "Vibe Worker", which runs as LOCAL
   SERVICE. `scripts/package-worker.mjs` puts it beside the program, with `shared.ps1`: 28 functions cut out of the server's three
   scripts by `scripts/lib/shared-ps1.mjs`, so a repair there reaches both, and one that is renamed there stops the packing. Watch
@@ -1270,9 +1270,10 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   registry key until `-Mode` has worked, or either has switched it on again after a failure; `-Mode` then gives the folders
   back to the account from before. The setup program (`packaging/windows-worker/vibe-worker.iss`, Inno Setup, built by
   `scripts/build-worker-installer.mjs`) runs it: `-Check` on the page for the folder and again before anything is changed, `-Stop`,
-  the files with the icon last, `-Mode`; exit code 7 = refused, nothing changed, 9 = the files are there but `-Mode` failed.
+  the files with the icon last, `-Mode`; exit code 7 = refused, nothing changed, 9 = the files are there but `-Mode` failed. When the
+  copying breaks off (any other code), `-Resume` switches the task on again, unless `vibe-worker.exe` is the empty file that setup begins with.
   Watch out: how it runs comes from `/TASKS`, else from `ServiceMode`, else background, and a ticked `tray\autostart` would pick
-  the tray by itself; the server's AppId is read out of `vibe.iss` when it is built. `worker-setup.test.ts` tries its rules in PowerShell with made-up answers of Windows; the rest on Windows:
+  the tray by itself; an update of a tray app ticks it by the sign-in entry of `TrayUser`; the server's AppId is read out of `vibe.iss` when it is built. `worker-setup.test.ts` tries its rules in PowerShell with made-up answers of Windows; the rest on Windows:
   `.github/workflows/worker-app.yml` runs `scripts/worker-setup-test.ps1` (`Fresh`, `Refusals`, `Uninstall`) with the setup program for pull requests that change
   something of it. `scripts/windows-account-check.ps1` tells by hand what LOCAL SERVICE may do on a Windows.
 - What Node can't do on Windows (`packaging/windows-worker/VibeWorkerTray.cs`, C# 5, compiled in `worker-app.yml`): `--watch`, which

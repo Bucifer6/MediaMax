@@ -10,13 +10,17 @@
 ;   2. ends what runs from there (-Stop), which also makes the folder and closes it for everybody but administrators;
 ;   3. copies the files, vibe-worker.exe first and the icon's program last;
 ;   4. sets who may open the folders, makes the task and starts it, or takes it away as a tray app (-Mode).
+; When it breaks off between 2 and 4, the task goes on with the program that is there then (-Resume).
 ; How it runs: as /TASKS says, else as before (ServiceMode in the registry, for the icon can have changed that since), else in the
 ; background. Never as Inno Setup remembers it. It opens nothing in the firewall and sets no variable for the PC.
 ;
 ; Silent install: vibe-worker-<version>-windows-x64-setup.exe /VERYSILENT [/TASKS="background" | "tray,tray\autostart"]
 ;   [/FROMUPDATER=1]: run by the task that updates, as SYSTEM. The task keeps its account, and nothing is started for a person.
 ; Exit code 7: refused, nothing changed. 9: the files are there, but setting it up failed (-Mode), so Vibe Worker may not run until
-; setup has been run again. Any other but 0 is Inno Setup's. Setup's log has all that the script says.
+; setup has been run again. Any other but 0 is Inno Setup's: most often the copying broke off, for a file was in use or the drive is
+; full. What is there then is the version from before or partly the new one, and a task that was on is switched on again, unless
+; vibe-worker.exe is still the empty file that setup itself begins with. Ended from outside or with the PC, setup can't do that:
+; then the task stays off until setup has been run again. Setup's log has all that the script says.
 
 #ifndef AppVersion
   #error Pass /DAppVersion=x.y.z
@@ -134,6 +138,8 @@ const
 
 var
   TasksPagePrepared: Boolean;
+  // The program folder, from when what ran there was ended until -Mode sees to it. '' before and after.
+  StoppedIn: String;
   // Why the worker couldn't be set up and started once all files were there. '' when it was.
   WhyNotRunning: String;
   // Uninstalling: the server hasn't heard that this computer leaves.
@@ -174,6 +180,18 @@ begin
   Result := not FromUpdater and (WhyNotRunning = '');
 end;
 
+// Whether a tray app that is there already starts when its person signs in: they can have switched that off since. Yes when nobody
+// can tell, for their part of the registry is only there while they are signed in.
+function StartsAtSignIn: Boolean;
+var
+  Who: String;
+begin
+  Result := True;
+  if not RegQueryStringValue(HKLM, WorkerKey, 'TrayUser', Who) or (Who = '') then exit;
+  if not RegKeyExists(HKU, Who) then exit;
+  Result := RegValueExists(HKU, Who + '\Software\Microsoft\Windows\CurrentVersion\Run', 'Vibe Worker');
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 var
   Mode: Cardinal;
@@ -182,7 +200,8 @@ begin
   if (CurPageID <> wpSelectTasks) or TasksPagePrepared then exit;
   TasksPagePrepared := True;
   if ExpandConstant('{param:TASKS|not given}') <> 'not given' then exit;
-  if RegQueryDWordValue(HKLM, WorkerKey, 'ServiceMode', Mode) and (Mode = 0) then WizardSelectTasks('tray,tray\autostart');
+  if not RegQueryDWordValue(HKLM, WorkerKey, 'ServiceMode', Mode) or (Mode <> 0) then exit;
+  if StartsAtSignIn then WizardSelectTasks('tray,tray\autostart') else WizardSelectTasks('tray');
 end;
 
 function Mode: String;
@@ -264,6 +283,7 @@ begin
   App := ExpandConstant('{app}');
   Result := CheckFolder(App, ' -Mode ' + Mode);
   if Result = '' then Result := SetupScript(ExpandConstant('{tmp}'), '-Stop -AppDir ' + InQuotes(App));
+  if Result = '' then StoppedIn := App;
   // Inno Setup puts files of its own there before the first one of ours. In Program Files a folder with something in it is only
   // taken when this program is in it, so an installation that breaks off that early could never be begun again.
   if (Result = '') and not FileExists(App + '\vibe-worker.exe') then SaveStringToFile(App + '\vibe-worker.exe', '', False);
@@ -275,6 +295,8 @@ var
 begin
   Args := '-Mode ' + Mode;
   if FromUpdater then Args := Args + ' -Update';
+  // From here on the script switches the task on again by itself, or leaves it off where it refuses the folder.
+  StoppedIn := '';
   WhyNotRunning := SetupScript(ExpandConstant('{app}'), Args);
 end;
 
@@ -289,6 +311,21 @@ end;
 function GetCustomSetupExitCode: Integer;
 begin
   if WhyNotRunning <> '' then Result := 9 else Result := 0;
+end;
+
+// Comes at every end, also when Inno Setup breaks off while it copies: then nothing else would switch the task on again.
+procedure DeinitializeSetup;
+var
+  Size: Integer;
+begin
+  if StoppedIn = '' then exit;
+  if not FileSize(StoppedIn + '\vibe-worker.exe', Size) or (Size = 0) then
+  begin
+    Log('Setup broke off before vibe-worker.exe was there, so nothing is started.');
+    exit;
+  end;
+  Log('Setup broke off. What it has stopped goes on.');
+  SetupScript(ExpandConstant('{tmp}'), '-Resume');
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
