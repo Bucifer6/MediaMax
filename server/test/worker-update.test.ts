@@ -151,7 +151,7 @@ test('the server gets a newer version while one is being fetched: that one comes
 });
 
 test("a version that isn't there, and no way to it: nobody is troubled, and it is tried again after 4 hours", async () => {
-  for (const [reason, word] of [['gone', 'gone'], ['offline', '']] as const) {
+  for (const [reason, word] of [['gone', 'gone'], ['offline', 'offline']] as const) {
     const it = pc();
     await it.asks({});
     assert.equal(await it.ends(reason), word, reason);
@@ -261,7 +261,7 @@ test('half done, it goes on trying: without a network, away from its server, and
   const it = halfDone({}, { version: null });
   await passes(24 * HOUR);
   assert.equal(it.said(), `fetching, task: fetch ${config.version}`);
-  assert.equal(await it.ends('offline', { version: config.version, installed: '0.9.9' }), '');
+  assert.equal(await it.ends('offline', { version: config.version, installed: '0.9.9' }), 'offline');
   await passes(4 * HOUR);
   assert.equal(it.said(), `fetching, task: fetch ${config.version}`);
 
@@ -340,7 +340,7 @@ test('by a clock that was wrong nothing waits for years', async () => {
 
 test("the task can't be started: while fetching that is as without a network, and before the installation a failure", async () => {
   const it = pc({ broken: true });
-  assert.equal(await it.asks({}), 'fetching');
+  assert.equal(await it.asks({}), 'fetching, offline');
   assert.equal(it.updates.failed, null);
   it.its.broken = false;
   await passes(4 * HOUR);
@@ -389,7 +389,7 @@ test('a task that says nothing: the worker does not wait for it for ever', async
   const it = pc();
   await it.asks({});
   await passes(updateTiming.fetchMs);
-  assert.equal(it.said(), '');
+  assert.equal(it.said(), 'offline');
   assert.equal(it.updates.failed, null);
   await passes(4 * HOUR);
   assert.equal(it.said(), `fetching, task: fetch ${NEXT}`);

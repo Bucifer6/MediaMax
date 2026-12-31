@@ -13,7 +13,7 @@ import { compareSemver } from '../util/semver.js';
 
 const log = logger('update');
 
-export type UpdateState = 'fetching' | 'fetched' | 'installing' | 'gone' | 'failed';
+export type UpdateState = 'fetching' | 'fetched' | 'installing' | 'gone' | 'offline' | 'failed';
 /**
  * What the task leaves behind, {app}\updates\result.json. `reason`: gone: the release isn't there, or has no Vibe Worker in it. offline: it couldn't be fetched. checksum: what was fetched is
  * another file than the release says. setup: the setup program failed. `installed`: the version that Windows lists as installed after that. It is an older one than this program when setup broke off
@@ -44,12 +44,12 @@ const isNewer = (version: string) => compareSemver(version, config.version) > 0;
 const isHalf = (last: UpdateResult) => !last.ok && compareSemver(config.version, last.installed) > 0;
 /** That version isn't installed here, or not all of it. */
 const isDue = (last: UpdateResult) => isNewer(last.version) || (last.version === config.version && isHalf(last));
-/** What the server hears of a result. null: nothing, for it is only tried again. */
-function stateOf({ ok, step, reason }: UpdateResult): UpdateState | null {
+/** What the server hears of a result. */
+function stateOf({ ok, step, reason }: UpdateResult): UpdateState {
   if (ok) return 'fetched';
   // (Whatever it was: the installation was begun, and the server waits for a word.)
-  if (step === 'install' || reason === 'checksum' || reason === 'setup') return 'failed';
-  return reason === 'gone' ? 'gone' : null;
+  if (step === 'install' || (reason !== 'gone' && reason !== 'offline')) return 'failed';
+  return reason;
 }
 
 function readResult(file: string): UpdateResult | null {
@@ -138,8 +138,7 @@ export class Updates {
     }
     const last = this.last?.version === version ? this.last : null;
     if (last && !last.ok && m.byHand !== true && this.restMs(last) > 0) {
-      const state = stateOf(last);
-      if (state) this.o.say(state, last.message);
+      this.o.say(stateOf(last), last.message);
       return;
     }
     if (!last?.ok || last.step !== 'fetch') void this.begin(version, 'fetch');
@@ -270,8 +269,7 @@ export class Updates {
     if (its.ok) log.info(`Vibe Worker ${its.version} is fetched, and waits until nothing is converted here`);
     else log.warn(`Vibe Worker ${its.version} is not ${its.step === 'fetch' ? 'fetched' : 'installed'} (${its.reason}): ${its.message}`);
     this.waitAgain();
-    const state = stateOf(its);
-    if (state) this.o.say(state, its.ok ? undefined : its.message);
+    this.o.say(stateOf(its), its.ok ? undefined : its.message);
     if (next && next !== its.version) this.asked({ version: next, install: false });
     else if (its.ok && its.version === config.version) this.finish(its.version);
   }

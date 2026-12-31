@@ -326,22 +326,47 @@ test('nothing comes of the installation: it gets films again at once, and is tol
 });
 
 test('one that goes to install, or is removed meanwhile, has not failed because nothing more is heard of it', async (t) => {
-  updateLimits.installMs = 1500;
+  updateLimits.installMs = 3000;
   const failures = () => recentLogLines(2000).filter((l) => l.includes('could not be updated')).length;
   const before = failures();
-  const [goes, removed] = [computer(t), computer(t)];
-  for (const pc of [goes, removed]) {
+  // (One after the other, so that each is gone soon after the word to install it.)
+  for (const goes of [(pc: ReturnType<typeof computer>) => pc.leaves('update'), (pc: ReturnType<typeof computer>) => reg.deleteWorker(pc.id)]) {
+    const pc = computer(t);
     await pc.comes();
     await pc.says('fetched');
     assert.deepEqual(pc.requests(), [FETCH, INSTALL]);
+    await goes(pc);
   }
-  await goes.leaves('update');
-  reg.deleteWorker(removed.id);
   await sleep(updateLimits.installMs + 300);
   assert.equal(failures(), before);
 });
 
 /* --------------------------- a release that isn't there --------------------------- */
+
+test('it can\'t reach the place of the release: Admin hears why, and it goes on converting until it has tried again', async (t) => {
+  // (A newer release for this server would be no way out.)
+  knows(NEWER);
+  const pc = computer(t);
+  const reason = () => reg.listWorkers().find((w) => w.id === pc.id)!.updateReason;
+  await pc.comes();
+  await pc.says('fetching');
+  assert.deepEqual([pc.update(), reason()], ['running', undefined]);
+  await pc.says('offline', 'The remote name could\nnot be resolved');
+  assert.deepEqual([pc.requests(), pc.update(), reason(), pc.told()], [[FETCH], 'notYet', 'The remote name could not be resolved', null]);
+  assert.equal(helperNow(pc.id).takesNew, true, 'it goes on converting');
+  await pc.says('offline');
+  assert.deepEqual([pc.update(), reason()], ['notYet', undefined], 'it gives none');
+  assert.equal(recentLogLines(2000).filter((l) => l.includes('Garage PC') && l.includes('not be resolved')).length, 0, 'nothing has gone wrong');
+  // By hand at once, else it tries again by itself.
+  await pc.says('offline', 'no way there');
+  assert.equal(await pc.press(), '200');
+  await until('the request', () => pc.requests().length > 1);
+  assert.deepEqual(pc.requests()[1], { ...FETCH, byHand: true });
+  await pc.says('fetching');
+  assert.deepEqual([pc.update(), reason()], ['running', undefined]);
+  await pc.says('fetched');
+  assert.deepEqual(pc.requests().at(-1), INSTALL);
+});
 
 for (const [what, version, latest, is] of [
   ['a newer release is known: this server is to be updated first', MINE, NEWER, 'serverFirst'],

@@ -139,7 +139,10 @@ export type WorkerToServer =
    * down, or the worker is updated or stopped. Missing: an older worker.
    */
   | { type: 'goodbye'; why?: 'sleep' | 'shutdown' | 'update' | 'stop' }
-  /** How far it is with the version that `update` has asked for. `message`: what went wrong, for the log. */
+  /**
+   * How far it is with the version that `update` has asked for. `offline`: it can't reach the place of the release, and tries again by itself (older servers don't take that word,
+   * and show it as still at it). `message`: what went wrong, for the log, and with `offline` for Admin.
+   */
   | { type: 'update.state'; state: UpdateState; message?: string }
   /** An approved computer leaves for good: the server forgets it, as if an administrator had removed it. */
   | { type: 'leaves' }

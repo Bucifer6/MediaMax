@@ -47,7 +47,7 @@ import { forgetLosses, helperNow, lookForChanges, noteLoss, speaksAgainst, store
 import { forgetLine, forgetSource, lineIsGone, lineIsNeeded, lineIsNew, lineMbps, lineTested, waitsForLine, type HelperLine } from './line.js';
 import { rewriteArgsForWorker, type GuestState, type Hello, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
 import { endTickets, giveTicket } from './tickets.js';
-import { forgetUpdate, updateLineEnds, updateOf, updateState } from './updates.js';
+import { forgetUpdate, updateLineEnds, updateOf, updateReason, updateState } from './updates.js';
 
 const log = logger('workers');
 const KV = 'transcodeWorkers';
@@ -146,7 +146,7 @@ function info(r: WorkerRecord | ApprovedComputer): TranscodeWorkerInfo {
   const h = c?.hello ?? r.hello;
   const { use, onlyWhenBusy } = helperNow(r.id);
   const films = filmsAt(r.id);
-  const updates = updateOf(r.id);
+  const [updates, why] = [updateOf(r.id), updateReason(r.id)];
   return {
     id: r.id, name: r.name, online: workerOnline(r.id), createdAt: r.createdAt, lastSeenAt: c ? new Date().toISOString() : r.lastSeenAt,
     host: h?.host || null, platform: h?.platform || null, arch: h?.arch || null, version: h?.version || null, ffmpegVersion: h?.ffmpegVersion ?? null,
@@ -154,7 +154,7 @@ function info(r: WorkerRecord | ApprovedComputer): TranscodeWorkerInfo {
     activeJobs: [...remoteJobs.values()].filter((j) => j.workerId === r.id && !j.exited).length,
     ...(h?.guest ? { paused: h.guest.paused } : {}), ...(r.gone ? { gone: r.gone } : {}),
     use, last: onlyWhenBusy === 'chosen' ? null : onlyWhenBusy, networkMbps: lineMbps(r.line), ...stateOf(r, films), films,
-    paired: isApproved(r) ? 'approved' : 'command', address: lineAddresses.get(r.id)?.address ?? null, ...(updates ? { update: updates } : {}),
+    paired: isApproved(r) ? 'approved' : 'command', address: lineAddresses.get(r.id)?.address ?? null, ...(updates ? { update: updates } : {}), ...(why ? { updateReason: why } : {}),
   };
 }
 

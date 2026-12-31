@@ -204,6 +204,8 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   const lookForTask = async () => {
     if (!says.selfUpdate && (await parts.updating.taskIsThere())) says.selfUpdate = true;
   };
+  /** The first time. Only that one is waited for, so that the first line can already say it: Windows can take a minute. */
+  let firstLook: Promise<void> | null = null;
   /** Whether the server that it left last has heard of that. */
   let leaveHeard: boolean | null = null;
   let pairing: Asking | null = null;
@@ -391,7 +393,8 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       }),
     });
     try {
-      await lookForTask();
+      if (firstLook) void lookForTask();
+      await (firstLook ??= lookForTask());
       const program = await startWorker({
         server: follower.server,
         // (By the time that somebody asks, the one that was asked can be the paired one.)

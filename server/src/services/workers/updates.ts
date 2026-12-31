@@ -1,7 +1,8 @@
 /**
  * Who asks a computer that helps to come to this server's version, and when. Only Vibe Worker can do that by itself (`selfUpdate` in its hello); what it does then is
  * worker/update.ts. It is asked once on each line, first only to fetch that version. When it has, it is told to install it as soon as no film is there, and
- * from that word on it gets none, for it is about to go.
+ * from that word on it gets no new one, for it is about to go. (One that has its place there already, though nothing is converted just then, can still begin a run:
+ * when it is only starting, or somebody skips back to a part that this computer has made. It then goes on as any film does whose computer leaves.)
  *
  * routes/workers.ts looks at each line for this, right after the computer was told which version this server has: it takes no other one. All of it is in memory.
  * registry.ts and helpers.ts need this file as well, so nothing of it is called while the modules load.
@@ -23,17 +24,17 @@ const log = logger('workers');
 /** (start) `installMs`: a computer that was told to install and is still there after that gets films again. */
 export const updateLimits = { installMs: 10 * 60_000 };
 
-/** By worker id, what has been said on its present line. `half`: it has this version, and says that not all of it is installed. */
-interface OnLine { asked: boolean; said: UpdateState | null; half: boolean; installs?: ReturnType<typeof setTimeout> }
+/** By worker id, what has been said on its present line. `why`: the reason that came with that. `half`: it has this version, and says that not all of it is installed. */
+interface OnLine { asked: boolean; said: UpdateState | null; why: string; half: boolean; installs?: ReturnType<typeof setTimeout> }
 const lines = new Map<string, OnLine>();
 /** By worker id: an administrator has pressed Update for this version. `said`: the computer has been told that. */
 const pressed = new Map<string, { version: string; said: boolean }>();
 
-const STATES: readonly unknown[] = ['fetching', 'fetched', 'installing', 'gone', 'failed'] satisfies UpdateState[];
+const STATES: readonly unknown[] = ['fetching', 'fetched', 'installing', 'gone', 'offline', 'failed'] satisfies UpdateState[];
 
 function lineOf(id: string): OnLine {
   let its = lines.get(id);
-  if (!its) lines.set(id, (its = { asked: false, said: null, half: false }));
+  if (!its) lines.set(id, (its = { asked: false, said: null, why: '', half: false }));
   return its;
 }
 
@@ -97,7 +98,7 @@ function hears(id: string, state: UpdateState, why: string): void {
     if (against(id) === 0) its.half = true;
     if (its.said !== 'failed') log.warn(`Worker ${workerName(id)} could not be updated to ${config.version}${why ? `: ${why}` : ''}`);
   }
-  its.said = state;
+  [its.said, its.why] = [state, why];
   // (`fetched` can be the answer to an earlier word, on its way when it was told to install.)
   if (state !== 'installing' && state !== 'fetched') endInstall(its);
 }
@@ -131,12 +132,21 @@ export function updateOf(id: string): TranscodeWorkerInfo['update'] {
   if (said === 'failed') return 'failed';
   // (That a trial version can't be had is no reason to give it up for a newer one, so nothing is said to be done.)
   if (said === 'gone') return updateStatus().updateAvailable && !config.version.includes('-') ? 'serverFirst' : 'notYet';
+  // (It is that computer's way there which is cut. It goes on trying, so nobody has to do anything.)
+  if (said === 'offline') return 'notYet';
   if (!said || (said === 'fetched' && !isWanted(id))) return 'wanted';
   return 'running';
 }
 
+/** Why that is `notYet`, if it is the computer that has said it. Nobody has checked that. */
+export function updateReason(id: string): string | undefined {
+  const its = lines.get(id);
+  return (isDue(id) && its?.said === 'offline' && its.why) || undefined;
+}
+
 /** The same for the page of that computer: the version that it is to have, and what that waits for. null: none, or one that can't be had yet. */
 export function updateFor(id: string): About['update'] {
-  if (!isOlder(id) || lines.get(id)?.said === 'gone') return null;
+  const said = lines.get(id)?.said;
+  if (!isOlder(id) || said === 'gone' || said === 'offline') return null;
   return { to: config.version, waits: !isWanted(id) ? 'admin' : filmsAt(id) ? 'films' : null };
 }

@@ -214,6 +214,7 @@ const TASK_NOT_HEARD_OF_AT_FIRST = `
     if (!/schtasks/.test(file)) return execFile(file, args, o, done);
     if (args[0] === '/Run') fs.appendFileSync(path.join(__dirname, 'tasks.txt'), args.join(' ') + '\\n');
     else fs.appendFileSync(path.join(__dirname, 'queries.txt'), args.join(' ') + '\\n');
+    if (args[0] === '/Query' && fs.existsSync(path.join(__dirname, 'hangs'))) return;
     setImmediate(done, args[0] === '/Run' || fs.existsSync(path.join(__dirname, 'answers')) ? null : new Error('Access is denied.'), '', '');
   };
 `;
@@ -241,6 +242,21 @@ test('Windows can\'t say at first whether the task that updates is there: it is 
   await until('it to be away', () => !workerOnline(id));
   await until('it to be back', () => workerOnline(id));
   assert.equal(read('queries.txt'), queries);
+});
+
+test('Windows doesn\'t answer any more whether the task that updates is there: a new line isn\'t held up by that', async () => {
+  const its = newHome();
+  const pc = await helper(its, { first: TASK_NOT_HEARD_OF_AT_FIRST });
+  const queries = () => fs.readFileSync(path.join(its.home, 'queries.txt'), 'utf8').trim().split('\n').length;
+  fs.writeFileSync(path.join(its.home, 'hangs'), '');
+  const before = queries();
+  deleteWorker(itsId(pc));
+  await pc.page.is('that it was removed', (p) => p.status?.link === 'removed');
+  await pc.page.press('askAgain');
+  await code(pc);
+  await approves();
+  await ready(pc);
+  assert.ok(queries() > before, 'it was asked again');
 });
 
 test('Windows shuts down, or setup wants the program to end: it says goodbye first', async () => {

@@ -162,6 +162,14 @@ function toRelease(r: GhRelease): UpdateRelease {
   };
 }
 
+/** The releases that count, the newest first. `pre`: pre-releases, too. `first`: one that counts in any case, and comes before all others. */
+function usable(list: GhRelease[], pre: boolean, first?: (r: GhRelease) => boolean): GhRelease[] {
+  const isFirst = (r: GhRelease) => first?.(r) ?? false;
+  return list
+    .filter((r) => !r.draft && /^v?\d+\.\d+\.\d+/.test(r.tag_name) && (isFirst(r) || pre || !r.prerelease))
+    .sort((a, b) => Number(isFirst(b)) - Number(isFirst(a)) || compareSemver(b.tag_name, a.tag_name));
+}
+
 /** Ask GitHub for the newest release (pre-releases too when the setting is on). */
 export async function checkForUpdates(): Promise<UpdateStatus> {
   if (state !== 'idle') return updateStatus();
@@ -173,8 +181,7 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
     const res = await fetch(url, { headers: headers(), signal: AbortSignal.timeout(30000) });
     if (!res.ok) throw new Error(res.status === 404 ? 'No releases found' : `GitHub answered HTTP ${res.status}`);
     const body = (await res.json()) as GhRelease | GhRelease[];
-    const list = (Array.isArray(body) ? body : [body]).filter((r) => !r.draft && /^v?\d+\.\d+\.\d+/.test(r.tag_name) && (pre || !r.prerelease));
-    const newest = list.sort((a, b) => compareSemver(b.tag_name, a.tag_name))[0];
+    const newest = usable(Array.isArray(body) ? body : [body], pre)[0];
     if (!newest) throw new Error('No releases found');
     assets = newest.assets ?? [];
     assetsAt = Date.now();
@@ -559,13 +566,20 @@ function pickWorkerSetup(list: Asset[], version: string): Asset | null {
   return list.find((a) => a.name === `vibe-worker-${version}-windows-x64-setup.exe` && trustedDownloadUrl(a.browser_download_url)) ?? null;
 }
 
-const appCache = new Map<string, { at: number; info: AppUpdateInfo | null }>();
-const APP_CACHE_MS = 3600000;
+/** What was found in the releases, by what was looked for. null: none of them has it. */
+type Found<K, T> = Map<K, { at: number; info: T | null }>;
+const FOUND_COUNTS_MS = 3600000;
 
-/**
- * The newest Android app build in the releases (stable, or beta = pre-releases too). Cached an hour per channel so a
- * houseful of TVs checking at start-up asks GitHub once. null when no release carries that build.
- */
+/** What `its` finds in the first of the releases that has it. Remembered for an hour, so that a houseful of TVs checking at start-up asks GitHub once. */
+async function findIn<K, T>(found: Found<K, T>, key: K, releases: (all: GhRelease[]) => GhRelease[], its: (r: GhRelease) => T | null): Promise<T | null> {
+  const hit = found.get(key);
+  if (hit && Date.now() - hit.at < FOUND_COUNTS_MS) return hit.info;
+  let info: T | null = null;
+  for (const r of releases(await fetchReleases())) if ((info = its(r))) break;
+  found.set(key, { at: Date.now(), info });
+  return info;
+}
+
 let releasesInFlight: Promise<GhRelease[]> | null = null;
 let releasesFailedAt = 0;
 const FAILURE_BACKOFF_MS = 10 * 60000;
@@ -588,28 +602,22 @@ async function fetchReleases(): Promise<GhRelease[]> {
   return releasesInFlight;
 }
 
+const appCache: Found<string, AppUpdateInfo> = new Map();
+
+/** The newest Android app build in the releases (stable, or beta = pre-releases too). null when no release carries that build. */
 export async function latestAppBuild(flavor: 'phone' | 'tv', beta: boolean): Promise<AppUpdateInfo | null> {
   // The admin turned update checks off (Admin → Updates): the server doesn't contact GitHub for anyone.
   if (!getSettings().updates.autoCheck) return null;
-  const key = `${flavor}:${beta}`;
-  const hit = appCache.get(key);
-  if (hit && Date.now() - hit.at < APP_CACHE_MS) return hit.info;
-  const list = (await fetchReleases()).filter((r) => !r.draft && /^v?\d+\.\d+\.\d+/.test(r.tag_name) && (beta || !r.prerelease));
-  list.sort((a, b) => compareSemver(b.tag_name, a.tag_name));
-  let info: AppUpdateInfo | null = null;
-  for (const r of list) {
+  return findIn(appCache, `${flavor}:${beta}`, (all) => usable(all, beta), (r) => {
     const asset = pickAppAsset(r.assets ?? [], flavor, r.tag_name);
-    if (!asset) continue;
+    if (!asset) return null;
     const rel = toRelease(r);
-    info = { version: rel.version, prerelease: rel.prerelease, url: asset.browser_download_url, sizeBytes: asset.size ?? null, notes: rel.notes.slice(0, 4000), releaseUrl: rel.url };
-    break;
-  }
-  appCache.set(key, { at: Date.now(), info });
-  return info;
+    return { version: rel.version, prerelease: rel.prerelease, url: asset.browser_download_url, sizeBytes: asset.size ?? null, notes: rel.notes.slice(0, 4000), releaseUrl: rel.url };
+  });
 }
 
-/** Where Vibe Worker can be had, by whether trial versions are wanted. Asked for as seldom as the app builds. */
-const workerCache = new Map<boolean, { at: number; info: { version: string; url: string } | null }>();
+/** Where Vibe Worker can be had, by whether trial versions are wanted. */
+const workerCache: Found<boolean, { version: string; url: string }> = new Map();
 
 /**
  * The setup program of Vibe Worker: this server's version, for that is the one it is to have; when GitHub has it no more, the newest one that is there. null: there is none, or
@@ -618,21 +626,12 @@ const workerCache = new Map<boolean, { at: number; info: { version: string; url:
 export async function workerDownload(): Promise<{ version: string; url: string } | null> {
   const { autoCheck, includePrereleases } = getSettings().updates;
   if (!autoCheck) return null;
-  const hit = workerCache.get(includePrereleases);
-  if (hit && Date.now() - hit.at < APP_CACHE_MS) return hit.info;
   const isOurs = (r: GhRelease) => compareSemver(r.tag_name, config.version) === 0;
-  const list = (await fetchReleases()).filter((r) => !r.draft && /^v?\d+\.\d+\.\d+/.test(r.tag_name) && (isOurs(r) || includePrereleases || !r.prerelease));
-  list.sort((a, b) => Number(isOurs(b)) - Number(isOurs(a)) || compareSemver(b.tag_name, a.tag_name));
-  let info: { version: string; url: string } | null = null;
-  for (const r of list) {
+  return findIn(workerCache, includePrereleases, (all) => usable(all, includePrereleases, isOurs), (r) => {
     const version = r.tag_name.replace(/^v/, '');
     const setup = pickWorkerSetup(r.assets ?? [], version);
-    if (!setup) continue;
-    info = { version, url: setup.browser_download_url };
-    break;
-  }
-  workerCache.set(includePrereleases, { at: Date.now(), info });
-  return info;
+    return setup && { version, url: setup.browser_download_url };
+  });
 }
 
 /** What is known of that, at once. The rest is looked up meanwhile, for the next time. */
