@@ -820,6 +820,8 @@ jobs:
       EXPO_PUBLIC_VIBE_UPDATE_REPO: ${{ github.repository }}
       # Sideloaded APKs: the in-app updater, IPTV accounts and plugins stay in (without this it is a store build, src/storeBuild.ts).
       EXPO_PUBLIC_VIBE_SIDELOAD: '1'
+      # Waits up to 2 minutes for a Maven Central that has too much to do (see apps.yml).
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=8 -Dorg.gradle.internal.repository.initial.backoff=1000
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
     steps:
       - name: Signing key
