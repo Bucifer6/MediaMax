@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { functionsOf, sharedPs1 } from '../../scripts/lib/shared-ps1.mjs';
+import { checkVersion, findIscc, noteVersion, writeSha256 } from '../../scripts/lib/windows-setup.mjs';
 import { filesOf } from '../../scripts/release-files.mjs';
 import { removeAll } from './film-fake.ts';
 
@@ -114,6 +115,13 @@ test('it runs in the background unless somebody chooses otherwise, and an update
   assert.match(body('CurPageChanged'), /param:TASKS[^]*'ServiceMode'[^]*WizardSelectTasks\('tray/);
 });
 
+test('the page that asks how it runs says so in its heading, and nothing on it or on the page after it speaks of "additional tasks"', () => {
+  // What Inno Setup says there by itself, in each of the four places.
+  const said = new Map(section('Messages').map((l) => /^(\w+)=(.+)$/.exec(l)?.slice(1) as [string, string]));
+  assert.deepEqual([...said.keys()], ['WizardSelectTasks', 'SelectTasksDesc', 'SelectTasksLabel2', 'ReadyMemoTasks']);
+  for (const [name, text] of said) assert.doesNotMatch(text, /task|additional|Setup|service/i, name);
+});
+
 test('an update of a tray app by hand keeps whether it starts when its person signs in', () => {
   assert.match(body('CurPageChanged'), /if StartsAtSignIn then WizardSelectTasks\('tray,tray\\autostart'\) else WizardSelectTasks\('tray'\);/);
   // The entry of the person whom the registry names, by the name that the script knows it by. Without their part of the registry nobody can tell, and it is ticked.
@@ -124,7 +132,7 @@ test('an update of a tray app by hand keeps whether it starts when its person si
 
 test('it looks at the folder before it stops anything, and its program is the first file there', () => {
   assert.match(body('CheckFolder'), /SetupScript\([^\n]*'-Check /);
-  assert.match(body('PrepareToInstall'), /^  Result := CheckFolder\([^]*?;\n  if Result = '' then Result := SetupScript\([^\n]*'-Stop /m);
+  assert.match(body('PrepareToInstall'), /^  Result := CheckFolder\([^]*?;\n  if Result = '' then\n  begin\n    Result := SetupScript\([^\n]*'-Stop /m);
   // In Program Files a folder is only taken again with that file in it: one that was begun and broke off, too.
   const installed = section('Files').filter((l) => !/Flags: dontcopy$/.test(l)).map((l) => /^Source: "([^"]+)"/.exec(l)?.[1]);
   assert.deepEqual(installed, ['{#SourceDir}\\vibe-worker.exe', '{#SourceDir}\\*', '{#TrayExe}']);
@@ -146,6 +154,14 @@ test('when the copying breaks off, the task that was switched off before it is s
   assert.match(body('DeinitializeSetup'), /if StoppedIn = '' then exit;[^]*FileSize\(StoppedIn \+ '\\vibe-worker\.exe', Size\)[^]*Size = 0[^]*exit;[^]*SetupScript\([^\n]*'-Resume'\)/);
 });
 
+test('what was asked to quit is started again when nothing was installed: the icon, as the person, and never by the task that updates', () => {
+  // By its exit code: refused, the script has ended nothing, and a folder that others may change can hold an icon of theirs.
+  assert.match(body('PrepareToInstall'), /'-Stop [^]*if LastCode = 2 then StartIconAgain\(App\);/);
+  assert.match(body('SetupScript'), /LastCode := Code;/);
+  assert.match(body('DeinitializeSetup'), /Size = 0[^]*exit;[^]*'-Resume'\);\n  StartIconAgain\(StoppedIn\);/);
+  assert.match(body('StartIconAgain'), /if FromUpdater or not FileExists\((\w+) \+ '\\VibeWorkerTray\.exe'\) then exit;[^]*ExecAsOriginalUser\(\1 \+ '\\VibeWorkerTray\.exe', '',/);
+});
+
 test('it opens nothing to the network, sets no variable for the PC, and starts the icon as the person', () => {
   const what = /firewall|netsh|Session Manager|^ChangesEnvironment/im;
   assert.match(code(read('windows-installer/vibe.iss')), what, "it is found in the server's setup, which does that");
@@ -153,6 +169,36 @@ test('it opens nothing to the network, sets no variable for the PC, and starts t
   const runs = section('Run');
   assert.ok(runs.length > 0);
   for (const line of runs) assert.match(line, /^Filename: "\{app\}\\VibeWorkerTray\.exe";.*\brunasoriginaluser\b.*Check: \w+/);
+});
+
+test('a folder that was packed as another version, or not to its end, does not go into a setup program', () => {
+  const app = path.join(folder, '.worker-app');
+  assert.throws(() => checkVersion(app, '1.0.70'), /package-worker\.mjs/, 'nobody knows its version');
+  fs.mkdirSync(app);
+  noteVersion(app, '1.0.70');
+  assert.deepEqual(fs.readdirSync(app), [], 'nothing of that is put on the PC');
+  checkVersion(app, '1.0.70');
+  assert.throws(() => checkVersion(app, '1.0.71'), /1\.0\.70, not 1\.0\.71/);
+  noteVersion(app, null);
+  assert.throws(() => checkVersion(app, '1.0.70'), /package-worker\.mjs/, 'it is just being packed anew');
+});
+
+test('Inno Setup is where it is said to be, else in Program Files; without it the sentence says how to get it', () => {
+  const at = path.join(folder, 'x86', 'Inno Setup 6', 'ISCC.exe');
+  const own = path.join(folder, 'own.exe');
+  fs.mkdirSync(path.dirname(at), { recursive: true });
+  for (const file of [at, own]) fs.writeFileSync(file, '');
+  const programs = { 'ProgramFiles(x86)': path.join(folder, 'x86'), ProgramFiles: path.join(folder, 'none') };
+  assert.equal(findIscc({ ...programs, ISCC: own }), own);
+  assert.equal(findIscc(programs), at);
+  assert.throws(() => findIscc({}), /choco install innosetup/);
+});
+
+test('beside a setup program lies its checksum, with its name as sha256sum writes it', () => {
+  const file = path.join(folder, 'a setup.exe');
+  fs.writeFileSync(file, 'abc');
+  assert.equal(writeSha256(file), 3);
+  assert.equal(fs.readFileSync(`${file}.sha256`, 'utf8'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  a setup.exe\n');
 });
 
 /* ------------------------------ in PowerShell, where there is one ------------------------------ */
@@ -277,7 +323,7 @@ test('a change that fails after the worker was stopped starts it again, if its t
 
 test('asked to, the script switches on again what it has switched off, and nothing that somebody else has', { skip }, () => {
   // The end of the script, which looks at how it was called, without its look at who calls. It says its exit code instead of ending all of this.
-  const end = setup.slice(setup.lastIndexOf('\ntry {\n')).replace(/^  \$me = .*\n.*\n/m, '').replace(/^  exit (\d)$/gm, "  Write-Host 'code $1'; return");
+  const end = setup.slice(setup.lastIndexOf('\ntry {\n')).replace(/^  \$me = .*\n.*\n/m, '').replace(/^  exit (\S+)$/gm, '  Write-Host "code $1"; return');
   assert.doesNotMatch(end, /WindowsPrincipal|exit/);
   fs.writeFileSync(path.join(folder, 'end.ps1'), end);
   const said = inSetup('resume', `
@@ -297,6 +343,58 @@ test('asked to, the script switches on again what it has switched off, and nothi
     '- once more', 'code 0', 'Ready, left []',
     '- somebody has switched it off', 'code 0', 'Disabled, left []',
     '- both at once', 'It needs one of -Check, -Stop, -Resume, -Mode and -Uninstall.', 'code 1', 'Disabled, left []',
+  ]);
+});
+
+test('its exit code says whether it was refused or something could not be ended, after which the task is on again', { skip }, () => {
+  const said = inSetup('code', `
+    ${TASK}
+    function Assert-Usable { if ($refused) { throw 'refused' } }
+    function New-ProgramFolder { }
+    function Get-RunningFrom { [pscustomobject]@{ Path = 'its folder/vibe-worker.exe'; ProcessName = 'vibe-worker' } }
+    function Stop-Process { }
+    function Start-Sleep { }
+    function Try-It($What) { Write-Host "- $What"; . "$PSScriptRoot/end.ps1"; Write-Host "$script:state, left [$(Get-Stored 'Stopped')]" }
+    $AppDir = 'its folder'; $Stop = $true
+    $refused = $true; Try-It 'refused'
+    $refused = $false; Try-It 'it goes on running'
+  `);
+  assert.deepEqual(said.split('\n'), [
+    '- refused', 'refused', 'code 1', 'Ready, left []',
+    '- it goes on running', 'enabled', 'started', "its folder/vibe-worker.exe can't be ended.", 'code 2', 'Ready, left []',
+  ]);
+});
+
+test('what it says of a folder that it refuses is about Vibe Worker and for a person; the list of rights is only in the log', { skip }, () => {
+  const said = inSetup('sentences', `
+    $here = [IO.Path]::GetFullPath($PSScriptRoot)
+    $SettingsDir = Join-Path $here 'Vibe Worker'; $PageDir = Join-Path $here 'Vibe Worker Page'
+    # (As Windows writes the names of its folders, which the test may know by shorter ones.)
+    function Show($Text) { $Text.Replace($here, 'X').Replace('\\', '/') }
+    function Write-Log($Message) { Write-Host "(log) $(Show $Message)" }
+    function Get-ItemProperty { [pscustomobject]@{ ProfilesDirectory = (Join-Path $here 'people') } }
+    function Assert-NoServerAround { }
+    function Assert-NoServerInside { }
+    function Assert-RealPath { }
+    function New-List { }
+    function Test-Inside($Dir, $Parent) { [IO.Path]::GetFullPath($Dir).StartsWith((Join-Path $Parent 'x').TrimEnd('x')) }
+    function Test-InProgramFiles { $false }
+    function Get-FoldersAbove { Get-Item -LiteralPath $here }
+    # A drive that takes every list and keeps none.
+    function New-Access { 'wanted' }
+    function Get-Access { 'everybody' }
+    function Set-ItemAccess { }
+    function Get-AccessSummary($Access) { "for $Access" }
+    function Get-OtherPlaces($Dir, $Folder, $Name) { "Choose another for $Name than one on $(if ($Folder.Parent) { 'a folder' } else { 'the drive' })." }
+    foreach ($dir in 'Vibe Worker', 'Vibe Worker Page/in it', 'people', 'people/somebody', 'new') { try { Assert-Usable "$here/$dir" ''; 'taken' } catch { Show $_.Exception.Message } }
+  `);
+  assert.deepEqual(said.split('\n'), [
+    "X/Vibe Worker can't be used: Vibe Worker keeps its own files in X/Vibe Worker. Choose another folder.",
+    "X/Vibe Worker Page/in it can't be used: Vibe Worker keeps its own files in X/Vibe Worker Page. Choose another folder.",
+    "X/people is not a folder of Vibe Worker's own: it is or contains X/people.",
+    "X/people/somebody is a person's folder, not one of Vibe Worker's own.",
+    "(log) X/new can't be locked: a folder that was made in X to try it is for everybody instead of for wanted.",
+    "X/new can't be used: only administrators may change Vibe Worker's program, and on that drive Windows can't keep others from it. Choose another for Vibe Worker than one on the drive.",
   ]);
 });
 

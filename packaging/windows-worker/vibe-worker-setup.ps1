@@ -13,7 +13,7 @@
     vibe-worker-setup.ps1 -Stop -AppDir <folder>
         Ends what runs from that folder, and only that. The task is switched off until -Mode makes it anew. Then the folder is
         there and closed, for the files of the program. Refuses what -Check refuses, before it ends anything. When something
-        can't be ended, a task that was on goes on.
+        can't be ended, a task that was on goes on, and the exit code is 2: an icon that was asked to quit is gone.
 
     vibe-worker-setup.ps1 -Resume
         Switches the task on again that -Stop has switched off, and starts it: for when -Mode isn't reached, because copying the
@@ -31,7 +31,7 @@
         person's as long as they are signed in), with -RemoveData the settings too. The program folder is left to the
         uninstaller, which waits in there meanwhile.
 
-  Whatever it refuses ends with a sentence and exit code 1. -Verbose tells each step.
+  Whatever it refuses, or can't do, ends with a sentence and exit code 1. -Verbose tells each step.
 
   Who may do what (administrators own everything; they and SYSTEM may do everything; nothing comes down from above):
 
@@ -62,6 +62,8 @@ $TaskName = 'Vibe Worker'
 $RegistryKey = 'HKLM:\SOFTWARE\Vibe Worker'
 $SignInName = 'Vibe Worker'
 $LocalServiceSid = 'S-1-5-19'
+# What it ends with when it can't do what it was asked.
+$Code = 1
 # As Windows has them, not as a variable says.
 $ProgramData = [Environment]::GetFolderPath('CommonApplicationData')
 $SettingsDir = Join-Path $ProgramData 'Vibe Worker'
@@ -203,20 +205,27 @@ function Assert-Lockable([string]$Dir) {
         $rules = New-List @($UsersSid, 'ReadAndExecute')
         Set-ItemAccess $folder $rules
         $is = Get-AccessSummary (Get-Access $folder)
-        if ($is -ne (Get-AccessSummary (New-Access $folder $rules))) { $why = "its access is $is" }
+        $wanted = Get-AccessSummary (New-Access $folder $rules)
+        if ($is -ne $wanted) { $why = "a folder that was made in $near to try it is $is instead of $wanted" }
       }
     } finally {
       if ($file) { Remove-Item -LiteralPath $file.FullName -Force }
       Remove-Item -LiteralPath $attempt -Force
     }
   } catch { $why = $_.Exception.Message }
-  if ($who) { throw "$Dir can't be used: only administrators may change Vibe Worker's program, and $new in $near can also be changed by $(Get-AccountName $who). $(Get-OtherPlaces $Dir (Get-Item -LiteralPath $near -Force) 'Vibe Worker')" }
-  if ($why) { throw "$Dir can't be used: only administrators may change Vibe Worker's program, and Windows can't lock a folder there ($why). Choose a folder on a drive with NTFS." }
+  $rest = "only administrators may change Vibe Worker's program, and"
+  if ($who) { throw "$Dir can't be used: $rest $new in $near can also be changed by $(Get-AccountName $who). $(Get-OtherPlaces $Dir (Get-Item -LiteralPath $near -Force) 'Vibe Worker')" }
+  if (-not $why) { return }
+  Write-Log "$Dir can't be locked: $why."
+  throw "$Dir can't be used: $rest on that drive Windows can't keep others from it. $(Get-OtherPlaces $Dir (Get-Item -LiteralPath $near -Force).Root 'Vibe Worker')"
 }
 
 # Everything that can be refused, while the one that was there before still runs.
 function Assert-Usable([string]$Dir, [string]$How) {
-  foreach ($own in $SettingsDir, $PageDir) { Assert-OwnFolder $Dir $own }
+  foreach ($own in $SettingsDir, $PageDir) {
+    if ((Get-FullName $Dir) -eq $own -or (Test-Inside $Dir $own)) { throw "$Dir can't be used: Vibe Worker keeps its own files in $own. Choose another folder." }
+  }
+  Assert-OwnFolder $Dir '' "Vibe Worker's"
   try {
     Assert-NoServerAround $Dir
     $elsewhere = -not (Test-InProgramFiles $Dir)
@@ -427,6 +436,7 @@ function Stop-ForFiles([string]$Dir) {
   try { Stop-Worker $Dir } catch {
     $failed = $_
     Resume-Worker
+    $script:Code = 2
     throw $failed
   }
   New-ProgramFolder $Dir
@@ -512,5 +522,5 @@ try {
 } catch {
   Write-Log $_.ScriptStackTrace
   Write-Host $_.Exception.Message
-  exit 1
+  exit $Code
 }

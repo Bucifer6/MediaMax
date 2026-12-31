@@ -10,13 +10,16 @@
 ;   2. ends what runs from there (-Stop), which also makes the folder and closes it for everybody but administrators;
 ;   3. copies the files, vibe-worker.exe first and the icon's program last;
 ;   4. sets who may open the folders, makes the task and starts it, or takes it away as a tray app (-Mode).
-; When it breaks off between 2 and 4, the task goes on with the program that is there then (-Resume).
+; When it breaks off between 2 and 4, the task goes on with the program that is there then (-Resume). So does the icon, which was
+; asked to quit and starts the worker of a tray app; also when 2 fails because something can't be ended. Not when the updater runs
+; setup: then the icon comes back when somebody signs in or opens it.
 ; How it runs: as /TASKS says, else as before (ServiceMode in the registry, for the icon can have changed that since), else in the
 ; background. Never as Inno Setup remembers it. It opens nothing in the firewall and sets no variable for the PC.
 ;
 ; Silent install: vibe-worker-<version>-windows-x64-setup.exe /VERYSILENT [/TASKS="background" | "tray,tray\autostart"]
 ;   [/FROMUPDATER=1]: run by the task that updates, as SYSTEM. The task keeps its account, and nothing is started for a person.
-; Exit code 7: refused, nothing changed. 9: the files are there, but setting it up failed (-Mode), so Vibe Worker may not run until
+; Exit code 7: nothing is installed, for the folder was refused or something that runs from it couldn't be ended. What was there
+; before is unchanged and goes on. 9: the files are there, but setting it up failed (-Mode), so Vibe Worker may not run until
 ; setup has been run again. Any other but 0 is Inno Setup's: most often the copying broke off, for a file was in use or the drive is
 ; full. What is there then is the version from before or partly the new one, and a task that was on is switched on again, unless
 ; vibe-worker.exe is still the empty file that setup itself begins with. Ended from outside or with the PC, setup can't do that:
@@ -87,6 +90,13 @@ AllowCancelDuringInstall=no
 SetupLogging=yes
 UninstallLogging=yes
 
+[Messages]
+; The page that asks how it runs, and what the page after it says of that. Inno Setup speaks of "additional tasks" there.
+WizardSelectTasks=How Vibe Worker runs
+SelectTasksDesc=When should this computer help your Vibe server?
+SelectTasksLabel2=Pick what suits this computer, then click Next.
+ReadyMemoTasks=Your choice:
+
 [Tasks]
 Name: "background"; Description: "As a background service: helps from the moment Windows starts"; GroupDescription: "How should Vibe Worker run?"; Flags: exclusive
 Name: "tray"; Description: "As a tray app: helps only while you are signed in"; GroupDescription: "How should Vibe Worker run?"; Flags: exclusive unchecked
@@ -142,6 +152,8 @@ var
   StoppedIn: String;
   // Why the worker couldn't be set up and started once all files were there. '' when it was.
   WhyNotRunning: String;
+  // What vibe-worker-setup.ps1 ended with the last time.
+  LastCode: Integer;
   // Uninstalling: the server hasn't heard that this computer leaves.
   ServerNotTold: Boolean;
 
@@ -251,6 +263,7 @@ begin
   end;
   for I := 0 to GetArrayLength(Said.StdErr) - 1 do Log('  ' + Said.StdErr[I]);
   Log('It ended with ' + IntToStr(Code) + '.');
+  LastCode := Code;
   if Code = 0 then Result := ''
   else if Result = '' then Result := 'Windows PowerShell didn''t run vibe-worker-setup.ps1.';
 end;
@@ -276,13 +289,28 @@ begin
   Result := False;
 end;
 
+// The icon was asked to quit, and nothing of this version runs instead. Only in a folder that -Stop has found closed.
+procedure StartIconAgain(const App: String);
+var
+  Code: Integer;
+begin
+  if FromUpdater or not FileExists(App + '\VibeWorkerTray.exe') then exit;
+  Log('The icon is started again, as the person.');
+  if not ExecAsOriginalUser(App + '\VibeWorkerTray.exe', '', App, SW_SHOWNORMAL, ewNoWait, Code) then Log('It isn''t: ' + SysErrorMessage(Code));
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   App: String;
 begin
   App := ExpandConstant('{app}');
   Result := CheckFolder(App, ' -Mode ' + Mode);
-  if Result = '' then Result := SetupScript(ExpandConstant('{tmp}'), '-Stop -AppDir ' + InQuotes(App));
+  if Result = '' then
+  begin
+    Result := SetupScript(ExpandConstant('{tmp}'), '-Stop -AppDir ' + InQuotes(App));
+    // (2: something can't be ended. Refused, it has ended nothing.)
+    if LastCode = 2 then StartIconAgain(App);
+  end;
   if Result = '' then StoppedIn := App;
   // Inno Setup puts files of its own there before the first one of ours. In Program Files a folder with something in it is only
   // taken when this program is in it, so an installation that breaks off that early could never be begun again.
@@ -326,6 +354,7 @@ begin
   end;
   Log('Setup broke off. What it has stopped goes on.');
   SetupScript(ExpandConstant('{tmp}'), '-Resume');
+  StartIconAgain(StoppedIn);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

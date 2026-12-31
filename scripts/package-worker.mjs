@@ -14,12 +14,13 @@
  *
  * Output: release/.worker-app-<target>/ with the program, ffmpeg and its two texts, LICENSE.txt, pages/ (web/worker/dist) and,
  * on Windows, the scripts of packaging/windows-worker/ and shared.ps1 for them (scripts/lib/shared-ps1.mjs). Nothing in it could be a server: no web app, help or fonts, and no ffprobe,
- * which a worker doesn't need.
+ * which a worker doesn't need. Beside it, in .worker-app-<target>.version, its version, for scripts/build-worker-installer.mjs.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { builtPage, bundle, hostTarget, makeProgram, parseArgs, root } from './lib/sea.mjs';
 import { sharedPs1 } from './lib/shared-ps1.mjs';
+import { noteVersion } from './lib/windows-setup.mjs';
 
 const TARGETS = ['windows-x64', 'linux-x64'];
 
@@ -38,6 +39,7 @@ async function main() {
 
   const out = path.join(root, 'release', `.worker-app-${target}`);
   const work = path.join(root, 'release', `.work-worker-${target}`);
+  noteVersion(out, null);
   for (const dir of [out, work]) {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
@@ -64,6 +66,7 @@ async function main() {
     write('shared.ps1', sharedPs1(read));
   }
   fs.rmSync(work, { recursive: true, force: true });
+  noteVersion(out, version);
   log(`wrote ${path.relative(root, out)}: ${fs.readdirSync(out).join(', ')}`);
 }
 

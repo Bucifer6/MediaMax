@@ -171,6 +171,12 @@ function Copy-Icon([string]$Dir) {
   Move-Item -LiteralPath "$Dir\VibeWorkerTray.exe" -Destination "$work\icon-$([guid]::NewGuid().ToString('N')).exe"
   Copy-Item -LiteralPath "$work\VibeWorkerTray.exe" -Destination "$Dir\VibeWorkerTray.exe"
 }
+# The icon that was asked to quit has been started again, for a person: without a word more.
+function Expect-IconAgain {
+  Wait-Until { (Test-Path -LiteralPath "$work\asked.txt") -and [IO.File]::ReadAllText("$work\asked.txt") -eq '' } 'the icon is started again' 20
+  Get-Asked | Out-Null
+  Write-Host '  ok: the icon is started again'
+}
 function Get-Asked { if (Test-Path -LiteralPath "$work\asked.txt") { [IO.File]::ReadAllText("$work\asked.txt").Trim(); [IO.File]::Delete("$work\asked.txt") } }
 
 # A small drive of its own, as Windows makes it.
@@ -505,7 +511,7 @@ function Test-Refusals {
     New-Drive 'V' 'exfat'
     New-Drive 'W' 'ntfs'
     subst.exe S: "$games\free"
-    Expect-Refused 'C:\' 'whole drive' 'a whole drive'
+    Expect-Refused 'C:\' "whole drive, not a folder of Vibe Worker's own" 'a whole drive'
     Get-Asked | Out-Null
     Expect-Refused 'C:\' 'whole drive' 'ending what runs on a whole drive' '-Stop'
     Expect-Refused $env:ProgramFiles 'not a folder of Vibe' 'ending all programs' '-Stop'
@@ -533,8 +539,8 @@ function Test-Refusals {
     Expect-Refused "\\localhost\C$\Games\free" 'on a drive of this PC' 'one in the network'
     Expect-Refused 'S:\Vibe Worker' 'on a drive of this PC' 'one on a letter that stands for a folder'
     Expect-Refused $env:ProgramFiles 'not a folder of Vibe' 'the folder of all programs'
-    Expect-Refused $settingsDir 'data folder' 'its own settings'
-    Expect-Refused "$pageDir\program" 'data folder' "a folder in the page's"
+    Expect-Refused $settingsDir 'keeps its own files in .*Vibe Worker\. Choose another folder\.$' 'its own settings'
+    Expect-Refused "$pageDir\program" 'keeps its own files in .*Vibe Worker Page\. Choose another folder\.$' "a folder in the page's"
     Expect-Refused "$games\linked" 'link to another place' 'a folder with a link in it'
     Expect-Refused "$games\link" 'link to another place' 'a link'
     foreach ($its in 'program', 'data') {
@@ -545,7 +551,8 @@ function Test-Refusals {
     Expect-Refused "$games\server" 'Vibe server is in it' 'one that a server lies in'
     # (Asked of the script: setup itself has something to say about such a small drive.)
     $r = Setup $Package @('-Check', '-AppDir', 'V:\Vibe Worker')
-    Expect ($r.Code -eq 1 -and $r.Said -match 'NTFS') "refused: one on a drive that knows no rights ($($r.Said))"
+    Expect ($r.Code -eq 1 -and $r.Said -match "can't keep others from it\. Choose a folder in C:\\Program Files\.$" -and $r.Said -notmatch 'S-1-') "refused: one on a drive that knows no rights ($($r.Said))"
+    Expect ((Setup $Package @('-Check', '-AppDir', 'V:\Vibe Worker', '-Verbose')).Said -match "can't be locked: .*owner S-1-") 'the log has the rights that it found'
     Expect (-not (Get-ChildItem 'V:\' -Force | Where-Object { $_.Name -like '*vibe*' })) 'nothing is left there'
     Expect-Same (& $state) $before 'nothing about any of these folders is changed'
     Setup-Works $Package @('-Check', '-AppDir', "$games\free")
@@ -737,7 +744,9 @@ function Test-Uninstall {
   Test-Page
 
   # Copying that breaks off, at the first file and at a later one, for something else has it open as a virus scanner can. Setup
-  # gives up without asking, and the PC goes on helping.
+  # gives up without asking, and the PC goes on helping, with its icon.
+  Copy-Icon $inProgramFiles
+  Get-Asked | Out-Null
   foreach ($file in 'vibe-worker.exe', 'ffmpeg.exe') {
     $running = @(Get-Worker)[0].Id
     $held = [IO.File]::Open("$inProgramFiles\$file", 'Open', 'Read', 'Read')
@@ -747,7 +756,38 @@ function Test-Uninstall {
       Write-Host "  ok: with $file in use the copying breaks off (setup ended with $($r.Code))"
       Expect ((Get-WorkerTask).State -ne 'Disabled' -and $null -eq (Get-Item -LiteralPath $registryKey).GetValue('Stopped')) 'its task is on again'
       Wait-Until { @(Get-Worker).Count -eq 1 -and @(Get-Worker)[0].Id -ne $running } 'the worker runs again'
+      Expect-IconAgain
     } finally { $held.Dispose() }
+  }
+
+  # Something from its folder that can't be ended, for it always comes back. Nothing is installed then, and what was ended before
+  # that is noticed goes on. Only for the task that updates no icon is started: nobody is there.
+  @"
+while (-not (Test-Path -LiteralPath '$work\enough')) {
+  (Start-Process -FilePath '$inProgramFiles\ffmpeg.exe' -ArgumentList '-hide_banner -loglevel error -re -f lavfi -i testsrc -f null -' -WindowStyle Hidden -PassThru).WaitForExit()
+}
+"@ | Set-Content -LiteralPath "$work\again.ps1" -Encoding UTF8
+  $keepers = 1..3 | ForEach-Object { Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$work\again.ps1`"" -WindowStyle Hidden -PassThru }
+  try {
+    Wait-Until { @(Get-Process -Name 'ffmpeg' -ErrorAction SilentlyContinue).Count -ge 3 } 'it runs'
+    foreach ($updater in $false, $true) {
+      $running = @(Get-Worker)[0].Id
+      $r = Install $inProgramFiles $(if ($updater) { '/FROMUPDATER=1' } else { @() }) -AsSystem:$updater
+      $said = [regex]::Match([string]$r.Log, 'PrepareToInstall failed: (.*)').Groups[1].Value.Trim()
+      if ($r.Code -ne 7 -or $said -notmatch "\.exe can't be ended\.$") { throw "with something that can't be ended setup should end with 7, and ended with $($r.Code):`n$($r.Log)" }
+      Write-Host "  ok: setup ends with 7 when something can't be ended ($said)"
+      Expect ((Get-WorkerTask).State -ne 'Disabled' -and $null -eq (Get-Item -LiteralPath $registryKey).GetValue('Stopped')) 'its task is on again'
+      Wait-Until { @(Get-Worker).Count -eq 1 -and @(Get-Worker)[0].Id -ne $running } 'the worker runs again'
+      if (-not $updater) { Expect-IconAgain; continue }
+      Expect-Same (Get-Asked) '--quit' 'the icon was asked to quit, and'
+      Expect ($r.Log -notmatch 'icon is started again') 'is not started again when the task that updates runs setup'
+    }
+  } finally {
+    Set-Content "$work\enough" 'x'
+    Wait-Until {
+      Get-Process -Name 'ffmpeg' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+      -not ($keepers | Where-Object { -not $_.HasExited })
+    } 'nothing starts it any more'
   }
 
   # As a tray app for the one who is signed in here, and an update of it by hand.

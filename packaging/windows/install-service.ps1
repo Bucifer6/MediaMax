@@ -287,16 +287,17 @@ function Test-UnderProgramFiles([string]$Dir) {
 # Files (both), the Windows folder, ProgramData, the folder with the users' profiles, or a folder that one of them lies in; a
 # person's profile folder; for the lock also the data folder or a folder in it, because the account Vibe runs as has to change
 # what is in there. Then nothing is changed. A lock counts as failed: the reason is in setup's log (install-service.ps1 says
-# it in red), setup shows its error and registers no updater, and Vibe is set up all the same.
-function Assert-OwnFolder([string]$Dir, [string]$DataDir) {
+# it in red), setup shows its error and registers no updater, and Vibe is set up all the same. -Whose: the program's name,
+# for the sentence.
+function Assert-OwnFolder([string]$Dir, [string]$DataDir, [string]$Whose = "Vibe's") {
   $full = Get-FullName $Dir
-  if (Test-WholeDrive $full) { throw "$full is a whole drive, not a folder of Vibe's own." }
+  if (Test-WholeDrive $full) { throw "$full is a whole drive, not a folder of $Whose own." }
   $profiles = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList').ProfilesDirectory
   $places = @('ProgramFiles', 'ProgramFilesX86', 'Windows', 'CommonApplicationData' | ForEach-Object { [Environment]::GetFolderPath($_) }) + @($profiles)
   foreach ($place in $places | Where-Object { $_ }) {
-    if ($full -eq (Get-FullName $place) -or (Test-Inside $place $full)) { throw "$full is not a folder of Vibe's own: it is or contains $place." }
+    if ($full -eq (Get-FullName $place) -or (Test-Inside $place $full)) { throw "$full is not a folder of $Whose own: it is or contains $place." }
   }
-  if ([IO.Path]::GetDirectoryName($full) -eq (Get-FullName $profiles)) { throw "$full is a person's folder, not one of Vibe's own." }
+  if ([IO.Path]::GetDirectoryName($full) -eq (Get-FullName $profiles)) { throw "$full is a person's folder, not one of $Whose own." }
   if ($DataDir -and ($full -eq (Get-FullName $DataDir) -or (Test-Inside $full $DataDir))) {
     throw "$full is the data folder or lies in it ($DataDir), where the account Vibe runs as has to change files."
   }
