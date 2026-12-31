@@ -89,6 +89,7 @@ export type Home = ReturnType<typeof newHome>;
 /**
  * Starts the program for this PC. `env`: more of its environment. `first`: code that runs before the program does. `file`: another one than the program.
  * `asNobody`: for root, who may do everything, by an account without rights, and on Windows without privileges. (There `kill` doesn't reach the program itself.)
+ * As a tray app it has an input, which its icon holds open for as long as that is there.
  */
 export function start({ home }: Home, args: string[] = [], { env = {}, first, file = code, asNobody = false }: { env?: Record<string, string>; first?: string; file?: string; asNobody?: boolean } = {}) {
   // What this process has is left out, since the tests run with settings of their own. (Windows knows ProgramData in any spelling.)
@@ -97,10 +98,11 @@ export function start({ home }: Home, args: string[] = [], { env = {}, first, fi
   const command = [node, ...(first ? ['--require', path.join(home, 'first.cjs')] : []), file, ...args];
   if (asNobody && windows) command.unshift('powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', withoutPrivileges);
   const p = spawn(command[0], command.slice(1), {
-    cwd: home, stdio: ['ignore', 'pipe', 'pipe'], env: { ...own, ...(windows ? { ProgramData: home } : { HOME: home }), ...env }, ...(asNobody && !windows && { uid: 65534, gid: 65534 }),
+    cwd: home, stdio: [args.includes('--tray') ? 'pipe' : 'ignore', 'pipe', 'pipe'], env: { ...own, ...(windows ? { ProgramData: home } : { HOME: home }), ...env },
+    ...(asNobody && !windows && { uid: 65534, gid: 65534 }),
   });
   let said = '';
-  for (const out of [p.stdout, p.stderr]) out.on('data', (d) => (said += d));
+  for (const out of [p.stdout!, p.stderr!]) out.on('data', (d) => (said += d));
   const ended = once(p, 'close').then(([exitCode]) => {
     running.delete(one);
     return exitCode as number | null;
@@ -113,6 +115,8 @@ export function start({ home }: Home, args: string[] = [], { env = {}, first, fi
       return ended;
     },
     isUp: () => until(() => `the program is up, and says so: ${said}`, () => said.includes(IS_UP), 30_000),
+    /** Its icon is gone. */
+    endInput: () => void p.stdin!.end(),
     /** Ends it hard. */
     kill: async () => {
       p.kill('SIGKILL');

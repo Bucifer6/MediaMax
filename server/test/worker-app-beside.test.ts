@@ -11,7 +11,7 @@ type WorkerPage = import('../src/worker/workerPage.ts').WorkerPage;
 
 const { config } = await import('../src/config.ts');
 const { serverId } = await import('../src/services/settings.ts');
-const { deleteWorker, workerOnline } = await import('../src/services/workers/registry.ts');
+const { deleteWorker, listWorkers, workerOnline } = await import('../src/services/workers/registry.ts');
 const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 
 /** The program beside a worker on Windows, as far as these tests need it: it says what a test writes into `says.txt`, and writes what it hears into `heard.txt`. */
@@ -111,6 +111,14 @@ test('a film is converted here: the program beside it hears of its converter, an
   job.stop();
   await until('it to hear that this is over', () => /^films $/m.test(heard()));
   await ready(pc);
+});
+
+test('as a tray app it says goodbye and ends when its input ends, however its icon has gone', async () => {
+  const pc = await helper(newHome(), { args: ['--tray'] });
+  const id = itsId(pc);
+  pc.endInput();
+  assert.equal(await pc.exitCode(), 0, pc.said());
+  assert.equal(listWorkers().find((w) => w.id === id)?.gone?.why, 'stop', 'its server has heard why');
 });
 
 test('Windows shuts down, or setup wants the program to end: it says goodbye first', async () => {

@@ -1,24 +1,24 @@
 <#
   Tries Vibe Worker's setup on a real Windows: the setup program, without its pages, and the script that it runs. Who may open
-  which of its folders, as which account it runs, what is refused, what an update and the uninstaller leave, and what the icon
-  does with the worker that is installed.
+  which of its folders, as which account it runs, what is refused, what an update and the uninstaller leave, what the icon
+  does with the worker that is installed, and how it is switched between the background and the tray.
   For GitHub's Windows machine (.github/workflows/worker-app.yml), or one that nobody needs: it makes two accounts, installs
   and removes Vibe Worker, and takes C:\Games, C:\Vibe Worker and the letters S, V and W for itself. As administrator, in
   Windows PowerShell 5.1, in a signed-in session. It leaves the browser open.
 
     scripts\worker-setup-test.ps1 -Setup release\vibe-worker-9.9.9-windows-x64-setup.exe -Package release\.worker-app-windows-x64
-      [-Part Fresh, Refusals, Uninstall, Icon]
+      [-Part Fresh, Refusals, Uninstall, Icon, Modes]
 
   -Package: the folder that the setup program was built from. The script is also called from there, to see one step of it alone.
 
   Rights are tried by accounts that have none of an administrator's, through tasks, and always beside something that must work.
-  Not from git's bash: what is started there has other rights than a person's programs. For "Icon" a Vibe server runs beside it,
-  out of this folder's own code: that needs `npm ci` and `npm run build -w shared`.
+  Not from git's bash: what is started there has other rights than a person's programs. For "Icon" and "Modes" a Vibe server runs
+  beside it, out of this folder's own code: that needs `npm ci` and `npm run build -w shared`.
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Setup,
   [Parameter(Mandatory = $true)][string]$Package,
-  [ValidateSet('Fresh', 'Refusals', 'Uninstall', 'Icon')][string[]]$Part = @('Fresh', 'Refusals', 'Uninstall', 'Icon')
+  [ValidateSet('Fresh', 'Refusals', 'Uninstall', 'Icon', 'Modes')][string[]]$Part = @('Fresh', 'Refusals', 'Uninstall', 'Icon', 'Modes')
 )
 $ErrorActionPreference = 'Stop'
 $Package = (Resolve-Path -LiteralPath $Package).ProviderPath
@@ -170,9 +170,10 @@ function Get-ProcessSid([int]$Id) { return (Invoke-CimMethod -InputObject (Get-C
 function Get-WorkerTask { return Get-ScheduledTask -TaskName 'Vibe Worker' -ErrorAction SilentlyContinue }
 # The icons that run. (The worker's own copy of that program is none.)
 function Get-Icon { return @(Get-CimInstance Win32_Process -Filter "Name='VibeWorkerTray.exe'" | Where-Object { $_.CommandLine -notlike '*--watch' }) }
+function Stop-Icon { Get-Icon | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }
 # In the place of the icon program: notes that it was started, and with what. (One that runs can't be written over, but moved.)
 function Copy-Icon([string]$Dir) {
-  Get-Icon | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+  Stop-Icon
   Move-Item -LiteralPath "$Dir\VibeWorkerTray.exe" -Destination "$work\icon-$([guid]::NewGuid().ToString('N')).exe"
   Copy-Item -LiteralPath "$work\VibeWorkerTray.exe" -Destination "$Dir\VibeWorkerTray.exe"
 }
@@ -334,6 +335,12 @@ function Test-Fresh([string]$App, [string]$Mode, [string]$Who) {
   # (As a tray app it doesn't start at sign-in: that would be an entry of whoever is signed in here, who isn't the person below.)
   Install-Works $App $(if ($Mode -eq 'tray') { '/TASKS="tray"' } else { @() })
   Expect (Test-Path -LiteralPath "$App\pages\index.html" -PathType Leaf) 'the page of the program is beside it'
+  # As a tray app it runs in the session of its person, where the icon that setup has started takes care of it.
+  if ($Mode -eq 'tray') {
+    Wait-Up 'tray'
+    Stop-Icon
+    Wait-Until { -not (Get-Worker) } 'the worker ends with its icon' 20
+  }
   # The one who is signed in here is the person, unless another one is named.
   if ($Who) { Setup-Works $App @('-Mode', $Mode, '-Person', $Who) }
   $person = if ($Who) { $Who } else { $me }
@@ -362,7 +369,14 @@ function Test-Fresh([string]$App, [string]$Mode, [string]$Who) {
       'MSFT_TaskBootTrigger, MSFT_TaskTimeTrigger PT5M; IgnoreNew; limit PT0S; not on batteries: False False; priority 4; Limited' 'the task is as it should be'
   } else {
     Expect (-not (Get-WorkerTask)) 'there is no task'
-    Start-As $theirPerson 'Vibe Worker test tray' "$App\vibe-worker.exe" '--tray'
+    # In the place of that person's icon: it holds the worker's input open.
+    @"
+`$start = New-Object Diagnostics.ProcessStartInfo '$App\vibe-worker.exe', '--tray'
+`$start.UseShellExecute = `$false
+`$start.RedirectStandardInput = `$true
+[Diagnostics.Process]::Start(`$start).WaitForExit()
+"@ | Set-Content -LiteralPath "$work\holds.ps1" -Encoding UTF8
+    Start-As $theirPerson 'Vibe Worker test tray' 'powershell.exe' "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$work\holds.ps1`""
   }
   Wait-Up $(if ($Mode -eq 'tray') { 'tray' } else { 'background' })
   $worker = @(Get-Worker)[0]
@@ -832,12 +846,12 @@ while (-not (Test-Path -LiteralPath '$work\enough')) {
 # ------------------------------ Icon ------------------------------
 
 # A Vibe server on this PC that takes in the worker which is installed here. It writes down how that worker is, one line for each
-# change: here, gone <why>, forgotten.
+# change: here, gone <why>, forgotten. With a button of the worker's page and what to choose with it, it only presses that one.
 $serverCode = @'
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-const [root, pageDir, file] = process.argv.slice(2);
+const [root, pageDir, file, button, choice] = process.argv.slice(2);
 const say = (what) => fs.appendFileSync(file, `${what}\n`);
 process.on('uncaughtException', (e) => {
   say(e.stack);
@@ -846,11 +860,25 @@ process.on('uncaughtException', (e) => {
 const its = (file) => import(pathToFileURL(path.join(root, 'server', file)).href);
 process.env.VIBE_PAIR_THIS_COMPUTER = '1';
 await its('test/setup.ts'); // (a data folder of its own)
+const { makeTicket } = await its('src/worker/pageKeys.ts');
+const { port, startId } = JSON.parse(fs.readFileSync(path.join(pageDir, 'page.json'), 'utf8'));
+const origin = `http://127.0.0.1:${port}`;
+const ask = async (at, headers, body) => {
+  const answer = await fetch(`${origin}/local/${at}`, { headers: { ...headers, origin }, ...(body && { method: 'POST', body: JSON.stringify(body) }) });
+  if (!answer.ok) throw new Error(`${at}: ${answer.status}`);
+  return answer.status === 204 ? null : answer.json();
+};
+const { secret } = await ask('open', {}, { ticket: makeTicket(fs.readFileSync(path.join(pageDir, 'key', 'page.key')), { startId, port, at: Date.now() }) });
+const press = (what, body) => ask(`do/${what}`, { 'x-vibe-tab': secret }, body);
+if (button) {
+  await press(button, { [button]: choice });
+  process.exit(0);
+}
+
 const { buildApp } = await its('src/app.ts');
 const { createUser } = await its('src/services/auth.ts');
 const { approve, setMayAsk, waiting } = await its('src/services/workers/asking.ts');
 const { listWorkers } = await its('src/services/workers/registry.ts');
-const { makeTicket } = await its('src/worker/pageKeys.ts');
 const app = await buildApp();
 await app.listen({ port: 0, host: '127.0.0.1' });
 const admin = await createUser({ username: 'lets-computers-in', password: 'pw-123456', isAdmin: true });
@@ -863,15 +891,6 @@ const until = async (what, there) => {
   }
   throw new Error(`${what}: not within a minute`);
 };
-const { port, startId } = JSON.parse(fs.readFileSync(path.join(pageDir, 'page.json'), 'utf8'));
-const origin = `http://127.0.0.1:${port}`;
-const ask = async (at, headers, body) => {
-  const answer = await fetch(`${origin}/local/${at}`, { headers: { ...headers, origin }, ...(body && { method: 'POST', body: JSON.stringify(body) }) });
-  if (!answer.ok) throw new Error(`${at}: ${answer.status}`);
-  return answer.status === 204 ? null : answer.json();
-};
-const { secret } = await ask('open', {}, { ticket: makeTicket(fs.readFileSync(path.join(pageDir, 'key', 'page.key')), { startId, port, at: Date.now() }) });
-const press = (what, body) => ask(`do/${what}`, { 'x-vibe-tab': secret }, body);
 const full = async () => (await ask('state', { 'x-vibe-tab': secret })).full;
 await press('name', { name: 'Garage PC' });
 await press('address', { text: `127.0.0.1:${app.server.address().port}` });
@@ -886,6 +905,18 @@ setInterval(() => {
   last = now;
 }, 100);
 '@
+function Start-Server([string]$More = '') {
+  $root = Split-Path -Parent $PSScriptRoot
+  Set-Content -LiteralPath "$work\server.mjs" -Value $serverCode -Encoding ASCII
+  return Start-Process -FilePath 'node.exe' -WorkingDirectory "$root\server" -WindowStyle Hidden -PassThru `
+    -ArgumentList "--disable-warning=ExperimentalWarning --import tsx `"$work\server.mjs`" `"$root`" `"$pageDir`" `"$work\server.txt`" $More"
+}
+function Get-ServerLines { return @(Get-Content -LiteralPath "$work\server.txt" -ErrorAction SilentlyContinue) }
+function Wait-Server([string]$Says) {
+  try { Wait-Until { @(Get-ServerLines)[-1] -eq $Says } "the server says `"$Says`"" 90 }
+  catch { throw "$_`n$((Get-ServerLines) -join "`n")" }
+  Write-Host "  ok: the server says: $Says"
+}
 
 function Test-Icon {
   Write-Host "`n--- Icon"
@@ -897,11 +928,6 @@ function Test-Icon {
     $null = $p.Handle
     if (-not $p.WaitForExit(20000)) { throw "the icon's program doesn't end: $Arguments" }
     return $p.ExitCode
-  }
-  function Wait-Server([string]$Says) {
-    try { Wait-Until { @(Get-Content -LiteralPath "$work\server.txt" -ErrorAction SilentlyContinue)[-1] -eq $Says } "the server says `"$Says`"" 90 }
-    catch { throw "$_`n$(Get-Content -Raw -LiteralPath "$work\server.txt" -ErrorAction SilentlyContinue)" }
-    Write-Host "  ok: the server says: $Says"
   }
 
   Install-Works $inProgramFiles
@@ -918,10 +944,7 @@ function Test-Icon {
   Remove-Item -LiteralPath "$pageDir\page.json"
   Start-ScheduledTask -TaskName 'Vibe Worker'
   Test-Page
-  $root = Split-Path -Parent $PSScriptRoot
-  Set-Content -LiteralPath "$work\server.mjs" -Value $serverCode -Encoding ASCII
-  $server = Start-Process -FilePath 'node.exe' -WorkingDirectory "$root\server" -WindowStyle Hidden -PassThru `
-    -ArgumentList "--disable-warning=ExperimentalWarning --import tsx `"$work\server.mjs`" `"$root`" `"$pageDir`" `"$work\server.txt`""
+  $server = Start-Server
   try {
     Wait-Server 'here'
     Expect-Same (Invoke-Icon '--quit') '0' 'told to quit, all that runs from the folder is gone'
@@ -940,6 +963,136 @@ function Test-Icon {
   Uninstall-Works $inProgramFiles
 }
 
+# ------------------------------ Modes ------------------------------
+
+# How it runs, as Windows has it: the mode, the person and the account of the task; whether there is that task; what starts the
+# icon at sign-in, for everybody and for who is signed in here; and as whom the worker runs. One line.
+function Get-Mode {
+  $values = Get-ItemProperty -LiteralPath $registryKey
+  # (One can end while it is asked.)
+  $its = Get-Worker | ForEach-Object { try { Get-ProcessSid $_.Id } catch { 'nobody any more' } }
+  return "mode $($values.ServiceMode), $($values.TrayUser), $($values.Account); task: $([bool](Get-WorkerTask)); at sign-in: all $([bool](Get-SignIn 'HKLM')), me $([bool](Get-SignIn 'HKCU')); runs as $its"
+}
+$inBackground = "mode 1, $me, $LocalService; task: True; at sign-in: all True, me False; runs as $LocalService"
+function Get-InTray([bool]$AtSignIn = $true, [string]$RunsAs = $me) { return "mode 0, $me, $LocalService; task: False; at sign-in: all False, me $AtSignIn; runs as $RunsAs" }
+
+# By what the worker is known to its server, and by which server it is: one line.
+function Get-Who {
+  Set-Content -LiteralPath "$work\who.mjs" -Encoding ASCII -Value @'
+import { DatabaseSync } from 'node:sqlite';
+const db = new DatabaseSync(process.argv[2], { readOnly: true });
+const its = (key) => JSON.parse(db.prepare('SELECT value FROM settings WHERE key = ?').get(key).value);
+console.log(its('workerIdentity').publicKey, its('workerServer').paired.id);
+db.close();
+'@
+  $said = & node.exe --disable-warning=ExperimentalWarning "$work\who.mjs" "$settingsDir\worker.db"
+  if ($LASTEXITCODE -or "$said" -notmatch '^\S{40,} \S+$') { throw "who the worker is can't be read: $said" }
+  return "$said"
+}
+# Somebody chooses on the page how it is to run. The icon hears of it and has the script do it.
+function Switch-Mode([string]$To, [string]$Is) {
+  $lines = @(Get-ServerLines).Count
+  $p = Start-Server "mode $To"
+  $null = $p.Handle
+  if (-not $p.WaitForExit(60000) -or $p.ExitCode) { throw "the page doesn't take the choice: $((Get-ServerLines) -join "`n")" }
+  try { Wait-Until { (Test-Path -LiteralPath $registryKey) -and (Get-Mode) -eq $Is } "it is switched to $To" 90 } catch { throw "$_`n--- is`n$(Get-Mode)`n--- should be`n$Is" }
+  Write-Host "  ok: switched on the page: $Is"
+  Wait-Until { @(Get-ServerLines).Count -gt $lines } 'the server hears of the end' 30
+  Wait-Server 'here'
+  # (What runs in the background is ended by the script, and says none.)
+  if ($To -eq 'background') { Expect-Same (@(Get-ServerLines | Select-Object -Skip $lines) -join ', ') 'gone stop, here' 'the tray app has said goodbye first' }
+}
+
+function Test-Modes {
+  Write-Host "`n--- Modes"
+  Remove-Test
+  Remove-Item -LiteralPath "$work\server.txt" -ErrorAction SilentlyContinue
+
+  # As whom it runs in the background, by what its cards do as LOCAL SERVICE and as SYSTEM.
+  $ast = [Management.Automation.Language.Parser]::ParseFile("$Package\vibe-worker-setup.ps1", [ref]$null, [ref]$null)
+  $its = $ast.Find({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Select-Account' }, $true)
+  $LocalServiceSid = $LocalService
+  $SystemSid = $System
+  . ([scriptblock]::Create($its.Extent.Text))
+  $card = { param([string]$Key, [bool]$Works) [pscustomobject]@{ key = $Key; name = $Key; works = $Works; error = $null } }
+  $all = @((& $card 'a' $true), (& $card 'b' $true)); $one = @((& $card 'a' $true), (& $card 'b' $false)); $none = @((& $card 'a' $false), (& $card 'b' $false))
+  $table = [ordered]@{
+    'no card' = (Select-Account @() @()); 'all work' = (Select-Account $all $all); 'none works' = (Select-Account $none $none)
+    'one works in both' = (Select-Account $one $one); 'one works as SYSTEM alone' = (Select-Account $one $all); 'both do' = (Select-Account $none $all)
+    'less works as SYSTEM' = (Select-Account $all $none)
+  }
+  Expect-Same (@($table.Keys | ForEach-Object { "$_`: $($table[$_])" }) -join "`n") (@(
+    "no card: $LocalService", "all work: $LocalService", "none works: $LocalService", "one works in both: $LocalService"
+    "one works as SYSTEM alone: $System", "both do: $System", "less works as SYSTEM: $LocalService") -join "`n") 'the account by what the cards do'
+
+  # Another administrator starts setup in this session, as a tray app: it is for the one who is signed in.
+  Copy-Item -LiteralPath $Setup -Destination "$work\setup.exe"
+  net.exe localgroup (Get-LocalGroup -SID $Administrators).Name $second.Name /add | Out-Null
+  if ($LASTEXITCODE) { throw "$($second.Name) is no administrator" }
+  @"
+`$p = Start-Process -FilePath '$work\setup.exe' -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="$work\setup.log" /DIR="$inProgramFiles" /TASKS="tray"' -Verb RunAs -PassThru -Wait
+[IO.File]::WriteAllText('$work\second.txt', "`$(whoami.exe /user /fo csv /nh) `$(`$p.ExitCode)")
+"@ | Set-Content -LiteralPath "$work\second.ps1" -Encoding UTF8
+  $credential = New-Object Management.Automation.PSCredential $second.Name, (ConvertTo-SecureString $second.Password -AsPlainText -Force)
+  Start-Process -FilePath 'powershell.exe' -Credential $credential -LoadUserProfile -WorkingDirectory $work -WindowStyle Hidden `
+    -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$work\second.ps1`""
+  Wait-Until { Test-Path -LiteralPath "$work\second.txt" } 'setup of the second administrator is done' 240
+  $said = Get-Content -Raw -LiteralPath "$work\second.txt"
+  Expect ($said -match [regex]::Escape($second.Sid) -and $said -match ' 0$') "a second administrator has set it up ($said)"
+  Expect-Same (Get-Mode) (Get-InTray $false '') 'it is a tray app, for the one who is signed in here'
+
+  # The icon of the one who is signed in starts the worker, and gets a ticket for its page.
+  # (Setup has started one as that administrator, who isn't the person: it goes first.)
+  Wait-Until { @(Get-Icon).Count -eq 1 } 'setup has started an icon' 30
+  Expect-Same (Get-ProcessSid @(Get-Icon)[0].ProcessId) $second.Sid 'as the one who has started setup'
+  Stop-Icon
+  [IO.File]::WriteAllText("$settingsDir\test.json", '{ "thisComputer": true }')
+  Start-Process -FilePath "$inProgramFiles\VibeWorkerTray.exe"
+  Wait-Up 'tray'
+  Test-Page
+  Expect-Same (Get-Mode) (Get-InTray $false) 'the icon has started it, as this person'
+  $name = "VibeWorkerTray.Ticket.$([guid]::NewGuid().ToString('N'))"
+  $pipe = New-Object IO.Pipes.NamedPipeServerStream $name, 'In', 1, 'Byte', 'Asynchronous'
+  try {
+    $connected = $pipe.WaitForConnectionAsync()
+    $p = Start-Process -FilePath "$inProgramFiles\VibeWorkerTray.exe" -ArgumentList "--ticket $name" -PassThru
+    $null = $p.Handle
+    Expect ($connected.Wait(20000)) 'its program answers for a ticket'
+    Expect ((New-Object IO.StreamReader $pipe).ReadLine() -match '^http://127\.0\.0\.1:\d+/#ticket=t1\.') 'and makes one'
+    Expect ($p.WaitForExit(20000) -and $p.ExitCode -eq 0) 'without a complaint'
+  } finally { $pipe.Dispose() }
+
+  $server = Start-Server
+  try {
+    Wait-Server 'here'
+    $who = Get-Who
+    Switch-Mode 'background' $inBackground
+    Expect-Same (Get-Who) $who 'it is still the same computer, of the same server'
+    Expect-Same "$(@(Get-Icon).Count)" '1' 'the icon has stayed'
+
+    # An update doesn't ask how it is to run.
+    Install-Works $inProgramFiles @('/FROMUPDATER=1') -AsSystem
+    Wait-Until { (Get-Mode) -eq $inBackground } 'updated, it runs in the background again'
+    Expect-Same (Get-Mode) $inBackground 'an update leaves it in the background'
+    Expect (-not (Get-Icon)) 'and starts no icon'
+    Wait-Server 'here'
+
+    Start-Process -FilePath "$inProgramFiles\VibeWorkerTray.exe"
+    Wait-Until { @(Get-Icon).Count -eq 1 } 'there is an icon' 20
+    Switch-Mode 'tray' (Get-InTray)
+    Expect-Same (Get-Who) $who 'and back: still the same computer, of the same server'
+    Expect-Same (Get-List $settingsDir) (New-Wanted @{ $me = 'M' }) 'its settings are for the person now'
+
+    # The worker goes with its icon, also when that is ended hard: and the server hears that it is over.
+    Stop-Icon
+    Wait-Server 'gone stop'
+    Wait-Until { -not (Get-Worker) } 'the worker is gone' 20
+    Install-Works $inProgramFiles @('/FROMUPDATER=1') -AsSystem
+    Expect-Same (Get-Mode) (Get-InTray $true '') 'an update leaves it a tray app, and where it starts at sign-in'
+  } finally { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
+  Uninstall-Works $inProgramFiles
+}
+
 # ------------------------------ all of it ------------------------------
 
 New-Item -ItemType Directory -Force $work | Out-Null
@@ -950,6 +1103,7 @@ public static class Icon { public static void Main(string[] asked) { if (asked.L
 "@
 $other = New-Account 'vibeother'
 $theirPerson = New-Account 'vibeperson'
+$second = New-Account 'vibesecond'
 try {
   if ($Part -contains 'Fresh') {
     Test-Fresh $inProgramFiles 'background' ''
@@ -960,6 +1114,7 @@ try {
   if ($Part -contains 'Refusals') { Test-Refusals }
   if ($Part -contains 'Uninstall') { Test-Uninstall }
   if ($Part -contains 'Icon') { Test-Icon }
+  if ($Part -contains 'Modes') { Test-Modes }
   Write-Host "`nAll as it should be: $($Part -join ', ')."
 } catch {
   Write-Host "`n$($_.Exception.Message)`n$($_.ScriptStackTrace)"
@@ -967,9 +1122,10 @@ try {
   Write-Host "--- its task`n$(Get-WorkerTask | Get-ScheduledTaskInfo | Format-List LastRunTime, LastTaskResult | Out-String)"
   Write-Host "--- its log`n$(Get-LogText)"
   Write-Host "--- setup's log`n$(Get-SetupLog)"
+  Write-Host "--- what the worker wrote to the icon`n$(Get-Content -Raw -LiteralPath "$logsDir\worker-console.log" -ErrorAction SilentlyContinue)"
   exit 1
 } finally {
   Remove-Test
-  foreach ($name in 'vibeother', 'vibeperson') { net.exe user $name /delete | Out-Null }
+  foreach ($name in 'vibeother', 'vibeperson', 'vibesecond') { net.exe user $name /delete | Out-Null }
   Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }

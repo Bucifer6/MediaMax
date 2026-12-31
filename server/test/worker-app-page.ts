@@ -155,22 +155,22 @@ export async function tab(its: Home, { port, startId }: { port: number; startId:
   return page;
 }
 
-/** The program on this computer, and its page in a tab. `first`: more that runs before it. */
-export async function computer(its: Home = newHome(), { first = '', port = home.port } = {}) {
+/** The program on this computer, and its page in a tab. `first`: more that runs before it. `args`: what it is started with. */
+export async function computer(its: Home = newHome(), { first = '', port = home.port, args = [] as string[] } = {}) {
   write(its, 'found.json', [{ id: serverId(), name: getBranding().serverName, version: config.version, port }]);
   fs.writeFileSync(path.join(its.settings, 'test.json'), '{ "thisComputer": true }');
   const at = path.join(its.page, 'page.json');
   fs.rmSync(at, { force: true });
-  const p = start(its, [], { first: FIRST + first });
+  const p = start(its, args, { first: FIRST + first });
   await until(() => `its page: ${p.said()}`, () => fs.existsSync(at) && fs.readFileSync(at, 'utf8').endsWith('}'), 30_000);
   const where = JSON.parse(fs.readFileSync(at, 'utf8')) as { port: number; startId: string };
   const page = await tab(its, where);
   const pc = {
-    its, page, where, said: p.said, exitCode: p.exitCode,
+    its, page, where, said: p.said, exitCode: p.exitCode, endInput: p.endInput,
     /** It is ended hard, as by a power cut, and started again. */
     again: async () => {
       await p.kill();
-      return computer(its, { first, port });
+      return computer(its, { first, port, args });
     },
     kill: p.kill,
     /** What is stored there of its server. */

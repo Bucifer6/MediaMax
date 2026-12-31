@@ -268,7 +268,7 @@ test('the icon says how the computer is used and hears how it is, and before a s
     };
   ` });
   const id = itsId(pc);
-  assert.deepEqual(await icon(pc, quiet), { state: 'ready', films: 0, serverName: getBranding().serverName, paused: false, onlyWhenUnused: false, message: null, switchTo: null });
+  assert.deepEqual(await icon(pc, quiet), { state: 'ready', films: 0, serverName: getBranding().serverName, paused: false, onlyWhenUnused: false, message: null, switchTo: null, tryCards: false });
   await pc.page.press('onlyWhenUnused', { on: true });
   await pc.page.press('mode', { mode: 'tray' });
   const { state, onlyWhenUnused, switchTo } = await icon(pc, { ...quiet, idleMs: 100 });

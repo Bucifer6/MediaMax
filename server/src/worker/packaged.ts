@@ -40,7 +40,14 @@ for (const name of Object.keys(process.env)) if (/^((VIBE|KINORA|MEDIAMAX)_.*|PO
 function whereTheyAre(): string {
   if ('testCards' in how) {
     const own = fs.mkdtempSync(path.join(os.tmpdir(), 'vibe-worker-cards-'));
-    process.on('exit', () => fs.rmSync(own, { recursive: true, force: true }));
+    process.on('exit', () => {
+      try {
+        fs.rmSync(own, { recursive: true, force: true });
+      } catch (e) {
+        // (What came of the test counts all the same.)
+        complain(`Vibe Worker can't take away ${own}: ${(e as Error).message}`);
+      }
+    });
     return own;
   }
   return windows ? process.env.ProgramData ?? 'C:\\ProgramData' : path.join(os.homedir(), '.vibe-worker-app');

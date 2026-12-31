@@ -15,7 +15,7 @@ import type { Joining } from './joining.js';
 import type { LoadSample } from './load.js';
 import type { LinkNow, ServerAddress, WhyNot, WorkerProgram } from './main.js';
 import { folders, how, refuse, trial } from './packaged.js';
-import type { KeptPage, PageParts, Pairing } from './pageData.js';
+import type { CardsThere, KeptPage, PageParts, Pairing } from './pageData.js';
 import type { FoundServer, ServerSearch } from './search.js';
 import type { WatchState } from './watch.js';
 import type { PageAction, ServerProblem, WorkerPage } from './workerPage.js';
@@ -70,12 +70,30 @@ function onlyOne(): DatabaseSync | null {
   }
 }
 
-export async function startApp(): Promise<void> {
-  if ('testCards' in how) {
-    console.error('This version of Vibe Worker cannot test graphics cards by themselves.');
+/**
+ * Tries the graphics cards for whoever has started this, in its own account and session, and writes into this file what has come of it: { "cards": […] }
+ * (hwdetect.ts tryCards). Code 0 also when a card fails, else 1. Whoever waits for the file finds it whole or not at all.
+ */
+async function testCards(file: string): Promise<void> {
+  try {
+    const { db } = await import('../db.js');
+    try {
+      const { tryCards } = await import('../services/hwdetect.js');
+      const cards = await tryCards();
+      fs.writeFileSync(`${file}.part`, JSON.stringify({ cards }));
+      fs.renameSync(`${file}.part`, file);
+    } finally {
+      // (Windows keeps the folder of a database that is open.)
+      db.raw.close();
+    }
+  } catch (e) {
+    console.error(`The graphics cards could not be tested: ${(e as Error).message}`);
     process.exitCode = 1;
-    return;
   }
+}
+
+export async function startApp(): Promise<void> {
+  if ('testCards' in how) return testCards(how.testCards);
   let lock: DatabaseSync | null;
   try {
     lock = onlyOne();
@@ -158,6 +176,8 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   };
   const nameNow = () => kept.name || hostname;
   let mode = started;
+  /** What the icon of the person at setup has said of the cards in its session. */
+  let cardsThere: CardsThere | null = null;
 
   /** Its FFmpeg is there. */
   let complete = true;
@@ -526,7 +546,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       const its = report();
       return !!its && hardware.keptFromSpeedTest(its, device);
     },
-    remote: () => hardware.remoteDesktop.now() === true, sleepAfterS: () => watch.sleepAfterS,
+    remote: () => hardware.remoteDesktop.now() === true, cardsThere: () => cardsThere, sleepAfterS: () => watch.sleepAfterS,
     leaveHeard: () => leaveHeard,
   };
 
@@ -544,6 +564,11 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     if (report) guest().report(report);
     if (report?.going) await leaveForSleep();
     return data.sessionAnswer(source, started);
+  };
+
+  const cards = (body: unknown) => {
+    const works = data.readCards(body);
+    if (works) cardsThere = data.cardsThere(works, report());
   };
 
   /** Somebody has typed where the server is. */
@@ -677,7 +702,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       const key = fs.readFileSync(file);
       if (key.length < PAGE_KEY_BYTES) throw new Error(`${file} has no key in it`);
       opened = await parts.pages.startPage({
-        files: path.join(folders.program, 'pages'), key, startId, act, report, session,
+        files: path.join(folders.program, 'pages'), key, startId, act, report, session, cards,
         state: (access) => {
           lookAtSearch();
           return data.workerPage(source, access);
@@ -701,6 +726,21 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
 
   /* ---------------------------------- it begins ---------------------------------- */
 
+  /** It says goodbye, and the program is over. */
+  const leave = (why: string) => {
+    if (ending) return;
+    ending = true;
+    log.info(`Vibe Worker ends, for ${why}`);
+    void end().finally(() => process.exit(0));
+  };
+  if (started === 'tray') {
+    // It runs in the session of the person whose icon has started it, so that icon knows of the desktop. null: it hasn't said anything yet.
+    hardware.remoteDesktop.now = () => guest().remote;
+    // The icon holds this open for as long as it is there: however it goes, this ends.
+    const gone = () => leave('its icon is gone');
+    process.stdin.once('end', gone).once('close', gone).once('error', gone).resume();
+  }
+
   look();
   await openPage();
   const watch = new watching.Watch({
@@ -719,11 +759,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       ending = true;
       return end('shutdown');
     },
-    quit: () => {
-      ending = true;
-      log.info('Vibe Worker ends, for the setup program wants it to');
-      void end().finally(() => process.exit(0));
-    },
+    quit: () => leave('the setup program wants it to'),
   });
 
   if (!keys.pairedServer() && kept.setupAt === null) tryTo('When the setup began could not be stored', () => keep({ setupAt: Date.now() }));

@@ -3,7 +3,8 @@
  * Tries Vibe Worker's program for Windows (packaging/windows-worker/VibeWorkerTray.cs). What it does without an icon: keep the PC
  * awake, tell of a shutdown, measure films, name the sessions in use, and end when it is told to. Once as the signed-in person
  * and once as LOCAL SERVICE with nobody at its screen, which is how the worker runs in the background. And the icon: what it says
- * of its session, its menu, and that it opens the page only for a worker that has shown its key. The worker is a stand-in there.
+ * of its session, its menu, that it opens the page only for a worker that has shown its key, and that as a tray app it starts the
+ * worker, ends it, and switches to the background and back. The worker is a stand-in there, and so is setup's script.
  *
  *   node scripts/worker-tray-check.mjs --program build/VibeWorkerTray.exe
  *
@@ -252,6 +253,43 @@ namespace Vibe.WorkerTray
         }
     }
 }`;
+
+/**
+ * vibe-worker.exe beside the icon: notes in worker.txt how it was started, and that it could say goodbye when its input ended. With a file `ends` beside it it ends at
+ * once. As a test of the cards it says what is in cards.json.
+ */
+const WORKER = `
+using System;
+using System.Diagnostics;
+using System.IO;
+static class Worker
+{
+    static int Main(string[] args)
+    {
+        string here = AppDomain.CurrentDomain.BaseDirectory;
+        Action<string> note = delegate(string what) { File.AppendAllText(Path.Combine(here, "worker.txt"), what + "\\n"); };
+        if (args[0] == "--test-cards")
+        {
+            note("cards");
+            File.WriteAllText(args[1], File.ReadAllText(Path.Combine(here, "cards.json")));
+            return 0;
+        }
+        Console.WriteLine("it runs");
+        Console.Error.WriteLine("and it complains");
+        note(args[0] + " " + Process.GetCurrentProcess().Id);
+        if (File.Exists(Path.Combine(here, "ends"))) return 3;
+        Console.OpenStandardInput().Read(new byte[1], 0, 1);
+        note("goodbye");
+        return 0;
+    }
+}`;
+/** vibe-worker-setup.ps1 beside the icon: notes what it was asked for. With a file `fails` beside it it can't do that. */
+const SCRIPT = `param([string]$Mode, [string]$Person)
+Add-Content -LiteralPath "$PSScriptRoot\\script.txt" -Value "$Mode $Person" -Encoding ASCII
+if (Test-Path -LiteralPath "$PSScriptRoot\\fails") { exit 1 }
+Set-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Vibe Worker' -Name ServiceMode -Value ([int]($Mode -eq 'background'))
+exit 0
+`;
 
 /* ------------------------------ helpers ------------------------------ */
 
@@ -546,7 +584,12 @@ async function tryQuit(folder, elsewhere, account) {
 const PAGE = path.join(process.env.ProgramData ?? '', 'Vibe Worker Page');
 const UPDATER = 'Vibe Worker updater';
 /** What the worker says when there is nothing to say (SessionAnswer in server/src/worker/pageData.ts). */
-const QUIET = { state: 'ready', films: 0, serverName: 'Living room', paused: false, onlyWhenUnused: false, message: null, switchTo: null };
+const QUIET = { state: 'ready', films: 0, serverName: 'Living room', paused: false, onlyWhenUnused: false, message: null, switchTo: null, tryCards: false };
+/** What setup has stored, and what starts when this person signs in. */
+const REGISTRY = 'HKLM\\SOFTWARE\\Vibe Worker';
+const SIGN_IN = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+/** An account that isn't here. */
+const SOMEBODY = 'S-1-5-21-1-2-3-1001';
 
 /** The program behind a port of this PC, for the icon and the browser. `answers(what, body)`: undefined for "no such thing". */
 async function pageProgram(answers) {
@@ -555,7 +598,7 @@ async function pageProgram(answers) {
     let body = '';
     for await (const piece of req) body += piece;
     const what = `${req.method} ${req.url.replace(/[?].*/, '')}`;
-    heard.push({ what, url: req.url, body, icon: req.headers['x-vibe-worker'] !== undefined, at: performance.now() });
+    heard.push({ what, url: req.url, body, icon: req.headers['x-vibe-worker'] !== undefined, ticket: req.headers['x-vibe-ticket'], tab: req.headers['x-vibe-tab'], at: performance.now() });
     const answer = answers(what, req.url, body);
     if (typeof answer === 'string') res.writeHead(200, { 'content-type': 'text/html' }).end(answer);
     else res.writeHead(answer ? 200 : 404, { 'content-type': 'application/json' }).end(JSON.stringify(answer ?? {}));
@@ -578,16 +621,21 @@ async function workerPage() {
   const its = await pageProgram((what, url, body) => ({
     'GET /local/hello': () => page.proofs-- > 0 && ({ proof: signed('hello', page.port, new URL(url, 'http://x').searchParams.get('c')) }),
     'GET /local/state': () => ({ startId }),
-    'POST /local/session': () => QUIET,
+    'POST /local/session': () => ({ ...QUIET, ...page.more }),
     'POST /local/pause': () => ({}),
+    'POST /local/cards': () => ({}),
+    'POST /local/do/mode': () => ({}),
     // (As the page does it: what stands behind the "#" goes to no server by itself.)
     'GET /': () => `<title>Vibe Worker</title><script>fetch('/local/open', { method: 'POST', body: location.hash })</script>`,
-    'POST /local/open': () => ({ is: isTicket(body.replace('#ticket=', '')) }),
+    // (The icon asks as the page does.)
+    'POST /local/open': () => (body.startsWith('{') ? isTicket(JSON.parse(body).ticket) && { secret: 'of a tab' } : { is: isTicket(body.replace('#ticket=', '')) }),
   })[what]?.());
   const page = {
     ...its, isTicket,
     /** How often it still shows that it has the key. */
     proofs: Infinity,
+    /** What it says to a report beside what is always so. */
+    more: {},
     says: (port = its.port) => fs.writeFileSync(path.join(PAGE, 'page.json'), JSON.stringify({ port, startId })),
     /** What the icon says of its session, the next time from now on. */
     report: async (like = () => true, since = performance.now()) => until('a report of the icon', () => {
@@ -595,7 +643,7 @@ async function workerPage() {
       return one && { ...JSON.parse(one.body), at: one.at };
     }, 15_000),
   };
-  fs.mkdirSync(path.join(PAGE, 'key'), { recursive: true });
+  for (const dir of ['key', 'logs']) fs.mkdirSync(path.join(PAGE, dir), { recursive: true });
   run('icacls.exe', [path.join(PAGE, 'key'), '/inheritance:r', '/grant', '*S-1-5-32-544:(OI)(CI)F']);
   fs.writeFileSync(path.join(PAGE, 'key', 'page.key'), key);
   page.says();
@@ -638,8 +686,8 @@ async function tryIcon(folder, own, person, account) {
       [{ message: 'update' }, 'Ready', "The update of Vibe Worker didn't work. It is tried again tomorrow."], [{}, 'Ready'],
       [{ state: 'removed', message: 'removed' }, 'Removed by an admin', removed],
       [{ state: 'of a later version' }, 'Running'],
-    ].map(([more, state, news = null]) => [{ ...QUIET, ...more }, [[`(${state})`, 'Open', 'Change settings…', more.paused ? 'Go on' : 'Pause', 'Open logs', 'Close this icon'], news]]);
-    cases.push([null, [['(Starting…)', 'Open', 'Change settings…', '(Pause)', 'Open logs', 'Close this icon'], null]]);
+    ].map(([more, state, news = null]) => [{ ...QUIET, ...more }, [[`(${state})`, 'Open', 'Change settings…', more.paused ? 'Go on' : 'Pause', 'Run as a tray app…', 'Open logs', 'Close this icon'], news]]);
+    cases.push([null, [['(Starting…)', 'Open', 'Change settings…', '(Pause)', 'Run as a tray app…', 'Open logs', 'Close this icon'], null]]);
     const is = run(inside, ['menu'], cases.map(([answer]) => `${JSON.stringify(answer)}\n`).join('')).trim().split(/\r?\n/).map((line) => JSON.parse(line));
     const wrong = cases.flatMap(([, wanted], i) => (JSON.stringify(is[i]) === JSON.stringify(wanted) ? [] : [`${JSON.stringify(is[i])} instead of ${JSON.stringify(wanted)}`]));
     expect(wrong.length === 0, wrong.join('; '));
@@ -849,6 +897,8 @@ async function tryIcon(folder, own, person, account) {
     return 'it goes, and stays away';
   });
 
+  await tryTrayApp({ folder, own, page, start, quit });
+
   const another = await pageProgram((what) => (what === 'GET /' ? 'Hello' : { ...QUIET, proof: 'none' }));
   await check('icon, another program at the port of the page', async () => {
     page.says(another.port);
@@ -867,6 +917,177 @@ async function tryIcon(folder, own, person, account) {
   await check('icon, told to quit with a window open', async () => (await quit(), 'it goes'));
   another.close();
   page.close();
+}
+
+/** As a tray app the icon has the worker. No icon runs before this, and none after it. */
+async function tryTrayApp({ folder, own, page, start, quit }) {
+  const reg = (...args) => spawnSync('reg.exe', args, { encoding: 'utf8', windowsHide: true });
+  const me = /S-1-5-21-[\d-]+/.exec(run('whoami.exe', ['/user', '/fo', 'csv', '/nh']))[0];
+  const chosen = (tray, person = me) => {
+    reg('add', REGISTRY, '/v', 'ServiceMode', '/t', 'REG_DWORD', '/d', tray ? '0' : '1', '/f');
+    reg('add', REGISTRY, '/v', 'TrayUser', '/t', 'REG_SZ', '/d', person, '/f');
+  };
+  const startsAtSignIn = () => reg('query', SIGN_IN, '/v', 'Vibe Worker').status === 0;
+  const linesOf = (name) => (fs.existsSync(path.join(own, name)) ? fs.readFileSync(path.join(own, name), 'utf8').split(/\r?\n/).filter(Boolean) : []);
+  const put = (name, there) => (there ? fs.writeFileSync(path.join(own, name), '') : fs.rmSync(path.join(own, name), { force: true }));
+  /** What the stand-ins have noted since then. */
+  const from = () => {
+    const [worker, script] = [linesOf('worker.txt').length, linesOf('script.txt').length];
+    return {
+      worker: () => linesOf('worker.txt').slice(worker),
+      starts: () => linesOf('worker.txt').slice(worker).flatMap((line) => (line.startsWith('--tray ') ? [Number(line.slice(7))] : [])),
+      script: () => linesOf('script.txt').slice(script),
+    };
+  };
+  /** An icon, and the worker that it has started. */
+  const both = async () => {
+    const noted = from();
+    const icon = start();
+    const pid = await until('the worker', () => noted.starts()[0], 20_000);
+    return { ...noted, icon, pid };
+  };
+  const goesWell = async ({ worker, pid }, ms = 10_000) => {
+    await until('its goodbye', () => worker().at(-1) === 'goodbye', ms);
+    await until('its end', () => isGone(pid));
+  };
+  const setAside = async () => {
+    page.more = {};
+    page.says();
+    put('ends', false);
+    put('fails', false);
+    for (const pid of icons()) spawnSync('taskkill.exe', ['/F', '/PID', String(pid)]);
+    await until('the icons to go', () => icons().length === 0);
+  };
+  const checkTray = (name, how) => check(`tray app, ${name}`, async () => {
+    try {
+      return await how();
+    } finally {
+      await setAside();
+    }
+  });
+
+  try {
+    await checkTray('the menu', () => {
+      const items = (tray, person) => {
+        chosen(tray, person);
+        const [is] = JSON.parse(run(path.join(own, 'inside.exe'), ['menu'], 'null\n').trim());
+        return [is[0], is[4], is.at(-1)].join(' ');
+      };
+      const is = [items(true), items(false), items(true, SOMEBODY)];
+      const wanted = ['(Starting…) Run in the background… Exit', '(Starting…) Run as a tray app… Close this icon', '(Not running) Run in the background… Close this icon'];
+      expect(is.join('; ') === wanted.join('; '), is.join('; '));
+      return 'says Exit only where the worker goes with it';
+    });
+    await checkTray('the icon has the worker', async () => {
+      chosen(true);
+      const its = await both();
+      process.kill(its.pid);
+      const again = await until('the worker again', () => its.starts()[1], 20_000);
+      const log = path.join(PAGE, 'logs', 'worker-console.log');
+      await until('what it says', () => fs.existsSync(log) && ['it runs', 'and it complains'].every((said) => fs.readFileSync(log, 'utf8').split(said).length > 2));
+      await quit();
+      await until('its end', () => isGone(again));
+      expect(its.worker().at(-1) === 'goodbye', `it noted ${its.worker()}`);
+      await sleep(3000);
+      expect(its.starts().length === 2, 'it was started after the icon was told to quit');
+      return 'it starts it, again when it ends, keeps what it says, and takes it along when it quits';
+    });
+    await checkTray('the icon is ended hard', async () => {
+      const its = await both();
+      spawnSync('taskkill.exe', ['/F', '/PID', String(its.icon.pid)]);
+      await goesWell(its);
+      return 'the worker can say goodbye all the same, and ends';
+    });
+    await checkTray('somebody signs out', async () => {
+      const its = await both();
+      run(path.join(folder, 'send.exe'), [String(its.icon.pid), String(SIGN_OUT)]);
+      expect(its.worker().at(-1) === 'goodbye', `Windows went on while the worker had noted ${its.worker()}`);
+      return 'Windows waits until the worker has said goodbye';
+    });
+    await checkTray('a worker that ends again and again', async () => {
+      put('ends', true);
+      const its = await both();
+      await until('five ends', () => its.starts().length === 5, 25_000);
+      await sleep(8000);
+      expect(its.starts().length === 5, `it was started ${its.starts().length} times`);
+      return 'is given up after the fifth time';
+    });
+
+    await checkTray('for somebody else', async () => {
+      chosen(true, SOMEBODY);
+      const its = from();
+      const since = performance.now();
+      const icon = start();
+      page.more = { switchTo: 'background', tryCards: true };
+      await page.report(undefined, (await page.report(undefined, since)).at);
+      await sleep(2000);
+      expect(!its.worker().length && !its.script().length && !page.heard.some((h) => h.at > since && h.what === 'POST /local/cards'), `it did ${[...its.worker(), ...its.script()]}`);
+      fs.rmSync(path.join(PAGE, 'page.json'));
+      const second = start('--open');
+      const seen = await until('that nobody answers', () => /^Vibe Worker [|] .*signed in[.].*/m.exec(inFront(folder, second.pid))?.[0], 30_000);
+      page.says();
+      expect(seen.startsWith('Vibe Worker | Vibe Worker runs here only while the person who set it up is signed in.') && !seen.includes('Open logs'), seen);
+      second.kill();
+      expect(icon.exitCode === null, 'the icon has ended');
+      return 'the icon starts nothing and switches nothing, and says why nobody answers';
+    });
+
+    await checkTray('somebody switches on the page', async () => {
+      chosen(false);
+      const its = from();
+      start();
+      await page.report();
+      expect(!its.worker().length && !startsAtSignIn(), 'in the background the icon has started something');
+      page.more = { switchTo: 'tray' };
+      await until('the worker', () => its.starts()[0], 40_000);
+      expect(its.script().join() === `tray ${me}` && startsAtSignIn(), `the script was asked for "${its.script()}", at sign-in: ${startsAtSignIn()}`);
+      page.more = {};
+      await page.report();
+      page.more = { switchTo: 'background' };
+      await until('the script', () => its.script().length === 2, 40_000);
+      await goesWell({ ...its, pid: its.starts()[0] });
+      await sleep(3000);
+      expect(its.script()[1] === `background ${me}` && !startsAtSignIn() && its.starts().length === 1, `the script was asked for "${its.script()}", at sign-in: ${startsAtSignIn()}, starts: ${its.starts().length}`);
+      return 'Windows is asked once each time, and only as a tray app is there an entry of this person, and a worker of the icon';
+    });
+    await checkTray('a switch that comes to nothing', async () => {
+      chosen(false);
+      put('fails', true);
+      const its = from();
+      const since = performance.now();
+      start();
+      page.more = { switchTo: 'tray' };
+      const back = await until('the page to hear it', () => page.heard.find((h) => h.what === 'POST /local/do/mode' && h.at > since), 40_000);
+      expect(back.body === '{"mode":"background"}' && back.tab === 'of a tab' && back.icon, JSON.stringify(back));
+      await page.report(undefined, (await page.report()).at);
+      expect(its.script().length === 1 && !startsAtSignIn() && !its.worker().length, `script: ${its.script()}, worker: ${its.worker()}, at sign-in: ${startsAtSignIn()}`);
+      chosen(true);
+      const tray = await both();
+      page.more = { switchTo: 'background' };
+      await until('the worker again', () => tray.starts()[1], 40_000);
+      expect(tray.worker().includes('goodbye') && tray.script().join() === `background ${me}`, `${tray.worker()}; ${tray.script()}`);
+      return 'the page has its mode from before, nobody is asked again, and the worker of a tray app is started again';
+    });
+
+    await checkTray('a card that fails in the background', async () => {
+      chosen(false);
+      const cards = JSON.stringify({ cards: [{ key: 'pnp:x', name: 'A card', works: true, error: null }] });
+      fs.writeFileSync(path.join(own, 'cards.json'), cards);
+      const its = from();
+      const since = performance.now();
+      start();
+      page.more = { tryCards: true };
+      const told = await until('what the cards do here', () => page.heard.find((h) => h.what === 'POST /local/cards' && h.at > since), 30_000);
+      expect(told.body === cards && page.isTicket(told.ticket) && told.icon, JSON.stringify(told));
+      await page.report(undefined, (await page.report()).at);
+      expect(its.worker().join() === 'cards', `it noted ${its.worker()}`);
+      return 'is tried in this session, once, and the page hears of it';
+    });
+  } finally {
+    await setAside();
+    reg('delete', REGISTRY, '/f');
+    reg('delete', SIGN_IN, '/v', 'Vibe Worker', '/f');
+  }
 }
 
 async function tryLocked(folder, person) {
@@ -902,6 +1123,9 @@ async function main() {
     fs.mkdirSync(own, { recursive: true });
     fs.copyFileSync(program, path.join(own, 'VibeWorkerTray.exe'));
     fs.copyFileSync(path.join(folder, 'inside.exe'), path.join(own, 'inside.exe'));
+    compile('worker', WORKER);
+    fs.copyFileSync(path.join(folder, 'worker.exe'), path.join(own, 'vibe-worker.exe'));
+    fs.writeFileSync(path.join(own, 'vibe-worker-setup.ps1'), SCRIPT);
     for (const to of [folder, elsewhere]) {
       fs.copyFileSync(program, path.join(to, 'VibeWorkerTray.exe'));
       fs.copyFileSync(process.execPath, path.join(to, 'vibe-worker.exe'));

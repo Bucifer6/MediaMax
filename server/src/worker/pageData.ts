@@ -3,6 +3,7 @@
  * for the page is decided here.
  */
 import type { HwDetectReport, HwMethodResult } from '@mediamax/shared';
+import type { TriedCard } from '../services/hwdetect.js';
 import { speedFactors } from '../services/deviceSpeed.js';
 import { devicesOf, makerOf, methodDeviceKey, untested } from '../services/gpuSelect.js';
 import { lineMbps } from '../services/workers/line.js';
@@ -72,6 +73,8 @@ export interface PageParts {
   testBegan(): number | null;
   /** This device (its key) isn't measured by itself: the computer went down at that once (speedNote.ts). */
   keptFromTest(device: string): boolean;
+  /** What was tried in the session of the person at setup. null: nothing yet. */
+  cardsThere(): CardsThere | null;
   /** Somebody uses this computer over Remote Desktop. */
   remote(): boolean;
   /** Watch.sleepAfterS. */
@@ -205,8 +208,8 @@ export function testsAgain(p: Pick<PageParts, 'guest' | 'program' | 'report' | '
   return its === null ? 'all' : [its];
 }
 
-/** Its cards, each once: first those that work, each by the best of its methods. */
-function cardsOf(report: HwDetectReport): Hardware['cards'] {
+/** Its cards by their keys: first those that work, each by the best of its methods. */
+function cardsByKey(report: HwDetectReport): Map<string, Hardware['cards'][number]> {
   const best = new Set(devicesOf(report, null).map(({ id }) => id));
   const keyIn = (m: HwMethodResult) => methodDeviceKey(m, report.platform);
   const good = report.methods.filter((m) => m.hwAccel !== 'none' && best.has(`local:${m.id}`));
@@ -220,17 +223,45 @@ function cardsOf(report: HwDetectReport): Hardware['cards'] {
     // The first of its methods that was tested says why, if one was: that this FFmpeg lacks another one's encoder says nothing about the card.
     if (!failed.has(key) || (m.available && !failed.get(key)!.available)) failed.set(key, m);
   }
-  return [
-    ...good.map((m) => ({ name: plainName(m.deviceName ?? m.label), works: true, error: null, fullHd: m.speed?.fullHd?.times ?? null, fourKHdr: m.speed?.hdr4k?.times ?? null })),
-    ...[...failed.values()].map((m) => ({ name: plainName(m.deviceName!), works: false, error: m.error, fullHd: null, fourKHdr: null })),
-  ];
+  const cards = new Map<string, Hardware['cards'][number]>();
+  for (const m of good) cards.set(keyIn(m), { name: plainName(m.deviceName ?? m.label), works: true, error: null, fullHd: m.speed?.fullHd?.times ?? null, fourKHdr: m.speed?.hdr4k?.times ?? null });
+  for (const [key, m] of failed) cards.set(key, { name: plainName(m.deviceName!), works: false, error: m.error, fullHd: null, fourKHdr: null });
+  return cards;
+}
+
+/* In the background a program has no desktop, and there are cards that need one. */
+
+/** What the graphics cards did in the session of somebody who is signed in, by their keys: these work there, and these didn't in the background when that was tried. */
+export interface CardsThere { work: string[]; failedHere: string[] }
+
+/** The cards that somebody thinks could work and that don't, by their keys, once a whole test is over. */
+function failingCards(report: HwDetectReport | null): Map<string, string> {
+  if (!report || report.incomplete || report.part) return new Map();
+  return new Map([...cardsByKey(report)].flatMap(([key, { name, works }]) => (works ? [] : [[key, name] as const])));
+}
+export const cardsThere = (work: string[], report: HwDetectReport | null): CardsThere => ({ work, failedHere: [...failingCards(report).keys()] });
+
+/** The most that somebody can say of the cards, and how long the key of one can be. */
+const MOST_CARDS = 100;
+const LONGEST_KEY = 1000;
+/** The keys of the cards that work, out of what an icon says (hwdetect.ts TriedCard). null: it is nothing of that kind. */
+export function readCards(body: unknown): string[] | null {
+  const cards: unknown = isObject(body) ? (body as { cards?: unknown }).cards : null;
+  if (!Array.isArray(cards) || cards.length > MOST_CARDS) return null;
+  const work: string[] = [];
+  for (const card of cards) {
+    const { key, works }: { [member in keyof TriedCard]?: unknown } = objectOr(card);
+    if (typeof key !== 'string' || key.length > LONGEST_KEY || typeof works !== 'boolean') return null;
+    if (works) work.push(key);
+  }
+  return work;
 }
 
 function hardwareOf(p: PageParts, now: number): Hardware {
   const report = p.report();
   const its = processorIn(report);
   const processor = its?.works ? { name: nameOfProcessor(its), fullHd: its.speed?.fullHd?.times ?? null } : null;
-  const cards = report ? cardsOf(report) : [];
+  const cards = report ? [...cardsByKey(report).values()] : [];
   const figures = [...cards.map(({ fourKHdr }) => fourKHdr), processor?.fullHd ? processor.fullHd * speedFactors.processor.above1080Hdr : null].filter((times) => times !== null);
   const test = (): Pick<Hardware, 'test' | 'error' | 'againInMs'> => {
     const is = (state: Hardware['test'], error: string | null = null, againInMs: number | null = null) => ({ test: state, error, againInMs });
@@ -245,8 +276,7 @@ function hardwareOf(p: PageParts, now: number): Hardware {
   };
   return {
     ...test(), processor, cards, fourKHdr: figures.length ? Math.max(...figures) : null,
-    // (Only the icon of somebody who is signed in could tell.)
-    cardNeedsDesktop: null,
+    cardNeedsDesktop: [...failingCards(report)].find(([key]) => p.cardsThere()?.work.includes(key))?.[1] ?? null,
     remote: p.remote(), battery: p.guest().state.battery, networkMbps: lineMbps(p.program()?.line ? { ...p.program()!.line!, at: null } : undefined),
   };
 }
@@ -306,6 +336,8 @@ export interface SessionAnswer {
   message: 'removed' | 'unknown' | 'changed' | 'update' | null;
   /** Somebody has chosen that it runs like this, and it doesn't yet. */
   switchTo: Full['mode'] | null;
+  /** A card fails here in the background: the icon of the person at setup is to try the cards in its session (POST /local/cards). */
+  tryCards: boolean;
 }
 
 const LINK_STATES: Partial<Record<PageStatus['link'], SessionAnswer['state']>> = { removed: 'removed', unknown: 'unknown', posing: 'changed', twice: 'twice', versions: 'versions' };
@@ -329,7 +361,9 @@ export function sessionAnswer(p: PageParts, started: Full['mode']): SessionAnswe
   const status = paired && statusNow(p);
   const state = sessionState(status);
   const message = state === 'removed' || state === 'unknown' || state === 'changed' ? state : status?.update?.failed ? 'update' : null;
-  return { state, films: status?.films ?? 0, serverName: paired?.name ?? null, paused, onlyWhenUnused, message, switchTo: mode === started ? null : mode };
+  const there = p.cardsThere();
+  const tryCards = started === 'background' && !p.detecting() && [...failingCards(p.report()).keys()].some((key) => !there?.failedHere.includes(key));
+  return { state, films: status?.films ?? 0, serverName: paired?.name ?? null, paused, onlyWhenUnused, message, switchTo: mode === started ? null : mode, tryCards };
 }
 
 /** The report of an icon, which every account can send. null: it is none. */

@@ -23,8 +23,9 @@
         Sets who may open the folders, makes the task and starts it, or takes it away in tray mode. In the background the icon
         starts for whoever signs in (HKLM's Run); as a tray app the person has an entry of their own, which the icon writes.
         The program folder is the one that this script lies in. -Person: who set it up, when the one who is signed in here
-        isn't meant. -Update: the task keeps its account. When it fails after it has stopped the worker, the folders go back
-        to the account from before, and a task that was on goes on.
+        isn't meant. -Update: the task keeps its account; else the graphics cards are tried first, which takes some seconds.
+        When it fails after it has stopped the worker, the folders go back to the account from before, and a task that was on
+        goes on.
 
     vibe-worker-setup.ps1 -Uninstall [-RemoveData]
         Takes away the task, the page's folder and the values in the registry, also what starts the icon at sign-in (the
@@ -42,7 +43,8 @@
     Vibe Worker Page\key     read                   read              -             page.key: opens the page for changes
     Vibe Worker Page\logs    change                 read              -
 
-  The worker's account is LOCAL SERVICE in the background, which has few rights, and in tray mode the person at setup.
+  The worker's account is LOCAL SERVICE in the background, which has few rights, and in tray mode the person at setup. Only
+  where a graphics card of this PC doesn't work for LOCAL SERVICE and does for SYSTEM is it SYSTEM in the background.
 #>
 [CmdletBinding()]
 param(
@@ -59,6 +61,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $TaskName = 'Vibe Worker'
+# Tries the graphics cards while the worker is set up, and is taken away right after that.
+$CardsTaskName = 'Vibe Worker graphics cards'
+$CardsSeconds = 60
 $RegistryKey = 'HKLM:\SOFTWARE\Vibe Worker'
 $SignInName = 'Vibe Worker'
 $LocalServiceSid = 'S-1-5-19'
@@ -325,6 +330,71 @@ function Register-Worker([string]$Dir, [string]$Account) {
     -Principal $who -Description 'Vibe Worker: converts films for the Vibe server at home.' -Force | Out-Null
 }
 
+# ------------------------------ its graphics cards ------------------------------
+
+# What a test of the cards has written (vibe-worker.exe --test-cards): each with its key and whether it works. $null: it is
+# nothing of that kind. The account that has written it can have few rights, so it is looked at like anybody's.
+function Read-Cards([string]$File) {
+  try {
+    if ((Get-Item -LiteralPath $File -Force).Length -gt 64KB) { return $null }
+    $cards = ([IO.File]::ReadAllText($File) | ConvertFrom-Json).cards
+  } catch { return $null }
+  if ($cards -isnot [array]) { return $null }
+  foreach ($card in $cards) { if ($card.key -isnot [string] -or $card.works -isnot [bool]) { return $null } }
+  return ,$cards
+}
+
+# Tries the cards as this account, which is how the task would run. $null: nothing was said within a minute. (A card that hangs
+# can hold it up for that long.)
+function Test-CardsAs([string]$Dir, [string]$Account) {
+  $cards = $null
+  $folder = Join-Path $ProgramData "Vibe Worker graphics cards $([guid]::NewGuid().ToString('N'))"
+  $file = Join-Path $folder 'cards.json'
+  try {
+    # Closed from its first moment, but for the account that writes into it.
+    [IO.Directory]::CreateDirectory($folder, (New-Access ([pscustomobject]@{ PSIsContainer = $true }) (New-List @($Account, 'Modify')))) | Out-Null
+    $action = New-ScheduledTaskAction -Execute (Join-Path $Dir 'vibe-worker.exe') -Argument "--test-cards `"$file`"" -WorkingDirectory $Dir
+    $how = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Seconds $CardsSeconds) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -Priority 4
+    $who = New-ScheduledTaskPrincipal -UserId $Account -LogonType ServiceAccount
+    Register-ScheduledTask -TaskName $CardsTaskName -Action $action -Settings $how -Principal $who -Force | Out-Null
+    Start-ScheduledTask -TaskName $CardsTaskName
+    $until = (Get-Date).AddSeconds($CardsSeconds)
+    do {
+      Start-Sleep -Milliseconds 200
+      $code = (Get-ScheduledTaskInfo -TaskName $CardsTaskName).LastTaskResult
+      # 0x41301: it runs, 0x41303: it hasn't run yet, 0x41325: it is about to.
+    } while ($code -in 0x41301, 0x41303, 0x41325 -and (Get-Date) -lt $until)
+    if ($code -eq 0) { $cards = Read-Cards $file }
+    Write-Log "The graphics cards for $(Get-AccountName $Account), exit code ${code}: $(if ($null -eq $cards) { 'nothing was said' } else { @($cards | ForEach-Object { "$($_.key) $(if ($_.works) { 'works' } else { 'fails' })" }) -join ', ' })."
+  } catch { Write-Log "The graphics cards can't be tried for $(Get-AccountName $Account): $($_.Exception.Message)" }
+  try {
+    if (Get-ScheduledTask -TaskName $CardsTaskName -TaskPath '\' -ErrorAction SilentlyContinue) {
+      Stop-ScheduledTask -TaskName $CardsTaskName
+      Unregister-ScheduledTask -TaskName $CardsTaskName -Confirm:$false
+    }
+    # (Also its converters. Of the worker itself nothing runs now.)
+    Get-RunningFrom $Dir -ButIcons | Stop-Process -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $folder) { Remove-Folder $folder }
+  } catch { Write-Log "The test of the graphics cards is not all taken away: $($_.Exception.Message)" }
+  return ,$cards
+}
+
+# The account for the background, by what the cards do for each of the two: LOCAL SERVICE, unless there is one that only works
+# with the rights of SYSTEM. $null: nothing is known of them.
+function Select-Account($asService, $asSystem) {
+  if ($null -eq $asService) { return $LocalServiceSid }
+  $works = @($asService | Where-Object { $_.works } | ForEach-Object { $_.key })
+  $alone = @($asSystem | Where-Object { $_.works -and $_.key -notin $works })
+  if ($alone) { return $SystemSid }
+  return $LocalServiceSid
+}
+function Find-Account([string]$Dir) {
+  $asService = Test-CardsAs $Dir $LocalServiceSid
+  $asSystem = $null
+  if ($asService | Where-Object { -not $_.works }) { $asSystem = Test-CardsAs $Dir $SystemSid }
+  return Select-Account $asService $asSystem
+}
+
 # ------------------------------ its folders ------------------------------
 
 # The list of a folder: SYSTEM and administrators may do everything, then @(<SID>, <right>) for whoever else. The first word on an
@@ -460,6 +530,8 @@ function Set-Mode([string]$Dir) {
     Stop-Worker $Dir -ButIcons
 
     Protect-ProgramFolder $Dir $SettingsDir | Out-Null
+    # (Only from a folder that is closed is anything started as SYSTEM.)
+    if ($Mode -eq 'background' -and -not $Update) { $account = Find-Account $Dir }
     $given = $true
     # All four before the first gets its list: what somebody has open can't be put aside.
     foreach ($own in $SettingsDir, $PageDir, $KeyDir, $LogsDir) { New-OwnFolder $own }

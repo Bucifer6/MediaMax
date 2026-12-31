@@ -16,7 +16,7 @@ import type { WorkKind } from '../src/services/keepUp.ts';
 const { lacking, removeAll, sleep, until } = await import('./film-fake.ts');
 const { config } = await import('../src/config.ts');
 const { untested } = await import('../src/services/gpuSelect.ts');
-const { cmd, compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, lookAtSpeeds, measureAgain, measureSpeeds, onHardwareTest, parseCores, parseCpuinfo, parseRunsIn, parseWindowsAdapters, remoteDesktop, runFfmpeg, speedTestRunning, speedWatch, testCard, testDevices, watchHardware, watchTiming, windowsQuestion } = await import('../src/services/hwdetect.ts');
+const { cmd, compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, lookAtSpeeds, measureAgain, measureSpeeds, onHardwareTest, parseCores, parseCpuinfo, parseRunsIn, parseWindowsAdapters, remoteDesktop, runFfmpeg, speedTestRunning, speedWatch, testCard, testDevices, tryCards, watchHardware, watchTiming, windowsQuestion } = await import('../src/services/hwdetect.ts');
 const { forgetCards, isAside, setAside } = await import('../src/services/cardsAside.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
@@ -1751,6 +1751,54 @@ if (process.platform === 'win32') {
 }
 
 /* ------------------------------- what has changed ------------------------------ */
+
+/* Only which cards work, for whoever chooses how Vibe Worker is to run. */
+{
+  const [WORKS, BROKEN] = [nvidia(0, 0, true), nvidia(1, 1, true)];
+  const intel = (n: number, index: number): HwDevice => ({ kind: 'windows-gpu', path: null, name: `Intel(R) UHD Graphics 77${n}`, driver: null, vendor: 'intel', index, pci: `PCI\\VEN_8086&DEV_468${n}\\3&1${n}` });
+  const VIRTUAL: HwDevice = { kind: 'windows-gpu', path: null, name: 'Virtual Display', driver: null, vendor: 'unknown', index: 9, pci: 'PCI\\VEN_0000&DEV_0009\\4&9' };
+  const said = (d: HwDevice, works = true, error: string | null = null) => ({ key: deviceKeyOf(d)!, name: d.name, works, error });
+  const QSV = { skip: lacking('h264_nvenc', 'h264_qsv') };
+
+  test('the cards are tried by themselves: each is named with whether it works, neither the processor nor what is no card, and no report is read or stored', QSV, async (t) => {
+    computer(t, { platform: 'win32', cards: [WORKS], run: () => fine });
+    await detectHardware();
+    const before = JSON.stringify(stored());
+    const { tried } = computer(t, { platform: 'win32', cards: [WORKS, BROKEN, VIRTUAL], run: (_, card) => (card === 1 ? fails : fine) });
+    let tests = 0;
+    t.after(onHardwareTest({ running: () => void tests++, stored: () => void tests++ }));
+    assert.deepEqual(await tryCards(), [said(WORKS), said(BROKEN, false, fails.error)]);
+    assert.ok(!tried.includes('libx264') && !tried.includes('clip') && !tried.includes('decode'), `what a film needs beside that isn't tried: ${tried}`);
+    assert.deepEqual([JSON.stringify(stored()), tests], [before, 0], 'nor is it a hardware test for anybody');
+  });
+
+  for (const [how, works] of [
+    ['with its low-power encoder', (args: string) => args.includes('-low_power 1')],
+    ['over DXVA2', (args: string) => args.includes('dxva2')],
+  ] as const) {
+    test(`a card that only works ${how} works`, QSV, async (t) => {
+      const card = intel(0, 0);
+      const { tried } = computer(t, { platform: 'win32', cards: [card], run: (_what, _card, args) => (works(args.join(' ')) ? fine : fails) });
+      assert.deepEqual(await tryCards(), [said(card)]);
+      assert.ok(tried.length > 1, 'it had failed the usual way');
+    });
+  }
+
+  test('where there is no card there is nothing to say, also without a report', async (t) => {
+    computer(t, { platform: 'win32', cards: [] });
+    assert.deepEqual([await tryCards(), stored()], [[], null]);
+    computer(t, { platform: 'win32', cards: [VIRTUAL] });
+    assert.deepEqual([await tryCards(), stored()], [[], null]);
+  });
+
+  test('a card with two ways to it is named once, and works when one of them does', { skip: lacking('h264_vaapi', 'h264_qsv') }, async (t) => {
+    const card: HwDevice = { kind: 'dri', path: '/dev/dri/renderD128', name: 'Intel iHD driver 25.2', driver: 'i915', vendor: 'intel', index: null, pci: '0000:00:02.0' };
+    computer(t, { platform: 'linux', cards: [card], run: (what) => (what.endsWith('_vaapi') ? fails : fine) });
+    assert.deepEqual(await tryCards(), [said(card)]);
+    computer(t, { platform: 'linux', cards: [card], run: (what) => (what.endsWith('_vaapi') ? fails : { ...fails, error: 'Another reason' }) });
+    assert.deepEqual(await tryCards(), [said(card, false, fails.error)]);
+  });
+}
 
 /** An answer to the question which cards there are. */
 const answer = (more: Partial<CardList>): CardList => ({ devices: [], unanswered: [], runsIn: null, ...more });

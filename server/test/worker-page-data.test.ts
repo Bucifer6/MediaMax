@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HwDetectReport, HwMethodResult } from '@mediamax/shared';
-import { goesOnTo, isUntested, KEPT, readKept, readSession, seenServer, sessionAnswer, startsAgain, testLimits, testsAgain, workerPage, type PageParts, type Pairing } from '../src/worker/pageData.ts';
+import { cardsThere, goesOnTo, isUntested, KEPT, readCards, readKept, readSession, seenServer, sessionAnswer, startsAgain, testLimits, testsAgain, workerPage, type PageParts, type Pairing } from '../src/worker/pageData.ts';
 import { nameOfProcessor, plainName } from '../src/util/deviceName.ts';
 import { Guest } from '../src/worker/guest.ts';
 type FoundServer = import('../src/worker/search.ts').FoundServer;
@@ -38,7 +38,7 @@ const parts = (more: Partial<PageParts> = {}): PageParts => ({
   version: '1.0.71', startId: 'start1', hostname: 'GARAGE', thisComputer: false,
   kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW }), mode: () => 'background', guest: () => ({ state: IDLE, busy: null, rests: false }), search: () => null, chosen: () => null, typed: () => null,
   pairing: () => null, paired: () => null, program: () => null, about: () => null, serverVersion: () => null, complete: () => true, report: () => null, detecting: () => false, testBegan: () => null, keptFromTest: () => false,
-  remote: () => false, sleepAfterS: () => null, leaveHeard: () => null, ...more,
+  remote: () => false, cardsThere: () => null, sleepAfterS: () => null, leaveHeard: () => null, ...more,
 });
 const program = (link: LinkNow, more: Partial<WorkerProgram> = {}) => () => ({ link, lostMs: null, runs: [], testing: false, line: null, ...more });
 const CONNECTED = program({ state: 'connected' });
@@ -210,8 +210,8 @@ test('what the icon of a session is told: a word for each state, and the first t
   const guest = (state: Partial<GuestState>) => ({ guest: () => ({ state: { ...IDLE, ...state }, busy: null, rests: false }) });
   const refused = (why: string) => ({ program: program({ state: 'refused', why } as LinkNow) });
   const about = (more: object) => ({ about: () => ({ type: 'about' as const, name: 'Garage PC', server: 'Vibe at home', version: '1.0.72', films: 0, othersHaveCard: false, ...more }) });
-  assert.deepEqual(says(), { state: 'ready', films: 0, serverName: 'Vibe at home', paused: false, onlyWhenUnused: false, message: null, switchTo: null });
-  assert.deepEqual(sessionAnswer(parts(), 'background'), { state: 'setup', films: 0, serverName: null, paused: false, onlyWhenUnused: false, message: null, switchTo: null });
+  assert.deepEqual(says(), { state: 'ready', films: 0, serverName: 'Vibe at home', paused: false, onlyWhenUnused: false, message: null, switchTo: null, tryCards: false });
+  assert.deepEqual(sessionAnswer(parts(), 'background'), { state: 'setup', films: 0, serverName: null, paused: false, onlyWhenUnused: false, message: null, switchTo: null, tryCards: false });
 
   const states: [SessionAnswer['state'], Partial<PageParts>, SessionAnswer['message']?][] = [
     ['removed', { ...refused('removed'), complete: () => false }, 'removed'],
@@ -384,6 +384,38 @@ test('no device passes: that is said, with the reason', () => {
   assert.equal(hardware(none, { testBegan: () => NOW, detecting: () => true }).test, 'running', 'it is tried once more');
   const without = hardware([processor()], { complete: () => false });
   assert.deepEqual([without.test, without.error], ['broken', 'ffmpeg was not found.'], 'without FFmpeg nothing converts');
+});
+
+test('a card that fails in the background is tried in the session of the person at setup, once; where it works there, that is offered', () => {
+  const OTHER = method({ id: 'nvenc:1', deviceName: 'NVIDIA GeForce GTX 970', deviceKey: 'pci:0000:02:00.0', gpuIndex: 1, works: false, error: 'No capable devices found' });
+  const failing = (...more: HwMethodResult[]) => report([processor(), FAILS, ...more]);
+  const asks = (more: Partial<PageParts>, started: 'background' | 'tray' = 'background') => sessionAnswer(helps(more), started).tryCards;
+  assert.equal(asks({ report: () => failing() }), true);
+  assert.equal(asks({ report: () => failing() }, 'tray'), false, 'there it runs in that session itself');
+  assert.equal(asks({}), false, 'all cards work');
+  assert.equal(asks({ report: () => null }), false);
+  assert.equal(asks({ report: () => report([processor(), FAILS], { incomplete: true, part: true }) }), false, 'its own test comes first');
+  const told = (cards: object[], now = failing()) => cardsThere(readCards({ cards })!, now);
+  const its = { key: FAILS.deviceKey, name: 'Intel(R) UHD Graphics 630', works: true, error: null };
+  assert.equal(asks({ report: () => failing(), cardsThere: () => told([its]) }), false, 'not again');
+  assert.equal(asks({ report: () => failing(), cardsThere: () => told([]) }), false, 'also when nothing could be said');
+  assert.equal(asks({ report: () => failing(OTHER), cardsThere: () => told([its]) }), true, 'but when another one fails');
+
+  const needs = (cards: object[], more: Partial<PageParts> = {}) => full(helps({ report: () => failing(), cardsThere: () => told(cards), ...more })).hardware!.cardNeedsDesktop;
+  assert.equal(needs([its]), 'Intel UHD Graphics 630', 'as the page names it');
+  assert.equal(full(helps({ report: () => failing(), cardsThere: () => told([its]) })).hardware!.cards[0]!.name, 'Intel UHD Graphics 630');
+  assert.equal(needs([{ ...its, works: false }]), null);
+  assert.equal(needs([{ ...its, key: 'pci:0000:09:00.0' }]), null, 'one that nobody here knows');
+  assert.equal(needs([its], { report: () => report([processor(), { ...FAILS, works: true }]) }), null, 'by now it works in the background as well');
+});
+
+test('what an icon says of the cards is looked at field by field', () => {
+  const its = { key: 'pnp:x', name: 'A card', works: true, error: null };
+  assert.deepEqual(readCards({ cards: [its, { ...its, key: 'pnp:y', works: false, error: 'No' }] }), ['pnp:x']);
+  assert.deepEqual(readCards({ cards: [] }), []);
+  for (const wrong of [null, 'cards', {}, { cards: {} }, { cards: [null] }, { cards: [{ ...its, key: 1 }] }, { cards: [{ ...its, key: 'x'.repeat(1001) }] }, { cards: [{ ...its, works: 'yes' }] }, { cards: Array(101).fill(its) }]) {
+    assert.equal(readCards(wrong), null, JSON.stringify(wrong)?.slice(0, 60));
+  }
 });
 
 test('what else the test shows', () => {

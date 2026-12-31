@@ -122,6 +122,24 @@ test('it says how it runs, and more of itself when test.json asks for that', asy
   await tray.kill();
 });
 
+test('as a tray app it ends when its input ends, and leaves its folder to the next one; in the background nothing holds an input', async () => {
+  const home = newHome();
+  const background = start(home);
+  await background.isUp();
+  await background.kill();
+  const tray = start(home, ['--tray']);
+  await tray.isUp();
+  const second = start(home, ['--tray']);
+  assert.equal(await second.exitCode(), 5, 'the first one still runs, for its input is open');
+  tray.endInput();
+  assert.equal(await tray.exitCode(), 0, tray.said());
+  assert.ok(!/\[(ERROR|WARN)\]/.test(tray.said()), tray.said());
+  const next = start(home, ['--tray']);
+  await next.isUp();
+  next.endInput();
+  assert.equal(await next.exitCode(), 0, next.said());
+});
+
 test('a test.json that it cannot read is said, and one of PowerShell is read', async () => {
   const home = newHome();
   const file = path.join(home.settings, 'test.json');
@@ -259,15 +277,43 @@ test('a test of the cards has a folder of its own, which goes at the end', async
   const temp = path.join(home.home, 'temp');
   fs.mkdirSync(temp);
   const before = contents(home.settings);
-  const cards = start(home, ['--test-cards', path.join(home.home, 'cards.json')], {
+  const file = path.join(home.home, 'cards.json');
+  const cards = start(home, ['--test-cards', file], {
     env: { TMPDIR: temp, TEMP: temp, TMP: temp },
-    first: "process.on('exit', () => console.log('at its end: ' + process.env.MEDIAMAX_DATA + (require('node:fs').existsSync(process.env.MEDIAMAX_DATA) ? ' is there' : ' is gone')));",
+    // (Whoever waits for the file reads it as soon as it is there: so it comes whole, by another name.)
+    first: `const fs = require('node:fs'); const { renameSync } = fs;
+      fs.renameSync = (from, to) => { if (to === ${JSON.stringify(file)}) console.log('there before: ' + fs.existsSync(to) + ', whole: ' + !!JSON.parse(fs.readFileSync(from, 'utf8'))); return renameSync(from, to); };
+      process.on('exit', () => console.log('at its end: ' + process.env.MEDIAMAX_DATA + (fs.existsSync(process.env.MEDIAMAX_DATA) ? ' is there' : ' is gone')));`,
   });
-  assert.notEqual(await cards.exitCode(), 5, 'it needs nothing of the one that runs');
+  assert.equal(await cards.exitCode(), 0, `it needs nothing of the one that runs: ${cards.said()}`);
+  assert.ok(cards.said().includes('there before: false, whole: true'), cards.said());
+  const { cards: tried } = JSON.parse(fs.readFileSync(file, 'utf8')) as { cards: Record<string, unknown>[] };
+  // (Which cards there are is this computer's.)
+  for (const card of tried) assert.deepEqual([Object.keys(card), typeof card.key, typeof card.name, typeof card.works], [['key', 'name', 'works', 'error'], 'string', 'string', 'boolean']);
+  assert.deepEqual(fs.readdirSync(home.home).filter((name) => name.startsWith('cards')), ['cards.json'], 'and nothing else is left beside it');
   assert.ok(cards.said().includes(`at its end: ${temp}`) && cards.said().includes(' is there'), `it had a folder there: ${cards.said()}`);
   assert.deepEqual(contents(temp), [], 'and that is gone');
-  assert.deepEqual(contents(home.settings), before);
+  // (The one that runs marks there itself what it reads.)
+  const stored = (all: string[]) => all.filter((file) => !file.startsWith('worker.db-shm '));
+  assert.deepEqual(stored(contents(home.settings)), stored(before));
   await worker.kill();
+});
+
+test('a test of the cards ends with code 0 when a card fails, and with 1 when it cannot say what has come of it', { skip: process.platform === 'win32' && 'cards of its own can only be put into a Linux' }, async () => {
+  const home = newHome();
+  // Where a program is asked for NVIDIA's cards there is one, which nothing here can use.
+  const bin = path.join(home.home, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'nvidia-smi'), '#!/bin/sh\necho "GPU 0: NVIDIA GeForce RTX 3060 (UUID: GPU-1)"\n', { mode: 0o755 });
+  const env = { PATH: `${bin}:${process.env.PATH}` };
+  const file = path.join(home.home, 'cards.json');
+  const cards = start(home, ['--test-cards', file], { env });
+  assert.equal(await cards.exitCode(), 0, cards.said());
+  const its = (JSON.parse(fs.readFileSync(file, 'utf8')) as { cards: { name: string; works: boolean; error: string }[] }).cards.find((c) => c.name === 'NVIDIA GeForce RTX 3060')!;
+  assert.equal(its.works, false);
+  assert.ok(its.error);
+  const lost = start(home, ['--test-cards', path.join(home.home, 'not', 'there.json')], { env });
+  assert.equal(await lost.exitCode(), 1, lost.said());
 });
 
 test('it notices within a minute that its FFmpeg is gone, and that it is back', async () => {

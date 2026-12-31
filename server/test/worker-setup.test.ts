@@ -85,9 +85,10 @@ test("none of the server's names stands in a file of the worker", () => {
 
 test('names of tasks stand in quotes', () => {
   assert.match(setup, /\$TaskName = 'Vibe Worker'\n/);
-  const given = [...setup.matchAll(/-TaskName\s+(\S+)/g)].map((m) => m[1]);
+  assert.match(setup, /\$CardsTaskName = 'Vibe Worker graphics cards'\n/);
+  const given = [...setup.matchAll(/-TaskName\s+([^\s)]+)/g)].map((m) => m[1]);
   assert.ok(given.length > 3, 'tasks are named');
-  assert.deepEqual(given.filter((name) => name !== '$TaskName'), []);
+  assert.deepEqual(given.filter((name) => name !== '$TaskName' && name !== '$CardsTaskName'), []);
   for (const file of own) assert.doesNotMatch(read(file), /\/TN\s+(?!["'$])/i, file);
 });
 
@@ -291,7 +292,91 @@ const TASK = `
   function Stop-ScheduledTask { }
   function Set-SignIn { }
   function Get-AccountName($Sid) { $Sid }
+  function Find-Account { $LocalServiceSid }
 `;
+
+/** What a test of the cards has said: each by its key, and whether it works. */
+const cards = (which: Record<string, boolean> | null) => (which ? `@(${Object.entries(which).map(([key, works]) => `[pscustomobject]@{ key = '${key}'; works = $${works} }`).join(', ')})` : '$null');
+
+test('the task runs with few rights, but for a PC on which a card only works with all of them', { skip }, () => {
+  const [service, system] = ['S-1-5-19', 'S-1-5-18'];
+  const TABLE: [string, Parameters<typeof cards>[0], Parameters<typeof cards>[0], string][] = [
+    ['no card', {}, {}, service],
+    ['all work', { a: true, b: true }, { a: true, b: true }, service],
+    ['none works', { a: false }, { a: false }, service],
+    ['one works as SYSTEM alone', { a: false }, { a: true }, system],
+    ['one of two works as SYSTEM alone', { a: true, b: false }, { a: true, b: true }, system],
+    ['another one fails there', { a: true, b: false }, { a: false, b: true }, system],
+    ['the one that fails here fails there, too', { a: true, b: false }, { a: true, b: false }, service],
+    ['it works here alone', { a: true }, { a: false }, service],
+    ['nothing was said here', null, { a: true }, service],
+    ['nothing was said there', { a: false }, null, service],
+  ];
+  const said = inSetup('account', TABLE.map(([, asService, asSystem]) => `Select-Account ${cards(asService)} ${cards(asSystem)}`).join('\n'));
+  assert.deepEqual(said.split('\n'), TABLE.map(([, , , account]) => account), TABLE.map(([what]) => what).join(', '));
+});
+
+test('the cards are tried as SYSTEM only when one of them fails without its rights', { skip }, () => {
+  const said = inSetup('asked', `
+    function Test-CardsAs($Dir, $Account) { Write-Host "as $Account"; if ($Account -eq $SystemSid) { ,${cards({ a: true })} } else { ,$script:here } }
+    foreach ($its in 'works', 'none', 'nothing said', 'fails') {
+      $script:here = switch ($its) { 'works' { ,${cards({ a: true })} } 'none' { ,@() } 'nothing said' { $null } 'fails' { ,${cards({ a: false })} } }
+      "$its, $(Find-Account 'its folder')"
+    }
+  `);
+  assert.deepEqual(said.split('\n'), ['as S-1-5-19', 'works, S-1-5-19', 'as S-1-5-19', 'none, S-1-5-19', 'as S-1-5-19', 'nothing said, S-1-5-19', 'as S-1-5-19', 'as S-1-5-18', 'fails, S-1-5-18']);
+});
+
+test('what a test of the cards has written is read only when it is that', { skip }, () => {
+  const TEXTS: [string, string][] = [
+    ['{"cards":[]}', '0: '],
+    ['{"cards":[{"key":"a","name":"A","works":true,"error":null}]}', '1: a=True'],
+    ['{"cards":[{"key":"a","name":"A","works":false,"error":"no"},{"key":"b","name":"B","works":true,"error":null}]}', '2: a=False, b=True'],
+    ...['', 'x', '{}', '[]', '{"cards":[{"key":"a","works":"true"}]}', '{"cards":[{"works":true}]}', JSON.stringify({ cards: [], more: 'x'.repeat(70_000) })].map((text): [string, string] => [text, 'nothing']),
+  ];
+  TEXTS.forEach(([text], i) => fs.writeFileSync(path.join(folder, `cards-${i}.json`), text));
+  const said = inSetup('read', `
+    foreach ($i in 0..${TEXTS.length - 1}) {
+      $is = Read-Cards (Join-Path $PSScriptRoot "cards-$i.json")
+      if ($null -eq $is) { 'nothing' } else { "$(@($is).Count): $(@($is | ForEach-Object { "$($_.key)=$($_.works)" }) -join ', ')" }
+    }
+  `);
+  assert.deepEqual(said.split('\n').map((line) => line.trim()), TEXTS.map(([, is]) => is.trim()));
+});
+
+test('switching to the background tries the cards, an update keeps the account, and a tray app needs none', { skip }, () => {
+  const said = inSetup('which-account', `
+    ${TASK}
+    function Assert-Usable { }
+    function Find-Person { 'S-1-5-21-1-1001' }
+    function Protect-ProgramFolder { $script:closed = $true }
+    function New-OwnFolder { }
+    function Set-AllFolders($Worker) { "folders for $Worker" }
+    function Register-Worker($Dir, $Account) { $script:state = 'Ready'; "task for $Account" }
+    function Unregister-ScheduledTask { }
+    function Write-Host { }
+    function Remove-SignIn { }
+    function Find-Account { $script:tried = "tried, folder closed: $closed"; $SystemSid }
+    function Try-It($What, $To, $Update) {
+      $script:Mode = $To; $script:Update = $Update; $script:closed = $false; $script:tried = 'not tried'
+      "- $What"; Set-Mode 'its folder'; $script:tried; "kept: $(Get-Stored 'Account')"
+    }
+    Try-It 'new' 'background' $false
+    Try-It 'an update' 'background' $true
+    Try-It 'tray' 'tray' $false
+    Try-It 'an update of the tray app' 'tray' $true
+    $script:stored.Account = $LocalServiceSid
+    Try-It 'an update that has few rights' 'background' $true
+  `);
+  const [service, system, person] = ['S-1-5-19', 'S-1-5-18', 'S-1-5-21-1-1001'];
+  assert.deepEqual(said.split('\n'), [
+    '- new', `folders for ${system}`, `task for ${system}`, 'tried, folder closed: True', `kept: ${system}`,
+    '- an update', `folders for ${system}`, `task for ${system}`, 'not tried', `kept: ${system}`,
+    '- tray', `folders for ${person}`, 'not tried', `kept: ${service}`,
+    '- an update of the tray app', `folders for ${person}`, 'not tried', `kept: ${service}`,
+    '- an update that has few rights', `folders for ${service}`, `task for ${service}`, 'not tried', `kept: ${service}`,
+  ]);
+});
 
 test('a change that fails after the worker was stopped starts it again, if its task was on', { skip }, () => {
   const said = inSetup('fails', `

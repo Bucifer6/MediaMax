@@ -4,7 +4,9 @@
 // no string interpolation, no ?. operator. scripts/worker-tray-check.mjs tries it on a real Windows.
 //
 //   VibeWorkerTray.exe            the icon, one for each session: says how the worker is, and tells it how the session is used. A
-//                                 second one ends at once.
+//                                 second one ends at once. That of the person at setup also starts the worker where it runs as a
+//                                 tray app, and takes it along when it goes; has setup's script switch between background and
+//                                 tray; and tries the graphics cards in its session when one of them fails in the background.
 //   VibeWorkerTray.exe --open     the same, and opens the worker's page in the browser once that answers
 //   VibeWorkerTray.exe --autostart on|off
 //                                 whether the icon starts when this person signs in (setup, for a tray app)
@@ -199,7 +201,7 @@ namespace Vibe.WorkerTray
         {
             // Told of a shutdown before the worker is (programs have 0x280): that one is ended without a word.
             Native.SetProcessShutdownParameters(0x3FF, 0);
-            window = new HiddenWindow(shutdown.SayAndWait);
+            window = new HiddenWindow(shutdown.SayAndWait, delegate { });
 
             Native.PowerSubscriber subscriber = new Native.PowerSubscriber();
             subscriber.Callback = powerCallback;
@@ -346,11 +348,12 @@ namespace Vibe.WorkerTray
     /// <summary>Never shown: Windows tells programs of a shutdown by their windows.</summary>
     sealed class HiddenWindow : NativeWindow
     {
-        readonly Action onShutdown;
+        readonly Action onShutdown, onSignOut;
 
-        internal HiddenWindow(Action onShutdown)
+        internal HiddenWindow(Action onShutdown, Action onSignOut)
         {
             this.onShutdown = onShutdown;
+            this.onSignOut = onSignOut;
             CreateParams p = new CreateParams();
             p.Caption = "Vibe Worker";
             CreateHandle(p);
@@ -358,8 +361,12 @@ namespace Vibe.WorkerTray
 
         protected override void WndProc(ref Message m)
         {
-            // WM_ENDSESSION, when it really ends (wParam) and it isn't only somebody signing out (ENDSESSION_LOGOFF).
-            if (m.Msg == 0x0016 && m.WParam != IntPtr.Zero && (m.LParam.ToInt64() & 0x80000000L) == 0) onShutdown();
+            // WM_ENDSESSION, when it really ends (wParam). ENDSESSION_LOGOFF: somebody only signs out.
+            if (m.Msg == 0x0016 && m.WParam != IntPtr.Zero)
+            {
+                if ((m.LParam.ToInt64() & 0x80000000L) == 0) onShutdown();
+                else onSignOut();
+            }
             base.WndProc(ref m);
         }
     }
@@ -536,6 +543,9 @@ namespace Vibe.WorkerTray
         readonly string startId;
         WorkerPage(int port, string startId) { this.port = port; this.startId = startId; }
 
+        /// <summary>Another one each time that the worker starts.</summary>
+        internal string StartId { get { return startId; } }
+
         string Origin { get { return "http://127.0.0.1:" + Line.Number(port); } }
 
         /// <summary>null: the worker hasn't said yet where it is.</summary>
@@ -628,7 +638,7 @@ namespace Vibe.WorkerTray
             try { key = Key(); }
             catch (IOException) { return false; }
             if (page == null || key == null || !page.HasKey(key)) return false;
-            string secret = Json.Of(Json.Read(page.Ask("POST", "/local/open", "{\"ticket\":\"" + page.Ticket(key) + "\"}", null, left())), "secret") as string;
+            string secret = page.Secret(key, left());
             if (secret == null) return false;
             Func<Dictionary<string, object>> look = delegate { return Json.Read(page.Ask("GET", "/local/state", null, secret, left())); };
             Dictionary<string, object> before = look();
@@ -645,8 +655,41 @@ namespace Vibe.WorkerTray
             return false;
         }
 
+        /// <summary>With it this program may change something there, as a tab of the browser does. null: it gets none.</summary>
+        string Secret(byte[] key, int ms)
+        {
+            return Json.Of(Json.Read(Ask("POST", "/local/open", "{\"ticket\":\"" + Ticket(key) + "\"}", null, ms)), "secret") as string;
+        }
+
+        /// <summary>The page, once it has shown that it has the key. null: this account may not read that, or the worker doesn't answer.</summary>
+        static WorkerPage Proven(out byte[] key)
+        {
+            WorkerPage page = Find();
+            key = null;
+            try { key = Key(); }
+            catch (IOException) { }
+            return page != null && key != null && page.HasKey(key) ? page : null;
+        }
+
+        /// <summary>Chooses there how the worker runs, as somebody does it on the page.</summary>
+        internal static void Choose(bool tray)
+        {
+            byte[] key;
+            WorkerPage page = Proven(out key);
+            string secret = page == null ? null : page.Secret(key, AnswerMs);
+            if (secret != null) page.Ask("POST", "/local/do/mode", "{\"mode\":\"" + Chosen.Word(tray) + "\"}", secret, AnswerMs);
+        }
+
+        /// <summary>Says what the graphics cards do in this session.</summary>
+        internal static void TellCards(string cards)
+        {
+            byte[] key;
+            WorkerPage page = Proven(out key);
+            if (page != null) page.Ask("POST", "/local/cards", cards, null, AnswerMs, page.Ticket(key));
+        }
+
         /// <summary>What is answered. null: nobody does in this time, or it is refused.</summary>
-        string Ask(string method, string at, string body, string secret, int ms)
+        string Ask(string method, string at, string body, string secret, int ms, string ticket = null)
         {
             Stopwatch since = Stopwatch.StartNew();
             HttpWebRequest ask = (HttpWebRequest)WebRequest.Create(Origin + at);
@@ -658,6 +701,7 @@ namespace Vibe.WorkerTray
             // (What has no address of its own, as a page in a browser has, says with this that it is a program.)
             ask.Headers["x-vibe-worker"] = "1";
             if (secret != null) ask.Headers["x-vibe-tab"] = secret;
+            if (ticket != null) ask.Headers["x-vibe-ticket"] = ticket;
             try
             {
                 if (body != null)
@@ -735,7 +779,9 @@ namespace Vibe.WorkerTray
     {
         internal string State, Message, Server;
         internal int Films;
-        internal bool Paused, OnlyWhenUnused;
+        internal bool Paused, OnlyWhenUnused, TryCards;
+        /// <summary>Somebody has chosen on the page that it runs as a tray app (true) or in the background (false), and it doesn't yet.</summary>
+        internal bool? ToTray;
 
         /// <summary>null: that is none.</summary>
         internal static Answer From(Dictionary<string, object> said)
@@ -751,6 +797,9 @@ namespace Vibe.WorkerTray
             a.Films = films is int ? (int)films : 0;
             a.Paused = true.Equals(Json.Of(said, "paused"));
             a.OnlyWhenUnused = true.Equals(Json.Of(said, "onlyWhenUnused"));
+            a.TryCards = true.Equals(Json.Of(said, "tryCards"));
+            string to = Json.Of(said, "switchTo") as string;
+            a.ToTray = to == Chosen.Word(true) ? true : to == Chosen.Word(false) ? false : (bool?)null;
             return a;
         }
 
@@ -883,21 +932,234 @@ namespace Vibe.WorkerTray
         }
     }
 
+    /// <summary>How Vibe Worker runs on this PC, as setup has stored it. Only administrators write there. It is read anew each time, for setup can change it meanwhile.</summary>
+    static class Chosen
+    {
+        static object Of(string name)
+        {
+            using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Vibe Worker")) return key == null ? null : key.GetValue(name);
+        }
+
+        internal static bool Tray { get { return 0.Equals(Of("ServiceMode")); } }
+        /// <summary>This is the person at setup, in whose session it runs as a tray app.</summary>
+        internal static bool ByMe { get { return Me.Equals(Of("TrayUser")); } }
+        internal static bool ForMe { get { return Tray && ByMe; } }
+        internal static bool ForAnother { get { return Tray && !ByMe; } }
+
+        internal static readonly string Me = OwnSid();
+        static string OwnSid()
+        {
+            using (WindowsIdentity me = WindowsIdentity.GetCurrent()) return me.User.Value;
+        }
+
+        internal static string Word(bool tray) { return tray ? "tray" : "background"; }
+    }
+
+    /// <summary>vibe-worker.exe, as a program that this one starts, in this session and as this person.</summary>
+    static class WorkerProgram
+    {
+        const int CardsMs = 60000;
+
+        internal static ProcessStartInfo With(string arguments)
+        {
+            ProcessStartInfo start = new ProcessStartInfo(Path.Combine(Application.StartupPath, "vibe-worker.exe"), arguments);
+            start.UseShellExecute = false;
+            start.CreateNoWindow = true;
+            start.WorkingDirectory = Environment.SystemDirectory; // not the program folder, which an update has to have for itself
+            return start;
+        }
+
+        /// <summary>Tries the graphics cards here, and tells the worker what they do. When that can't be said it hears of no card, and doesn't ask again.</summary>
+        internal static void TryCards()
+        {
+            string file = Path.Combine(Path.GetTempPath(), "vibe-worker-cards-" + Guid.NewGuid().ToString("N") + ".json");
+            string said = null;
+            try
+            {
+                using (Process p = Process.Start(With("--test-cards \"" + file + "\"")))
+                {
+                    if (p.WaitForExit(CardsMs)) said = File.ReadAllText(file);
+                    else p.Kill();
+                }
+            }
+            catch (Win32Exception) { }
+            catch (InvalidOperationException) { } // it has ended just now
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            try { File.Delete(file); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            WorkerPage.TellCards(Json.Read(said) == null ? "{\"cards\":[]}" : said);
+        }
+    }
+
+    /// <summary>
+    /// As a tray app: the worker, which the icon of the person at setup starts, and starts again when it ends. The icon holds the worker's input open. When that ends,
+    /// the worker says goodbye to its server and ends, too: so it goes with the icon, however that one goes.
+    /// </summary>
+    sealed class OwnWorker
+    {
+        /// <summary>After so many ends within this time it isn't started any more, until somebody opens it.</summary>
+        const int MostEnds = 5, WithinMs = 30000;
+        const int AgainMs = 1000;
+
+        readonly ConsoleLog log = new ConsoleLog();
+        readonly Stopwatch clock = Stopwatch.StartNew();
+        readonly Queue<long> ends = new Queue<long>();
+        readonly System.Threading.Timer again;
+        Process its;
+        bool leaves, held;
+
+        internal OwnWorker() { again = new System.Threading.Timer(delegate { See(); }); }
+
+        internal bool GivenUp { get { lock (ends) return ends.Count >= MostEnds; } }
+
+        /// <summary>Starts it when it is to run here and doesn't, and lets it go when it isn't to any more.</summary>
+        internal void See()
+        {
+            lock (this)
+            {
+                bool wanted = !held && Chosen.ForMe;
+                if (its != null) { if (!wanted) LetGo(); }
+                else if (wanted && !GivenUp) Start();
+            }
+        }
+
+        /// <summary>Lets it go, and starts none until Release.</summary>
+        internal void Hold()
+        {
+            lock (this)
+            {
+                held = true;
+                if (its != null) LetGo();
+            }
+        }
+        internal void Release()
+        {
+            lock (this) held = false;
+            TryAgain();
+        }
+        internal void TryAgain()
+        {
+            lock (ends) ends.Clear();
+            See();
+        }
+
+        /// <summary>Lets it go, and waits until it has said goodbye, but not longer than this.</summary>
+        internal void End(int withinMs)
+        {
+            Hold();
+            Process p;
+            lock (this) p = its;
+            if (p != null) p.WaitForExit(withinMs);
+        }
+
+        void LetGo()
+        {
+            if (leaves) return;
+            leaves = true;
+            try { its.StandardInput.Close(); }
+            catch (IOException) { } // it has just ended
+        }
+
+        void Start()
+        {
+            ProcessStartInfo start = WorkerProgram.With("--tray");
+            start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
+            start.StandardOutputEncoding = start.StandardErrorEncoding = Encoding.UTF8;
+            try
+            {
+                Process p = Process.Start(start);
+                its = p;
+                leaves = false;
+                log.Write("[icon] Vibe Worker is started (process " + Line.Number(p.Id) + ")");
+                DataReceivedEventHandler says = delegate(object from, DataReceivedEventArgs said) { if (said.Data != null) log.Write(said.Data); };
+                p.OutputDataReceived += says;
+                p.ErrorDataReceived += says;
+                p.BeginOutputReadLine();
+                p.BeginErrorReadLine();
+                p.Exited += delegate { Ended(p); };
+                p.EnableRaisingEvents = true;
+            }
+            catch (Win32Exception e)
+            {
+                log.Write("[icon] Vibe Worker can't be started: " + e.Message);
+                NoteEnd();
+            }
+        }
+
+        void Ended(Process p)
+        {
+            lock (this)
+            {
+                log.Write("[icon] Vibe Worker has ended with code " + Line.Number(p.ExitCode));
+                its = null;
+                if (!leaves) NoteEnd();
+            }
+            again.Change(AgainMs, Timeout.Infinite);
+        }
+
+        void NoteEnd()
+        {
+            lock (ends)
+            {
+                ends.Enqueue(clock.ElapsedMilliseconds);
+                while (ends.Peek() < clock.ElapsedMilliseconds - WithinMs) ends.Dequeue();
+                if (ends.Count >= MostEnds) log.Write("[icon] That was the " + Line.Number(MostEnds) + "th time within 30 s, so it isn't started again until somebody opens it");
+            }
+        }
+    }
+
+    /// <summary>What the worker writes to its console, in logs\worker-console.log. What ends it before its own log is written is only said there.</summary>
+    sealed class ConsoleLog
+    {
+        const int LongestFile = 5 * 1024 * 1024;
+        static readonly string file = Path.Combine(WorkerPage.Logs, "worker-console.log");
+
+        internal void Write(string line)
+        {
+            lock (this)
+            {
+                try
+                {
+                    FileInfo there = new FileInfo(file);
+                    if (there.Exists && there.Length > LongestFile)
+                    {
+                        File.Copy(file, file + ".1", true);
+                        File.WriteAllText(file, "");
+                    }
+                    File.AppendAllText(file, DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture) + " " + line + Environment.NewLine);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
+
     /// <summary>The icon next to the clock, one for each session: it reports how that is used, and shows how the worker is.</summary>
     sealed class TrayIcon : ApplicationContext
     {
         const int EveryMs = 5000;
         /// <summary>So long an icon that hears nothing takes the worker for one that is just starting.</summary>
         const int StartsMs = 60000;
+        /// <summary>So long Windows is kept waiting for the goodbye of the worker when the session ends.</summary>
+        const int GoodbyeMs = 1500;
 
         // What Windows calls for as long as this runs.
         static readonly Native.PowerCallback powerCallback = OnPower;
         static HiddenWindow window;
 
         readonly NotifyIcon icon = new NotifyIcon();
-        readonly ToolStripMenuItem state, pause, settings;
+        readonly ToolStripMenuItem state, pause, settings, switches, closes;
         readonly SynchronizationContext ui;
         readonly System.Threading.Timer reports;
+        readonly OwnWorker worker = new OwnWorker();
+        /// <summary>1: Windows is asked, or setup's script is at work.</summary>
+        int switching;
+        /// <summary>What was chosen on the page, as last heard: it is done once.</summary>
+        bool? chosen;
+        /// <summary>The worker for which the graphics cards were tried here (WorkerPage.StartId). null: none asks for that.</summary>
+        string triedFor;
         Stopwatch silent = Stopwatch.StartNew();
         Answer last;
         string told;
@@ -912,10 +1174,17 @@ namespace Vibe.WorkerTray
             state = new ToolStripMenuItem("") { Enabled = false };
             pause = new ToolStripMenuItem("Pause", null, delegate { Pause(); });
             settings = new ToolStripMenuItem("Change settings\u2026", null, delegate { ChangeSettings(); });
+            switches = new ToolStripMenuItem("", null, delegate { Switch(!Chosen.Tray); });
+            closes = new ToolStripMenuItem("", null, delegate { Close(); });
             Menu.Items.AddRange(new ToolStripItem[] {
-                state, new ToolStripSeparator(), open, settings, pause, new ToolStripMenuItem("Open logs", null, delegate { Shell.OpenLogs(); }),
-                new ToolStripSeparator(), new ToolStripMenuItem("Close this icon", null, delegate { Close(); }) });
-            Menu.Opening += delegate { settings.Visible = Permission.CanBeAsked(); };
+                state, new ToolStripSeparator(), open, settings, pause, switches, new ToolStripMenuItem("Open logs", null, delegate { Shell.OpenLogs(); }),
+                new ToolStripSeparator(), closes });
+            Menu.Opening += delegate
+            {
+                NameItems();
+                settings.Visible = Permission.CanBeAsked();
+                switches.Visible = Chosen.ByMe;
+            };
             ui = SynchronizationContext.Current; // (Windows Forms has made it with the first control.)
 
             icon.Icon = Shell.OwnIcon();
@@ -925,7 +1194,9 @@ namespace Vibe.WorkerTray
             Show(null);
             icon.Visible = true;
 
-            window = new HiddenWindow(delegate { WorkerPage.Tell(OwnSession.Report("shutdown")); });
+            // Told of the end of a session before the worker is (programs have 0x280), but after the program beside that one.
+            Native.SetProcessShutdownParameters(0x300, 0);
+            window = new HiddenWindow(delegate { WorkerPage.Tell(OwnSession.Report("shutdown")); worker.End(GoodbyeMs); }, delegate { worker.End(GoodbyeMs); });
             Native.PowerSubscriber subscriber = new Native.PowerSubscriber();
             subscriber.Callback = powerCallback;
             IntPtr registered;
@@ -944,9 +1215,62 @@ namespace Vibe.WorkerTray
         /// <summary>(Begun anew after each, so that they don't pile up when one takes long.)</summary>
         void Report()
         {
+            worker.See();
             Answer answer = WorkerPage.Tell(OwnSession.Report(null));
             ui.Post(delegate { Show(answer); }, null);
+            if (answer != null) Follow(answer);
             reports.Change(EveryMs, Timeout.Infinite);
+        }
+
+        /// <summary>What the worker asks for. Every icon hears it, and only that of the person at setup does it.</summary>
+        void Follow(Answer answer)
+        {
+            bool isNew = answer.ToTray != chosen;
+            chosen = answer.ToTray;
+            if (isNew && chosen != null && Chosen.ByMe) Switch(chosen == true);
+
+            WorkerPage page = answer.TryCards && Chosen.ByMe ? WorkerPage.Find() : null;
+            if (!answer.TryCards) triedFor = null;
+            if (page == null || page.StartId == triedFor) return;
+            triedFor = page.StartId;
+            ThreadPool.QueueUserWorkItem(delegate { WorkerProgram.TryCards(); });
+        }
+
+        /// <summary>
+        /// Has setup's script change how the worker runs, for which Windows asks once. What starts when this person signs in is written here, never by the script: it can
+        /// run as another account. It is written so that there never are two such entries, this one and that for everybody.
+        /// </summary>
+        void Switch(bool tray)
+        {
+            if (Interlocked.Exchange(ref switching, 1) == 1) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool started = Autostart.IsOn();
+                bool permitted = false;
+                bool done = Permission.RunSetup("-Mode " + Chosen.Word(tray) + " -Person " + Chosen.Me, delegate
+                {
+                    permitted = true;
+                    if (tray) return;
+                    // Now it can still say goodbye. The script ends it hard.
+                    worker.Hold();
+                    Autostart.Set(false);
+                });
+                if (done && tray) Autostart.Set(true);
+                if (!done)
+                {
+                    if (permitted && !tray && started) Autostart.Set(true);
+                    WorkerPage.Choose(!tray); // or the page would go on saying what isn't so
+                    ui.Post(delegate { icon.ShowBalloonTip(20000, "Vibe Worker", "Nothing was changed.", ToolTipIcon.Info); }, null);
+                }
+                worker.Release();
+                Interlocked.Exchange(ref switching, 0);
+            });
+        }
+
+        void NameItems()
+        {
+            switches.Text = Chosen.Tray ? "Run in the background\u2026" : "Run as a tray app\u2026";
+            closes.Text = Chosen.ForMe ? "Exit" : "Close this icon";
         }
 
         /// <summary>null: the worker hasn't answered. Gives what Windows shows beside the icon; null: nothing.</summary>
@@ -954,7 +1278,9 @@ namespace Vibe.WorkerTray
         {
             if (answer != null) silent = Stopwatch.StartNew();
             last = answer;
-            string words = answer != null ? answer.Words : silent.ElapsedMilliseconds < StartsMs ? "Starting\u2026" : "Vibe Worker doesn't answer";
+            NameItems();
+            string words = answer != null ? answer.Words : Chosen.ForAnother ? "Not running"
+                : silent.ElapsedMilliseconds < StartsMs && !worker.GivenUp ? "Starting\u2026" : "Vibe Worker doesn't answer";
             state.Text = words.Replace("&", "&&"); // (One alone would underline the next letter.)
             icon.Text = Answer.Cut("Vibe Worker - " + words, 63); // the most that Windows Forms takes
             pause.Enabled = answer != null;
@@ -966,7 +1292,11 @@ namespace Vibe.WorkerTray
             return news;
         }
 
-        internal void Open() { opens = OneOf(opens, null); }
+        internal void Open()
+        {
+            ThreadPool.QueueUserWorkItem(delegate { worker.TryAgain(); });
+            opens = OneOf(opens, null);
+        }
         void ChangeSettings() { changes = OneOf(changes, Permission.Ask); }
 
         static OpenWindow OneOf(OpenWindow its, Asks asks)
@@ -984,7 +1314,8 @@ namespace Vibe.WorkerTray
 
         void Close()
         {
-            if (last != null && last.OnlyWhenUnused && MessageBox.Show(
+            // (As a tray app the worker goes, too.)
+            if (!Chosen.ForMe && last != null && last.OnlyWhenUnused && MessageBox.Show(
                 "Vibe Worker converts only while nobody uses this computer. Without this icon it can't tell, so the computer counts as in use for as long as somebody is " +
                 "signed in, and no films are converted then.\n\nClose the icon all the same?", "Vibe Worker", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
@@ -997,6 +1328,7 @@ namespace Vibe.WorkerTray
         /// <summary>All of it takes 8 s at most, whatever Windows is busy with: after 10 s --quit gives up, and setup ends the icon by force.</summary>
         internal void Quit(Func<bool> runs, Action<bool> leaveScript)
         {
+            worker.Hold(); // (It has heard of --quit itself, and isn't to be started again.)
             Updater.PrepareReturn(runs, leaveScript);
             ui.Post(delegate { End(); }, null);
             Thread.Sleep(2000);
@@ -1019,7 +1351,11 @@ namespace Vibe.WorkerTray
     sealed class OpenWindow : Form
     {
         const int WaitMs = 60000, AtOnceMs = 500;
-        readonly Label text = new Label { Text = "Starting\u2026", AutoSize = true, Margin = new Padding(12, 16, 12, 12) };
+        /// <summary>Where only another person's icon starts the worker, nobody waits for one that is just starting.</summary>
+        const int AnothersMs = 5000;
+        readonly bool anothers = Chosen.ForAnother;
+        readonly Button logs = new Button { Text = "Open logs", AutoSize = true };
+        readonly Label text = new Label { Text = "Starting\u2026", AutoSize = true, MaximumSize = new Size(420, 0), Margin = new Padding(12, 16, 12, 12) };
         readonly FlowLayoutPanel buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Margin = new Padding(6), Visible = false };
         readonly System.Windows.Forms.Timer shows = new System.Windows.Forms.Timer { Interval = AtOnceMs };
 
@@ -1036,7 +1372,7 @@ namespace Vibe.WorkerTray
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
             MinimumSize = new Size(340, 0);
 
-            Button close = new Button { Text = "Close", AutoSize = true }, logs = new Button { Text = "Open logs", AutoSize = true };
+            Button close = new Button { Text = "Close", AutoSize = true };
             close.Click += delegate { Close(); };
             logs.Click += delegate { Shell.OpenLogs(); };
             buttons.Controls.AddRange(new Control[] { close, logs });
@@ -1052,7 +1388,8 @@ namespace Vibe.WorkerTray
             Thread waits = new Thread(delegate()
             {
                 string address = null;
-                for (Stopwatch since = Stopwatch.StartNew(); !IsDisposed && (address = WorkerPage.Address()) == null && since.ElapsedMilliseconds < WaitMs; ) Thread.Sleep(500);
+                int waitMs = anothers ? AnothersMs : WaitMs;
+                for (Stopwatch since = Stopwatch.StartNew(); !IsDisposed && (address = WorkerPage.Address()) == null && since.ElapsedMilliseconds < waitMs; ) Thread.Sleep(500);
                 bool permitted = true;
                 if (asks != null && address != null && !IsDisposed)
                 {
@@ -1075,7 +1412,8 @@ namespace Vibe.WorkerTray
                 Dispose();
                 return;
             }
-            text.Text = "Vibe Worker didn't answer";
+            text.Text = anothers ? "Vibe Worker runs here only while the person who set it up is signed in." : "Vibe Worker didn't answer";
+            logs.Visible = !anothers; // (They are for that person.)
             buttons.Visible = true;
             Show();
             Activate();
@@ -1095,6 +1433,20 @@ namespace Vibe.WorkerTray
             what.WorkingDirectory = Environment.SystemDirectory; // not the program folder, which an update has to have for itself
             try { using (Process.Start(what)) { } }
             catch (Win32Exception e) { MessageBox.Show(e.Message, "Vibe Worker", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        }
+
+        /// <summary>
+        /// A Windows PowerShell with nothing to see. Through the shell, for PowerShell does nothing without a console, and this program has none. In a folder of Windows:
+        /// its own is to be free.
+        /// </summary>
+        internal static ProcessStartInfo PowerShell(string arguments)
+        {
+            ProcessStartInfo start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+                "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden " + arguments);
+            start.UseShellExecute = true;
+            start.WindowStyle = ProcessWindowStyle.Hidden;
+            start.WorkingDirectory = Environment.SystemDirectory;
+            return start;
         }
 
         /// <summary>The one of this program, in the size that Windows has next to the clock.</summary>
@@ -1142,6 +1494,26 @@ namespace Vibe.WorkerTray
                 if (WorkerPage.HasTicket(said)) address = said;
                 return true;
             }
+        }
+
+        /// <summary>
+        /// Runs setup's script, which lies beside this program and which only administrators can change, with Windows' permission. `permitted`: called once that is given.
+        /// False: somebody has said no, or the script couldn't do it.
+        /// </summary>
+        internal static bool RunSetup(string arguments, Action permitted)
+        {
+            ProcessStartInfo start = Shell.PowerShell("-File \"" + Path.Combine(Application.StartupPath, "vibe-worker-setup.ps1") + "\" " + arguments);
+            start.Verb = "runas";
+            try
+            {
+                using (Process script = Process.Start(start))
+                {
+                    permitted();
+                    script.WaitForExit();
+                    return script.ExitCode == 0;
+                }
+            }
+            catch (Win32Exception) { return false; }
         }
 
         /// <summary>--ticket</summary>
@@ -1219,13 +1591,7 @@ namespace Vibe.WorkerTray
 
         internal static void LeaveScript(bool known)
         {
-            // Through the shell, for PowerShell does nothing without a console, and this program has none. In a folder of Windows: its own is to be free.
-            ProcessStartInfo start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-                "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(Script(Application.ExecutablePath, known))));
-            start.UseShellExecute = true;
-            start.WindowStyle = ProcessWindowStyle.Hidden;
-            start.WorkingDirectory = Environment.SystemDirectory;
-            try { using (Process.Start(start)) { } }
+            try { using (Process.Start(Shell.PowerShell("-EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(Script(Application.ExecutablePath, known)))))) { } }
             catch (Win32Exception) { } // then it comes back when somebody signs in or opens it
         }
     }
@@ -1233,11 +1599,18 @@ namespace Vibe.WorkerTray
     /// <summary>--autostart: whether the icon starts when this person signs in.</summary>
     static class Autostart
     {
+        const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        internal static bool IsOn()
+        {
+            using (RegistryKey run = Registry.CurrentUser.OpenSubKey(Run)) return run != null && run.GetValue("Vibe Worker") != null;
+        }
+
         internal static int Set(bool on)
         {
             try
             {
-                using (RegistryKey run = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+                using (RegistryKey run = Registry.CurrentUser.CreateSubKey(Run))
                 {
                     if (on) run.SetValue("Vibe Worker", "\"" + Application.ExecutablePath + "\"");
                     else run.DeleteValue("Vibe Worker", false);

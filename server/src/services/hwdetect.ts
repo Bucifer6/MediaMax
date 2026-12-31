@@ -705,6 +705,36 @@ export async function withQsvFallback(first: HwMethodResult, cand: Candidate, te
   return second.timedOutAt ? timedOut(first, second.timedOutAt) : first;
 }
 
+/** A graphics card (its key as in a report), whether one of its methods works here, and else why the first that was tested doesn't. */
+export interface TriedCard { key: string; name: string; works: boolean; error: string | null }
+
+/**
+ * Only whether the graphics cards of this computer work for the account and in the session in which this runs. No report is read, and none is stored. Neither the
+ * processor nor, on Windows, an adapter of a maker that nobody knows is named: most likely that is no card at all. It throws when ffmpeg doesn't say what it can do.
+ */
+export function tryCards(): Promise<TriedCard[]> {
+  return inQueue(async () => {
+    const { platform } = process;
+    const devices = cardList(await hardwareTest.cards()).devices.filter(({ vendor }) => platform !== 'win32' || vendor !== 'unknown');
+    if (!devices.length) return [];
+    const [encoders, filters] = [await ffmpegCaps('-encoders'), await ffmpegCaps('-filters')];
+    if (!encoders.whole || !filters.whole) throw new Error(`${path.basename(config.ffmpeg)} hasn't said what it can do`);
+    const cards = planCandidates(platform, devices, encoders.list).filter(({ hwAccel, deviceName }) => hwAccel !== 'none' && deviceName);
+    // (These tests map no tones.)
+    const features: FfmpegFeatures = { openclBt2390: false, hasFilter: (f) => filters.list.has(f) };
+    const build: Build = { platform, encoders: encoders.list, filters: filters.list, pixFmts: new Set(), features };
+    const tests = (cand: Candidate) => testEncoders(new MethodTests(cand, build));
+    const tried = new Map<string, TriedCard>();
+    for (const cand of cards) {
+      const key = cardOf(cand);
+      if (tried.get(key)?.works) continue;
+      const { works, error } = await withQsvFallback(await tests(cand), cand, tests);
+      if (works || !tried.has(key)) tried.set(key, { key, name: cand.deviceName!, works, error: works ? null : error });
+    }
+    return [...tried.values()];
+  });
+}
+
 /* ------------------------------ public ------------------------------- */
 
 export const cachedReport = () => getDetectReport();
