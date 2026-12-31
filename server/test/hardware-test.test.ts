@@ -408,25 +408,36 @@ if (process.platform !== 'darwin') {
     }
   });
 
-  test('Quick Sync on Windows that hangs over D3D11 isn\'t tried again, neither in low-power mode nor over DXVA2', { skip: lacking('h264_qsv') }, async (t) => {
+  test('Quick Sync on Windows that hangs over D3D11 isn\'t tried again, neither in low-power mode nor over DXVA2. One that fails there is, also over Remote Desktop', { skip: lacking('h264_qsv') }, async (t) => {
     const intel: HwDevice = { kind: 'windows-gpu', path: null, name: 'Intel(R) HD Graphics 630', driver: null, vendor: 'intel', index: 0, pci: 'PCI\\VEN_8086&DEV_5912\\3&11' };
     const over = (args: string[]) => (args.join(' ').includes('dxva2') ? 'DXVA2' : 'D3D11');
-    const tested = async (d3d11: RunResult, dxva2: RunResult) => {
+    let isRemote = () => false;
+    // (Once for all: of several on top of each other one would stay behind.)
+    t.mock.method(remoteDesktop, 'now', () => isRemote());
+    /** `remote`: whether Remote Desktop is on during a test over this one. */
+    const tested = async (d3d11: RunResult, dxva2: RunResult, remote = (_: string) => false) => {
       const runs: string[] = [];
+      isRemote = () => remote(runs.at(-1) ?? '');
       computer(t, { platform: 'win32', cards: [intel], run: (what, _, args) => {
         if (what !== 'h264_qsv') return fine;
         runs.push(`${over(args)}${args.includes('-low_power') ? ', low power' : ''}`);
         return over(args) === 'D3D11' ? d3d11 : dxva2;
       } });
       await detectHardware();
-      const { works, error, incomplete } = method('qsv')!;
-      return [runs.slice(0, 3), works, error, incomplete];
+      const { works, error, incomplete, timedOutAt } = method('qsv')!;
+      return [runs.slice(0, 3), works, error, incomplete, !!timedOutAt];
     };
-    assert.deepEqual(await tested(late(), fine), [['D3D11'], false, 'Timed out after 20s', true]);
+    assert.deepEqual(await tested(late(), fine), [['D3D11'], false, 'Timed out after 20s', true, true]);
     // When it fails there at once, it is. If it hangs here, that isn't a complete answer either.
     const all = ['D3D11', 'D3D11, low power', 'DXVA2'];
-    assert.deepEqual(await tested(fails, fine), [all, true, null, undefined]);
-    assert.deepEqual(await tested(fails, late()), [all, false, fails.error, true]);
+    assert.deepEqual(await tested(fails, fine), [all, true, null, undefined, false]);
+    assert.deepEqual(await tested(fails, late()), [all, false, fails.error, true, true]);
+    // Over Remote Desktop too: what works there works. If neither does, that isn't a complete answer, but it hasn't hung.
+    assert.deepEqual(await tested(fails, fine, () => true), [all, true, null, undefined, false]);
+    assert.equal(stored()!.recommendation.id, 'qsv:0');
+    const during = { both: () => true, 'the first': (run: string) => run !== 'DXVA2', 'the second': (run: string) => run.startsWith('DXVA2') };
+    for (const [which, remote] of Object.entries(during)) assert.deepEqual(await tested(fails, fails, remote), [all, false, fails.error, true, false], which);
+    assert.deepEqual(await tested(late(), fine, () => true), [['D3D11'], false, 'Timed out after 20s', true, true]);
   });
 }
 

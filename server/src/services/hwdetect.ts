@@ -683,14 +683,16 @@ async function testMethod(cand: Candidate, build: Build, samples: Samples): Prom
  * left alone. Exported for tests.
  */
 export async function withQsvFallback(first: HwMethodResult, cand: Candidate, test: (c: Candidate) => Promise<HwMethodResult>): Promise<HwMethodResult> {
-  if (cand.hwAccel !== 'qsv' || cand.qsvApi !== 'd3d11' || !first.available || first.works || first.incomplete) return first;
+  if (cand.hwAccel !== 'qsv' || cand.qsvApi !== 'd3d11' || !first.available || first.works || first.timedOutAt) return first;
   const second = await test({ ...cand, qsvApi: 'dxva2' });
   if (second.works) {
     second.notes.unshift(`Runs over DXVA2: the D3D11 test failed (${first.error ?? 'unknown error'}). This is normal for 6th–10th gen Intel graphics.`);
     return second;
   }
   first.notes.push(`Also tried over DXVA2: ${second.error ?? 'failed'}.`);
-  return second.incomplete ? timedOut(first, second.timedOutAt) : first;
+  if (second.timedOutAt) return timedOut(first, second.timedOutAt);
+  // (Incomplete for another reason, such as Remote Desktop: it doesn't hang.)
+  return second.incomplete ? Object.assign(first, { incomplete: true }) : first;
 }
 
 /* ------------------------------ public ------------------------------- */
