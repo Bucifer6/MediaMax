@@ -113,13 +113,20 @@ test('a film is converted here: the program beside it hears of its converter, an
   await ready(pc);
 });
 
-test('as a tray app it tests no card before its icon has said whether somebody uses Remote Desktop', { skip: process.platform === 'win32' && 'cards of its own can only be put into a Linux' }, async () => {
-  const its = newHome();
-  // Where a program is asked for NVIDIA's cards there is one, which nothing here can use.
-  const bin = path.join(its.home, 'bin');
+const windows = process.platform === 'win32';
+/** Code for `first`: where a program is asked for NVIDIA's cards there is one, which nothing here can use. (Windows has a card of its own, if only one for the screen.) */
+function withCard({ home }: ReturnType<typeof newHome>): string {
+  if (windows) return '';
+  const bin = path.join(home, 'bin');
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'nvidia-smi'), '#!/bin/sh\necho "GPU 0: NVIDIA GeForce RTX 3060 (UUID: GPU-1)"\n', { mode: 0o755 });
-  const pc = await computer(its, { args: ['--tray'], first: `process.env.PATH = ${JSON.stringify(bin)} + ':' + process.env.PATH;` });
+  return `process.env.PATH = ${JSON.stringify(bin)} + ':' + process.env.PATH;`;
+}
+
+// (Which card there is has to be known.)
+if (!windows) test('as a tray app it tests no card before its icon has said whether somebody uses Remote Desktop', async () => {
+  const its = newHome();
+  const pc = await computer(its, { args: ['--tray'], first: withCard(its) });
   await asks(pc);
   await approves();
   const hardware = async () => (await pc.page.state()).full!.hardware!;
@@ -133,8 +140,10 @@ test('as a tray app it tests no card before its icon has said whether somebody u
   assert.deepEqual([card!.name, card!.works, remote], ['NVIDIA GeForce RTX 3060', false, true]);
 });
 
-test('as a tray app it says goodbye and ends when its input ends, however its icon has gone', async () => {
-  const pc = await helper(newHome(), { args: ['--tray'] });
+test('as a tray app it knows what its icon has said before the pairing, and says goodbye and ends when its input ends, however the icon has gone', async () => {
+  const its = newHome();
+  // (Its icon speaks only once here, and without that word its card would wait for the test.)
+  const pc = await helper(its, { args: ['--tray'], first: withCard(its) });
   const id = itsId(pc);
   pc.endInput();
   assert.equal(await pc.exitCode(), 0, pc.said());

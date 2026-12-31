@@ -205,8 +205,14 @@ function Get-LogText {
   $stream = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite, Delete')
   try { return (New-Object IO.StreamReader $stream).ReadToEnd() } finally { $stream.Dispose() }
 }
+# The one that runs now has said so. (The log can have the same line of one before it.)
 function Wait-Up([string]$How) {
-  Wait-Until { @(Get-Worker).Count -eq 1 -and (Get-LogText) -match "runs in the $How" } "Vibe Worker is up in the $How"
+  Wait-Until {
+    $its = @(Get-Worker)
+    if ($its.Count -ne 1) { return $false }
+    $since = try { $its[0].StartTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ') } catch { return $false }
+    @([regex]::Matches((Get-LogText), "(?m)^(\S+Z) .* runs in the $How") | Where-Object { [string]::CompareOrdinal($_.Groups[1].Value, $since) -ge 0 }).Count
+  } "Vibe Worker is up in the $How"
   Write-Host "  ok: it is up, in the $How"
 }
 

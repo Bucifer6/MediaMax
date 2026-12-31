@@ -207,6 +207,8 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   /* ------------------------------ how the computer is used ------------------------------ */
 
   let lastWatched: WatchState | null = null;
+  /** What the icons have said last of Remote Desktop: one Guest takes the place of another, which has heard nothing yet. */
+  let overRemote: boolean | null = null;
   /** Who knows it while there is no program for a server. */
   let spare: Guest | null = null;
   const guest = (): Guest => {
@@ -561,7 +563,10 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
    */
   const session = async (body: unknown) => {
     const report = data.readSession(body);
-    if (report) guest().report(report);
+    if (report) {
+      guest().report(report);
+      overRemote = guest().remote;
+    }
     if (report?.going) await leaveForSleep();
     return data.sessionAnswer(source, started);
   };
@@ -735,7 +740,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   };
   if (started === 'tray') {
     // It runs in the session of the person whose icon has started it, so that icon knows of the desktop. null: it hasn't said anything yet.
-    hardware.remoteDesktop.now = () => guest().remote;
+    hardware.remoteDesktop.now = () => guest().remote ?? overRemote;
     // The icon holds this open for as long as it is there: however it goes, this ends.
     const gone = () => leave('its icon is gone');
     process.stdin.once('end', gone).once('close', gone).once('error', gone).resume();

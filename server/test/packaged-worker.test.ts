@@ -301,7 +301,8 @@ test('a test of the cards has a folder of its own, which goes at the end', async
   await worker.kill();
 });
 
-test('a test of the cards ends with code 0 when a card fails, and with 1 when it cannot say what has come of it', { skip: process.platform === 'win32' && 'cards of its own can only be put into a Linux' }, async () => {
+// (Cards of its own can only be put into a Linux.)
+if (process.platform !== 'win32') test('a test of the cards ends with code 0 when a card fails, and with 1 when it cannot say what has come of it', async () => {
   const home = newHome();
   // Where a program is asked for NVIDIA's cards there is one, which nothing here can use.
   const bin = path.join(home.home, 'bin');
