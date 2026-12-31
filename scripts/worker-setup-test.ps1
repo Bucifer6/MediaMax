@@ -22,6 +22,8 @@ $logsDir = Join-Path $pageDir 'logs'
 $registryKey = 'HKLM:\SOFTWARE\Vibe Worker'
 $inProgramFiles = Join-Path $env:ProgramFiles 'Vibe Worker'
 $onDrive = 'C:\Vibe Worker'
+# Folders of other programs beside it.
+$beside = Join-Path $env:ProgramFiles 'Vibe Worker test'
 # A place that every account may use.
 $work = 'C:\Users\Public\vibe-worker-test'
 $sidType = [Security.Principal.SecurityIdentifier]
@@ -152,7 +154,7 @@ function Remove-Test {
   }
   Get-Process -Name 'vibe-worker', 'ffmpeg' -ErrorAction SilentlyContinue | Stop-Process -Force
   Get-Worker | ForEach-Object { $_.WaitForExit(10000) | Out-Null }
-  foreach ($dir in 'C:\Games', $onDrive, $inProgramFiles, "$inProgramFiles 2", $settingsDir, $pageDir) { if (Test-Path -LiteralPath $dir) { cmd.exe /c rmdir /s /q "$dir" } }
+  foreach ($dir in 'C:\Games', $onDrive, $inProgramFiles, "$inProgramFiles 2", $beside, $settingsDir, $pageDir) { if (Test-Path -LiteralPath $dir) { cmd.exe /c rmdir /s /q "$dir" } }
   Get-ChildItem -LiteralPath $env:ProgramData -Filter 'Vibe Worker*(before *' -Force | ForEach-Object { cmd.exe /c rmdir /s /q "$($_.FullName)" }
   if (Test-Path -LiteralPath $registryKey) { Remove-Item -LiteralPath $registryKey -Recurse }
 }
@@ -335,7 +337,10 @@ function Test-Refusals {
   Expect (-not (Get-ChildItem -LiteralPath $games -Force)) 'nothing is made there'
   Remove-Item -LiteralPath $games
 
-  # From here on it belongs to administrators.
+  # From here on it is the administrators' own: others may only add something, and what they add is theirs. (What comes down from
+  # the drive would let them change all of it.)
+  New-Item -ItemType Directory $games | Out-Null
+  icacls.exe $games /inheritance:r /grant:r "*${System}:(OI)(CI)F" "*${Administrators}:(OI)(CI)F" "*${Users}:(OI)(CI)RX" '*S-1-5-11:(AD)' '*S-1-3-0:(OI)(CI)(IO)F' | Out-Null
   New-Item -ItemType Directory -Force "$games\server\program\web", "$games\server\data\cache", "$games\linked", "$games\elsewhere", "$games\free", "$games\left", "$games\open", "$games\below" | Out-Null
   icacls.exe $games /setowner "*$Administrators" /T | Out-Null
   Set-Content "$games\left\old.txt" 'x'
@@ -347,8 +352,18 @@ function Test-Refusals {
   cmd.exe /c mklink /J "$games\linked\link" "$games\elsewhere" | Out-Null
   cmd.exe /c mklink /J "$games\link" "$games\elsewhere" | Out-Null
 
+  # The same in Program Files. What runs from the folder of another program goes on.
+  New-Item -ItemType Directory -Force "$beside\other", "$beside\its", "$beside\file", "$beside\empty", "$beside\adds", "$beside\open", "$beside\hands" | Out-Null
+  Copy-Item -LiteralPath "$Package\ffmpeg.exe" -Destination "$beside\other"
+  foreach ($dir in 'its', 'file') { Set-Content "$beside\$dir\vibe-worker.exe" 'x' }
+  icacls.exe "$beside\file\vibe-worker.exe" /grant "*${Users}:(M)" | Out-Null
+  icacls.exe "$beside\adds" /grant "*${Users}:(WD)" | Out-Null
+  icacls.exe "$beside\open" /grant "*${Users}:(M)" | Out-Null
+  icacls.exe "$beside\hands" /grant "*${Users}:(OI)(CI)(IO)(M)" | Out-Null
+  $another = Start-Process "$beside\other\ffmpeg.exe" -ArgumentList '-hide_banner -loglevel error -re -f lavfi -i testsrc -f null -' -PassThru -WindowStyle Hidden
+
   # Everything that is there, with whose it is and who may do what.
-  $state = { @($games) + (Get-Everything $games) + @($settingsDir, $pageDir, $inProgramFiles) | ForEach-Object { "$_`n$(Get-List $_)" } | Out-String }
+  $state = { @($games) + (Get-Everything $games) + @($beside) + (Get-Everything $beside) + @($settingsDir, $pageDir, $inProgramFiles) | ForEach-Object { "$_`n$(Get-List $_)" } | Out-String }
   $before = & $state
   try {
     New-Drive 'V' 'exfat'
@@ -367,6 +382,16 @@ function Test-Refusals {
     Expect-Refused "$games\link\Vibe Worker" 'Games\\link is a link to another place' 'one that a link leads to'
     Expect-Refused "$games\link\not\there\yet" 'Games\\link is a link to another place' 'one far behind a link'
     Expect-Refused "$games\open\Vibe Worker" 'Games\\open can also be changed by' 'one below a folder that others may change'
+    $places = 'Choose C:\\Vibe Worker or another folder in C:\\Program Files\.$'
+    foreach ($how in '-Check', '-Stop') {
+      Expect-Refused "$beside\other" 'something in it already' "another program's folder in Program Files" $how
+      Expect-Refused "$beside\adds" "test\\adds can also be changed by .*$places" 'one in Program Files where others may add something' $how
+      Expect-Refused "$beside\file" "vibe-worker\.exe can also be changed by .*$places" 'one with a file that others may change' $how
+      Expect-Refused "$beside\open\Vibe Worker" "test\\open can also be changed by .*$places" 'one below a folder there that others may change' $how
+      Expect-Refused "$beside\hands\Vibe Worker" "a new folder in .*test\\hands can also be changed by .*$places" 'one that others could change once it is made' $how
+    }
+    Expect (-not $another.HasExited) 'what runs from another program there goes on'
+    $another.Kill()
     Expect-Refused "\\localhost\C$\Games\free" 'on a drive of this PC' 'one in the network'
     Expect-Refused 'S:\Vibe Worker' 'on a drive of this PC' 'one on a letter that stands for a folder'
     Expect-Refused $env:ProgramFiles 'not a folder of Vibe' 'the folder of all programs'
@@ -387,6 +412,7 @@ function Test-Refusals {
     Setup-Works $Package @('-Check', '-AppDir', "$games\not\there\yet")
     Setup-Works $Package @('-Check', '-AppDir', "$games\empty")
     Setup-Works $Package @('-Check', '-AppDir', "$games\below\Vibe Worker")
+    foreach ($dir in 'its', 'empty', 'not\there\yet') { Setup-Works $Package @('-Check', '-AppDir', "$beside\$dir") }
     Expect-Same (& $state) $before 'and nothing about one that can be used'
 
     # A drive as Windows makes it, and one with the list that C: has in Windows 10 and 11, where every account may make folders
@@ -411,6 +437,12 @@ function Test-Refusals {
       Setup-Works $Package @('-Stop', '-AppDir', $dir)
     }
     Expect-Same (Invoke-As $other "Attempt 'exchange a folder on the way' { [IO.Directory]::Move('$games\not', '$games\old') }") 'no exchange a folder on the way' 'and so are the folders above it'
+
+    foreach ($dir in 'its', 'empty', 'not\there\yet') {
+      Setup-Works $Package @('-Stop', '-AppDir', "$beside\$dir")
+      Expect-Same (Invoke-As $other "Attempt 'put something into it' { [IO.File]::WriteAllText('$beside\$dir\x', 'x') }") 'no put something into it' "$dir in Program Files is there, and a second account puts nothing there"
+    }
+    Expect (Test-Path -LiteralPath "$beside\its\vibe-worker.exe") 'what was in its own folder is still there'
 
     # Folders that administrators can't look into, or that don't say who may change them.
     Invoke-As $other @"
@@ -468,6 +500,34 @@ icacls.exe '$games\silent' /inheritance:r /grant:r '*$($other.Sid):(OI)(CI)F' '*
   } finally { $held.Dispose() }
   Setup-Works $inProgramFiles @('-Mode', 'background')
   Wait-Until { @(Get-Worker).Count -eq 1 } 'and once it works, the worker runs'
+
+  # A switch to another account that fails: before the first folder has its new list, and after the last one has. Each time the
+  # folders are again for the account of the task, which can go on with them.
+  $lists = { @($settingsDir, "$settingsDir\worker.db", $pageDir, $logsDir, "$logsDir\vibe.log") | ForEach-Object { "$_`n$(Get-List $_)" } | Out-String }
+  $before = & $lists
+  $keyBefore = Get-List $keyDir
+  $values = { $v = Get-ItemProperty -LiteralPath $registryKey; "$($v.ServiceMode) $($v.TrayUser) $($v.Account)" }
+  $valuesBefore = & $values
+  foreach ($what in 'the folder of the key', 'the key') {
+    $running = @(Get-Worker)[0].Id
+    if ($what -eq 'the key') { $held = [IO.File]::Open("$keyDir\page.key", 'Open', 'Read', 'Read') }
+    else {
+      $held = [IO.File]::Open("$keyDir\held", 'Create', 'ReadWrite', 'Read')
+      icacls.exe $keyDir /setowner "*$($other.Sid)" | Out-Null
+    }
+    try {
+      $r = Setup $inProgramFiles @('-Mode', 'tray', '-Person', $theirPerson.Sid)
+      Expect ($r.Code -eq 1) "the switch to the tray fails, for $what is in use ($($r.Said))"
+    } finally { $held.Dispose() }
+    Expect-Same (& $lists) $before 'settings, page and logs have the lists from before'
+    Wait-Until { @(Get-Worker).Count -eq 1 -and @(Get-Worker)[0].Id -ne $running } 'the worker runs again'
+    Start-Sleep -Seconds 3
+    Expect (@(Get-Worker).Count -eq 1 -and (Get-WorkerTask).State -eq 'Running') 'and goes on, for its folders are open to it'
+    Expect-Same (& $values) $valuesBefore 'the registry has what it had'
+    icacls.exe $keyDir /setowner "*$Administrators" | Out-Null
+    Remove-Item -LiteralPath "$keyDir\held" -Force -ErrorAction SilentlyContinue
+    Expect-Same (Get-List $keyDir) $keyBefore 'and so has the folder of the key'
+  }
   Expect ($null -eq (Get-Item -LiteralPath $registryKey).GetValue('Stopped')) 'nothing of that is left in the registry'
   Setup-Works $inProgramFiles @('-Uninstall', '-RemoveData')
 

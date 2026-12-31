@@ -181,6 +181,7 @@ test('a change that fails after the worker was stopped starts it again, if its t
     function Assert-Usable { if ($refused) { throw 'refused' } }
     function Find-Person { 'S-1-5-21-1-1001' }
     function Protect-ProgramFolder { if ($broken) { throw "still open ($script:state)" } }
+    function New-OwnFolder { }
     function Set-AllFolders { }
     function Register-Worker { $script:state = 'Ready'; Write-Host 'made anew' }
     function Try-It($What) { Write-Host "- $What"; try { Set-Mode 'its folder' } catch { Write-Host $_.Exception.Message }; Write-Host "$script:state, left [$(Get-Stored 'Stopped')]" }
@@ -198,6 +199,156 @@ test('a change that fails after the worker was stopped starts it again, if its t
     '- setup had stopped it', 'enabled', 'started', 'still open (Disabled)', 'Ready, left []',
     '- nothing was stopped', 'refused', 'Ready, left []',
     '- it works', 'made anew', 'started', 'Vibe Worker runs in the background, as S-1-5-19.', 'Ready, left []',
+  ]);
+});
+
+test('in Program Files, too, only administrators may change the program, and a folder with something in it has to be its own', { skip }, () => {
+  const said = inSetup('programs', `
+    $root = "$PSScriptRoot/programs"; $SettingsDir = "$PSScriptRoot/no settings"; $PageDir = "$PSScriptRoot/no page"
+    function Assert-OwnFolder { }
+    function Assert-NoServerAround { }
+    function Assert-NoServerInside { }
+    function Test-InProgramFiles { $true }
+    function Get-FoldersAbove($Dir) { Get-Item -LiteralPath ([IO.Path]::GetDirectoryName($Dir)) }
+    function Get-AccountName($Sid) { $Sid }
+    function Get-OtherPlaces { 'Choose another.' }
+    # What Windows answers: closed, but for the names that stand in the table, where the group of users has a right more.
+    $more = @{}
+    function Get-Access($Item) {
+      $name = $Item.Name -replace '^vibe-worker-check-.*', 'a new one'
+      $rules = @(@($UsersSid, 0x1200a9, 0), @($AdminsSid, 0x1f01ff, 0), @('S-1-3-0', 0x10000000, 2)) + @(if ($more[$name]) { , (@($UsersSid) + $more[$name]) })
+      $rules = foreach ($r in $rules) { [pscustomobject]@{ AccessControlType = 'Allow'; IdentityReference = [pscustomobject]@{ Value = $r[0] }; FileSystemRights = $r[1]; PropagationFlags = $r[2] } }
+      return [pscustomobject]@{ Rules = @($rules) } | Add-Member ScriptMethod GetOwner { [pscustomobject]@{ Value = $AdminsSid } } -PassThru | Add-Member ScriptMethod GetAccessRules { $this.Rules } -PassThru
+    }
+    function Try-It($What, $Dir, [hashtable]$With = @{}) {
+      $script:more = $With
+      $r = try { Assert-Usable "$root/$Dir" ''; 'taken' } catch { $_.Exception.Message.Replace("$root/$Dir can't be used: ", '').Replace('\\', '/') -replace '\\S*/programs', 'PF' -replace '^(there is something in it already).*', '$1' }
+      "\${What}: $r"
+    }
+    foreach ($dir in 'empty', 'other', 'its', 'its/pages') { New-Item -ItemType Directory -Force "$root/$dir" | Out-Null }
+    Set-Content "$root/other/other.exe" 'x'
+    Set-Content "$root/its/vibe-worker.exe" 'x'
+    Set-Content "$root/its/pages/index.html" 'x'
+    Try-It 'an empty one' 'empty'
+    Try-It 'its own' 'its'
+    Try-It "another program's" 'other'
+    Try-It 'one that is not there yet' 'new'
+    Try-It 'where others may add something' 'its' @{ its = 0x2, 0 }
+    Try-It 'what is made in there later' 'its' @{ its = 0x1301bf, 2 }
+    Try-It 'with a file in it that others may write' 'its' @{ 'index.html' = 0x2, 0 }
+    Try-It 'below one that others may change' 'other/new' @{ other = 0x10000, 0 }
+    Try-It 'below one where others may add something' 'other/new' @{ other = 0x4, 0 }
+    Try-It 'where a new one would be open' 'new' @{ 'a new one' = 0x1301bf, 0 }
+    "left there: $((Get-ChildItem $root).Name | Sort-Object)"
+    foreach ($name in 'nothing', 'its', 'vibe-worker.exe') { $script:more = @{ $name = 0x4, 0 }; "$name is open, closed: $(Test-Closed "$root/its" "$root/its/vibe-worker.exe")" }
+  `);
+  const open = (who: string) => `only administrators may change Vibe Worker's program, and ${who} can also be changed by S-1-5-32-545. Choose another.`;
+  assert.deepEqual(said.split('\n'), [
+    'an empty one: taken',
+    'its own: taken',
+    "another program's: there is something in it already",
+    'one that is not there yet: taken',
+    `where others may add something: ${open('PF/its')}`,
+    'what is made in there later: taken',
+    `with a file in it that others may write: ${open('PF/its/pages/index.html')}`,
+    `below one that others may change: ${open('PF/other').replace("change Vibe Worker's program", 'change where Vibe Worker lies')}`,
+    'below one where others may add something: taken',
+    `where a new one would be open: ${open('a new folder in PF')}`,
+    'left there: empty its other',
+    'nothing is open, closed: True', 'its is open, closed: False', 'vibe-worker.exe is open, closed: False',
+  ]);
+});
+
+test('the places that a refusal names are not on the way that others may change', { skip }, () => {
+  const said = inSetup('places', `
+    function Join-Path($A, $B) { "$($A.TrimEnd('\\'))\\$B" }
+    function Test-Inside($Dir, $Parent) { $Dir.StartsWith("$($Parent.TrimEnd('\\'))\\", [StringComparison]::OrdinalIgnoreCase) }
+    function Try-It($Dir, $Open) {
+      $drive = $Open.Substring(0, 3)
+      Get-OtherPlaces $Dir ([pscustomobject]@{ FullName = $Open; Parent = $(if ($Open -ne $drive) { $drive }); Root = [pscustomobject]@{ FullName = $drive } })
+    }
+    # (Windows has its own answer for where Program Files is; elsewhere there is none.)
+    $programs = [Environment]::GetFolderPath('ProgramFiles')
+    if ($programs) {
+      $c = $programs.Substring(0, 3)
+      Try-It "\${c}Games\\Vibe Worker" "\${c}Games"; Try-It "$programs\\X\\Y" "$programs\\X"; Try-It "$programs\\X" $programs; Try-It "$programs\\X" $c; Try-It 'Q:\\X' 'Q:\\'
+    } else { 'no Program Files' }
+  `);
+  const programs = process.env.ProgramFiles;
+  const c = programs?.slice(0, 3);
+  assert.deepEqual(said.split('\n'), !programs ? ['no Program Files'] : [
+    `Choose ${c}Vibe Worker or a folder in ${programs}.`,
+    `Choose ${c}Vibe Worker or another folder in ${programs}.`,
+    `Choose ${c}Vibe Worker.`,
+    'Choose a folder on another drive.',
+    `Choose a folder in ${programs}.`,
+  ]);
+});
+
+test('a change that fails gives the folders back to the account from before, and all are looked at before one is changed', { skip }, () => {
+  const said = inSetup('back', `
+    ${TASK}
+    $SettingsDir = 'settings'; $PageDir = 'page'; $KeyDir = "$PSScriptRoot/key"; $LogsDir = 'logs'
+    New-Item -ItemType Directory -Force $KeyDir | Out-Null
+    $person = 'S-1-5-21-1-1001'
+    function Assert-Usable { }
+    function Protect-ProgramFolder { }
+    function Get-TaskFolder { 'its folder' }
+    function New-List { ($args | ForEach-Object { $_[0] }) -join '+' }
+    function New-OwnFolder($Dir) { $Dir = Split-Path -Leaf $Dir; if ($Dir -eq $script:held) { throw "$Dir is held" } }
+    $lists = [ordered]@{}
+    function Set-FolderAccess($Dir, $Rules) { $Dir = Split-Path -Leaf $Dir; $lists[$Dir] = $Rules; if ($Dir -eq $script:broken) { $script:broken = ''; throw "$Dir is broken" } }
+    function Test-Path { $false }
+    function Set-ItemAccess { }
+    function Unregister-ScheduledTask { if ($script:keeps) { throw 'the task stays' }; $script:state = 'gone' }
+    function Register-Worker { throw 'no new task' }
+    function Find-Person { $person }
+    function Try-It($What, $To) {
+      $lists.Clear()
+      $script:Mode = $To
+      "- $What"
+      try { Set-Mode 'its folder' } catch { $_.Exception.Message }
+      "$($script:state) $(foreach ($dir in $lists.Keys) { "$dir=$($lists[$dir])" })"
+    }
+    $script:stored = @{ ServiceMode = 1; TrayUser = $person; Account = $LocalServiceSid }
+    $script:held = 'logs'; Try-It 'one of the folders is held' 'tray'
+    $script:held = ''; $script:broken = 'key'; Try-It 'a list is not taken' 'tray'
+    $script:keeps = $true; Try-It 'the task stays' 'tray'
+    $script:stored = @{ ServiceMode = 0; TrayUser = $person; Account = $LocalServiceSid }
+    function Get-WorkerTask { }
+    Try-It 'no task can be made' 'background'
+    "registry: $($script:stored.ServiceMode)"
+    $script:stored = @{}; Try-It 'nothing was there before' 'background'
+  `);
+  const service = 'S-1-5-19', person = 'S-1-5-21-1-1001', users = 'S-1-5-32-545';
+  const all = (worker: string) => `settings=${worker} page=${worker}+${users} key=${worker}+${person} logs=${worker}+${person}`;
+  assert.deepEqual(said.split('\n'), [
+    // (Settings and page have the list that they had; the rest wasn't touched.)
+    '- one of the folders is held', 'enabled', 'started', 'logs is held', `Ready settings=${service} page=${service}+${users}`,
+    '- a list is not taken', 'enabled', 'started', 'key is broken', `Ready ${all(service)}`,
+    '- the task stays', 'enabled', 'started', 'the task stays', `Ready ${all(service)}`,
+    '- no task can be made', 'no new task', `Ready ${all(person)}`, 'registry: 0',
+    '- nothing was there before', 'no new task', `Ready ${all(service)}`,
+  ]);
+});
+
+test('when something cannot be ended, a task that was on goes on, and nothing is made', { skip }, () => {
+  const said = inSetup('stays', `
+    ${TASK}
+    function Assert-Usable { }
+    function New-ProgramFolder { Write-Host 'made' }
+    function Start-Sleep { }
+    function Stop-Process { }
+    function Get-RunningFrom { if ($stays) { [pscustomobject]@{ ProcessName = 'ffmpeg'; Path = 'its folder/ffmpeg.exe' } } }
+    function Try-It($What) { Write-Host "- $What"; try { Stop-ForFiles 'its folder' } catch { Write-Host $_.Exception.Message }; Write-Host "$script:state, left [$(Get-Stored 'Stopped')]" }
+    $stays = $true; Try-It 'it was on'
+    $script:state = 'Disabled'; Try-It 'it was off'
+    $script:state = 'Ready'; $stays = $false; Try-It 'all ended'
+  `);
+  assert.deepEqual(said.split('\n'), [
+    '- it was on', 'enabled', 'started', "its folder/ffmpeg.exe can't be ended.", 'Ready, left []',
+    '- it was off', "its folder/ffmpeg.exe can't be ended.", 'Disabled, left []',
+    '- all ended', 'made', 'Disabled, left [1]',
   ]);
 });
 

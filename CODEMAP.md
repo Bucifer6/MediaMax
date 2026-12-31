@@ -1253,11 +1253,13 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   SERVICE. `scripts/package-worker.mjs` puts it beside the program, with `shared.ps1`: 22 functions cut out of the server's three
   scripts by `scripts/lib/shared-ps1.mjs`, so a repair there reaches both, and one that is renamed there stops the packing. Watch
   out: none of the server's names may stand in a file of the worker (`worker-setup.test.ts`); a server's folder is known by its
-  program or its database; PowerShell takes `$Mode` and `$mode` for one name. Outside Program Files every folder above the program
+  program or its database; PowerShell takes `$Mode` and `$mode` for one name. Every folder above the program
   has to be the administrators' own (`Find-Stranger`; a drive as Windows makes it is), and the program folder itself empty or
   closed by this setup (`Test-Closed`): so the order is `-Check`, `-Stop`, which makes it closed, then the files, then `-Mode`.
-  That `-Stop` has switched a task off stands as `Stopped` in its registry key until `-Mode` has worked, or has switched it on
-  again after a failure. `worker-setup.test.ts` tries its rules in PowerShell with made-up answers of Windows; the rest on Windows:
+  In Program Files it keeps the list that Windows gives it, which is looked at with everything in it (`Assert-ProgramClosed`),
+  and one that isn't empty needs `vibe-worker.exe` in it. That `-Stop` has switched a task off stands as `Stopped` in its
+  registry key until `-Mode` has worked, or either has switched it on again after a failure; `-Mode` then gives the folders
+  back to the account from before. `worker-setup.test.ts` tries its rules in PowerShell with made-up answers of Windows; the rest on Windows:
   `.github/workflows/worker-app.yml` runs `scripts/worker-setup-test.ps1` (`Fresh`, `Refusals`) for pull requests that change
   something of it. `scripts/windows-account-check.ps1` tells by hand what LOCAL SERVICE may do on a Windows.
 - What Node can't do on Windows (`packaging/windows-worker/VibeWorkerTray.cs`, C# 5, compiled in `worker-app.yml`): `--watch`, which
