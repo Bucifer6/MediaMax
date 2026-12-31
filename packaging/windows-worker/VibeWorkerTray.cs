@@ -411,6 +411,16 @@ namespace Vibe.WorkerTray
             return sessions;
         }
 
+        /// <summary>Somebody uses it, at this PC or from another one.</summary>
+        internal static bool IsActive(int id)
+        {
+            IntPtr answer;
+            int bytes;
+            if (!Native.WTSQuerySessionInformation(IntPtr.Zero, id, 8, out answer, out bytes)) return false; // WTSConnectState
+            try { return Marshal.ReadInt32(answer) == 0; } // WTSActive
+            finally { Native.WTSFreeMemory(answer); }
+        }
+
         /// <summary>null: Windows doesn't say it.</summary>
         internal static bool? IsLocked(int id)
         {
@@ -668,8 +678,8 @@ namespace Vibe.WorkerTray
             Func<Dictionary<string, object>> look = delegate { return Json.Read(page.Ask("GET", "/local/state", null, secret, left())); };
             Dictionary<string, object> before = look();
             if (before == null) return false;
-            // (It has a status when a server is paired.)
-            if (Json.Of(before, "status") == null) return true;
+            // (It has a status when a server is paired. Without one the server before it counts, which may not have heard that this PC has left it.)
+            if (Json.Of(before, "status") == null) return !false.Equals(Json.Of(Json.Of(before, "full") as Dictionary<string, object>, "leaveHeard"));
             if (page.Ask("POST", "/local/do/forget", "{}", secret, left()) == null) return false;
             while (since.ElapsedMilliseconds < withinMs)
             {
@@ -948,9 +958,11 @@ namespace Vibe.WorkerTray
             return window == Native.GetShellWindow() || window == Native.GetDesktopWindow() || name.ToString() == "Progman" || name.ToString() == "WorkerW";
         }
 
-        static bool Remote()
+        internal static bool Remote()
         {
             if (SystemInformation.TerminalServerSession) return true;
+            // (After "Switch user" this session isn't the one at the screen, and nobody uses it from afar either.)
+            if (!Sessions.IsActive(Id)) return false;
             // (With RemoteFX and the like the first one says no: then this is not the session at the screen.)
             using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Terminal Server"))
             {
@@ -1165,7 +1177,7 @@ namespace Vibe.WorkerTray
     }
 
     /// <summary>The icon next to the clock, one for each session: it reports how that is used, and shows how the worker is.</summary>
-    sealed class TrayIcon : ApplicationContext
+    sealed class TrayIcon
     {
         const int EveryMs = 5000;
         /// <summary>So long an icon that hears nothing takes the worker for one that is just starting.</summary>
@@ -1190,7 +1202,9 @@ namespace Vibe.WorkerTray
         string triedFor;
         Stopwatch silent = Stopwatch.StartNew();
         Answer last;
-        string told;
+        /// <summary>As the worker has said it last: it stays so while that doesn't answer.</summary>
+        bool onlyWhenUnused;
+        string told = Told.Read();
         OpenWindow opens, changes;
 
         internal readonly ContextMenuStrip Menu = new ContextMenuStrip();
@@ -1304,7 +1318,11 @@ namespace Vibe.WorkerTray
         /// <summary>null: the worker hasn't answered. Gives what Windows shows beside the icon; null: nothing.</summary>
         internal string Show(Answer answer)
         {
-            if (answer != null) silent = Stopwatch.StartNew();
+            if (answer != null)
+            {
+                silent = Stopwatch.StartNew();
+                onlyWhenUnused = answer.OnlyWhenUnused;
+            }
             last = answer;
             NameItems();
             string words = answer != null ? answer.Words : Chosen.ForAnother ? "Not running"
@@ -1314,8 +1332,12 @@ namespace Vibe.WorkerTray
             pause.Enabled = answer != null;
             pause.Text = answer != null && answer.Paused ? "Go on" : "Pause";
             if (answer == null || answer.State == "away") return null; // (That says nothing of what it was told before.)
-            string news = answer.Message == told ? null : answer.News;
-            told = answer.Message;
+            string news = answer.News;
+            string message = news == null ? null : answer.Message;
+            // ("broken" goes before "away", so without a message it says nothing of that either.)
+            if (message == told || (message == null && answer.State == "broken")) return null;
+            told = message;
+            Told.Write(message);
             if (news != null) icon.ShowBalloonTip(20000, "Vibe Worker", news, ToolTipIcon.Warning);
             return news;
         }
@@ -1346,7 +1368,7 @@ namespace Vibe.WorkerTray
         void Close()
         {
             // (As a tray app the worker goes, too.)
-            if (!Chosen.ForMe && last != null && last.OnlyWhenUnused && MessageBox.Show(
+            if (!Chosen.ForMe && onlyWhenUnused && MessageBox.Show(
                 "Vibe Worker converts only while nobody uses this computer. Without this icon it can't tell, so the computer counts as in use for as long as somebody is " +
                 "signed in, and no films are converted then.\n\nClose the icon all the same?", "Vibe Worker", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
@@ -1354,13 +1376,19 @@ namespace Vibe.WorkerTray
         }
 
         /// <summary>--quit: when that is for an update, the icon is to be there again afterwards.</summary>
-        internal void Quit() { Quit(Updater.Runs, Updater.LeaveScript); }
+        internal void Quit() { Quit(Updater.LeaveScript); }
 
-        /// <summary>All of it takes 8 s at most, whatever Windows is busy with: after 10 s --quit gives up, and setup ends the icon by force.</summary>
-        internal void Quit(Func<bool> runs, Action<bool> leaveScript)
+        /// <summary>
+        /// All of it takes 9 s at most, whatever Windows is busy with: after 10 s --quit gives up, and setup ends the icon by force. What starts a program has no limit of
+        /// its own, so `leaveScript` gets a thread, and nearly all of that time.
+        /// </summary>
+        internal void Quit(ThreadStart leaveScript)
         {
             worker.Hold(); // (It has heard of --quit itself, and isn't to be started again.)
-            Updater.PrepareReturn(runs, leaveScript);
+            Thread leaves = new Thread(leaveScript);
+            leaves.IsBackground = true;
+            leaves.Start();
+            leaves.Join(7000);
             ui.Post(delegate { End(); }, null);
             Thread.Sleep(2000);
             Line.End(); // the thread of the windows is busy with something else
@@ -1568,62 +1596,54 @@ namespace Vibe.WorkerTray
     static class Updater
     {
         const string Task = "Vibe Worker updater";
-        const int AskMs = 3000, AllMs = 6000;
 
         /// <summary>
-        /// For an icon that is told to go: when the task runs, a script is left that starts it again (`leaveScript`, with whether that is known). Neither what asks Windows
-        /// nor what starts a program there has a limit of its own, so each gets a thread that isn't waited for longer than this. Without an answer the script
-        /// is left all the same, and asks itself.
+        /// Does nothing when the task doesn't run. Else it waits until that is over, an hour at most, and starts the icon then. (Where one runs already in this session, a
+        /// second one ends at once.)
         /// </summary>
-        internal static void PrepareReturn(Func<bool> runs, Action<bool> leaveScript)
-        {
-            Stopwatch since = Stopwatch.StartNew();
-            bool does = false;
-            bool known = IsDone(delegate { does = runs(); }, AskMs);
-            if (!known || does) IsDone(delegate { leaveScript(known); }, AllMs - (int)since.ElapsedMilliseconds);
-        }
-
-        static bool IsDone(ThreadStart what, int withinMs)
-        {
-            Thread its = new Thread(what);
-            its.IsBackground = true;
-            its.Start();
-            return its.Join(Math.Max(0, withinMs));
-        }
-
-        internal static bool Runs()
-        {
-            try
-            {
-                dynamic tasks = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true));
-                tasks.Connect();
-                return tasks.GetFolder("\\").GetTask(Task).State == 4; // TASK_STATE_RUNNING
-            }
-            // There is none, or this account may not see it. (What is thrown for that differs, and an icon has to go in any case.)
-            catch (Exception) { return false; }
-        }
-
-        /// <summary>
-        /// Waits until the task is over, an hour at most, and starts the icon then. (Where one runs already in this session, a second one ends at once.) `known`: the task
-        /// ran when the icon was told to go. If not, the script looks first, and does nothing when it doesn't run.
-        /// </summary>
-        internal static string Script(string program, bool known)
+        static string Script(string program)
         {
             // (PowerShell takes the curved ones for quotes, too.)
             return "$ErrorActionPreference = 'SilentlyContinue'\n" +
                 "$tasks = New-Object -ComObject 'Schedule.Service'; $tasks.Connect()\n" +
                 "function Test-Runs { $tasks.GetFolder('\\').GetTask('" + Task + "').State -eq 4 }\n" +
-                (known ? "" : "if (-not (Test-Runs)) { exit }\n") +
+                "if (-not (Test-Runs)) { exit }\n" +
                 "$until = (Get-Date).AddHours(1)\n" +
                 "while ((Get-Date) -lt $until -and (Test-Runs)) { Start-Sleep 1 }\n" +
                 "Start-Sleep 2\n" +
                 "Start-Process -FilePath '" + Regex.Replace(program, "['\u2018\u2019\u201A\u201B]", "$0$0") + "'\n";
         }
 
-        internal static void LeaveScript(bool known)
+        /// <summary>For an icon that is told to go: it can be for an update, and only the script has the time to look.</summary>
+        internal static void LeaveScript()
         {
-            try { using (Process.Start(Shell.PowerShell("-EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(Script(Application.ExecutablePath, known)))))) { } }
+            try { using (Process.Start(Shell.PowerShell("-EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(Script(Application.ExecutablePath)))))) { } }
             catch (Win32Exception) { } // then it comes back when somebody signs in or opens it
+        }
+    }
+
+    /// <summary>
+    /// The message that Windows has shown this person last, until what it is about has ended. It is kept for their account, for the icon begins anew at each sign-in and
+    /// after each update. (The uninstaller takes it away.)
+    /// </summary>
+    static class Told
+    {
+        const string Key = @"Software\Vibe Worker", Name = "Told";
+
+        /// <summary>null: there is none.</summary>
+        internal static string Read()
+        {
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(Key)) return key == null ? null : key.GetValue(Name) as string;
+        }
+
+        internal static void Write(string message)
+        {
+            try
+            {
+                if (message == null) Registry.CurrentUser.DeleteSubKey(Key, false);
+                else using (RegistryKey key = Registry.CurrentUser.CreateSubKey(Key)) key.SetValue(Name, message);
+            }
+            catch (UnauthorizedAccessException) { } // (Whoever looks after this PC can have closed that: then it comes once more after the next sign-in.)
         }
     }
 

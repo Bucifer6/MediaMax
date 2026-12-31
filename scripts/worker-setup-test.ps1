@@ -31,6 +31,8 @@ $registryKey = 'HKLM:\SOFTWARE\Vibe Worker'
 $uninstallKeys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
 $uninstallKey = "$uninstallKeys\{97A58AA9-E590-41D4-A59E-E4702BF29EA4}_is1"
 $signIn = 'Software\Microsoft\Windows\CurrentVersion\Run'
+# What the icon keeps for whoever is signed in here.
+$keptKey = 'HKCU:\Software\Vibe Worker'
 $startMenu = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Vibe Worker.lnk'
 $inProgramFiles = Join-Path $env:ProgramFiles 'Vibe Worker'
 $onDrive = 'C:\Vibe Worker'
@@ -252,13 +254,16 @@ function Remove-Test {
   Get-Process -Name 'vibe-worker', 'VibeWorkerTray' -ErrorAction SilentlyContinue | ForEach-Object { $_.WaitForExit(10000) | Out-Null }
   foreach ($dir in 'C:\Games', $onDrive, $inProgramFiles, "$inProgramFiles 2", $beside, $settingsDir, $pageDir) { if (Test-Path -LiteralPath $dir) { cmd.exe /c rmdir /s /q "$dir" } }
   Get-ChildItem -LiteralPath $env:ProgramData -Filter 'Vibe Worker*(before *' -Force | ForEach-Object { cmd.exe /c rmdir /s /q "$($_.FullName)" }
-  foreach ($key in $registryKey, $uninstallKey) { if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Recurse } }
+  foreach ($key in $registryKey, $uninstallKey, $keptKey) { if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Recurse } }
   foreach ($whose in 'HKLM', 'HKCU') { Remove-ItemProperty -LiteralPath "${whose}:\$signIn" -Name 'Vibe Worker' -ErrorAction SilentlyContinue }
   if (Test-Path -LiteralPath $startMenu) { Remove-Item -LiteralPath $startMenu }
 }
 
 # The uninstaller, without its questions, and what must be gone then. (It runs from a copy of itself, which goes on for a moment.)
 function Uninstall-Works([string]$App) {
+  # (As the icon keeps it for a person who was told something.)
+  New-Item -Path $keptKey -Force | Out-Null
+  Set-ItemProperty -LiteralPath $keptKey -Name 'Told' -Value 'removed'
   $its = [regex]::Match((Get-ItemProperty -LiteralPath $uninstallKey).UninstallString, '^"([^"]+)"').Groups[1].Value
   Expect-Same (Split-Path -Parent $its) $App "Windows knows its uninstaller ($its)"
   $p = Start-Process -FilePath $its -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$work\setup.log`"" -PassThru
@@ -268,7 +273,7 @@ function Uninstall-Works([string]$App) {
   try { Wait-Until { -not (Test-Path -LiteralPath $App) } 'the program folder is gone' } catch { throw "$_`n$((Get-Everything $App) -join "`n")`n$(Get-SetupLog)" }
   Expect (-not (Get-WorkerTask)) 'uninstalled: there is no task'
   Expect (-not (Get-Process -Name 'vibe-worker', 'VibeWorkerTray', 'ffmpeg' -ErrorAction SilentlyContinue)) 'no program and no converter'
-  Expect (-not (Test-Path -LiteralPath $registryKey) -and -not (Test-Path -LiteralPath $uninstallKey)) 'nothing in the registry'
+  Expect (-not (Test-Path -LiteralPath $registryKey) -and -not (Test-Path -LiteralPath $uninstallKey) -and -not (Test-Path -LiteralPath $keptKey)) 'nothing in the registry'
   Expect-Same "$(Get-SignIn 'HKLM')$(Get-SignIn 'HKCU')" '' 'nothing that starts at sign-in'
   Expect (-not (Test-Path -LiteralPath $startMenu)) 'no entry in the Start menu'
   Expect (-not (Test-Path -LiteralPath $pageDir)) 'and no page'

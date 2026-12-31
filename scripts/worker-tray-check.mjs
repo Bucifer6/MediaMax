@@ -164,9 +164,9 @@ static class Session
 /**
  * inside.exe: the icon's own code, asked from beside it. `values`: what it works out with a known key. `menu`: for each answer of the worker, one a line, what the menu says
  * then, and what Windows shows. `account`: 1 when it gets the address of the page without a ticket, and 2 more when it can pause.
- * `idle`: for how long nobody has used a session, by its clock. `settings`: an icon in whose menu somebody presses "Change settings…". `refused`: somebody says no to
- * Windows' question then. `stuck`: an icon that is told to go while Windows answers nothing. `script`: leaves the script that starts the icon again, without knowing
- * whether the task runs. What that starts is this program without a word: it leaves a file.
+ * `idle`: for how long nobody has used a session, by its clock. `remote`: 1 when it takes its own session for one that is used from afar. `settings`: an icon in whose menu
+ * somebody presses "Change settings…". `refused`: somebody says no to Windows' question then. `close`: somebody closes an icon whose worker converts only while nobody
+ * uses this PC, and doesn't answer just then. `stuck`: an icon that is told to go while Windows takes 6 s to start a program, and then doesn't come back.
  */
 const INSIDE = `
 using System;
@@ -183,7 +183,6 @@ namespace Vibe.WorkerTray
         [STAThread]
         static int Main(string[] args)
         {
-            if (args.Length == 0) { File.WriteAllText(Application.ExecutablePath + ".started", ""); return 0; }
             if (args[0] == "--ticket") return Permission.Give(args[1]);
             JavaScriptSerializer json = new JavaScriptSerializer();
             TextWriter say = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
@@ -192,6 +191,7 @@ namespace Vibe.WorkerTray
                 string address = WorkerPage.Address();
                 return (address != null && !address.Contains("ticket") ? 1 : 0) + (WorkerPage.Pause(true) ? 2 : 0);
             }
+            if (args[0] == "remote") return OwnSession.Remote() ? 1 : 0;
             if (args[0] == "values")
             {
                 byte[] key = new byte[32], two = new byte[16];
@@ -217,6 +217,14 @@ namespace Vibe.WorkerTray
                 foreach (ToolStripItem item in new TrayIcon().Menu.Items) if (item.Text.StartsWith("Change")) item.PerformClick();
                 Application.Run();
             }
+            if (args[0] == "close")
+            {
+                TrayIcon icon = new TrayIcon();
+                icon.Show(Answer.From(Json.Read("{\\"state\\":\\"ready\\",\\"onlyWhenUnused\\":true}")));
+                icon.Show(null);
+                icon.Menu.Items[icon.Menu.Items.Count - 1].PerformClick();
+                Application.Run();
+            }
             if (args[0] == "refused")
             {
                 new OpenWindow(delegate(out string address) { address = null; return false; }).Disposed += delegate { Application.ExitThread(); };
@@ -227,14 +235,12 @@ namespace Vibe.WorkerTray
                 TrayIcon icon = new TrayIcon();
                 Thread told = new Thread(delegate()
                 {
-                    icon.Quit(delegate { Thread.Sleep(Timeout.Infinite); return true; },
-                        delegate(bool known) { say.WriteLine("a script, " + known); say.Flush(); Thread.Sleep(Timeout.Infinite); });
+                    icon.Quit(delegate { Thread.Sleep(6000); say.WriteLine("a script"); say.Flush(); Thread.Sleep(Timeout.Infinite); });
                 });
                 told.IsBackground = true;
                 told.Start();
                 Application.Run();
             }
-            if (args[0] == "script") Updater.LeaveScript(false);
             if (args[0] == "menu")
             {
                 TrayIcon icon = new TrayIcon();
@@ -588,6 +594,9 @@ const QUIET = { state: 'ready', films: 0, serverName: 'Living room', paused: fal
 /** What setup has stored, and what starts when this person signs in. */
 const REGISTRY = 'HKLM\\SOFTWARE\\Vibe Worker';
 const SIGN_IN = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+/** What the icon keeps for this person. */
+const KEPT = 'HKCU\\Software\\Vibe Worker';
+const reg = (...args) => spawnSync('reg.exe', args, { encoding: 'utf8', windowsHide: true });
 /** An account that isn't here. */
 const SOMEBODY = 'S-1-5-21-1-2-3-1001';
 
@@ -620,11 +629,15 @@ async function workerPage() {
   };
   const its = await pageProgram((what, url, body) => ({
     'GET /local/hello': () => page.proofs-- > 0 && ({ proof: signed('hello', page.port, new URL(url, 'http://x').searchParams.get('c')) }),
-    'GET /local/state': () => ({ startId }),
+    'GET /local/state': () => ({ startId, ...page.state }),
     'POST /local/session': () => ({ ...QUIET, ...page.more }),
     'POST /local/pause': () => ({}),
     'POST /local/cards': () => ({}),
     'POST /local/do/mode': () => ({}),
+    'POST /local/do/forget': () => {
+      page.state = page.left;
+      return {};
+    },
     // (As the page does it: what stands behind the "#" goes to no server by itself.)
     'GET /': () => `<title>Vibe Worker</title><script>fetch('/local/open', { method: 'POST', body: location.hash })</script>`,
     // (The icon asks as the page does.)
@@ -636,6 +649,9 @@ async function workerPage() {
     proofs: Infinity,
     /** What it says to a report beside what is always so. */
     more: {},
+    /** What its page says beside that, and what it says once somebody has let it leave its server. */
+    state: {},
+    left: {},
     /** Somebody chooses there how it is to run. */
     choose: (mode) => {
       page.more = { switchTo: mode, choice: randomBytes(8).toString('hex') };
@@ -674,6 +690,8 @@ async function tryIcon(folder, own, person, account) {
     return 'are those that the worker works out';
   });
 
+  /** What the menu says for each of these answers, and what Windows shows. */
+  const menu = (answers) => run(inside, ['menu'], answers.map((answer) => `${JSON.stringify(answer)}\n`).join('')).trim().split(/\r?\n/).map((line) => JSON.parse(line));
   await check('icon, the menu', () => {
     const removed = 'An admin has removed this computer from Living room. It converts no more films.';
     const changed = 'Living room was set up again, or another computer is posing as it.';
@@ -692,10 +710,20 @@ async function tryIcon(folder, own, person, account) {
       [{ state: 'of a later version' }, 'Running'],
     ].map(([more, state, news = null]) => [{ ...QUIET, ...more }, [[`(${state})`, 'Open', 'Change settings…', more.paused ? 'Go on' : 'Pause', 'Run as a tray app…', 'Open logs', 'Close this icon'], news]]);
     cases.push([null, [['(Starting…)', 'Open', 'Change settings…', '(Pause)', 'Run as a tray app…', 'Open logs', 'Close this icon'], null]]);
-    const is = run(inside, ['menu'], cases.map(([answer]) => `${JSON.stringify(answer)}\n`).join('')).trim().split(/\r?\n/).map((line) => JSON.parse(line));
+    const is = menu(cases.map(([answer]) => answer));
     const wrong = cases.flatMap(([, wanted], i) => (JSON.stringify(is[i]) === JSON.stringify(wanted) ? [] : [`${JSON.stringify(is[i])} instead of ${JSON.stringify(wanted)}`]));
     expect(wrong.length === 0, wrong.join('; '));
     return `right for ${cases.length} answers, and Windows shows each message once`;
+  });
+
+  await check('icon, a message after the next sign-in', () => {
+    const shown = (...answers) => menu(answers.map((more) => ({ ...QUIET, ...more }))).map(([, news]) => (news ? 1 : 0)).join('');
+    const removed = { state: 'removed', message: 'removed' };
+    // Each is an icon of its own. (One that nothing converts on says so before it says that its server is away.)
+    const is = [shown(removed), shown({ state: 'away' }, removed), shown({ state: 'broken' }, removed), shown({ state: 'changed', message: 'changed' }), shown({}, removed), shown({})];
+    expect(is.join(' ') === '1 00 00 1 01 0', is.join(' '));
+    expect(reg('query', KEPT).status !== 0, 'something is left for this person when there is nothing to tell');
+    return 'is not shown again before what it is about has ended';
   });
 
   await check('icon, for how long nobody has used it', () => {
@@ -715,6 +743,38 @@ async function tryIcon(folder, own, person, account) {
     expect(code === 3 && pressed.body === '{"on":true}' && pressed.icon, `exit code ${code}, pause ${JSON.stringify(pressed)}`);
     // (That there is one for whoever may read the key: "icon, opening the page".)
     return 'can pause, and gets the page without a ticket';
+  });
+
+  await check('icon, a session that nobody looks at', async () => {
+    const atScreen = /0x([\da-f]+)/i.exec(reg('query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server', '/v', 'GlassSessionId').stdout)?.[1];
+    // (Session 0 has no screen: it is never the one there, and nobody uses it.)
+    const code = await exitCodeOf(startAs(LOCAL_SERVICE, inside, 'remote'));
+    expect(code === 0, `exit code ${code}`);
+    return `isn't taken for one that is used from afar (at the screen is session ${parseInt(atScreen, 16)})`;
+  });
+
+  await check('icon, leaving for good', async () => {
+    const [paired, none] = [{ status: {}, full: {} }, { status: null, full: {} }];
+    const heard = (is) => ({ status: null, full: { leaveHeard: is } });
+    const codes = [];
+    for (const [state, left] of [[none], [heard(true)], [heard(false)], [paired, heard(true)], [paired, heard(false)]]) {
+      Object.assign(page, { state, left });
+      codes.push(await codeOf(start('--leave')));
+    }
+    Object.assign(page, { state: {}, left: {} });
+    expect(codes.join() === '0,0,1,0,1', `exit codes ${codes}`);
+    return 'says so when a server has not heard it, also when that was before';
+  });
+
+  await check('icon, closed while its worker does not answer', async () => {
+    const its = spawn(inside, ['close'], { stdio: 'ignore', cwd: own });
+    try {
+      const seen = await until('its question', () => /^Vibe Worker [|] [^]*Close the icon all the same/m.exec(inFront(folder, its.pid))?.[0], 20_000);
+      expect(its.exitCode === null, 'it is gone');
+      return `asks all the same: ${seen.slice(0, 80)}`;
+    } finally {
+      its.kill();
+    }
   });
 
   let first;
@@ -855,10 +915,9 @@ async function tryIcon(folder, own, person, account) {
     }
     const took = Math.round(performance.now() - since);
     // (With the start of this program. After 10 s --quit gives up.)
-    expect(took < 9800 && said.trim() === 'a script, False', `gone after ${took} ms, and left "${said.trim()}"`);
-    return `it is gone after ${took} ms, and has left a script that asks itself`;
+    expect(took < 9800 && said.trim() === 'a script', `gone after ${took} ms, and left "${said.trim()}"`);
+    return `it is gone after ${took} ms, and has left its script`;
   });
-  const startedAgain = () => fs.existsSync(`${inside}.started`);
   await check('icon, told to quit for an update', async () => {
     startAs(LOCAL_SERVICE, 'powershell.exe', '-NoProfile -Command Start-Sleep 120', UPDATER);
     await until('the task to run', () => powershell(`(Get-ScheduledTask -TaskName '${UPDATER}').State`) === 'Running', 20_000);
@@ -881,23 +940,19 @@ async function tryIcon(folder, own, person, account) {
       if (took.at(-1) > 3000) await waits;
     }
     tell('INFO', 'icon, gone for an update', `after ${took.join(', ')} ms`);
-    run(inside, ['script']);
     await sleep(8000);
-    expect(icons().length === 0 && !startedAgain(), 'an icon is there while the task still runs');
+    expect(icons().length === 0, 'an icon is there while the task still runs');
     powershell(`Stop-ScheduledTask -TaskName '${UPDATER}'`);
     const begun = performance.now();
     await until('the icon to come back', () => icons().length > 0, 20_000);
     const { session } = await page.report();
     expect(session === person && icons().length === 1, `session ${session}, icons ${icons().join(', ')}`);
-    await until('the one whose script has asked itself to come back, too', startedAgain, 20_000);
     return `it is back ${Math.round(performance.now() - begun)} ms after the task has ended, not before`;
   });
   await check('icon, told to quit', async () => {
-    fs.rmSync(`${inside}.started`, { force: true });
     await quit();
-    run(inside, ['script']);
     await sleep(8000);
-    expect(icons().length === 0 && !startedAgain(), 'it is there again');
+    expect(icons().length === 0, 'it is there again');
     return 'it goes, and stays away';
   });
 
@@ -925,7 +980,6 @@ async function tryIcon(folder, own, person, account) {
 
 /** As a tray app the icon has the worker. No icon runs before this, and none after it. */
 async function tryTrayApp({ folder, own, page, start, quit }) {
-  const reg = (...args) => spawnSync('reg.exe', args, { encoding: 'utf8', windowsHide: true });
   const me = /S-1-5-21-[\d-]+/.exec(run('whoami.exe', ['/user', '/fo', 'csv', '/nh']))[0];
   const chosen = (tray, person = me) => {
     reg('add', REGISTRY, '/v', 'ServiceMode', '/t', 'REG_DWORD', '/d', tray ? '0' : '1', '/f');
@@ -1167,6 +1221,7 @@ async function main() {
       for (const pid of icons()) spawnSync('taskkill.exe', ['/F', '/PID', String(pid)]);
     });
     await cleanUp('its page', () => hadPage || fs.rmSync(PAGE, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }));
+    await cleanUp('what it has kept', () => reg('delete', KEPT, '/f'));
     await cleanUp('its account', () => accounts.forEach((name) => run('net.exe', ['user', name, '/delete'])));
     // (Each on its own as well, but all in one PowerShell, which takes a second to start.)
     await cleanUp('its tasks', () => tasks.length && powershell(`$its = Get-ScheduledTask | Where-Object TaskName -in ${tasks.map((t) => `'${t}'`).join(', ')}

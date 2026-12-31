@@ -28,9 +28,9 @@
         goes on.
 
     vibe-worker-setup.ps1 -Uninstall [-RemoveData]
-        Takes away the task, the page's folder and the values in the registry, also what starts the icon at sign-in (the
-        person's as long as they are signed in), with -RemoveData the settings too. The program folder is left to the
-        uninstaller, which waits in there meanwhile.
+        Takes away the task, the page's folder and the values in the registry, also what starts the icon at sign-in and what
+        that has kept for each person (theirs as long as they are signed in), with -RemoveData the settings too. The program
+        folder is left to the uninstaller, which waits in there meanwhile.
 
   Whatever it refuses, or can't do, ends with a sentence and exit code 1. -Verbose tells each step.
 
@@ -100,6 +100,18 @@ function Set-SignIn([string]$Dir) {
 function Remove-SignIn([string]$Whose) {
   $key = Get-SignInKey $Whose
   if ((Test-Path -LiteralPath $key) -and $null -ne (Get-Item -LiteralPath $key).GetValue($SignInName)) { Remove-ItemProperty -LiteralPath $key -Name $SignInName }
+}
+
+# Whose part of the registry is there: that of everybody who is signed in, and of accounts of Windows' own.
+function Get-LoadedAccounts { return [Microsoft.Win32.Registry]::Users.GetSubKeyNames() }
+# What the icon has kept for each person (VibeWorkerTray.cs, Told).
+function Remove-Kept {
+  foreach ($sid in Get-LoadedAccounts | Where-Object { Test-PersonSid $_ }) {
+    try {
+      $key = "Registry::HKEY_USERS\$sid\Software\Vibe Worker"
+      if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Force }
+    } catch { Write-Log "What the icon has kept for $sid stays: $($_.Exception.Message)" }
+  }
 }
 
 # The person at setup: whoever is signed in at the screen, also when Windows asked for the password of an administrator. With
@@ -576,6 +588,7 @@ function Remove-Worker([string]$Dir) {
   if (Get-WorkerTask) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
   $who = Get-Stored 'TrayUser'
   foreach ($whose in @('HKEY_LOCAL_MACHINE') + @(if ($who) { "HKEY_USERS\$who" })) { Remove-SignIn $whose }
+  Remove-Kept
   if (Test-Path -LiteralPath $RegistryKey) { Remove-Item -LiteralPath $RegistryKey -Recurse -Force }
   foreach ($own in @($PageDir) + @(if ($RemoveData) { $SettingsDir })) {
     $there = Get-Item -LiteralPath $own -Force -ErrorAction SilentlyContinue

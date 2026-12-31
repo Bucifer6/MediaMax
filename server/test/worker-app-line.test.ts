@@ -20,7 +20,9 @@ const { buildApp } = await import('../src/app.ts');
 const { createUser } = await import('../src/services/auth.ts');
 const { getBranding } = await import('../src/services/branding.ts');
 const { config } = await import('../src/config.ts');
+const { db } = await import('../src/db.ts');
 const { serverId } = await import('../src/services/settings.ts');
+const { recentLogLines } = await import('../src/util/log.ts');
 const { approve, decline, joinLimits, onWaitingChange, setMayAsk, waiting } = await import('../src/services/workers/asking.ts');
 const { approvedComputers, computerWithKey, saveApproved, serverKeys, standing } = await import('../src/services/workers/computers.ts');
 const { softwareTarget } = await import('../src/services/gpuSelect.ts');
@@ -1059,6 +1061,27 @@ test('it leaves its server for good: that has forgotten it, and it has forgotten
     assert.ok(!pc.links.some(({ state }) => state === 'refused'), JSON.stringify(pc.links));
     assert.doesNotMatch(pc.log(), /not let in/);
   }
+});
+
+test('it leaves for good and its line ends without a word: whether the server has forgotten it isn\'t known, and the log says what is left to do there', async (t) => {
+  const there = await another(t);
+  const pc = await computer();
+  await joins(pc, at(there.port));
+  await pc.helps({ again: { leavesMs: 20_000 } });
+  await pc.is('connected');
+  const { key } = await pc.stored();
+  db.exec("CREATE TRIGGER cannot_forget BEFORE INSERT ON settings WHEN NEW.key = 'approvedComputers' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  try {
+    const left = pc.stored({ leaves: true });
+    await until('the server to try', () => recentLogLines(1000).some((l) => l.includes('Garage PC') && l.includes('disk is full')));
+    await there.closes();
+    assert.equal((await left).paired, null);
+  } finally {
+    db.exec('DROP TRIGGER cannot_forget');
+  }
+  await pc.is('left');
+  assert.ok(computerWithKey(key));
+  assert.match(pc.log(), /could not be told that this computer leaves it.* has to remove it there/);
 });
 
 test('what a refusal without a line means: an older server, one that sees somebody in between, a name that leads elsewhere, a certificate, and else an ordinary loss', async (t) => {

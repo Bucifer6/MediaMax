@@ -118,9 +118,9 @@ export async function leaveForGood(p: WorkerProgram | null): Promise<boolean> {
   let over = false;
   if (p?.link.state === 'connected') {
     p.say({ type: 'leaves' });
-    // (The server ends the line once it has forgotten this computer, and the program ends with it.)
+    // (The server says so once it has forgotten this computer, and ends the line. A line that ends without that word can have been lost before it was heard.)
     for (const begun = performance.now(); p.link.state === 'connected' && performance.now() - begun < linkTiming.leavesMs; ) await new Promise((r) => setTimeout(r, 20));
-    over = p.link.state !== 'connected';
+    over = p.forgotten;
   } else if (p) over = p.link.state === 'refused' && NOT_LISTED.includes(p.link.why);
   else if (its) over = await sayGoodbye(its).then(() => true, (e: unknown) => e instanceof NotLetIn && NOT_LISTED.includes(e.why));
   await p?.stop();

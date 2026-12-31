@@ -113,6 +113,8 @@ export type LinkNow = { state: 'connecting' | 'connected' | 'lost' | 'left' } | 
 export interface WorkerRun { jobId: string; pid: number | null; onCard: boolean; stillSince: number | null }
 export interface WorkerProgram {
   readonly link: LinkNow;
+  /** The server has said on a line that this computer isn't on its list any more. That line ends with it. */
+  readonly forgotten: boolean;
   /** How long it has been without its server. null: it is there, or the first try isn't over. */
   readonly lostMs: number | null;
   readonly runs: WorkerRun[];
@@ -312,6 +314,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   let stopped = false;
   /** It has said that it leaves its server for good. */
   let leaves = false;
+  let forgotten = false;
 
   const send = (m: WorkerToServer) => {
     if (greeted && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
@@ -915,6 +918,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       take(() => {
         const m = JSON.parse(String(data));
         if (greeted && o.way.proven && m.type === 'removed') {
+          forgotten = true;
           lost('the server says that this computer was removed', null, true);
           sock.close();
         } else if (greeted) onMessage(m);
@@ -1037,6 +1041,9 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   return {
     get link() {
       return link;
+    },
+    get forgotten() {
+      return forgotten;
     },
     get lostMs() {
       return lostAt === null ? null : lostMs();

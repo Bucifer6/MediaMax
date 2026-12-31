@@ -660,7 +660,7 @@ test('the icon is asked to quit only when it lies in a folder that is closed', {
   assert.equal(said, 'True\nasked\nFalse\nnobody says');
 });
 
-test('in the background the icon starts whoever signs in, as a tray app only the person has an entry, and uninstalling leaves neither', { skip }, () => {
+test('in the background the icon starts whoever signs in, as a tray app only the person has an entry, and uninstalling leaves neither, nor what the icon has kept for anybody', { skip }, () => {
   const said = inSetup('sign-in', `
     ${TASK}
     ${functionsOf(setup).get('Set-SignIn') ?? ''}
@@ -673,6 +673,8 @@ test('in the background the icon starts whoever signs in, as a tray app only the
     function Get-Item($LiteralPath, [switch]$Force, $ErrorAction) { if ($keys.ContainsKey($LiteralPath)) { [pscustomobject]@{ Its = $keys[$LiteralPath] } | Add-Member ScriptMethod GetValue { $this.Its[$args[0]] } -PassThru } }
     function New-ItemProperty($LiteralPath, $Name, $PropertyType, $Value, [switch]$Force) { $keys[$LiteralPath][$Name] = "$PropertyType $Value" }
     function Remove-ItemProperty($LiteralPath, $Name) { $keys[$LiteralPath].Remove($Name) }
+    function Remove-Item($LiteralPath, [switch]$Force) { $keys.Remove($LiteralPath) }
+    function Get-LoadedAccounts { 'S-1-5-19', $person, "\${person}_Classes", 'S-1-5-21-1-1002' }
     function Assert-Usable { }
     function Find-Person { $person }
     function Protect-ProgramFolder { }
@@ -687,6 +689,7 @@ test('in the background the icon starts whoever signs in, as a tray app only the
     $Mode = 'background'; try { Set-Mode 'its folder' } catch { }; Show-It 'a change that fails'
     $broken = $false; Set-Mode 'its folder'
     $keys["Registry::HKEY_USERS\\$person\\$run"] = @{ 'Vibe Worker' = 'theirs'; Other = 'y' }
+    foreach ($sid in $person, 'S-1-5-21-1-1002') { $keys["Registry::HKEY_USERS\\$sid\\Software\\Vibe Worker"] = @{ Told = 'removed' } }
     Remove-Worker 'its folder'; Show-It 'uninstalled'
     $keys.Remove("Registry::HKEY_USERS\\$person\\$run")
     Set-Mode 'its folder'; Remove-Worker 'its folder'; Show-It 'the person is not signed in'
