@@ -123,7 +123,12 @@ test('it looks at the folder before it stops anything, and its program is the fi
   // Folders, account and task come once all files are there.
   assert.match(section('Files').at(-1)!, /AfterInstall: StartWorker$/);
   assert.match(body('StartWorker'), /'-Mode '/);
-  assert.deepEqual(section('InstallDelete'), ['Type: filesandordirs; Name: "{app}\\pages"']);
+  assert.ok(section('InstallDelete').includes('Type: filesandordirs; Name: "{app}\\pages"'));
+});
+
+test('what an installation that broke off has left goes, so that the folder does not stay behind and is refused the next time', () => {
+  assert.ok(section('InstallDelete').includes('Type: files; Name: "{app}\\is-*.tmp"'));
+  assert.deepEqual(section('UninstallDelete'), ['Type: files; Name: "{app}\\unins*.*"']);
 });
 
 test('it opens nothing to the network, sets no variable for the PC, and starts the icon as the person', () => {

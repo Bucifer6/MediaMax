@@ -234,7 +234,9 @@ function Remove-Test {
 
 # The uninstaller, without its questions, and what must be gone then. (It runs from a copy of itself, which goes on for a moment.)
 function Uninstall-Works([string]$App) {
-  $p = Start-Process -FilePath "$App\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$work\setup.log`"" -PassThru
+  $its = (Get-ItemProperty -LiteralPath $uninstallKey).UninstallString.Trim('"')
+  Expect ($its -like "$([Management.Automation.WildcardPattern]::Escape($App))\unins*.exe") "Windows knows its uninstaller ($its)"
+  $p = Start-Process -FilePath $its -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$work\setup.log`"" -PassThru
   $null = $p.Handle
   if (-not $p.WaitForExit(120000)) { throw "the uninstaller isn't done after 2 minutes:`n$(Get-SetupLog)" }
   if ($p.ExitCode) { throw "the uninstaller ended with $($p.ExitCode):`n$(Get-SetupLog)" }
@@ -717,6 +719,7 @@ function Test-Uninstall {
   Stop-Setup
   $p.WaitForExit(10000) | Out-Null
   Expect (-not (Test-Path -LiteralPath "$inProgramFiles\VibeWorkerTray.exe") -and -not (Get-WorkerTask)) "ended in the middle: the last file isn't there, and nothing is set up"
+  Set-Content "$inProgramFiles\is-ABCDE.tmp" 'a file that was being unpacked'
 
   # A Vibe server on the same PC, as far as setup can tell.
   $server = "$uninstallKeys\{6F1C3B52-8E4A-4C1D-9B7E-2A5D0C9E4F17}_is1"
@@ -725,6 +728,7 @@ function Test-Uninstall {
   try { $r = Install $inProgramFiles } finally { if (-not $isServer) { Remove-Item -LiteralPath $server } }
   if ($r.Code) { throw "run again, setup ended with $($r.Code):`n$($r.Log)" }
   Expect ($r.Log -match "Vibe itself is installed on this computer") "run again it works, and where a Vibe server is installed its log says that it wouldn't help there"
+  Expect (-not (Get-ChildItem -LiteralPath $inProgramFiles -Recurse -Force -Filter 'is-*.tmp')) 'nothing half unpacked is left'
   Wait-Up 'background'
   Test-Page
 

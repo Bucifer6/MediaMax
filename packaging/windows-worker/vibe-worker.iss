@@ -96,6 +96,13 @@ Name: "{app}"; Flags: uninsalwaysuninstall
 [InstallDelete]
 ; The page of an earlier version: its file names change.
 Type: filesandordirs; Name: "{app}\pages"
+; What an installation that broke off was just unpacking.
+Type: files; Name: "{app}\is-*.tmp"
+
+[UninstallDelete]
+; Such a one also leaves an uninstaller that can't be used, and the next one gets another number. With anything left in it the
+; folder would stay, and in Program Files it would be refused the next time.
+Type: files; Name: "{app}\unins*.*"
 
 [Files]
 ; Run from setup's temp folder only (ExtractTemporaryFile). The first ones here: all that comes before them would have to be
