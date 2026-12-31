@@ -83,5 +83,5 @@ export interface WorkerPage {
   };
 }
 
-/** goOn, stop: after `confirm`; stop also ends a pairing. continue: with the `step` at which it was pressed. mode: background or tray. forget: leaves the server for good. */
+/** goOn, stop: after `confirm`; stop also ends a pairing. continue: with the `step` at which it was pressed. mode: `{ mode }`. onlyWhenUnused: `{ on }`. forget: leaves the server for good. */
 export type PageAction = 'name' | 'search' | 'address' | 'connect' | 'goOn' | 'stop' | 'askAgain' | 'test' | 'onlyWhenUnused' | 'continue' | 'mode' | 'forget';

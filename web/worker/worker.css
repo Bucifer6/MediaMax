@@ -10,7 +10,10 @@
 
 .worker .setup-body { font-size: var(--t-md); line-height: 1.5; overflow-wrap: anywhere; }
 .worker .setup-body:focus, .worker .setup-body h1:focus { outline: none; box-shadow: none; }
-.worker .setup-body > * + form { margin-top: var(--s-2); }
+/* (The step is as if it stood in the card itself.) */
+.worker-step { display: contents; }
+.worker-step[hidden] { display: none; }
+.worker .worker-step > * + form { margin-top: var(--s-2); }
 .worker-form { display: grid; gap: var(--s-4); }
 
 .worker-of-line { display: grid; gap: var(--s-3); }
@@ -35,6 +38,25 @@ h1.worker-line > .icon { margin-top: 0.15em; }
 .worker-list .worker-server > .worker-line { font-size: var(--t-md); }
 .worker-list .worker-server:has(:checked) { border-color: var(--accent); }
 .worker-list input { flex: none; width: 20px; height: 20px; margin: 0; }
+
+/* What is chosen: how it runs, and the switch. All of a line can be pressed. */
+.worker-choice { display: grid; }
+.worker-choice label { display: flex; align-items: flex-start; gap: var(--s-3); min-height: 44px; padding: 10px 0; cursor: pointer; }
+.worker-choice input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; }
+.worker .switch-text > span { font-weight: inherit; }
+.worker-settings { display: grid; gap: var(--s-2); }
+.worker-settings h2 { font-size: var(--t-md); font-weight: 650; }
+
+/* The report behind "Details". */
+.worker-report { display: grid; gap: var(--s-3); font-size: var(--t-base); }
+.worker-report ul { display: grid; gap: var(--s-3); margin: 0; padding: 0; list-style: none; }
+.worker-report li { display: grid; gap: 4px; padding: var(--s-4); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-1); }
+.worker-report-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-2); }
+
+/* The question before a server is left stands over the page. */
+.modal .btn { --btn-h: 44px; }
+.modal .modal-close { width: 44px; height: 44px; }
+.modal .modal-head h2 { white-space: normal; overflow-wrap: anywhere; }
 
 .worker-address { display: flex; align-items: flex-end; gap: var(--s-2); }
 .worker-address .field { flex: 1; }

@@ -16,7 +16,7 @@ import type { WorkKind } from '../src/services/keepUp.ts';
 const { lacking, removeAll, sleep, until } = await import('./film-fake.ts');
 const { config } = await import('../src/config.ts');
 const { untested } = await import('../src/services/gpuSelect.ts');
-const { cmd, compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, measureAgain, measureSpeeds, onHardwareTest, parseCores, parseCpuinfo, parseRunsIn, parseWindowsAdapters, remoteDesktop, runFfmpeg, speedTestRunning, speedWatch, testCard, testDevices, watchHardware, watchTiming, windowsQuestion } = await import('../src/services/hwdetect.ts');
+const { cmd, compareCards, detectHardware, detectIfChanged, deviceKeyOf, hardwareTest, initHardwareDetection, lookAtSpeeds, measureAgain, measureSpeeds, onHardwareTest, parseCores, parseCpuinfo, parseRunsIn, parseWindowsAdapters, remoteDesktop, runFfmpeg, speedTestRunning, speedWatch, testCard, testDevices, watchHardware, watchTiming, windowsQuestion } = await import('../src/services/hwdetect.ts');
 const { forgetCards, isAside, setAside } = await import('../src/services/cardsAside.ts');
 const { speedMemory } = await import('../src/services/keepUp.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
@@ -1062,6 +1062,79 @@ test('that setting changes while the processor is tested: what comes out of that
   await until('its figure', () => heard.length > 0);
   await sleep(LOOKS_MS);
   assert.deepEqual([heard, tried.length], [[{ ...figure(1.5), threads: 2 }], 2]);
+});
+
+/** Looks so far apart that none comes during a test. */
+const SELDOM = { lookMs: 60_000 };
+
+test('somebody waits for the figures: the tests begin at once instead of at the next look, once each, however often that is asked for', async (t) => {
+  setDetectReport(reportOf(foundCard(0), foundProcessor()));
+  const { tried, end } = measuring(t, { watch: SELDOM });
+  await sleep(LOOKS_MS);
+  assert.deepEqual(tried, [], 'by themselves they wait for the look, as ever');
+  lookAtSpeeds();
+  lookAtSpeeds();
+  await until('all three', () => figuresOf(method('nvenc'))?.hdr4k === 2);
+  lookAtSpeeds();
+  await sleep(LOOKS_MS);
+  assert.deepEqual(tried, ['processor', 'on 0', '4K on 0']);
+  // Once nobody measures any more there is nothing to look at.
+  end();
+  setDetectReport(reportOf(foundProcessor()));
+  lookAtSpeeds();
+  await sleep(LOOKS_MS);
+  assert.equal(tried.length, 3);
+});
+
+test('somebody waits for the figures: a device whose test has failed is tested again, also when that is asked for while another one is tested', async (t) => {
+  setDetectReport(reportOf(foundCard(0, { toneMapping: { path: null, tried: [] } }), foundProcessor()));
+  const { tried } = measuring(t, { watch: SELDOM, run: (what) => {
+    if (what === 'on 0') lookAtSpeeds();
+    return tried.length === 1 ? { figure: null, ended: 'failed' } : undefined;
+  } });
+  lookAtSpeeds();
+  await until('the processor\'s figure', () => !!method('none')!.speed?.fullHd);
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried, figuresOf(method('nvenc'))], [['processor', 'on 0', 'processor'], { fullHd: 2 }]);
+});
+
+test('somebody waits for the figures while a film is converted: the tests come after it', async (t) => {
+  setDetectReport(reportOf(foundProcessor()));
+  let film = false;
+  const { tried } = measuring(t, { watch: { lookMs: 500 }, idle: () => !film, run: () => (tried.length === 1 ? { figure: null, ended: 'failed' } : undefined) });
+  await until('the test that fails', () => method('none')!.speed?.fullHd === null);
+  film = true;
+  lookAtSpeeds();
+  await sleep(1200);
+  assert.equal(tried.length, 1);
+  film = false;
+  await until('its figure', () => !!method('none')!.speed?.fullHd);
+});
+
+test('somebody waits for the figures: one that others have disturbed waits for its time and for a quiet computer all the same', async (t) => {
+  const report = () => reportOf(foundProcessor({ speed: { fullHd: figure(1.6, 0.2) } }));
+  setDetectReport(report());
+  const { tried } = measuring(t, { watch: { ...SELDOM, soonMs: 50 } });
+  lookAtSpeeds();
+  await sleep(LOOKS_MS);
+  // (Its time has come. But how quiet the computer is only a whole minute shows.)
+  lookAtSpeeds();
+  await sleep(LOOKS_MS);
+  assert.deepEqual([tried, stored()!.methods[0].speed], [[], report().methods[0].speed]);
+});
+
+test('this server\'s hardware is tested: how fast it is waits for the next look. Whoever wants to know it now gets it, also where the last speed test had failed', async (t) => {
+  computer(t, { cards: [] });
+  const { tried } = measuring(t, { watch: SELDOM, run: () => (tried.length === 1 ? { figure: null, ended: 'failed' } : undefined) });
+  await detectHardware();
+  await sleep(LOOKS_MS);
+  assert.deepEqual(tried, []);
+  lookAtSpeeds();
+  await until('the test that fails', () => method('none')!.speed?.fullHd === null);
+  await detectHardware();
+  lookAtSpeeds();
+  await until('its figure', () => !!method('none')!.speed?.fullHd);
+  assert.equal(tried.length, 2);
 });
 
 test('nothing is measured while nobody wants the figures', async (t) => {

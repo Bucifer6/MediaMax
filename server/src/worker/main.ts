@@ -239,7 +239,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   /** Where films and commands come from: the server that was greeted last. (Before the first greeting there are none.) */
   let base = trimBase(at.url);
   const { converterSpawn, ffmpegVersionString, getDetectReport } = await import('../services/transcoder.js');
-  const { detectHardware, hardwareTestRunning, measureAgain, measureSpeeds, onHardwareTest, remoteDesktop, speedTestRunning, testCard, watchHardware, watchTiming } = await import('../services/hwdetect.js');
+  const { detectHardware, hardwareTestRunning, lookAtSpeeds, measureAgain, measureSpeeds, onHardwareTest, remoteDesktop, speedTestRunning, testCard, watchHardware, watchTiming } = await import('../services/hwdetect.js');
   const { Guest } = await import('./guest.js');
   const changed = () => o.changed?.();
   /** Tells the server that this is another start of the program, and not only another connection. */
@@ -390,12 +390,18 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     posting = null;
   };
 
+  /** How fast this computer is hasn't been measured yet, and somebody can be waiting for that here: it doesn't wait for the next look (hwdetect.ts). */
+  const firstSpeeds = (report: HwDetectReport | null) => {
+    if (report && !report.methods.some(({ speed }) => speed)) lookAtSpeeds();
+  };
+
   const hearNoTests = onHardwareTest({
     running: (on) => {
       detecting = on;
       changed();
       if (on) return send({ type: 'detecting', running: true });
       const report = getDetectReport(false);
+      firstSpeeds(report);
       // (A server that takes them all has been sent the last one as well.)
       if (partReports === false && report && !report.part) void postReport(report);
       else if (!posting) send({ type: 'detecting', running: false });
@@ -466,6 +472,8 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     if (signal.aborted) return;
     lineTest = null;
     send({ type: 'line.tested', ...figures });
+    // (It was held back meanwhile.)
+    firstSpeeds(getDetectReport(false));
     if (figures.down === null && figures.up === null) return;
     line = figures;
     changed();

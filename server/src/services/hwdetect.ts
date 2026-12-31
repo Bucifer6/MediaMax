@@ -1128,6 +1128,19 @@ function storeFigure(t: SpeedTest, made: SpeedFigure | null) {
   store({ ...report, methods: report.methods.map((m) => (m === method ? measured : m)) }, []);
 }
 
+/** Looks at once whether there is something to measure. null: nobody measures here. */
+let lookNow: (() => void) | null = null;
+
+/**
+ * Somebody waits for the figures: what has none is measured now instead of after the next look, also where the last test has failed. While that can't be (a film is
+ * converted) it waits as ever, and what has a figure keeps its time.
+ */
+export function lookAtSpeeds(): void {
+  const report = getDetectReport(false);
+  for (const { id, figure } of report ? speedTestsOf(report) : []) if (!figure) nextAt.delete(id);
+  lookNow?.();
+}
+
 /** A speed test runs just now, or its picture is being made. */
 let measuring = false;
 export const speedTestRunning = (): boolean => measuring;
@@ -1211,12 +1224,20 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
   };
 
   let looking = false;
-  const look = async () => {
-    if (looking) return;
+  /** Somebody has asked for a look during this one, which may be past a device that is to be measured since then. */
+  let onceMore = false;
+  /** `inTime`: it has come after its pause. One that hasn't knows too little to call the computer quiet, and leaves that to the next one. */
+  const look = async (inTime: boolean) => {
+    if (looking) {
+      onceMore ||= !inTime;
+      return;
+    }
     looking = true;
-    const { ms, others } = used();
-    quiet = others <= speedWatch.quiet && ms < speedWatch.lookMs + LATE_MS;
-    used = watchOthers();
+    if (inTime) {
+      const { ms, others } = used();
+      quiet = others <= speedWatch.quiet && ms < speedWatch.lookMs + LATE_MS;
+      used = watchOthers();
+    } else quiet = false;
     try {
       for (const { id } of goesOn() ? dueTests(quiet) : []) {
         const picture = await inItsTurn(id, false, pictureFor);
@@ -1227,11 +1248,17 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
     } finally {
       looking = false;
     }
+    if (!onceMore) return;
+    onceMore = false;
+    void look(false);
   };
-  const timer = setInterval(() => void look(), speedWatch.lookMs).unref();
+  const timer = setInterval(() => void look(true), speedWatch.lookMs).unref();
+  const atOnce = () => void look(false);
+  lookNow = atOnce;
   return () => {
     clearInterval(timer);
     end.abort();
+    if (lookNow === atOnce) lookNow = null;
   };
 }
 

@@ -276,6 +276,16 @@ test('a laptop is set up on battery: its hardware is tested, but neither its spe
   await w.until('the test of the line', asksForTicket);
 });
 
+test('a computer begins to help: how fast it is gets measured right after its first hardware test. After a later one that waits for the next look, as ever', NEEDS, async () => {
+  const { w, processor } = await firstDay({ report: quiet({ idleMs: 0 }) }, { speeds: { watch: { lookMs: 60_000 }, ...SPEED } });
+  await w.until('its figure', () => !!processor()?.speed?.fullHd, 30_000);
+  const first = processor()!;
+  w.tell({ hardwareTest: true });
+  await w.until('the next report', () => processor() !== first, 60_000);
+  await sleep(3000);
+  assert.deepEqual(processor()!.speed, first.speed);
+});
+
 test('a full-screen program holds the speed tests back; that somebody is at the keys doesn\'t', NEEDS, async (t) => {
   const { w, processor } = await firstDay({ report: quiet({ idleMs: 0, fullScreen: true }) });
   let fullScreen = true;

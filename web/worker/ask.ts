@@ -4,6 +4,7 @@
  * Everybody on that computer may look. To change something a tab needs a secret: the icon opens the page with a ticket behind the `#` of its address, and the
  * tab gets the secret for it. It outlives a reload and a restart of the program, but not the tab.
  */
+import type { HwDetectReport } from '@mediamax/shared';
 import type { PageAction, WorkerPage } from './workerPage';
 
 const KEPT_AS = 'vibe.worker.tab';
@@ -53,12 +54,26 @@ export async function state(): Promise<WorkerPage> {
   }
 }
 
+/** (After a question without an answer it asks for the state first, as above.) */
+async function answered(what: string, more: { withSecret?: boolean; body?: object }): Promise<Response> {
+  if (unanswered) await state();
+  const answer = await ask(what, more);
+  if (!answer.ok) throw new Error(`${what}: ${answer.status}`);
+  return answer;
+}
+
 /** Resolved when it has begun: what comes of it is in the state. */
 export async function act(what: PageAction, body: object = {}): Promise<void> {
-  if (unanswered) await state();
-  const { ok, status } = await ask(`do/${what}`, { withSecret: true, body });
-  if (!ok) throw new Error(`${what}: ${status}`);
+  await answered(`do/${what}`, { withSecret: true, body });
 }
+
+/** Everybody on this computer may do that. */
+export async function pause(on: boolean): Promise<void> {
+  await answered('pause', { body: { on } });
+}
+
+/** All that the hardware test has found. */
+export const report = async (): Promise<HwDetectReport | null> => (await answered('report', { withSecret: true })).json() as Promise<HwDetectReport | null>;
 
 /** Takes the ticket out of the address, for the secret. One that isn't taken any more, as after a reload, changes nothing. */
 export async function open(): Promise<void> {

@@ -372,6 +372,18 @@ test('no speed test begins while the line is tested', { skip: !hasEncoder('libx2
   await w.until('the speed test', begun, 10_000);
 });
 
+test('a computer whose line is tested when its hardware test is over measures how fast it is right after that, not at the next look', { skip: !hasEncoder('libx264') && 'no libx264' }, async () => {
+  const report = tested('1');
+  const { w, link, asked } = await atServer({}, {
+    report: { ...report, devices: [], methods: report.methods.slice(-1) }, cards: [], lineTest: { ms: 2000 },
+    speeds: { watch: { lookMs: 60_000 }, timing: { film: 1, leastMs: 0 }, picture: ['-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=24', '-c:v', 'libx264', '-preset', 'ultrafast'] },
+  });
+  say(link, { type: 'line.test' });
+  await w.until('the test', () => asked.length === 1);
+  await w.until('its figure', () => /The speed of .* is [\d.]+ times its playing speed/.test(w.said()), 20_000);
+  assert.ok(link.heard.some((m) => m.type === 'line.tested'));
+});
+
 test('a computer that is paused tests neither how fast it is nor its line, also not for the first time, and a pause ends what is running, without a figure. When it goes on they come', { skip: !hasEncoder('libx264') && 'no libx264' }, async () => {
   const report = tested('1');
   const { w, link, asked, tests, why } = await atServer({}, {
