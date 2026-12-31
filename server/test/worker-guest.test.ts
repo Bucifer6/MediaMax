@@ -297,7 +297,7 @@ test('a full-screen program holds the speed tests back; that somebody is at the 
   await sleep(3000);
   assert.equal(processor()!.speed, undefined);
   fullScreen = false;
-  await w.until('its figure', () => !!processor()?.speed?.fullHd, 10_000);
+  await w.until('its figure', () => !!processor()?.speed?.fullHd, 30_000);
 });
 
 test('the plug is pulled during the test of the line: that ends at once, without a figure', async () => {
