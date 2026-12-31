@@ -674,6 +674,24 @@ async function whileAway(browser) {
   assert.deepEqual([await sees(silent), await field.inputValue(), await focused(page)], [false, '192.168.1.', 'Address of the server'], 'whoever was typing goes on');
   assert.equal(p.looks.at(-1), 'full');
 
+  // The question before a server is left goes with the page that it is about, and nothing is left by that.
+  p.now.page = PAGES.done;
+  await pass(page, 2000);
+  const [leaves, dialog] = [page.getByRole('button', { name: 'It isn\'t there' }), page.getByRole('dialog')];
+  await leaves.click();
+  await dialog.waitFor();
+  await p.close();
+  await pass(page, 4000);
+  assert.deepEqual([await sees(starting), await dialog.count()], [true, 0], 'the question stands over a page that is covered');
+  p = await program({ key: p.key, firstPort: p.port });
+  p.now.page = PAGES.done;
+  await pass(page, 4000);
+  assert.deepEqual([await dialog.count(), await focused(page), p.pressed], [0, 'It isn\'t there', []]);
+  await leaves.click();
+  await dialog.getByRole('button', { name: 'Leave' }).click();
+  await until('it is asked anew', () => p.pressed.length === 1);
+  assert.deepEqual(p.pressed, [['forget', {}]]);
+
   // It is back as another version: the page is loaded anew, once.
   let loads = 0;
   page.on('load', () => loads++);

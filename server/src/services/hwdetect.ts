@@ -1133,10 +1133,11 @@ let lookNow: (() => void) | null = null;
 
 /**
  * Somebody waits for the figures: what has none is measured now instead of after the next look, also where the last test has failed. While that can't be (a film is
- * converted) it waits as ever, and what has a figure keeps its time.
+ * converted) it waits as ever, and what has a figure keeps its time. `anew`: false when only something was in the way of a look, and that is over. Then all keep
+ * their time, also one that is to be tried again later (laterAgain).
  */
-export function lookAtSpeeds(): void {
-  const report = getDetectReport(false);
+export function lookAtSpeeds({ anew = true } = {}): void {
+  const report = anew ? getDetectReport(false) : null;
   for (const { id, figure } of report ? speedTestsOf(report) : []) if (!figure) nextAt.delete(id);
   lookNow?.();
 }

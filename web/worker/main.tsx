@@ -100,7 +100,7 @@ function App() {
       {/* (What somebody has typed there stays.) */}
       <div className="worker-step" hidden={!!without}>
         {page && Step && (
-          <ConfirmProvider key={page.step}>
+          <ConfirmProvider key={page.step} covered={!!without}>
             <Step page={page} press={(what, body) => change(() => act(what, body))} pause={(on) => void change(() => pause(on))} />
           </ConfirmProvider>
         )}

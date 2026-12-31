@@ -390,9 +390,9 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     posting = null;
   };
 
-  /** How fast this computer is hasn't been measured yet, and somebody can be waiting for that here: it doesn't wait for the next look (hwdetect.ts). */
-  const firstSpeeds = (report: HwDetectReport | null) => {
-    if (report && !report.methods.some(({ speed }) => speed)) lookAtSpeeds();
+  /** How fast this computer is hasn't been measured yet, and somebody can be waiting for that here: it doesn't wait for the next look (hwdetect.ts). `anew`: after a hardware test. */
+  const firstSpeeds = (report: HwDetectReport | null, anew: boolean) => {
+    if (report && !report.methods.some(({ speed }) => speed)) lookAtSpeeds({ anew });
   };
 
   const hearNoTests = onHardwareTest({
@@ -401,7 +401,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       changed();
       if (on) return send({ type: 'detecting', running: true });
       const report = getDetectReport(false);
-      firstSpeeds(report);
+      firstSpeeds(report, true);
       // (A server that takes them all has been sent the last one as well.)
       if (partReports === false && report && !report.part) void postReport(report);
       else if (!posting) send({ type: 'detecting', running: false });
@@ -472,8 +472,8 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     if (signal.aborted) return;
     lineTest = null;
     send({ type: 'line.tested', ...figures });
-    // (It was held back meanwhile.)
-    firstSpeeds(getDetectReport(false));
+    // (It was held back meanwhile. The server can ask every minute: one that couldn't be prepared keeps its pause.)
+    firstSpeeds(getDetectReport(false), false);
     if (figures.down === null && figures.up === null) return;
     line = figures;
     changed();

@@ -384,6 +384,26 @@ test('a computer whose line is tested when its hardware test is over measures ho
   assert.ok(link.heard.some((m) => m.type === 'line.tested'));
 });
 
+test('a speed test that couldn\'t be prepared since the disk was full keeps its pause, however often the server asks about the line meanwhile', { skip: !hasEncoder('libx264') && 'no libx264' }, async () => {
+  const report = tested('1');
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-line-'));
+  // (The list for its picture is written to this name: nothing can be here.)
+  const list = path.join(data, 'cache', 'hwdetect', 'speed-fullhd-1.txt');
+  fs.mkdirSync(list, { recursive: true });
+  const { w, tests } = await atServer({ GET: 503 }, {
+    data, report: { ...report, devices: [], methods: report.methods.slice(-1) }, cards: [],
+    speeds: { watch: { lookMs: 60_000 }, timing: { film: 1, leastMs: 0 }, picture: ['-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=24', '-c:v', 'libx264', '-preset', 'ultrafast'] },
+  });
+  const tries = () => w.said().match(/The speed of .* can't be measured now/g)?.length ?? 0;
+  assert.deepEqual(await tests(), NONE);
+  await w.until('the first try, right after the test of the line', () => tries() === 1);
+  for (let n = 0; n < 3; n++) {
+    assert.deepEqual(await tests(), NONE);
+    await sleep(500);
+  }
+  assert.equal(tries(), 1);
+});
+
 test('a computer that is paused tests neither how fast it is nor its line, also not for the first time, and a pause ends what is running, without a figure. When it goes on they come', { skip: !hasEncoder('libx264') && 'no libx264' }, async () => {
   const report = tested('1');
   const { w, link, asked, tests, why } = await atServer({}, {
