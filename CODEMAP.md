@@ -1246,7 +1246,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   data folder is set by `tray-data-access.ps1` as a tray app and by `install-service.ps1` as a service. That one is in the
   zip, the other isn't, so it locks the program folder as well. Where others can change a folder above it
   (`Get-PlaceWarning`, by the same rule as Vibe Worker's refusal: `Find-Stranger`), setup asks on the page for the folder
-  (`NextButtonClick`, which silent runs pass through too) or says it at the end of an update by hand (`TellOpenPlace`, never beside
+  (`NextButtonClick`, which silent runs pass through too; there also of one that setup has still to make, by what is handed down to
+  it: `Find-OpenLater`, not used by the worker's) or says it at the end of an update by hand (`TellOpenPlace`, never beside
   `TellFolderNotLocked`); a silent run has only the line in setup's log ("The folders above …"), and nothing is stopped by it. Watch
   out: what both need, from `New-Rule` to `Get-PlaceWarning`, is in both word for word (`server/test/setup-scripts.test.ts`); they run in Windows PowerShell 5.1,
   `install-service.ps1` in PowerShell 7 too; a data folder inside the program folder is left out of the lock and gets the usual

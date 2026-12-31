@@ -17,8 +17,9 @@
 
     tray-data-access.ps1 -LookAbove -AppDir <program folder> -ResultFile <file>
         Whether others than administrators and Windows can change a folder above the program folder, which may not be there
-        yet. Then writes two lines: that folder, and a sentence that names a place that works. Nothing when all is well,
-        and nothing when it can't be told, as on a network share: the reason is in the log. Changes nothing.
+        yet, or could change one that setup has to make above it. Then writes two lines: that folder, and a sentence that
+        names a place that works. Nothing when all is well, and nothing when it can't be told, as on a network share: the
+        reason is in the log. Changes nothing.
 
     tray-data-access.ps1 -DataDir <folder> [-CustomDataDir] [-AppDir <program folder>] [-FromUpdater]
                          [-StoredSid <sid>] [-ServerSid <sid>] -ResultFile <file>
@@ -311,6 +312,27 @@ function Find-OpenAbove([string]$Dir) {
   }
 }
 
+# The first folder above one that isn't there yet, if somebody else could change it as soon as setup has made it, and who. It gets
+# what the last folder that is there hands down to new ones, and it is the administrators' own: what is handed down for whoever
+# makes it (S-1-3-0) is theirs. The rights are those that Find-Stranger looks for.
+function Find-OpenLater([string]$Dir) {
+  $above = @(Get-FoldersAbove $Dir)
+  $names = (Get-FullName $Dir) -split '\\'
+  # (The last name is the program folder's, which gets a list of its own.)
+  if (-not $above -or $above.Count -ge $names.Count - 1) { return }
+  $last = $above[-1]
+  $trusted = $AdminsSid, $SystemSid, $InstallerSid, 'S-1-3-0'
+  $rights = 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000
+  foreach ($rule in (Read-Access $last).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+    # (An entry without the 1 counts for files at most.)
+    if ([string]$rule.AccessControlType -ne 'Allow' -or -not ([int]$rule.InheritanceFlags -band 1) -or $rule.IdentityReference.Value -in $trusted) { continue }
+    if ([int]$rule.FileSystemRights -band $rights) {
+      $new = [pscustomobject]@{ FullName = $names[0..$above.Count] -join '\'; Parent = $last; Root = $last.Root }
+      return [pscustomobject]@{ Folder = $new; Who = $rule.IdentityReference.Value; Later = $true }
+    }
+  }
+}
+
 # Where a program can lie instead, when others may change this folder.
 function Get-OtherPlaces([string]$Dir, $Folder, [string]$Name) {
   $programs = [Environment]::GetFolderPath('ProgramFiles')
@@ -330,14 +352,18 @@ function Get-PlaceWarning([string]$Dir) {
   try {
     if (-not (Test-OnDrive $Dir)) { throw 'that is no drive of this PC' }
     $open = Find-OpenAbove $Dir
+    if (-not $open) {
+      # Behind a link the folder is somewhere else, and what is above it there hasn't been looked at.
+      foreach ($folder in Get-FoldersAbove $Dir) {
+        if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$($folder.FullName) is a link to another place" }
+      }
+      $open = Find-OpenLater $Dir
+    }
     if ($open) {
       $warning = [pscustomobject]@{ Folder = $open.Folder.FullName; Who = (Get-AccountName $open.Who); Places = (Get-OtherPlaces $Dir $open.Folder 'Vibe') }
-      Write-Log "${about}: $($warning.Folder) can also be changed by $($warning.Who). $($warning.Places)"
+      $new = if ($open.Later) { " isn't there yet, and a new folder there" }
+      Write-Log "${about}: $($warning.Folder)$new can also be changed by $($warning.Who). $($warning.Places)"
       return $warning
-    }
-    # Behind a link the folder is somewhere else, and what is above it there hasn't been looked at.
-    foreach ($folder in Get-FoldersAbove $Dir) {
-      if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$($folder.FullName) is a link to another place" }
     }
     Write-Log "${about}: only administrators and Windows can change them."
   } catch { Write-Log "${about}: who can change them isn't known: $($_.Exception.Message)" }

@@ -154,8 +154,9 @@ drive, a person's folder in `C:\Users`, a folder such as `C:\Program Files` itse
 in it. When the folder can't be locked, setup says so (`install-service.ps1` does too): Vibe runs, but other accounts can
 change its program folder, and the tray app's updates from **Admin → Updates** ask for permission on that PC. Put it in a
 folder of its own on an NTFS drive, best under `Program Files`: uninstall Vibe (keep your data) and install it there.
-Setup never changes who may do what with the folders above. When other accounts can change one of them, it says so, names a
-safer place (such as `D:\Vibe`, straight on the drive) and installs where you want it all the same.
+Setup never changes who may do what with the folders above. When other accounts can change one of them, or could change one
+that setup has to make, it says so, names a safer place (such as `D:\Vibe`, straight on the drive) and installs where you want
+it all the same.
 
 **Several Windows accounts on one PC.** A tray app install belongs to one Windows account: the server runs as that
 account, while it is signed in, with its mapped drives and saved network passwords. Everyone else uses Vibe in a browser

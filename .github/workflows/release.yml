@@ -686,6 +686,27 @@ jobs:
             $data = Join-Path $env:ProgramData 'Vibe'
           }
 
+          # What setup looks at on its page, before the folder above the program is there: that folder is named because of what new
+          # ones are handed down, and named again once it is there. Where no folder is missing, nothing is said.
+          $on = 'C:\Vibe setup later'
+          function LookAbove([string]$dir) {
+            $answer = Join-Path $env:RUNNER_TEMP 'open-place.txt'
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging\windows-installer\tray-data-access.ps1 -LookAbove -AppDir $dir -ResultFile $answer
+            if ($LASTEXITCODE) { throw "looking above $dir ended with $LASTEXITCODE" }
+            Get-Content -LiteralPath "$answer.log" | Write-Host
+            return @(Get-Content -LiteralPath $answer)[0]
+          }
+          try {
+            New-Item -ItemType Directory -Force $on | Out-Null
+            & icacls.exe $on /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-3-0:(OI)(CI)(IO)F' "*${other}:(OI)(CI)(IO)M" /Q | Out-Null
+            if ($LASTEXITCODE) { throw "could not set who may change what is made in $on" }
+            if ($said = LookAbove "$on\Vibe") { throw "above $on\Vibe setup names '$said', expected nothing" }
+            foreach ($there in $false, $true) {
+              if ($there) { New-Item -ItemType Directory "$on\Games" | Out-Null }
+              if (($said = LookAbove "$on\Games\Vibe") -ne "$on\Games") { throw "above $on\Games\Vibe setup names '$said', expected $on\Games (there: $there)" }
+            }
+          } finally { Remove-Item -LiteralPath $on -Recurse -Force -ErrorAction SilentlyContinue }
+
           # 3c. A program folder below one that the other user can change: Vibe is installed and updated there all the same (Install
           #     and InstallAsSystem look at the exit code), its own folder is locked, and setup's log has the line.
           $above = 'C:\Vibe setup above'

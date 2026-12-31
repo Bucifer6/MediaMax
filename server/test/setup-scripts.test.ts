@@ -22,7 +22,7 @@ const wizard = read('windows-installer/vibe.iss');
 const SHARED = [
   'New-Rule', 'Get-Access', 'Set-Access', 'Get-AccessSummary', 'New-Access', 'Set-ItemAccess', 'Set-ExactAccess',
   'Get-FullName', 'Test-Inside', 'Test-WholeDrive', 'Test-UnderProgramFiles', 'Assert-OwnFolder', 'Get-FolderItems', 'Get-Rights', 'Protect-ProgramFolder',
-  'Get-AccountName', 'Test-OnDrive', 'Get-FoldersAbove', 'Read-Access', 'Find-Stranger', 'Find-OpenAbove', 'Get-OtherPlaces', 'Get-PlaceWarning',
+  'Get-AccountName', 'Test-OnDrive', 'Get-FoldersAbove', 'Read-Access', 'Find-Stranger', 'Find-OpenAbove', 'Find-OpenLater', 'Get-OtherPlaces', 'Get-PlaceWarning',
 ];
 /** In both under one name, but each script's own: setup keeps a log, the zip's script speaks to whoever runs it. */
 const OWN = ['Write-Log'];
@@ -91,12 +91,15 @@ const skip = !powershell && 'no PowerShell here';
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-setup-scripts-'));
 after(() => removeAll(folder));
 
-/** Folders with the lists that Windows gives for them: whose it is, and by account the rights, with "below" for what only counts for things made in there later. */
+/** Folders with the lists that Windows gives for them: whose it is, and by account the rights,
+    with "below" for what only counts for things made in there later, and "files" for what only counts for files made in there. */
 const FOLDERS: Record<string, { owner?: string; rules?: [string, number, string?][]; link?: true }> = {
   // As Windows makes them: C: in Windows 10 and 11, another drive, Program Files.
   'C:\\': { owner: 'installer', rules: [['S-1-5-11', 0x4], ['S-1-5-11', 0x1301bf, 'below'], ['system', 0x1f01ff], ['admins', 0x1f01ff], ['users', 0x1200a9]] },
   'D:\\': { owner: 'system', rules: [['admins', 0x1f01ff], ['system', 0x1f01ff], ['S-1-5-11', 0x1301bf], ['S-1-5-11', -0x1fff0000, 'below'], ['users', 0x1200a9]] },
   'C:\\Program Files': { owner: 'installer', rules: [['installer', 0x1f01ff], ['system', 0x1301bf], ['admins', 0x1301bf], ['users', 0x1200a9], ['S-1-3-0', 0x10000000, 'below']] },
+  // Others may change nothing in a new folder on it: what they may counts for the drive, for files, or lets them add something.
+  'F:\\': { owner: 'system', rules: [['admins', 0x1f01ff], ['S-1-5-11', 0x1301bf], ['S-1-5-11', 0x1301bf, 'files'], ['users', 0x1200af, 'below'], ['S-1-3-0', 0x10000000, 'below']] },
   // Others may change what is made in there later, and not the folder.
   'D:\\Later': { owner: 'admins', rules: [['admins', 0x1f01ff], ['S-1-5-11', 0x1301bf, 'below']] },
   // Others may change it.
@@ -126,11 +129,13 @@ const WINDOWS = `
     $list = $folders.($Item.FullName)
     if (-not $list.owner) { throw 'Attempted to perform an unauthorized operation.' }
     $rules = foreach ($r in $list.rules) {
-      [pscustomobject]@{ AccessControlType = 'Allow'; IdentityReference = [pscustomobject]@{ Value = (Get-Id $r[0]) }; FileSystemRights = $r[1]; PropagationFlags = $(if ($r[2]) { 2 } else { 0 }) }
+      [pscustomobject]@{ AccessControlType = 'Allow'; IdentityReference = [pscustomobject]@{ Value = (Get-Id $r[0]) }; FileSystemRights = $r[1]; PropagationFlags = $(if ($r[2]) { 2 } else { 0 })
+        InheritanceFlags = $(switch ($r[2]) { 'below' { 3 } 'files' { 2 } default { 0 } }) }
     }
     $acl = [pscustomobject]@{ Rules = @($rules); Owner = [pscustomobject]@{ Value = (Get-Id $list.owner) } }
     return $acl | Add-Member ScriptMethod GetOwner { $this.Owner } -PassThru | Add-Member ScriptMethod GetAccessRules { $this.Rules } -PassThru
   }
+  function Get-FullName($Dir) { $Dir.TrimEnd('\\') }
   function Test-OnDrive($Dir) { $Dir -match '^[a-z]:' }
   function Get-AccountName($Sid) { "account $Sid" }
   function Join-Path($A, $B) { "$($A.TrimEnd('\\'))\\$B" }
@@ -175,6 +180,24 @@ test('a folder above the program that others can change is named, the first one 
   ]) assert.deepEqual(look(dir), { code: 0, log: [`The folders above ${dir}: ${open} can also be changed by ${who}. ${places}`], answer: [open, places] });
 });
 
+test('a folder above the program that is not there yet is named too, when others could change it as soon as setup has made it', { skip }, () => {
+  const others = 'account S-1-5-11';
+  for (const [dir, open] of [
+    ['D:\\Music\\Vibe', 'D:\\Music'],
+    ['C:\\Music\\Vibe\\', 'C:\\Music'],
+    // The first one that setup has to make.
+    ['D:\\Music\\More\\Vibe', 'D:\\Music'],
+    ['D:\\Later\\New\\Vibe', 'D:\\Later\\New'],
+  ]) {
+    const places = `Choose ${open.slice(0, 3)}Vibe or a folder in ${programs}.`;
+    assert.deepEqual(look(dir), { code: 0, log: [`The folders above ${dir}: ${open} isn't there yet, and a new folder there can also be changed by ${others}. ${places}`], answer: [open, places] });
+  }
+  // Nothing where a new folder is the administrators' own: what counts for whoever makes it counts for them.
+  for (const dir of ['C:\\Program Files\\Tools\\Vibe', 'F:\\Tools\\Vibe', 'F:\\Tools\\More\\Vibe']) {
+    assert.deepEqual(look(dir), { code: 0, log: [`The folders above ${dir}: only administrators and Windows can change them.`], answer: [''] });
+  }
+});
+
 test('a look that fails is a line in the log, and stops nothing', { skip }, () => {
   for (const [dir, why] of [
     ['D:\\Shut\\Vibe', "D:\\Shut can't be used: Windows doesn't say who may change it (Attempted to perform an unauthorized operation.)."],
@@ -212,6 +235,8 @@ test('setup asks on the page for the folder, with No picked, or says it at the e
   const page = pascal('NextButtonClick');
   assert.match(page, /if \(CurPageID = wpSelectDir\) and not WizardSilent and not OpenPlaceTaken then\n\s*if OpenPlaceAbove\(WizardDirValue, /);
   assert.match(page, /MsgBox\([^;]*all the same\?', mbError, MB_YESNO or MB_DEFBUTTON2\) = IDYES;\n\s*OpenPlaceTaken := Result;/);
+  // Said in other words of a folder that isn't there yet.
+  assert.match(page, /if DirExists\(OpenFolder\) then\n\s*Said := ' can be changed without[^;]*\n\s*else\n\s*Said := ' isn''t there yet, [^;]*;/);
   const end = pascal('CurStepChanged');
   const [locked, open] = end.split(/^ {4}else$/m).slice(-2);
   assert.match(locked, /if FolderLocked then[^]*if Open and not WizardSilent then TellOpenPlace\(/);
@@ -219,6 +244,20 @@ test('setup asks on the page for the folder, with No picked, or says it at the e
   assert.doesNotMatch(open, /TellOpenPlace/);
   // Looked at in every run, for the log, unless the answer was given on the page.
   assert.match(end, /^ {4}Open := not OpenPlaceTaken and OpenPlaceAbove\(ExpandConstant\('\{app\}'\), /m);
+});
+
+test('a look at the folders above that fails never stops setup', () => {
+  const look = pascal('OpenPlaceAbove');
+  const [tried, failed] = look.split(/^ {2}except$/m);
+  assert.match(tried, /\n {2}try\n[^]*ExtractTemporaryFile\([^]*if TrayAccessScript\([^;]* = '!' then exit;/);
+  assert.match(failed, /^\n\s*Log\([^;]*GetExceptionMessage\);\n {2}end;\nend;$/);
+  assert.ok(look.indexOf('Result := False;') < look.indexOf('  try\n'));
+});
+
+test("setup's log never has what an earlier look said once more: its lines go before the script starts, as its answer does", () => {
+  const before = pascal('TrayAccessScript').split('RunHidden(')[0];
+  assert.match(before, /^ {2}DeleteFile\(ResultFile\);$/m);
+  assert.match(before, /^ {2}DeleteFile\(ResultFile \+ '\.log'\);$/m);
 });
 
 test('the script that setup asks on that page is its first file, for what is unpacked alone takes all before it along', () => {

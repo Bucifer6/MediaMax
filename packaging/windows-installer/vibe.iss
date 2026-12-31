@@ -294,6 +294,8 @@ var
 begin
   Result := '';
   DeleteFile(ResultFile);
+  // Also what an earlier look left there: else setup's log would have it once more when PowerShell can't be started.
+  DeleteFile(ResultFile + '.log');
   Code := RunHidden(PowerShell, '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\tray-data-access.ps1') +
     '" ' + Args + ' -ResultFile "' + ResultFile + '"');
   if LoadStringsFromFile(ResultFile + '.log', Lines) then
@@ -303,7 +305,8 @@ begin
 end;
 
 // Whether others than administrators and Windows can change a folder above the program folder: which one, and a sentence that
-// names a place that works. Setup's log has it, too. When that can't be told, the log says why, and nothing is stopped by it.
+// names a place that works. A folder that isn't there yet counts, too, when they could change it once setup has made it. Setup's
+// log has it as well. When that can't be told, the log says why, and nothing is stopped by it.
 function OpenPlaceAbove(const AppDir: String; var Folder, Places: String): Boolean;
 var
   ResultFile: String;
@@ -326,14 +329,18 @@ end;
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
   P: Integer;
-  OpenFolder, Places: String;
+  OpenFolder, Places, Said: String;
 begin
   Result := True;
   // While another folder can still be chosen. (A silent run comes by here as well.)
   if (CurPageID = wpSelectDir) and not WizardSilent and not OpenPlaceTaken then
     if OpenPlaceAbove(WizardDirValue, OpenFolder, Places) then
     begin
-      Result := MsgBox('The folder ' + OpenFolder + ' can be changed without an administrator''s permission. ' +
+      if DirExists(OpenFolder) then
+        Said := ' can be changed without an administrator''s permission. '
+      else
+        Said := ' isn''t there yet, and a new folder there can be changed without an administrator''s permission. ';
+      Result := MsgBox('The folder ' + OpenFolder + Said +
         'Vibe is safer in a place that only administrators can change.' + #13#10#13#10 + Places + #13#10#13#10 +
         'Install Vibe in ' + WizardDirValue + ' all the same?', mbError, MB_YESNO or MB_DEFBUTTON2) = IDYES;
       OpenPlaceTaken := Result;
