@@ -785,10 +785,13 @@ async function tryIcon(folder, own, person, account) {
   });
 
   await check('icon, closed while its worker does not answer', async () => {
+    const began = performance.now();
     const its = spawn(inside, ['close'], { stdio: 'ignore', cwd: own });
     try {
       const seen = await until('its question', () => /^Vibe Worker [|] [^]*Close the icon all the same/m.exec(inFront(folder, its.pid))?.[0], 20_000);
       expect(its.exitCode === null, 'it is gone');
+      // (It reports, too, as soon as it is there. The next check is not to take that for one of its own icon.)
+      await page.report(undefined, began);
       return `asks all the same: ${seen.slice(0, 80)}`;
     } finally {
       its.kill();
