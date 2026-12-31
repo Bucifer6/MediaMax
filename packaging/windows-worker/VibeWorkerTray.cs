@@ -1,12 +1,15 @@
 // VibeWorkerTray.exe: does for Vibe Worker what Node can't do on Windows. It lies beside vibe-worker.exe.
 //
-// Compiled with the C# compiler that comes with the .NET Framework (.github/workflows/worker-app.yml), so it must stay C# 5:
+// Compiled with the C# compiler that comes with the .NET Framework (scripts/build-worker-installer.mjs), so it must stay C# 5:
 // no string interpolation, no ?. operator. scripts/worker-tray-check.mjs tries it on a real Windows.
 //
 //   VibeWorkerTray.exe --watch    started by the worker, under its account, with nothing to see: keeps this PC awake, hears of
 //                                 sleep and shutdown, and says what the worker can't ask Windows itself. Ends with its input.
 //   VibeWorkerTray.exe --quit     tells every program of this name in this folder, in all sessions, to end. Exit code 0 when they
 //                                 and vibe-worker.exe of this folder are gone, 1 when they aren't after 10 s.
+//
+// What setup calls as well, and what does nothing yet: --open and --autostart on|off end with 0, --leave ends with 1 (the server
+// hasn't been told).
 //
 // The worker and --watch talk by lines, over input and output:
 //   in    awake 1|0 · films <pid>,<pid> · done sleep · done shutdown
@@ -43,6 +46,8 @@ namespace Vibe.WorkerTray
             string asked = args.Length == 1 ? args[0] : "";
             if (asked == "--watch") return Watch.Run();
             if (asked == "--quit") return Quit.Run();
+            if (asked == "--open" || (args.Length == 2 && args[0] == "--autostart" && (args[1] == "on" || args[1] == "off"))) return 0;
+            if (asked == "--leave") return 1;
             return 2;
         }
     }

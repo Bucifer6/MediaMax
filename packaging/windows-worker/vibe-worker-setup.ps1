@@ -1,14 +1,14 @@
 <#
   The folders, the account and the background task of Vibe Worker, the program by which another PC converts films for a Vibe
   server. The setup program runs this, as administrator or as SYSTEM, and so does the icon when somebody switches between
-  background and tray. In Windows PowerShell 5.1; shared.ps1 lies beside it.
+  background and tray (vibe-worker.iss is the setup program). In Windows PowerShell 5.1; shared.ps1 lies beside it.
 
     vibe-worker-setup.ps1 -Check -AppDir <folder> [-Mode background|tray]
         Before anything is stopped or changed: may the program go into this folder? Refused is one that holds, is, contains or
         lies in a folder of a Vibe server, one that isn't a folder of its own, one with a link in it or on the way to it, one
         with something in it that this setup didn't put there, one that can't be locked, and one below a folder that isn't the
-        administrators' own; in Program Files, where Windows locks it, also one that others may change all the same; and tray
-        mode when nobody is known who could run it.
+        administrators' own; in Program Files, where Windows locks it, also one that others may change all the same, or could
+        change what is put into it; and tray mode when nobody is known who could run it.
 
     vibe-worker-setup.ps1 -Stop -AppDir <folder>
         Ends what runs from that folder, and only that. The task is switched off until -Mode makes it anew. Then the folder is
@@ -16,14 +16,16 @@
         can't be ended, a task that was on goes on.
 
     vibe-worker-setup.ps1 -Mode background|tray [-Person <SID>] [-Update]
-        Sets who may open the folders, makes the task and starts it, or takes it away in tray mode. The program folder is the
-        one that this script lies in. -Person: who set it up, when the one who is signed in here isn't meant. -Update: the
-        task keeps its account. When it fails after it has stopped the worker, the folders go back to the account from before,
-        and a task that was on goes on.
+        Sets who may open the folders, makes the task and starts it, or takes it away in tray mode. In the background the icon
+        starts for whoever signs in (HKLM's Run); as a tray app the person has an entry of their own, which the icon writes.
+        The program folder is the one that this script lies in. -Person: who set it up, when the one who is signed in here
+        isn't meant. -Update: the task keeps its account. When it fails after it has stopped the worker, the folders go back
+        to the account from before, and a task that was on goes on.
 
     vibe-worker-setup.ps1 -Uninstall [-RemoveData]
-        Takes away the task, the page's folder and the values in the registry, with -RemoveData the settings too. The program
-        folder is left to the uninstaller.
+        Takes away the task, the page's folder and the values in the registry, also what starts the icon at sign-in (the
+        person's as long as they are signed in), with -RemoveData the settings too. The program folder is left to the
+        uninstaller, which waits in there meanwhile.
 
   Whatever it refuses ends with a sentence and exit code 1. -Verbose tells each step.
 
@@ -53,6 +55,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $TaskName = 'Vibe Worker'
 $RegistryKey = 'HKLM:\SOFTWARE\Vibe Worker'
+$SignInName = 'Vibe Worker'
 $LocalServiceSid = 'S-1-5-19'
 # As Windows has them, not as a variable says.
 $ProgramData = [Environment]::GetFolderPath('CommonApplicationData')
@@ -74,6 +77,17 @@ function Set-Stored([string]$Name, [string]$Type, $Value) {
 }
 function Remove-Stored([string]$Name) {
   if (Get-Stored $Name) { Remove-ItemProperty -LiteralPath $RegistryKey -Name $Name }
+}
+
+# What Windows starts at sign-in, for everybody (HKEY_LOCAL_MACHINE) or for one person, whose part of the registry is only there
+# while they are signed in (HKEY_USERS\<SID>).
+function Get-SignInKey([string]$Whose) { return "Registry::$Whose\Software\Microsoft\Windows\CurrentVersion\Run" }
+function Set-SignIn([string]$Dir) {
+  New-ItemProperty -LiteralPath (Get-SignInKey 'HKEY_LOCAL_MACHINE') -Name $SignInName -PropertyType String -Value "`"$(Join-Path $Dir 'VibeWorkerTray.exe')`"" -Force | Out-Null
+}
+function Remove-SignIn([string]$Whose) {
+  $key = Get-SignInKey $Whose
+  if ((Test-Path -LiteralPath $key) -and $null -ne (Get-Item -LiteralPath $key).GetValue($SignInName)) { Remove-ItemProperty -LiteralPath $key -Name $SignInName }
 }
 
 # The person at setup: whoever is signed in at the screen, also when Windows asked for the password of an administrator. With
@@ -160,25 +174,38 @@ function Test-Closed([string]$Dir, [string]$File) {
 }
 
 # Tried with a folder beside it, so that nothing about this one is changed. A drive without rights (exFAT) takes every list and
-# keeps none. In Program Files a folder isn't locked, so there it is what a new one gets by itself that counts.
+# keeps none. In Program Files a folder isn't locked, so there it is what a new one and a file in it get by themselves that
+# counts; and in one that is there already, what is new in that one.
 function Assert-Lockable([string]$Dir) {
-  $near = @(Get-FoldersAbove $Dir)[-1].FullName
+  $inPrograms = Test-InProgramFiles $Dir
+  $there = $inPrograms -and (Test-Path -LiteralPath $Dir)
+  $near = if ($there) { Get-FullName $Dir } else { @(Get-FoldersAbove $Dir)[-1].FullName }
   $attempt = Join-Path $near "vibe-worker-check-$PID"
   try { $folder = New-Item -ItemType Directory -Path $attempt }
   catch { throw "$Dir can't be used: administrators can't make a folder in $near ($($_.Exception.Message))." }
-  $why = $who = ''
+  $why = $who = $file = ''
+  $new = 'a new folder'
   try {
     try {
-      if (Test-InProgramFiles $Dir) { $who = Find-Stranger $folder -Program }
-      else {
+      if ($inPrograms) {
+        $who = Find-Stranger $folder -Program
+        if (-not $who) {
+          $new = if ($there) { 'a new file' } else { 'a new file in a folder' }
+          $file = New-Item -ItemType File -Path $(if ($there) { "$attempt.tmp" } else { Join-Path $attempt 'file' })
+          $who = Find-Stranger $file -Program
+        }
+      } else {
         $rules = New-List @($UsersSid, 'ReadAndExecute')
         Set-ItemAccess $folder $rules
         $is = Get-AccessSummary (Get-Access $folder)
         if ($is -ne (Get-AccessSummary (New-Access $folder $rules))) { $why = "its access is $is" }
       }
-    } finally { Remove-Item -LiteralPath $attempt -Force }
+    } finally {
+      if ($file) { Remove-Item -LiteralPath $file.FullName -Force }
+      Remove-Item -LiteralPath $attempt -Force
+    }
   } catch { $why = $_.Exception.Message }
-  if ($who) { throw "$Dir can't be used: only administrators may change Vibe Worker's program, and a new folder in $near can also be changed by $(Get-AccountName $who). $(Get-OtherPlaces $Dir (Get-Item -LiteralPath $near -Force) 'Vibe Worker')" }
+  if ($who) { throw "$Dir can't be used: only administrators may change Vibe Worker's program, and $new in $near can also be changed by $(Get-AccountName $who). $(Get-OtherPlaces $Dir (Get-Item -LiteralPath $near -Force) 'Vibe Worker')" }
   if ($why) { throw "$Dir can't be used: only administrators may change Vibe Worker's program, and Windows can't lock a folder there ($why). Choose a folder on a drive with NTFS." }
 }
 
@@ -204,7 +231,8 @@ function Assert-Usable([string]$Dir, [string]$How) {
       Assert-AdminsAbove $Dir
     } else {
       Assert-AdminsAbove $Dir
-      if ($there) { Assert-ProgramClosed $Dir } else { Assert-Lockable $Dir }
+      if ($there) { Assert-ProgramClosed $Dir }
+      Assert-Lockable $Dir
     }
   } catch [UnauthorizedAccessException] { throw "$Dir can't be used: administrators can't look into the folders on the way to it ($($_.Exception.Message))." }
   # (One that somebody else made is put aside: what is in there doesn't matter.)
@@ -226,6 +254,8 @@ function Get-TaskFolder($Task) { return Get-FullName ([IO.Path]::GetDirectoryNam
 function Get-RunningFrom([string]$Dir, [switch]$ButIcons) {
   foreach ($p in Get-Process) {
     if ($ButIcons -and $p.ProcessName -eq 'VibeWorkerTray') { continue }
+    # The uninstaller waits in there until this script is done.
+    if ($p.ProcessName -match '^unins\d+$') { continue }
     # (Asked for once: a program that ends in between has no path the second time.)
     $file = try { $p.Path } catch { $null }
     if ($file -and (Test-Inside $file $Dir)) { $p }
@@ -430,9 +460,13 @@ function Set-Mode([string]$Dir) {
     Set-Stored 'Account' 'String' $account
 
     if ($Mode -eq 'background') {
+      Set-SignIn $Dir
       Start-ScheduledTask -TaskName $TaskName
       $now = "Vibe Worker runs in the background, as $(Get-AccountName $account)."
-    } else { $now = "Vibe Worker runs while $(Get-AccountName $who) is signed in." }
+    } else {
+      Remove-SignIn 'HKEY_LOCAL_MACHINE'
+      $now = "Vibe Worker runs while $(Get-AccountName $who) is signed in."
+    }
     Remove-Stored 'Stopped'
     Write-Host $now
   } catch {
@@ -450,6 +484,8 @@ function Set-Mode([string]$Dir) {
 function Remove-Worker([string]$Dir) {
   Stop-Worker $Dir
   if (Get-WorkerTask) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
+  $who = Get-Stored 'TrayUser'
+  foreach ($whose in @('HKEY_LOCAL_MACHINE') + @(if ($who) { "HKEY_USERS\$who" })) { Remove-SignIn $whose }
   if (Test-Path -LiteralPath $RegistryKey) { Remove-Item -LiteralPath $RegistryKey -Recurse -Force }
   foreach ($own in @($PageDir) + @(if ($RemoveData) { $SettingsDir })) {
     $there = Get-Item -LiteralPath $own -Force -ErrorAction SilentlyContinue

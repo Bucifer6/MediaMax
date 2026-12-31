@@ -21,7 +21,7 @@ on:
         type: string
         required: true
       part:
-        description: 'Which of the jobs: "app" packs the program and tries its setup'
+        description: 'Which of the jobs: "app" builds the setup program and tries it'
         type: string
         required: true
 
@@ -55,20 +55,22 @@ jobs:
       - run: npm run build:worker -w web
       - run: node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg
       - run: node scripts/package-worker.mjs --target windows-x64 --version $env:VERSION --ffmpeg-dir build/ffmpeg
+      # (The version of Inno Setup is release.yml's.)
+      - name: Build the setup program
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version=6.7.1 -y --no-progress }
+          node scripts/build-worker-installer.mjs --version $env:VERSION
       # In Windows PowerShell 5.1, which every Windows has. Not in bash: what is started from there opens files that are closed to it.
       - name: Try the setup
         shell: powershell
-        run: scripts\worker-setup-test.ps1 -Package release\.worker-app-windows-x64
-      # With the compiler that comes with the .NET Framework, so C# 5. These two also after a red step before them: one run says everything. They are the
-      # last ones because the second locks the screen.
-      - name: Compile the program for Windows' part
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: |
-          New-Item -ItemType Directory -Force build | Out-Null
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ `
-            /r:System.Windows.Forms.dll /out:build\VibeWorkerTray.exe packaging\windows-worker\VibeWorkerTray.cs
-      - name: Try it without an icon
+        run: scripts\worker-setup-test.ps1 -Setup "release\vibe-worker-$env:VERSION-windows-x64-setup.exe" -Package release\.worker-app-windows-x64
+      # Also after a red step before it: one run says everything. The last one that tries something, because it locks the screen.
+      - name: Try the icon's program without an icon
         if: ${{ !cancelled() }}
         shell: powershell
         run: node scripts\worker-tray-check.mjs --program build\VibeWorkerTray.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: vibe-worker-windows-x64
+          path: release/vibe-worker-*-windows-x64-setup.exe*
+          if-no-files-found: error

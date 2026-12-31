@@ -1268,8 +1268,12 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   In Program Files it keeps the list that Windows gives it, which is looked at with everything in it (`Assert-ProgramClosed`),
   and one that isn't empty needs `vibe-worker.exe` in it. That `-Stop` has switched a task off stands as `Stopped` in its
   registry key until `-Mode` has worked, or either has switched it on again after a failure; `-Mode` then gives the folders
-  back to the account from before. `worker-setup.test.ts` tries its rules in PowerShell with made-up answers of Windows; the rest on Windows:
-  `.github/workflows/worker-app.yml` runs `scripts/worker-setup-test.ps1` (`Fresh`, `Refusals`) for pull requests that change
+  back to the account from before. The setup program (`packaging/windows-worker/vibe-worker.iss`, Inno Setup, built by
+  `scripts/build-worker-installer.mjs`) runs it: `-Check` on the page for the folder and again before anything is changed, `-Stop`,
+  the files with the icon last, `-Mode`; exit code 7 = refused, nothing changed, 9 = the files are there but `-Mode` failed.
+  Watch out: how it runs comes from `/TASKS`, else from `ServiceMode`, else background, and a ticked `tray\autostart` would pick
+  the tray by itself; the server's AppId is read out of `vibe.iss` when it is built. `worker-setup.test.ts` tries its rules in PowerShell with made-up answers of Windows; the rest on Windows:
+  `.github/workflows/worker-app.yml` runs `scripts/worker-setup-test.ps1` (`Fresh`, `Refusals`, `Uninstall`) with the setup program for pull requests that change
   something of it. `scripts/windows-account-check.ps1` tells by hand what LOCAL SERVICE may do on a Windows.
 - What Node can't do on Windows (`packaging/windows-worker/VibeWorkerTray.cs`, C# 5, compiled in `worker-app.yml`): `--watch`, which
   the worker starts under its own account, keeps the PC awake, tells of sleep and shutdown, and gives battery, processor time of
@@ -1420,8 +1424,8 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 | `sources.ts` / `routes/sources.ts` / plugin ctx | permission, token binding, SSRF guard on the proxy | `server/test/sources.test.ts` |
 | `trakt.ts` / `simkl.ts` / `tracking.ts` | the push listeners never fire on imports; My List / ratings | `server/test/tracking.test.ts` |
 | `scripts/ffmpeg.json` (bundled ffmpeg) | a new tag is a new release of Vibe's no-fdk-aac build (Bucifer6/jellyfin-ffmpeg, its VIBE.md: rebase onto Jellyfin's tag, run its "Vibe release" workflow); set `tag`, `commit`, all three `sha256` and both `debian` checksums, and the Dockerfile's `FFMPEG_*` build args to match (fetch-ffmpeg refuses a mismatch); run fetch-ffmpeg for each target; Admin → Transcoding → Re-run detection on a real GPU | `node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg` |
-| `packaging/windows-worker/VibeWorkerTray.cs`, `scripts/worker-tray-check.mjs` | C# 5; nothing that hangs may keep the PC awake; what Windows calls back stays in static fields | only on Windows, in the pull request: `worker-app.yml` (steps "Compile the program…", "Try it without an icon") |
-| `packaging/windows-worker/*`, `scripts/lib/shared-ps1.mjs`, `scripts/worker-setup-test.ps1` | none of the server's names in the worker's files | `worker-setup.test.ts`; the rest only on Windows, in the pull request: `worker-app.yml` |
+| `packaging/windows-worker/VibeWorkerTray.cs`, `scripts/worker-tray-check.mjs` | C# 5; nothing that hangs may keep the PC awake; what Windows calls back stays in static fields | only on Windows, in the pull request: `worker-app.yml` (steps "Build the setup program", "Try the icon's program without an icon") |
+| `packaging/windows-worker/*`, `scripts/build-worker-installer.mjs`, `scripts/lib/shared-ps1.mjs`, `scripts/worker-setup-test.ps1` | none of the server's names in the worker's files; the setup program's name is also in `scripts/release-files.mjs` | `worker-setup.test.ts`; the rest only on Windows, in the pull request: `worker-app.yml` |
 | `packaging/windows/*.ps1`, `packaging/windows-installer/*` | install, update, service and back, a program folder outside Program Files | `setup-scripts.test.ts` (the functions that are in both scripts, what is said of a folder above that others can change, the firewall rules for DLNA and the search), `worker-setup.test.ts` (what Vibe Worker's setup takes from them); the rest only on Windows in `release.yml` ("Smoke test setup program", "Smoke test install-service.ps1"), not for pull requests: Actions → Release → Run workflow with *publish* off |
 | `updates.ts latestAppBuild` / release asset names | release.yml asset names (`vibe-android-<flavor>-<v>.apk`) | `server/test/app-updates.test.ts` |
 | `scripts/release-files.mjs`, names of the server's downloads (`package.mjs`, `build-installer.mjs`), `github-release` in release.yml | `updates.ts pickWindowsAssets` asks for the setup program by the same name | `release-files.test.ts`, `updates.test.ts` |

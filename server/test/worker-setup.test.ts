@@ -5,15 +5,23 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { functionsOf, sharedPs1 } from '../../scripts/lib/shared-ps1.mjs';
+import { filesOf } from '../../scripts/release-files.mjs';
 import { removeAll } from './film-fake.ts';
 
 /* Vibe Worker's setup on Windows takes the functions for folders and versions out of the server's scripts, so that a repair there reaches both. It is a program of
-   its own all the same, and must never touch a server on the same PC. What its script does is tried on Windows: scripts/worker-setup-test.ps1. */
+   its own all the same, and must never touch a server on the same PC. What setup and its script do is tried on Windows: scripts/worker-setup-test.ps1. */
 
 const packaging = new URL('../../packaging/', import.meta.url);
 const read = (file: string) => fs.readFileSync(new URL(file, packaging), 'utf8').replace(/\r\n/g, '\n');
 const own = fs.readdirSync(new URL('windows-worker/', packaging)).map((name) => `windows-worker/${name}`);
 const setup = read('windows-worker/vibe-worker-setup.ps1');
+const wizard = read('windows-worker/vibe-worker.iss');
+/** Without comments, which may speak of what isn't done. */
+const code = (text: string) => text.replace(/<#[^]*?#>/g, '').replace(/^\s*(#|;|\/\/).*$/gm, '');
+/** The lines of a section of the wizard, without comments. */
+const section = (name: string) => (wizard.split(/^(?=\[\w+\]$)/m).find((s) => s.startsWith(`[${name}]\n`)) ?? '').split('\n').slice(1).filter((l) => l && !l.startsWith(';'));
+/** The body of a function or procedure of the wizard. */
+const body = (name: string) => new RegExp(`^(?:function|procedure) ${name}\\b[^]*?^end;`, 'm').exec(wizard)?.[0] ?? '';
 
 /** The functions of the server's scripts that the worker's need, by the script they come from. */
 const WANTED = {
@@ -67,8 +75,6 @@ test("none of the server's names stands in a file of the worker", () => {
     ['AppId', /6F1C3B52-8E4A-4C1D-9B7E-2A5D0C9E4F17/i, 'windows-installer/vibe.iss'],
     ['folder of an older name', /(['"\\])(Kinora|MediaMax)\b/, 'windows/install-service.ps1'],
   ];
-  // (Without comments: they may speak of the server.)
-  const code = (text: string) => text.replace(/<#[^]*?#>/g, '').replace(/^\s*(#|;|\/\/).*$/gm, '');
   const its = [...own.map((file) => [file, read(file)]), ['shared.ps1', sharedPs1(read)]];
   for (const [what, name, server] of names) {
     assert.match(code(read(server)), name, `the server's ${what} is found in ${server}`);
@@ -82,6 +88,51 @@ test('names of tasks stand in quotes', () => {
   assert.ok(given.length > 3, 'tasks are named');
   assert.deepEqual(given.filter((name) => name !== '$TaskName'), []);
   for (const file of own) assert.doesNotMatch(read(file), /\/TN\s+(?!["'$])/i, file);
+});
+
+test('the setup program has an id of its own that never changes, and the name by which a release is looked through', () => {
+  // By it Windows and every later setup find the one that is installed.
+  assert.ok(section('Setup').includes('AppId={{97A58AA9-E590-41D4-A59E-E4702BF29EA4}'));
+  const name = /^\s*#define OutputBase "([^"]+)" \+ AppVersion \+ "([^"]+)"$/m.exec(wizard);
+  assert.ok(name);
+  assert.ok(filesOf('1.2.3', { app: true }).includes(`${name[1]}1.2.3${name[2]}.exe`));
+});
+
+test('it runs in the background unless somebody chooses otherwise, and an update asks the registry, not Inno Setup, how it ran', () => {
+  const tasks = section('Tasks');
+  assert.deepEqual(tasks.map((l) => /^Name: "([^"]+)"; Description: "([^"]+)"/.exec(l)?.slice(1)), [
+    ['background', 'As a background service: helps from the moment Windows starts'],
+    ['tray', 'As a tray app: helps only while you are signed in'],
+    ['tray\\autostart', 'Start Vibe Worker when I sign in'],
+  ]);
+  assert.match(tasks[0]!, /Flags: exclusive$/);
+  assert.match(tasks[1]!, /Flags: exclusive unchecked$/);
+  // A ticked item would tick the one above it, and setup would start with the tray app.
+  assert.match(tasks[2]!, /Flags: unchecked$/);
+  assert.match(wizard, /'Both show an icon next to the clock\.'/);
+  assert.ok(section('Setup').includes('UsePreviousTasks=no'));
+  assert.match(body('CurPageChanged'), /param:TASKS[^]*'ServiceMode'[^]*WizardSelectTasks\('tray,/);
+});
+
+test('it looks at the folder before it stops anything, and its program is the first file there', () => {
+  assert.match(body('CheckFolder'), /SetupScript\([^\n]*'-Check /);
+  assert.match(body('PrepareToInstall'), /^  Result := CheckFolder\([^]*?;\n  if Result = '' then Result := SetupScript\([^\n]*'-Stop /m);
+  // In Program Files a folder is only taken again with that file in it: one that was begun and broke off, too.
+  const installed = section('Files').filter((l) => !/Flags: dontcopy$/.test(l)).map((l) => /^Source: "([^"]+)"/.exec(l)?.[1]);
+  assert.deepEqual(installed, ['{#SourceDir}\\vibe-worker.exe', '{#SourceDir}\\*', '{#TrayExe}']);
+  // Folders, account and task come once all files are there.
+  assert.match(section('Files').at(-1)!, /AfterInstall: StartWorker$/);
+  assert.match(body('StartWorker'), /'-Mode '/);
+  assert.deepEqual(section('InstallDelete'), ['Type: filesandordirs; Name: "{app}\\pages"']);
+});
+
+test('it opens nothing to the network, sets no variable for the PC, and starts the icon as the person', () => {
+  const what = /firewall|netsh|Session Manager|^ChangesEnvironment/im;
+  assert.match(code(read('windows-installer/vibe.iss')), what, "it is found in the server's setup, which does that");
+  assert.doesNotMatch(code(wizard), what);
+  const runs = section('Run');
+  assert.ok(runs.length > 0);
+  for (const line of runs) assert.match(line, /^Filename: "\{app\}\\VibeWorkerTray\.exe";.*\brunasoriginaluser\b.*Check: \w+/);
 });
 
 /* ------------------------------ in PowerShell, where there is one ------------------------------ */
@@ -172,6 +223,7 @@ const TASK = `
   function Enable-ScheduledTask { $script:state = 'Ready'; Write-Host 'enabled' }
   function Start-ScheduledTask { if ($script:state -eq 'Disabled') { throw 'is disabled' }; Write-Host 'started' }
   function Stop-ScheduledTask { }
+  function Set-SignIn { }
   function Get-AccountName($Sid) { $Sid }
 `;
 
@@ -216,7 +268,7 @@ test('in Program Files, too, only administrators may change the program, and a f
     # What Windows answers: closed, but for the names that stand in the table, where the group of users has a right more.
     $more = @{}
     function Get-Access($Item) {
-      $name = $Item.Name -replace '^vibe-worker-check-.*', 'a new one'
+      $name = if ($Item.Name -notlike 'vibe-worker-check-*' -and $Item.Name -ne 'file') { $Item.Name } elseif ($Item.PSIsContainer) { 'a new one' } else { 'a new file' }
       $rules = @(@($UsersSid, 0x1200a9, 0), @($AdminsSid, 0x1f01ff, 0), @('S-1-3-0', 0x10000000, 2)) + @(if ($more[$name]) { , (@($UsersSid) + $more[$name]) })
       $rules = foreach ($r in $rules) { [pscustomobject]@{ AccessControlType = 'Allow'; IdentityReference = [pscustomobject]@{ Value = $r[0] }; FileSystemRights = $r[1]; PropagationFlags = $r[2] } }
       return [pscustomobject]@{ Rules = @($rules) } | Add-Member ScriptMethod GetOwner { [pscustomobject]@{ Value = $AdminsSid } } -PassThru | Add-Member ScriptMethod GetAccessRules { $this.Rules } -PassThru
@@ -235,12 +287,15 @@ test('in Program Files, too, only administrators may change the program, and a f
     Try-It "another program's" 'other'
     Try-It 'one that is not there yet' 'new'
     Try-It 'where others may add something' 'its' @{ its = 0x2, 0 }
-    Try-It 'what is made in there later' 'its' @{ its = 0x1301bf, 2 }
+    Try-It 'what is made in there later' 'its' @{ its = 0x1301bf, 2; 'a new one' = 0x1301bf, 0 }
+    Try-It 'files that are made in there later' 'its' @{ its = 0x1301bf, 2; 'a new file' = 0x1301bf, 0 }
+    Try-It 'also in an empty one' 'empty' @{ 'a new file' = 0x1301bf, 0 }
     Try-It 'with a file in it that others may write' 'its' @{ 'index.html' = 0x2, 0 }
     Try-It 'below one that others may change' 'other/new' @{ other = 0x10000, 0 }
     Try-It 'below one where others may add something' 'other/new' @{ other = 0x4, 0 }
     Try-It 'where a new one would be open' 'new' @{ 'a new one' = 0x1301bf, 0 }
-    "left there: $((Get-ChildItem $root).Name | Sort-Object)"
+    Try-It 'where the files in a new one would be open' 'new' @{ 'a new file' = 0x1301bf, 0 }
+    "left there: $((Get-ChildItem $root).Name | Sort-Object); $((Get-ChildItem "$root/its").Name | Sort-Object); $((Get-ChildItem "$root/empty").Name)"
     foreach ($name in 'nothing', 'its', 'vibe-worker.exe') { $script:more = @{ $name = 0x4, 0 }; "$name is open, closed: $(Test-Closed "$root/its" "$root/its/vibe-worker.exe")" }
   `);
   const open = (who: string) => `only administrators may change Vibe Worker's program, and ${who} can also be changed by S-1-5-32-545. Choose another.`;
@@ -250,12 +305,15 @@ test('in Program Files, too, only administrators may change the program, and a f
     "another program's: there is something in it already",
     'one that is not there yet: taken',
     `where others may add something: ${open('PF/its')}`,
-    'what is made in there later: taken',
+    `what is made in there later: ${open('a new folder in PF/its')}`,
+    `files that are made in there later: ${open('a new file in PF/its')}`,
+    `also in an empty one: ${open('a new file in PF/empty')}`,
     `with a file in it that others may write: ${open('PF/its/pages/index.html')}`,
     `below one that others may change: ${open('PF/other').replace("change Vibe Worker's program", 'change where Vibe Worker lies')}`,
     'below one where others may add something: taken',
     `where a new one would be open: ${open('a new folder in PF')}`,
-    'left there: empty its other',
+    `where the files in a new one would be open: ${open('a new file in a folder in PF')}`,
+    'left there: empty its other; pages vibe-worker.exe; ',
     'nothing is open, closed: True', 'its is open, closed: False', 'vibe-worker.exe is open, closed: False',
   ]);
 });
@@ -363,6 +421,56 @@ test('the icon is asked to quit only when it lies in a folder that is closed', {
     foreach ($closed in $true, $false, 'nobody says') { Write-Host $closed; Stop-Worker $PSScriptRoot }
   `);
   assert.equal(said, 'True\nasked\nFalse\nnobody says');
+});
+
+test('in the background the icon starts whoever signs in, as a tray app only the person has an entry, and uninstalling leaves neither', { skip }, () => {
+  const said = inSetup('sign-in', `
+    ${TASK}
+    ${functionsOf(setup).get('Set-SignIn') ?? ''}
+    $person = 'S-1-5-21-1-1001'
+    $run = 'Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+    # The registry by key: the entries of other programs in there stay.
+    $PageDir = 'its page'
+    $keys = @{ "Registry::HKEY_LOCAL_MACHINE\\$run" = @{ Other = 'x' } }
+    function Test-Path($LiteralPath) { $keys.ContainsKey($LiteralPath) }
+    function Get-Item($LiteralPath, [switch]$Force, $ErrorAction) { if ($keys.ContainsKey($LiteralPath)) { [pscustomobject]@{ Its = $keys[$LiteralPath] } | Add-Member ScriptMethod GetValue { $this.Its[$args[0]] } -PassThru } }
+    function New-ItemProperty($LiteralPath, $Name, $PropertyType, $Value, [switch]$Force) { $keys[$LiteralPath][$Name] = "$PropertyType $Value" }
+    function Remove-ItemProperty($LiteralPath, $Name) { $keys[$LiteralPath].Remove($Name) }
+    function Assert-Usable { }
+    function Find-Person { $person }
+    function Protect-ProgramFolder { }
+    function New-OwnFolder { }
+    function Set-AllFolders { }
+    function Register-Worker { if ($broken) { throw 'no new task' }; $script:state = 'Ready' }
+    function Unregister-ScheduledTask { }
+    function Write-Host { }
+    function Show-It($What) { "\${What}: $(($keys.Keys | Sort-Object | ForEach-Object { $its = $keys[$_]; "$(($_ -split '\\\\')[0..1] -join '\\') $(($its.Keys | Sort-Object | ForEach-Object { "$_=$($its[$_])" }) -join ', ')" }) -join '; ')" }
+    foreach ($Mode in 'background', 'background', 'tray', 'tray', 'background') { Set-Mode 'its folder'; Show-It $Mode }
+    $broken = $true; $keys["Registry::HKEY_LOCAL_MACHINE\\$run"].Remove('Vibe Worker')
+    $Mode = 'background'; try { Set-Mode 'its folder' } catch { }; Show-It 'a change that fails'
+    $broken = $false; Set-Mode 'its folder'
+    $keys["Registry::HKEY_USERS\\$person\\$run"] = @{ 'Vibe Worker' = 'theirs'; Other = 'y' }
+    Remove-Worker 'its folder'; Show-It 'uninstalled'
+    $keys.Remove("Registry::HKEY_USERS\\$person\\$run")
+    Set-Mode 'its folder'; Remove-Worker 'its folder'; Show-It 'the person is not signed in'
+  `);
+  const all = 'Registry::HKEY_LOCAL_MACHINE\\Software Other=x';
+  const icon = `${all}, Vibe Worker=String "${path.join('its folder', 'VibeWorkerTray.exe')}"`;
+  assert.deepEqual(said.split('\n'), [
+    `background: ${icon}`, `background: ${icon}`, `tray: ${all}`, `tray: ${all}`, `background: ${icon}`,
+    `a change that fails: ${all}`,
+    `uninstalled: ${all}; Registry::HKEY_USERS\\S-1-5-21-1-1001 Other=y`,
+    `the person is not signed in: ${all}`,
+  ]);
+});
+
+test('the uninstaller, which waits in the program folder for the script, is not ended', { skip }, () => {
+  const said = inSetup('uninstaller', `
+    function Test-Inside { $true }
+    function Get-Process { foreach ($name in 'vibe-worker', 'unins000', 'ffmpeg', 'VibeWorkerTray') { [pscustomobject]@{ ProcessName = $name; Path = "its folder/$name.exe" } } }
+    "$((Get-RunningFrom 'its folder').ProcessName)"
+  `);
+  assert.equal(said, 'vibe-worker ffmpeg VibeWorkerTray');
 });
 
 test('the key of the page is a new one when the person at setup is another one, and is written into a folder that is closed', { skip }, () => {

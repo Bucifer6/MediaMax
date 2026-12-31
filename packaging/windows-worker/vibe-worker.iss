@@ -1,0 +1,309 @@
+; Vibe Worker for Windows: setup program (Inno Setup 6), for another PC that converts films for the Vibe server at home.
+;
+; Built by scripts/build-worker-installer.mjs on GitHub's Windows machine from the folder that scripts/package-worker.mjs makes:
+;   iscc /DAppVersion=1.0.70 /DNumericVersion=1.0.70.0 /DSourceDir=<that folder> /DTrayExe=<VibeWorkerTray.exe>
+;        /DOutputDir=release [/DFast] vibe-worker.iss
+;
+; What it does, in this order. Folders, account and task are vibe-worker-setup.ps1's:
+;   1. looks whether the program may go into the chosen folder (-Check): on the page for the folder, where another one can still
+;      be chosen, and before anything is changed. Refused: nothing is stopped, and what was installed before goes on;
+;   2. ends what runs from there (-Stop), which also makes the folder and closes it for everybody but administrators;
+;   3. copies the files, vibe-worker.exe first and the icon's program last;
+;   4. sets who may open the folders, makes the task and starts it, or takes it away as a tray app (-Mode).
+; How it runs: as /TASKS says, else as before (ServiceMode in the registry, for the icon can have changed that since), else in the
+; background. Never as Inno Setup remembers it. It opens nothing in the firewall and sets no variable for the PC.
+;
+; Silent install: vibe-worker-<version>-windows-x64-setup.exe /VERYSILENT [/TASKS="background" | "tray,tray\autostart"]
+;   [/FROMUPDATER=1]: run by the task that updates, as SYSTEM. The task keeps its account, and nothing is started for a person.
+; Exit code 7: refused, nothing changed. 9: the files are there, but setting it up failed (-Mode), so Vibe Worker may not run until
+; setup has been run again. Any other but 0 is Inno Setup's. Setup's log has all that the script says.
+
+#ifndef AppVersion
+  #error Pass /DAppVersion=x.y.z
+#endif
+#ifndef NumericVersion
+  #define NumericVersion "0.0.0.0"
+#endif
+#ifndef SourceDir
+  #error Pass /DSourceDir=<folder with vibe-worker.exe>
+#endif
+#ifndef TrayExe
+  #error Pass /DTrayExe=<VibeWorkerTray.exe>
+#endif
+#ifndef OutputDir
+  #define OutputDir "release"
+#endif
+#ifndef OutputBase
+  #define OutputBase "vibe-worker-" + AppVersion + "-windows-x64-setup"
+#endif
+; The id of the server's setup, out of its own script. (There it begins with two braces, as Inno Setup wants it.)
+#define ServerAppId Copy(ReadIni(SourcePath + "..\windows-installer\vibe.iss", "Setup", "AppId"), 2)
+#if Len(ServerAppId) != 38
+  #error windows-installer\vibe.iss has no AppId
+#endif
+
+[Setup]
+AppId={{97A58AA9-E590-41D4-A59E-E4702BF29EA4}
+AppName=Vibe Worker
+AppVersion={#AppVersion}
+AppVerName=Vibe Worker {#AppVersion}
+AppPublisher=Vibe
+AppPublisherURL=https://github.com/Bucifer6/MediaMax
+AppSupportURL=https://github.com/Bucifer6/MediaMax/issues
+AppUpdatesURL=https://github.com/Bucifer6/MediaMax/releases/latest
+VersionInfoVersion={#NumericVersion}
+VersionInfoProductName=Vibe Worker
+VersionInfoDescription=Vibe Worker setup
+DefaultDirName={autopf}\Vibe Worker
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+; Whether a folder can be used is vibe-worker-setup.ps1's to say, in every case.
+AllowRootDirectory=yes
+DirExistsWarning=no
+UsePreviousTasks=no
+PrivilegesRequired=admin
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+WizardStyle=modern
+UninstallDisplayIcon={app}\VibeWorkerTray.exe
+UninstallDisplayName=Vibe Worker
+LicenseFile={#SourceDir}\LICENSE.txt
+OutputDir={#OutputDir}
+OutputBaseFilename={#OutputBase}
+#ifdef Fast
+Compression=lzma2/fast
+#else
+Compression=lzma2/max
+#endif
+SolidCompression=yes
+; Setup ends what runs from the folder itself (PrepareToInstall). From then on it isn't left half done.
+CloseApplications=no
+AllowCancelDuringInstall=no
+SetupLogging=yes
+UninstallLogging=yes
+
+[Tasks]
+Name: "background"; Description: "As a background service: helps from the moment Windows starts"; GroupDescription: "How should Vibe Worker run?"; Flags: exclusive
+Name: "tray"; Description: "As a tray app: helps only while you are signed in"; GroupDescription: "How should Vibe Worker run?"; Flags: exclusive unchecked
+; (Ticked by Inno Setup when the one above it is picked. Ticked from the start it would pick that one.)
+Name: "tray\autostart"; Description: "Start Vibe Worker when I sign in"; Flags: unchecked
+
+[Dirs]
+; Made before the files come (vibe-worker-setup.ps1 -Stop), so Inno Setup wouldn't take it away again by itself.
+Name: "{app}"; Flags: uninsalwaysuninstall
+
+[InstallDelete]
+; The page of an earlier version: its file names change.
+Type: filesandordirs; Name: "{app}\pages"
+
+[Files]
+; Run from setup's temp folder only (ExtractTemporaryFile). The first ones here: all that comes before them would have to be
+; unpacked, too, when the page for the folder needs them.
+Source: "{#SourceDir}\shared.ps1"; Flags: dontcopy
+Source: "{#SourceDir}\vibe-worker-setup.ps1"; Flags: dontcopy
+; The first file in the folder: in Program Files one that isn't empty is only taken when this program is in it.
+Source: "{#SourceDir}\vibe-worker.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\*"; Excludes: "\vibe-worker.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The last one: right after it the worker is set up and started (CurStepChanged would be too late, it comes after [Run]).
+Source: "{#TrayExe}"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: StartWorker
+
+[Icons]
+; Windows 11 hides new icons next to the clock, and one that was closed has to come back.
+Name: "{autoprograms}\Vibe Worker"; Filename: "{app}\VibeWorkerTray.exe"; Parameters: "--open"; WorkingDir: "{app}"; Comment: "Open Vibe Worker"
+
+[Run]
+; As the person who started setup, not as the administrator who allowed it: start at sign-in is that person's own setting.
+Filename: "{app}\VibeWorkerTray.exe"; Parameters: "--autostart on"; Flags: runasoriginaluser waituntilterminated; Tasks: tray\autostart; Check: ForPerson
+Filename: "{app}\VibeWorkerTray.exe"; Parameters: "--autostart off"; Flags: runasoriginaluser waituntilterminated; Tasks: not tray\autostart; Check: ForPerson
+Filename: "{app}\VibeWorkerTray.exe"; Parameters: "--open"; Description: "Open Vibe Worker"; Flags: postinstall nowait runasoriginaluser skipifsilent; Check: ForPerson
+; A silent installation: the icon, without opening a browser.
+Filename: "{app}\VibeWorkerTray.exe"; Flags: nowait runasoriginaluser; Check: ForPerson and WizardSilent
+
+[Code]
+const
+  WorkerKey = 'SOFTWARE\Vibe Worker';
+  ServerSetupKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{#ServerAppId}_is1';
+
+var
+  TasksPagePrepared: Boolean;
+  // Why the worker couldn't be set up and started once all files were there. '' when it was.
+  WhyNotRunning: String;
+  // Uninstalling: the server hasn't heard that this computer leaves.
+  ServerNotTold: Boolean;
+
+function InitializeSetup: Boolean;
+begin
+  Result := True;
+  if not RegKeyExists(HKLM, ServerSetupKey) then exit;
+  if WizardSilent then
+    Log('Vibe itself is installed on this computer, where Vibe Worker wouldn''t take any load off. It is installed all the same.')
+  else
+    Result := MsgBox('Vibe Worker is for other computers: here it wouldn''t take any load off. Install it all the same?',
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+end;
+
+procedure InitializeWizard;
+var
+  Hint: TNewStaticText;
+begin
+  // Below the two ways to run: what is true for both.
+  WizardForm.TasksList.Height := ScaleY(100);
+  Hint := TNewStaticText.Create(WizardForm);
+  Hint.Parent := WizardForm.SelectTasksPage;
+  Hint.Caption := 'Both show an icon next to the clock.';
+  Hint.Left := WizardForm.TasksList.Left;
+  Hint.Top := WizardForm.TasksList.Top + WizardForm.TasksList.Height + ScaleY(8);
+end;
+
+// Not when the task that updates runs setup: then nobody is there.
+function FromUpdater: Boolean;
+begin
+  Result := ExpandConstant('{param:FROMUPDATER|0}') = '1';
+end;
+
+function ForPerson: Boolean;
+begin
+  Result := not FromUpdater and (WhyNotRunning = '');
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+var
+  Mode: Cardinal;
+begin
+  // (A silent run comes by here as well.)
+  if (CurPageID <> wpSelectTasks) or TasksPagePrepared then exit;
+  TasksPagePrepared := True;
+  if ExpandConstant('{param:TASKS|not given}') <> 'not given' then exit;
+  if RegQueryDWordValue(HKLM, WorkerKey, 'ServiceMode', Mode) and (Mode = 0) then WizardSelectTasks('tray,tray\autostart');
+end;
+
+function Mode: String;
+begin
+  if WizardIsTaskSelected('tray') then Result := 'tray' else Result := 'background';
+end;
+
+// A text as PowerShell reads it, whatever is in it. It takes the curved ones for quotes, too.
+function InQuotes(S: String): String;
+begin
+  StringChangeEx(S, '''', '''''', True);
+  StringChangeEx(S, #$2018, #$2018#$2018, True);
+  StringChangeEx(S, #$2019, #$2019#$2019, True);
+  StringChangeEx(S, #$201A, #$201A#$201A, True);
+  StringChangeEx(S, #$201B, #$201B#$201B, True);
+  Result := '''' + S + '''';
+end;
+
+// Runs vibe-worker-setup.ps1 out of a folder. '' when it has done what it was asked, else its sentence why not. The log has all
+// that it says.
+function SetupScript(const Folder, Args: String): String;
+var
+  Code, I: Integer;
+  Said: TExecOutput;
+begin
+  Log('vibe-worker-setup.ps1 ' + Args);
+  Result := '';
+  Code := -1;
+  try
+    // (1: when Windows doesn't let the script run at all, it hasn't given a code.)
+    if not ExecAndCaptureOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+        '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ' +
+        '$LASTEXITCODE = 1; & ' + InQuotes(Folder + '\vibe-worker-setup.ps1') + ' ' + Args + ' -Verbose; exit $LASTEXITCODE"',
+        '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code, Said) then
+    begin
+      Result := SysErrorMessage(Code);
+      Code := -1;
+    end;
+  except
+    Result := GetExceptionMessage;
+  end;
+  for I := 0 to GetArrayLength(Said.StdOut) - 1 do
+  begin
+    Log('  ' + Said.StdOut[I]);
+    // Its last line is the sentence.
+    if Trim(Said.StdOut[I]) <> '' then Result := Trim(Said.StdOut[I]);
+  end;
+  for I := 0 to GetArrayLength(Said.StdErr) - 1 do Log('  ' + Said.StdErr[I]);
+  Log('It ended with ' + IntToStr(Code) + '.');
+  if Code = 0 then Result := ''
+  else if Result = '' then Result := 'Windows PowerShell didn''t run vibe-worker-setup.ps1.';
+end;
+
+// Whether the program may go into a folder: '', or a sentence why not.
+function CheckFolder(const Dir, More: String): String;
+begin
+  ExtractTemporaryFile('shared.ps1');
+  ExtractTemporaryFile('vibe-worker-setup.ps1');
+  Result := SetupScript(ExpandConstant('{tmp}'), '-Check -AppDir ' + InQuotes(Dir) + More);
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Why: String;
+begin
+  Result := True;
+  // While another folder can still be chosen. (A silent run comes by here as well, and hears of it in PrepareToInstall.)
+  if (CurPageID <> wpSelectDir) or WizardSilent then exit;
+  Why := CheckFolder(WizardDirValue, '');
+  if Why = '' then exit;
+  MsgBox(Why, mbError, MB_OK);
+  Result := False;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  App: String;
+begin
+  App := ExpandConstant('{app}');
+  Result := CheckFolder(App, ' -Mode ' + Mode);
+  if Result = '' then Result := SetupScript(ExpandConstant('{tmp}'), '-Stop -AppDir ' + InQuotes(App));
+  // Inno Setup puts files of its own there before the first one of ours. In Program Files a folder with something in it is only
+  // taken when this program is in it, so an installation that breaks off that early could never be begun again.
+  if (Result = '') and not FileExists(App + '\vibe-worker.exe') then SaveStringToFile(App + '\vibe-worker.exe', '', False);
+end;
+
+procedure StartWorker;
+var
+  Args: String;
+begin
+  Args := '-Mode ' + Mode;
+  if FromUpdater then Args := Args + ' -Update';
+  WhyNotRunning := SetupScript(ExpandConstant('{app}'), Args);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  // PrepareToInstall has switched the task off. When the folder is refused now, off it stays: nothing is started from there.
+  if (CurStep = ssPostInstall) and (WhyNotRunning <> '') and not WizardSilent then
+    MsgBox('The files of Vibe Worker are installed, but setting it up failed: ' + WhyNotRunning + #13#10#13#10 +
+      'Run the setup program again. Until then this computer may not help your Vibe server.', mbError, MB_OK);
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  if WhyNotRunning <> '' then Result := 9 else Result := 0;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  App, Args, Why: String;
+  Code: Integer;
+begin
+  App := ExpandConstant('{app}');
+  if CurUninstallStep = usUninstall then
+  begin
+    Args := '-Uninstall';
+    if not UninstallSilent then
+      if MsgBox('Also delete the settings of Vibe Worker, and the key by which your Vibe server knows this computer?' + #13#10#13#10 +
+          'Choose No to keep them for a later installation.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      begin
+        Args := Args + ' -RemoveData';
+        // While the worker still runs and has its key.
+        ServerNotTold := not Exec(App + '\VibeWorkerTray.exe', '--leave', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0);
+      end;
+    Why := SetupScript(App, Args);
+    if (Why <> '') and not UninstallSilent then MsgBox('Not all of Vibe Worker could be removed: ' + Why, mbError, MB_OK);
+  end;
+  if (CurUninstallStep = usDone) and ServerNotTold then
+    MsgBox('Remove this computer in Vibe under Admin ' + #$2192 + ' Other computers too.', mbInformation, MB_OK);
+end;

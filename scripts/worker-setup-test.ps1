@@ -1,25 +1,35 @@
 <#
-  Tries Vibe Worker's setup on a real Windows: who may open which of its folders, as which account it runs, what is refused.
+  Tries Vibe Worker's setup on a real Windows: the setup program, without its pages, and the script that it runs. Who may open
+  which of its folders, as which account it runs, what is refused, what an update and the uninstaller leave.
   For GitHub's Windows machine (.github/workflows/worker-app.yml), or one that nobody needs: it makes two accounts, installs
   and removes Vibe Worker, and takes C:\Games, C:\Vibe Worker and the letters S, V and W for itself. As administrator, in
   Windows PowerShell 5.1.
 
-    scripts\worker-setup-test.ps1 -Package release\.worker-app-windows-x64 [-Part Fresh, Refusals]
+    scripts\worker-setup-test.ps1 -Setup release\vibe-worker-9.9.9-windows-x64-setup.exe -Package release\.worker-app-windows-x64
+      [-Part Fresh, Refusals, Uninstall]
+
+  -Package: the folder that the setup program was built from. The script is also called from there, to see one step of it alone.
 
   Rights are tried by accounts that have none of an administrator's, through tasks, and always beside something that must work.
   Not from git's bash: what is started there has other rights than a person's programs.
 #>
 param(
+  [Parameter(Mandatory = $true)][string]$Setup,
   [Parameter(Mandatory = $true)][string]$Package,
-  [ValidateSet('Fresh', 'Refusals')][string[]]$Part = @('Fresh', 'Refusals')
+  [ValidateSet('Fresh', 'Refusals', 'Uninstall')][string[]]$Part = @('Fresh', 'Refusals', 'Uninstall')
 )
 $ErrorActionPreference = 'Stop'
 $Package = (Resolve-Path -LiteralPath $Package).ProviderPath
+$Setup = (Resolve-Path -LiteralPath $Setup).ProviderPath
 $settingsDir = Join-Path $env:ProgramData 'Vibe Worker'
 $pageDir = Join-Path $env:ProgramData 'Vibe Worker Page'
 $keyDir = Join-Path $pageDir 'key'
 $logsDir = Join-Path $pageDir 'logs'
 $registryKey = 'HKLM:\SOFTWARE\Vibe Worker'
+$uninstallKeys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+$uninstallKey = "$uninstallKeys\{97A58AA9-E590-41D4-A59E-E4702BF29EA4}_is1"
+$signIn = 'Software\Microsoft\Windows\CurrentVersion\Run'
+$startMenu = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Vibe Worker.lnk'
 $inProgramFiles = Join-Path $env:ProgramFiles 'Vibe Worker'
 $onDrive = 'C:\Vibe Worker'
 # Folders of other programs beside it.
@@ -44,6 +54,31 @@ function Wait-Until([scriptblock]$There, [string]$What, [int]$Seconds = 60) {
   for ($i = 0; $i -lt $Seconds * 5; $i++) { if (& $There) { return }; Start-Sleep -Milliseconds 200 }
   throw "$What, but not within $Seconds s"
 }
+
+# The setup program, without its pages, as this account or as SYSTEM. Gives its exit code and its log.
+function Install([string]$App, [string[]]$More = @(), [switch]$AsSystem) {
+  $log = "$work\setup.log"
+  Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
+  $arguments = (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"", "/DIR=`"$App`"") + $More) -join ' '
+  if ($AsSystem) {
+    $code = [int](Invoke-As $System "`$p = Start-Process -FilePath '$Setup' -ArgumentList '$arguments' -PassThru; `$null = `$p.Handle; `$p.WaitForExit(); `$p.ExitCode" 240)
+  } else {
+    $p = Start-Process -FilePath $Setup -ArgumentList $arguments -PassThru
+    # (Without having asked for it now there is no exit code later.)
+    $null = $p.Handle
+    if (-not $p.WaitForExit(240000)) { Stop-Setup; throw "setup into $App isn't done after 4 minutes:`n$(Get-SetupLog)" }
+    $code = $p.ExitCode
+  }
+  return [pscustomobject]@{ Code = $code; Log = Get-SetupLog }
+}
+function Get-SetupLog { if (Test-Path -LiteralPath "$work\setup.log") { Get-Content -Raw -LiteralPath "$work\setup.log" -Encoding UTF8 } }
+function Install-Works([string]$App, [string[]]$More = @(), [switch]$AsSystem) {
+  $r = Install $App $More -AsSystem:$AsSystem
+  if ($r.Code) { throw "setup $More into $App ended with $($r.Code):`n$($r.Log)" }
+  Write-Host "  ok: setup $More$(if ($AsSystem) { ', as SYSTEM' })"
+}
+# What runs of it: the program itself, and the one that it has unpacked.
+function Stop-Setup { Get-Process | Where-Object { $_.ProcessName -like "$([IO.Path]::GetFileNameWithoutExtension($Setup))*" } | Stop-Process -Force -ErrorAction SilentlyContinue }
 
 # The script under test, as the setup program calls it. Gives what it said and its exit code.
 function Setup([string]$From, [string[]]$Arguments) {
@@ -79,7 +114,7 @@ function Start-As($Who, [string]$Task, [string]$Program, [string]$Arguments) {
   Start-ScheduledTask -TaskName $Task
 }
 # Runs PowerShell as another account, and gives what it said.
-function Invoke-As($Who, [string]$Code) {
+function Invoke-As($Who, [string]$Code, [int]$Seconds = 90) {
   $task = 'Vibe Worker test'
   $said = "$work\said.txt"
   Remove-Item -LiteralPath $said -Force -ErrorAction SilentlyContinue
@@ -91,7 +126,7 @@ function Attempt([string]`$What, [scriptblock]`$How) { try { & `$How | Out-Null;
 [IO.File]::Move('$said.part', '$said')
 "@ | Set-Content -LiteralPath "$work\code.ps1" -Encoding UTF8
   Start-As $Who $task 'powershell.exe' "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$work\code.ps1`""
-  Wait-Until { Test-Path -LiteralPath $said } "$(if ($Who -is [string]) { $Who } else { $Who.Name }) says something" 90
+  Wait-Until { Test-Path -LiteralPath $said } "$(if ($Who -is [string]) { $Who } else { $Who.Name }) says something" $Seconds
   Unregister-ScheduledTask -TaskName $task -Confirm:$false
   $text = [IO.File]::ReadAllText($said).Trim()
   [IO.File]::Delete($said)
@@ -116,11 +151,22 @@ function New-Wanted([hashtable]$Others, [switch]$FromAbove) {
 }
 function Get-Everything([string]$Dir) { return @(Get-ChildItem -LiteralPath $Dir -Recurse -Force | ForEach-Object { $_.FullName }) }
 
+# The value by which Windows starts the icon at sign-in, for everybody (HKLM) or for this account (HKCU).
+function Get-SignIn([string]$Whose) { return [string](Get-Item -LiteralPath "${Whose}:\$signIn").GetValue('Vibe Worker') }
+function Start-Converter([string]$Program) {
+  $p = Start-Process $Program -ArgumentList '-hide_banner -loglevel error -re -f lavfi -i testsrc -f null -' -PassThru -WindowStyle Hidden
+  $null = $p.Handle
+  return $p
+}
+
 function Get-Worker { return @(Get-Process -Name 'vibe-worker' -ErrorAction SilentlyContinue) }
 function Get-ProcessSid([int]$Id) { return (Invoke-CimMethod -InputObject (Get-CimInstance Win32_Process -Filter "ProcessId=$Id") -MethodName GetOwnerSid).Sid }
 function Get-WorkerTask { return Get-ScheduledTask -TaskName 'Vibe Worker' -ErrorAction SilentlyContinue }
-# In the place of the icon program: notes that it was started, and with what.
-function Copy-Icon([string]$Dir) { Copy-Item -LiteralPath "$work\VibeWorkerTray.exe" -Destination "$Dir\VibeWorkerTray.exe" -Force }
+# In the place of the icon program: notes that it was started, and with what. (One that runs can't be written over, but moved.)
+function Copy-Icon([string]$Dir) {
+  Move-Item -LiteralPath "$Dir\VibeWorkerTray.exe" -Destination "$work\icon-$([guid]::NewGuid().ToString('N')).exe"
+  Copy-Item -LiteralPath "$work\VibeWorkerTray.exe" -Destination "$Dir\VibeWorkerTray.exe"
+}
 function Get-Asked { if (Test-Path -LiteralPath "$work\asked.txt") { [IO.File]::ReadAllText("$work\asked.txt").Trim(); [IO.File]::Delete("$work\asked.txt") } }
 
 # A small drive of its own, as Windows makes it.
@@ -148,15 +194,57 @@ function Wait-Up([string]$How) {
   Write-Host "  ok: it is up, in the $How"
 }
 
+# The page: where page.json says it is there is a program that has the key, and it answers.
+function Test-Page {
+  $file = "$pageDir\page.json"
+  Wait-Until { (Test-Path -LiteralPath $file) -and (Get-Content -Raw -LiteralPath $file) -match 'startId' } 'page.json is there'
+  $said = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
+  $at = "http://127.0.0.1:$($said.port)"
+  Expect ($said.port -ge 8485 -and $said.startId) "page.json says where the page is ($at)"
+  Wait-Until { try { Invoke-WebRequest -UseBasicParsing "$at/" -TimeoutSec 5 | Out-Null; $true } catch { $false } } 'the page answers'
+  Expect ((Invoke-WebRequest -UseBasicParsing "$at/" -TimeoutSec 5).Content -match '<title>') 'the page is there'
+  $challenge = [guid]::NewGuid().ToString('N')
+  $hmac = New-Object Security.Cryptography.HMACSHA256 (, [IO.File]::ReadAllBytes("$keyDir\page.key"))
+  $proof = [Convert]::ToBase64String($hmac.ComputeHash([Text.Encoding]::UTF8.GetBytes("hello`n$($said.port)`n$challenge"))).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+  Expect-Same (Invoke-RestMethod "$at/local/hello?c=$challenge" -TimeoutSec 5).proof $proof 'and has the key'
+  Expect ((Invoke-RestMethod "$at/local/state" -TimeoutSec 5).access -eq 'view') 'and says how it is'
+}
+# The entry in the Start menu.
+function Test-StartMenu([string]$App) {
+  $link = (New-Object -ComObject WScript.Shell).CreateShortcut($startMenu)
+  Expect-Same "$($link.TargetPath) $($link.Arguments)" "$App\VibeWorkerTray.exe --open" 'the Start menu has it'
+  $p = Start-Process -FilePath $startMenu -PassThru
+  $null = $p.Handle
+  Expect ($p.WaitForExit(20000) -and $p.ExitCode -eq 0) 'and starts it'
+}
+
 function Remove-Test {
   foreach ($task in 'Vibe Worker', 'Vibe Worker test', 'Vibe Worker test tray') {
     if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $task -Confirm:$false }
   }
-  Get-Process -Name 'vibe-worker', 'ffmpeg' -ErrorAction SilentlyContinue | Stop-Process -Force
+  Stop-Setup
+  Get-Process -Name 'vibe-worker', 'ffmpeg', 'VibeWorkerTray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Get-Worker | ForEach-Object { $_.WaitForExit(10000) | Out-Null }
   foreach ($dir in 'C:\Games', $onDrive, $inProgramFiles, "$inProgramFiles 2", $beside, $settingsDir, $pageDir) { if (Test-Path -LiteralPath $dir) { cmd.exe /c rmdir /s /q "$dir" } }
   Get-ChildItem -LiteralPath $env:ProgramData -Filter 'Vibe Worker*(before *' -Force | ForEach-Object { cmd.exe /c rmdir /s /q "$($_.FullName)" }
-  if (Test-Path -LiteralPath $registryKey) { Remove-Item -LiteralPath $registryKey -Recurse }
+  foreach ($key in $registryKey, $uninstallKey) { if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Recurse } }
+  foreach ($whose in 'HKLM', 'HKCU') { Remove-ItemProperty -LiteralPath "${whose}:\$signIn" -Name 'Vibe Worker' -ErrorAction SilentlyContinue }
+  if (Test-Path -LiteralPath $startMenu) { Remove-Item -LiteralPath $startMenu }
+}
+
+# The uninstaller, without its questions, and what must be gone then. (It runs from a copy of itself, which goes on for a moment.)
+function Uninstall-Works([string]$App) {
+  $p = Start-Process -FilePath "$App\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$work\setup.log`"" -PassThru
+  $null = $p.Handle
+  if (-not $p.WaitForExit(120000)) { throw "the uninstaller isn't done after 2 minutes:`n$(Get-SetupLog)" }
+  if ($p.ExitCode) { throw "the uninstaller ended with $($p.ExitCode):`n$(Get-SetupLog)" }
+  try { Wait-Until { -not (Test-Path -LiteralPath $App) } 'the program folder is gone' } catch { throw "$_`n$((Get-Everything $App) -join "`n")`n$(Get-SetupLog)" }
+  Expect (-not (Get-WorkerTask)) 'uninstalled: there is no task'
+  Expect (-not (Get-Process -Name 'vibe-worker', 'VibeWorkerTray', 'ffmpeg' -ErrorAction SilentlyContinue)) 'no program and no converter'
+  Expect (-not (Test-Path -LiteralPath $registryKey) -and -not (Test-Path -LiteralPath $uninstallKey)) 'nothing in the registry'
+  Expect-Same "$(Get-SignIn 'HKLM')$(Get-SignIn 'HKCU')" '' 'nothing that starts at sign-in'
+  Expect (-not (Test-Path -LiteralPath $startMenu)) 'no entry in the Start menu'
+  Expect (-not (Test-Path -LiteralPath $pageDir)) 'and no page'
 }
 
 # ------------------------------ Fresh ------------------------------
@@ -186,40 +274,8 @@ $othersWanted = @(
   'no say that it is somewhere else', 'no add something beside it', 'yes read the program', 'yes start a program there', 'no add something to the program'
 )
 
-function Test-Fresh([string]$App, [string]$Mode, [string]$Who) {
-  Write-Host "`n--- Fresh: $App, $Mode"
-  Remove-Test
-  if ($App -eq $onDrive) {
-    Invoke-As $other "New-Item -ItemType Directory '$App' | Out-Null" | Out-Null
-    Expect ((Get-Acl -LiteralPath $App).GetOwner($sidType).Value -eq $other.Sid) 'the second account has made that folder'
-  }
-  $before = if (Test-Path -LiteralPath $App) { Get-List $App }
-  Setup-Works $Package @('-Check', '-AppDir', $App, '-Mode', $Mode)
-  Expect-Same $(if (Test-Path -LiteralPath $App) { Get-List $App }) "$before" 'looking changes nothing'
-  Expect (-not (Test-Path -LiteralPath $settingsDir)) 'and makes nothing'
-
-  # As the setup program does it: the folder is closed first, then the files come.
-  Setup-Works $Package @('-Stop', '-AppDir', $App)
-  if ($App -eq $onDrive) { Expect-Same (Get-List $App) (New-Wanted @{ $Users = 'R' }) 'the program folder is closed before a file is in it' }
-  Expect ((Test-Path -LiteralPath $App) -and -not (Get-Everything $App)) 'it is there, and empty'
-  Expect-Same (Invoke-As $other "Attempt 'put something into it' { [IO.File]::WriteAllText('$App\x', 'x') }") 'no put something into it' 'a second account puts nothing there'
-  Copy-Item -Path "$Package\*" -Destination $App -Recurse -Force
-  Expect (Test-Path -LiteralPath "$App\pages\index.html" -PathType Leaf) 'the page of the program is beside it'
-  Copy-Icon $App
-  Setup-Works $App (@('-Mode', $Mode) + @(if ($Who) { '-Person', $Who }))
-  $person = if ($Who) { $Who } else { $me }
-  $account = if ($Mode -eq 'tray') { $person } else { $LocalService }
-
-  $values = Get-ItemProperty -LiteralPath $registryKey
-  Expect-Same "$($values.ServiceMode) $($values.TrayUser) $($values.Account)" "$([int]($Mode -eq 'background')) $person $LocalService" 'the registry has the mode, the person and the account of the task'
-
-  # Its folders, each with its owner and the whole list.
-  Expect-Same (Get-List $settingsDir) (New-Wanted @{ $account = 'M' }) 'the settings are for the account it runs as'
-  Expect-Same (Get-List $pageDir) (New-Wanted @{ $account = 'M'; $Users = 'R' }) "the page's folder can be read by everybody"
-  Expect-Same (Get-List $keyDir) (New-Wanted $(if ($account -eq $person) { @{ $person = 'R' } } else { @{ $account = 'R'; $person = 'R' } })) 'the key can only be read, by the account it runs as and the person'
-  Expect-Same (Get-List $logsDir) (New-Wanted $(if ($account -eq $person) { @{ $person = 'M' } } else { @{ $account = 'M'; $person = 'R' } })) 'the logs can be read by the person'
-  $key = [IO.File]::ReadAllBytes("$keyDir\page.key")
-  Expect ($key.Length -eq 32 -and @($key | Sort-Object -Unique).Count -gt 10) 'the key has 32 bytes of chance'
+# Only administrators may change anything in the program folder.
+function Test-ProgramFolder([string]$App) {
   if ($App -eq $onDrive) {
     Expect-Same (Get-List $App) (New-Wanted @{ $Users = 'R' }) 'the program folder is locked'
     foreach ($file in Get-Everything $App) { if ((Get-List $file) -ne (New-Wanted @{ $Users = 'R' } -FromAbove)) { throw "$file is not locked:`n$(Get-List $file)" } }
@@ -234,6 +290,48 @@ function Test-Fresh([string]$App, [string]$Mode, [string]$Who) {
     }
     Write-Host '  ok: Windows itself locks the program folder'
   }
+}
+
+function Test-Fresh([string]$App, [string]$Mode, [string]$Who) {
+  Write-Host "`n--- Fresh: $App, $Mode"
+  Remove-Test
+  if ($App -eq $onDrive) {
+    Invoke-As $other "New-Item -ItemType Directory '$App' | Out-Null" | Out-Null
+    Expect ((Get-Acl -LiteralPath $App).GetOwner($sidType).Value -eq $other.Sid) 'the second account has made that folder'
+  }
+  if ($Mode -eq 'tray') {
+    # One step after the other: the folder is closed first, then the files come.
+    $before = if (Test-Path -LiteralPath $App) { Get-List $App }
+    Setup-Works $Package @('-Check', '-AppDir', $App, '-Mode', $Mode)
+    Expect-Same $(if (Test-Path -LiteralPath $App) { Get-List $App }) "$before" 'looking changes nothing'
+    Expect (-not (Test-Path -LiteralPath $settingsDir)) 'and makes nothing'
+    Setup-Works $Package @('-Stop', '-AppDir', $App)
+    if ($App -eq $onDrive) { Expect-Same (Get-List $App) (New-Wanted @{ $Users = 'R' }) 'the program folder is closed before a file is in it' }
+    Expect ((Test-Path -LiteralPath $App) -and -not (Get-Everything $App)) 'it is there, and empty'
+    Expect-Same (Invoke-As $other "Attempt 'put something into it' { [IO.File]::WriteAllText('$App\x', 'x') }") 'no put something into it' 'a second account puts nothing there'
+  }
+  # In the background it runs when nobody has chosen.
+  Install-Works $App $(if ($Mode -eq 'tray') { '/TASKS="tray,tray\autostart"' } else { @() })
+  Expect (Test-Path -LiteralPath "$App\pages\index.html" -PathType Leaf) 'the page of the program is beside it'
+  # The one who is signed in here is the person, unless another one is named.
+  if ($Who) { Setup-Works $App @('-Mode', $Mode, '-Person', $Who) }
+  $person = if ($Who) { $Who } else { $me }
+  $account = if ($Mode -eq 'tray') { $person } else { $LocalService }
+
+  $values = Get-ItemProperty -LiteralPath $registryKey
+  Expect-Same "$($values.ServiceMode) $($values.TrayUser) $($values.Account)" "$([int]($Mode -eq 'background')) $person $LocalService" 'the registry has the mode, the person and the account of the task'
+
+  Expect-Same (Get-SignIn 'HKLM') $(if ($Mode -eq 'background') { "`"$App\VibeWorkerTray.exe`"" }) 'in the background the icon starts for whoever signs in, as a tray app not'
+  Test-StartMenu $App
+
+  # Its folders, each with its owner and the whole list.
+  Expect-Same (Get-List $settingsDir) (New-Wanted @{ $account = 'M' }) 'the settings are for the account it runs as'
+  Expect-Same (Get-List $pageDir) (New-Wanted @{ $account = 'M'; $Users = 'R' }) "the page's folder can be read by everybody"
+  Expect-Same (Get-List $keyDir) (New-Wanted $(if ($account -eq $person) { @{ $person = 'R' } } else { @{ $account = 'R'; $person = 'R' } })) 'the key can only be read, by the account it runs as and the person'
+  Expect-Same (Get-List $logsDir) (New-Wanted $(if ($account -eq $person) { @{ $person = 'M' } } else { @{ $account = 'M'; $person = 'R' } })) 'the logs can be read by the person'
+  $key = [IO.File]::ReadAllBytes("$keyDir\page.key")
+  Expect ($key.Length -eq 32 -and @($key | Sort-Object -Unique).Count -gt 10) 'the key has 32 bytes of chance'
+  Test-ProgramFolder $App
 
   # What it runs as.
   if ($Mode -eq 'background') {
@@ -250,10 +348,12 @@ function Test-Fresh([string]$App, [string]$Mode, [string]$Who) {
   $worker = @(Get-Worker)[0]
   Expect-Same "$(Get-ProcessSid $worker.Id) $($worker.PriorityClass)" "$account Normal" 'it runs as that account, at normal priority'
 
-  # What each account can do. The place of the page is written by the one it runs as (until the program does that itself).
+  Test-Page
+
+  # What each account can do.
   $itself = if ($Mode -eq 'tray') { $theirPerson } else { $LocalService }
   Expect-Same (Invoke-As $itself @"
-Attempt 'say where the page is' { [IO.File]::WriteAllText('$pageDir\page.json', '{ "port": 8485, "startId": "test" }') }
+Attempt 'say where the page is' { [IO.File]::Open('$pageDir\page.json', 'Open', 'Write', 'ReadWrite, Delete').Close() }
 Attempt 'write into the settings' { [IO.File]::WriteAllText('$settingsDir\x', 'x'); [IO.File]::Delete('$settingsDir\x') }
 Attempt 'read the key of the page' { [IO.File]::ReadAllBytes('$keyDir\page.key') }
 Attempt 'change the key of the page' { [IO.File]::Open('$keyDir\page.key', 'Open', 'Write', 'ReadWrite, Delete').Close() }
@@ -274,9 +374,9 @@ Attempt 'change the log' { [IO.File]::Open('$logsDir\vibe.log', 'Open', 'Write',
   # It ends what runs from there, and only that.
   New-Item -ItemType Directory -Force "$inProgramFiles 2" | Out-Null
   Copy-Item -LiteralPath "$Package\ffmpeg.exe" -Destination "$inProgramFiles 2\ffmpeg.exe"
-  $films = '-hide_banner -loglevel error -re -f lavfi -i testsrc -f null -'
-  $converter = Start-Process "$App\ffmpeg.exe" -ArgumentList $films -PassThru -WindowStyle Hidden
-  $another = Start-Process "$inProgramFiles 2\ffmpeg.exe" -ArgumentList $films -PassThru -WindowStyle Hidden
+  $converter = Start-Converter "$App\ffmpeg.exe"
+  $another = Start-Converter "$inProgramFiles 2\ffmpeg.exe"
+  Copy-Icon $App
   Get-Asked | Out-Null
   $files = Get-Everything $App
   Setup-Works $App @('-Stop', '-AppDir', $App)
@@ -302,13 +402,35 @@ Attempt 'change the log' { [IO.File]::Open('$logsDir\vibe.log', 'Open', 'Write',
     Expect-Same (Get-List "$keyDir\page.key") (New-Wanted @{ $account = 'R'; $other.Sid = 'R' } -FromAbove) 'the file, too'
   }
 
-  Setup-Works $App @('-Uninstall')
-  Expect (-not (Get-WorkerTask) -and -not (Get-Worker) -and -not (Test-Path -LiteralPath $registryKey) -and -not (Test-Path -LiteralPath $pageDir)) 'uninstalled: no task, no program, nothing in the registry, no page'
+  # Setup over itself while a film is converted, by the task that updates: it runs on as it did, and for the same person.
+  Setup-Works $App @('-Mode', $Mode, '-Person', $person)
+  $key = [IO.File]::ReadAllBytes("$keyDir\page.key")
+  if ($Mode -eq 'tray') { Start-ScheduledTask -TaskName 'Vibe Worker test tray' }
+  Wait-Until { @(Get-Worker).Count -eq 1 } 'it runs'
+  $worker = @(Get-Worker)[0].Id
+  $converter = Start-Converter "$App\ffmpeg.exe"
+  Set-Content "$App\pages\old.js" 'from an earlier version'
+  Install-Works $App @('/FROMUPDATER=1') -AsSystem
+  # (The new one starts converters of its own at once, to try the graphics card.)
+  Expect ($converter.HasExited -and -not (Get-Process -Id $worker -ErrorAction SilentlyContinue)) 'the worker from before is gone, and its converter is not left behind'
+  Expect (-not (Test-Path -LiteralPath "$App\pages\old.js") -and (Test-Path -LiteralPath "$App\pages\index.html")) 'the page has only files of this version'
+  if ($Mode -eq 'background') {
+    Wait-Until { @(Get-Worker).Count -eq 1 } 'the new one runs'
+    Expect-Same (Get-ProcessSid @(Get-Worker)[0].Id) $account 'as the same account'
+    Test-Page
+  } else { Expect (-not (Get-WorkerTask) -and -not (Get-Worker)) 'it is still a tray app, and nothing is started without its person' }
+  $values = Get-ItemProperty -LiteralPath $registryKey
+  Expect-Same "$($values.ServiceMode) $($values.TrayUser)" "$([int]($Mode -eq 'background')) $person" 'the registry still has the mode and the person'
+  Expect-Same ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$keyDir\page.key"))) ([Convert]::ToBase64String($key)) 'the key of the page is still the same'
+  Expect-Same (Get-List $settingsDir) (New-Wanted @{ $account = 'M' }) 'and so are the rights to the settings'
+  Test-ProgramFolder $App
+
+  Uninstall-Works $App
   Expect (Test-Path -LiteralPath "$settingsDir\worker.db") 'the settings stay'
   New-Item -ItemType Directory -Force "$work\elsewhere" | Out-Null
   Set-Content "$work\elsewhere\film.txt" 'theirs'
   cmd.exe /c mklink /J "$settingsDir\link" "$work\elsewhere" | Out-Null
-  Setup-Works $App @('-Uninstall', '-RemoveData')
+  Setup-Works $Package @('-Uninstall', '-RemoveData')
   Expect (-not (Test-Path -LiteralPath $settingsDir)) 'unless they are to go as well'
   Expect (Test-Path -LiteralPath "$work\elsewhere\film.txt") 'and then only what is really in there'
 }
@@ -318,18 +440,24 @@ Attempt 'change the log' { [IO.File]::Open('$logsDir\vibe.log', 'Open', 'Write',
 function Test-Refusals {
   Write-Host "`n--- Refusals"
   Remove-Test
-  New-Item -ItemType Directory -Force $inProgramFiles | Out-Null
-  Copy-Item -Path "$Package\*" -Destination $inProgramFiles -Recurse
-  Setup-Works $inProgramFiles @('-Mode', 'background')
+  Install-Works $inProgramFiles
   Wait-Up 'background'
   $running = @(Get-Worker)[0].Id
 
   # Folders to choose from. "program" and "data" are those of a Vibe server.
   $games = 'C:\Games'
+  # The look is setup's, which ends with 7 and has the sentence in its log; to end what runs is asked of the script alone.
   function Expect-Refused([string]$Dir, [string]$Why, [string]$What, [string]$How = '-Check') {
-    $r = Setup $Package @($How, '-AppDir', $Dir)
-    if ($r.Code -ne 1 -or $r.Said -notmatch $Why -or $r.Said -match "`n") { throw "$What, $Dir, should be refused with one sentence ($Why), and ended with $($r.Code):`n$($r.Said)" }
-    Write-Host "  ok: refused: $What ($($r.Said))"
+    if ($How -eq '-Check') {
+      $r = Install $Dir
+      $said = [regex]::Match([string]$r.Log, 'PrepareToInstall failed: (.*)').Groups[1].Value.Trim()
+      if ($r.Code -ne 7 -or $said -notmatch $Why) { throw "$What, $Dir, should be refused by setup ($Why), which ended with $($r.Code):`n$($r.Log)" }
+    } else {
+      $r = Setup $Package @($How, '-AppDir', $Dir)
+      $said = $r.Said
+      if ($r.Code -ne 1 -or $said -notmatch $Why -or $said -match "`n") { throw "$What, $Dir, should be refused with one sentence ($Why), and ended with $($r.Code):`n$said" }
+    }
+    Write-Host "  ok: refused: $What ($said)"
   }
   Invoke-As $other "New-Item -ItemType Directory '$games' | Out-Null" | Out-Null
   foreach ($how in '-Check', '-Stop') {
@@ -354,14 +482,15 @@ function Test-Refusals {
   cmd.exe /c mklink /J "$games\link" "$games\elsewhere" | Out-Null
 
   # The same in Program Files. What runs from the folder of another program goes on.
-  New-Item -ItemType Directory -Force "$beside\other", "$beside\its", "$beside\file", "$beside\empty", "$beside\adds", "$beside\open", "$beside\hands" | Out-Null
+  New-Item -ItemType Directory -Force "$beside\other", "$beside\its", "$beside\file", "$beside\empty", "$beside\adds", "$beside\open", "$beside\hands", "$beside\files" | Out-Null
   Copy-Item -LiteralPath "$Package\ffmpeg.exe" -Destination "$beside\other"
   foreach ($dir in 'its', 'file') { Set-Content "$beside\$dir\vibe-worker.exe" 'x' }
   icacls.exe "$beside\file\vibe-worker.exe" /grant "*${Users}:(M)" | Out-Null
   icacls.exe "$beside\adds" /grant "*${Users}:(WD)" | Out-Null
   icacls.exe "$beside\open" /grant "*${Users}:(M)" | Out-Null
   icacls.exe "$beside\hands" /grant "*${Users}:(OI)(CI)(IO)(M)" | Out-Null
-  $another = Start-Process "$beside\other\ffmpeg.exe" -ArgumentList '-hide_banner -loglevel error -re -f lavfi -i testsrc -f null -' -PassThru -WindowStyle Hidden
+  icacls.exe "$beside\files" /grant "*${Users}:(OI)(IO)(M)" | Out-Null
+  $another = Start-Converter "$beside\other\ffmpeg.exe"
 
   # Everything that is there, with whose it is and who may do what.
   $state = { @($games) + (Get-Everything $games) + @($beside) + (Get-Everything $beside) + @($settingsDir, $pageDir, $inProgramFiles) | ForEach-Object { "$_`n$(Get-List $_)" } | Out-String }
@@ -390,6 +519,8 @@ function Test-Refusals {
       Expect-Refused "$beside\file" "vibe-worker\.exe can also be changed by .*$places" 'one with a file that others may change' $how
       Expect-Refused "$beside\open\Vibe Worker" "test\\open can also be changed by .*$places" 'one below a folder there that others may change' $how
       Expect-Refused "$beside\hands\Vibe Worker" "a new folder in .*test\\hands can also be changed by .*$places" 'one that others could change once it is made' $how
+      Expect-Refused "$beside\hands" "a new folder in .*test\\hands can also be changed by .*$places" 'one that is there, where others could change a folder that is put into it' $how
+      Expect-Refused "$beside\files" "a new file in .*test\\files can also be changed by .*$places" 'one that is there, where others could change a file that is put into it' $how
     }
     Expect (-not $another.HasExited) 'what runs from another program there goes on'
     $another.Kill()
@@ -406,7 +537,9 @@ function Test-Refusals {
     }
     Expect-Refused "$games\server\program\web" 'lies in the folder of a Vibe server' "one that lies in a server's program folder"
     Expect-Refused "$games\server" 'Vibe server is in it' 'one that a server lies in'
-    Expect-Refused 'V:\Vibe Worker' 'NTFS' "one on a drive that knows no rights"
+    # (Asked of the script: setup itself has something to say about such a small drive.)
+    $r = Setup $Package @('-Check', '-AppDir', 'V:\Vibe Worker')
+    Expect ($r.Code -eq 1 -and $r.Said -match 'NTFS') "refused: one on a drive that knows no rights ($($r.Said))"
     Expect (-not (Get-ChildItem 'V:\' -Force | Where-Object { $_.Name -like '*vibe*' })) 'nothing is left there'
     Expect-Same (& $state) $before 'nothing about any of these folders is changed'
     Setup-Works $Package @('-Check', '-AppDir', "$games\free")
@@ -531,6 +664,7 @@ icacls.exe '$games\silent' /inheritance:r /grant:r '*$($other.Sid):(OI)(CI)F' '*
   }
   Expect ($null -eq (Get-Item -LiteralPath $registryKey).GetValue('Stopped')) 'nothing of that is left in the registry'
   Setup-Works $inProgramFiles @('-Uninstall', '-RemoveData')
+  Expect-Same (Get-SignIn 'HKLM') '' 'uninstalled, no icon starts at sign-in'
 
   # An icon in a folder that isn't closed is never started, not when it is uninstalled either.
   Copy-Item -Path "$Package\*.ps1" -Destination "$games\theirs"
@@ -571,6 +705,52 @@ icacls.exe '$games\silent' /inheritance:r /grant:r '*$($other.Sid):(OI)(CI)F' '*
   Expect-Same (& $target) $before 'and there, too, nothing is changed'
 }
 
+# ------------------------------ Uninstall ------------------------------
+
+function Test-Uninstall {
+  Write-Host "`n--- Uninstall"
+  Remove-Test
+
+  # Ended in the middle, setup can be run again. (In Program Files it takes only a folder with its own program in it.)
+  $p = Start-Process -FilePath $Setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /DIR=`"$inProgramFiles`"" -PassThru
+  Wait-Until { Test-Path -LiteralPath "$inProgramFiles\vibe-worker.exe" } 'the first file is there'
+  Stop-Setup
+  $p.WaitForExit(10000) | Out-Null
+  Expect (-not (Test-Path -LiteralPath "$inProgramFiles\VibeWorkerTray.exe") -and -not (Get-WorkerTask)) "ended in the middle: the last file isn't there, and nothing is set up"
+
+  # A Vibe server on the same PC, as far as setup can tell.
+  $server = "$uninstallKeys\{6F1C3B52-8E4A-4C1D-9B7E-2A5D0C9E4F17}_is1"
+  $isServer = Test-Path -LiteralPath $server
+  if (-not $isServer) { New-Item -Path $server | Out-Null }
+  try { $r = Install $inProgramFiles } finally { if (-not $isServer) { Remove-Item -LiteralPath $server } }
+  if ($r.Code) { throw "run again, setup ended with $($r.Code):`n$($r.Log)" }
+  Expect ($r.Log -match "Vibe itself is installed on this computer") "run again it works, and where a Vibe server is installed its log says that it wouldn't help there"
+  Wait-Up 'background'
+  Test-Page
+
+  # As a tray app for the one who is signed in here, and an update of it by hand.
+  Install-Works $inProgramFiles @('/TASKS="tray,tray\autostart"')
+  $values = Get-ItemProperty -LiteralPath $registryKey
+  Expect-Same "$($values.ServiceMode) $($values.TrayUser)" "0 $me" 'changed to the tray, for this account'
+  Expect (-not (Get-WorkerTask) -and -not (Get-SignIn 'HKLM')) 'the task is gone, and what starts the icon for everybody'
+  New-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker' -Value "`"$inProgramFiles\VibeWorkerTray.exe`"" -Force | Out-Null
+  New-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker test' -Value 'something else' -Force | Out-Null
+  Install-Works $inProgramFiles
+  Expect ((Get-ItemProperty -LiteralPath $registryKey).ServiceMode -eq 0 -and -not (Get-WorkerTask)) 'without a choice it stays a tray app'
+
+  Set-Content "$settingsDir\kept.txt" 'x'
+  Uninstall-Works $inProgramFiles
+  Expect ((Get-Item -LiteralPath "HKCU:\$signIn").GetValue('Vibe Worker test') -eq 'something else') 'what else starts at sign-in still does'
+  Remove-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker test'
+  Expect ((Test-Path -LiteralPath "$settingsDir\kept.txt") -and (Test-Path -LiteralPath "$settingsDir\worker.db")) 'the settings stay'
+
+  # A folder's name can hold what PowerShell reads as something else, and letters of any language.
+  $odd = "C:\Vibe Worker\it's `$x & $([char]0xE4)$([char]0x2019)$([char]0x65E5)"
+  Install-Works $odd
+  Wait-Up 'background'
+  Uninstall-Works $odd
+}
+
 # ------------------------------ all of it ------------------------------
 
 New-Item -ItemType Directory -Force $work | Out-Null
@@ -588,12 +768,14 @@ try {
     Test-Fresh $onDrive 'tray' $theirPerson.Sid
   }
   if ($Part -contains 'Refusals') { Test-Refusals }
+  if ($Part -contains 'Uninstall') { Test-Uninstall }
   Write-Host "`nAll as it should be: $($Part -join ', ')."
 } catch {
   Write-Host "`n$($_.Exception.Message)`n$($_.ScriptStackTrace)"
   Write-Host "--- what runs`n$(Get-Process -Name 'vibe-worker', 'ffmpeg' -ErrorAction SilentlyContinue | Format-Table Id, Path -AutoSize | Out-String)"
   Write-Host "--- its task`n$(Get-WorkerTask | Get-ScheduledTaskInfo | Format-List LastRunTime, LastTaskResult | Out-String)"
   Write-Host "--- its log`n$(Get-LogText)"
+  Write-Host "--- setup's log`n$(Get-SetupLog)"
   exit 1
 } finally {
   Remove-Test
