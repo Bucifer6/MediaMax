@@ -152,7 +152,11 @@ function New-Wanted([hashtable]$Others, [switch]$FromAbove) {
 function Get-Everything([string]$Dir) { return @(Get-ChildItem -LiteralPath $Dir -Recurse -Force | ForEach-Object { $_.FullName }) }
 
 # The value by which Windows starts the icon at sign-in, for everybody (HKLM) or for this account (HKCU).
-function Get-SignIn([string]$Whose) { return [string](Get-Item -LiteralPath "${Whose}:\$signIn").GetValue('Vibe Worker') }
+# (An account in which nothing has ever been set to start then has no such key: that is nothing, too.)
+function Get-SignIn([string]$Whose) {
+  if (-not (Test-Path -LiteralPath "${Whose}:\$signIn")) { return '' }
+  return [string](Get-Item -LiteralPath "${Whose}:\$signIn").GetValue('Vibe Worker')
+}
 function Start-Converter([string]$Program) {
   $p = Start-Process $Program -ArgumentList '-hide_banner -loglevel error -re -f lavfi -i testsrc -f null -' -PassThru -WindowStyle Hidden
   $null = $p.Handle
@@ -751,6 +755,7 @@ function Test-Uninstall {
   $values = Get-ItemProperty -LiteralPath $registryKey
   Expect-Same "$($values.ServiceMode) $($values.TrayUser)" "0 $me" 'changed to the tray, for this account'
   Expect (-not (Get-WorkerTask) -and -not (Get-SignIn 'HKLM')) 'the task is gone, and what starts the icon for everybody'
+  if (-not (Test-Path -LiteralPath "HKCU:\$signIn")) { New-Item -Path "HKCU:\$signIn" -Force | Out-Null }
   New-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker test' -Value 'something else' -Force | Out-Null
   foreach ($start in 'off', 'on') {
     Remove-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker' -ErrorAction SilentlyContinue
