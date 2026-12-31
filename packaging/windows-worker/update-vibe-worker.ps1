@@ -11,16 +11,18 @@
     install   compares once more and runs that setup program, which ends what runs from here and starts it again.
 
   A request counts once, and only for a version that is newer than the installed one; without such a request this does nothing.
-  There is one exception: when the PC went off while setup ran, {app}\updates\installing.json and the setup program are still
-  there. The task also starts with Windows, and then that installation is compared again and run to its end.
+  There is one exception: when the PC went off while setup ran, or setup broke off each time while it copied, {app}\updates\installing.json
+  and the setup program are still there. The task also starts with Windows, and then that installation is compared again and run
+  to its end.
 
   Where a release comes from is fixed here. Only an administrator can set another place: UpdateBase in HKLM\SOFTWARE\Vibe Worker.
 
   What came of it stands in {app}\updates\result.json, which everybody may read (server/src/worker/update.ts does):
-    { "ok", "version", "step", "reason", "message", "at" }
+    { "ok", "version", "step", "reason", "message", "at", "installed" }
   reason: null when it worked; "gone": there is no such release, or no Vibe Worker in it; "offline": it couldn't be fetched, for
   whatever reason; "checksum": the file is not the one that the release says; "setup": the setup program failed or didn't start.
-  Its own log is beside that, setup.log.
+  Its own log is beside that, setup.log. installed: the version that Windows lists after that. When the copying broke off that is
+  still the one from before, also when the new vibe-worker.exe runs already.
 #>
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -34,6 +36,8 @@ $RequestFile = Join-Path (Join-Path ([Environment]::GetFolderPath('CommonApplica
 $RegistryKey = 'HKLM:\SOFTWARE\Vibe Worker'
 # Where Windows has it as an installed program (AppId in vibe-worker.iss).
 $InstalledKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{97A58AA9-E590-41D4-A59E-E4702BF29EA4}_is1'
+# How often setup is run when it breaks off while it copies.
+$MostRuns = 3
 $Releases = 'https://github.com/Bucifer6/MediaMax/releases/download'
 # Why it fails, if it does now.
 $Reason = $null
@@ -45,9 +49,10 @@ function Get-Value([string]$Key, [string]$Name) {
   return [string](Get-Item -LiteralPath $Key).GetValue($Name, '')
 }
 
+function Get-Installed { return Get-Value $InstalledKey 'DisplayVersion' }
 function Test-Newer($Version) {
   if ($Version -isnot [string] -or $Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]{1,40})?\z') { return $false }
-  $installed = Get-Value $InstalledKey 'DisplayVersion'
+  $installed = Get-Installed
   # (Numbers that no version has can't be compared.)
   try { return $installed -and (Compare-Semver $Version $installed) -gt 0 } catch { return $false }
 }
@@ -71,6 +76,7 @@ function Write-Result([string]$Version, [string]$Step, $Reason, [string]$Message
   Write-Values $ResultFile ([ordered]@{
     ok = $null -eq $Reason; version = $Version; step = $Step; reason = $Reason
     message = $Message.Substring(0, [Math]::Min($Message.Length, 1000)); at = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture)
+    installed = Get-Installed
   })
 }
 
@@ -95,8 +101,17 @@ function Find-Sum([string]$Sums, [string]$Name) {
 }
 function Get-Sum([string]$File) { return (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLowerInvariant() }
 
+# Whether the setup program that such a file is about is there, as it was fetched.
+function Test-Fetched($Its) {
+  $file = Join-Path $UpdatesDir (Get-SetupName $Its.version)
+  return (Test-Path -LiteralPath $file) -and (Get-Sum $file) -eq $Its.sha256
+}
+
 function Invoke-Fetch([string]$Version) {
   $name = Get-SetupName $Version
+  # What setup has broken off with isn't fetched twice. (Nor installed now: for that the worker says goodbye first.)
+  $half = Read-Values $InstallingFile
+  if ($half.version -ceq $Version -and (Test-Fetched $half)) { return Write-Result $Version 'fetch' $null "$name is still there, and is what was fetched." }
   $sums = Join-Path $UpdatesDir 'SHA256SUMS.txt'
   $part = Join-Path $UpdatesDir "$name.part"
   $script:Reason = 'offline'
@@ -140,23 +155,40 @@ function Start-Setup([string]$File) {
 }
 
 # Until setup has ended its program and installing.json stay where they are: by them an installation is found again that ended
-# with the PC.
+# with the PC. Setup ends with 7 when it has changed nothing, and with 9 when all files are there. With any other code but 0 it broke
+# off while it copied, and files of two versions can lie side by side. Most often one of them was in use: by an icon that has just
+# started, for somebody signs in, or by a virus scanner. So it is run again, which ends such an icon anew.
 function Complete-Install {
   $its = Read-Values $InstallingFile
-  if (-not (Test-Newer $its.version)) { return Clear-Fetched }
+  if (-not (Test-Newer $its.version)) {
+    # (The PC went off when setup was through, and before that was said.)
+    if ($its.version -and $its.version -ceq (Get-Installed)) { Write-Result $its.version 'install' $null "Vibe Worker $($its.version) is installed." }
+    return Clear-Fetched
+  }
   $name = Get-SetupName $its.version
+  $file = Join-Path $UpdatesDir $name
   $script:Reason = 'checksum'
+  $half = $false
   try {
-    $file = Join-Path $UpdatesDir $name
-    if (-not (Test-Path -LiteralPath $file) -or (Get-Sum $file) -ne $its.sha256) { throw "$name is not there any more as it was fetched." }
+    if (-not (Test-Fetched $its)) { throw "$name is not there any more as it was fetched." }
     $script:Reason = 'setup'
-    $code = Start-Setup $file
-    if ($code -ne 0) { throw "$name ended with $code. What it did is in setup.log." }
+    for ($runs = 1; ; $runs++) {
+      $code = Start-Setup $file
+      $half = $code -notin 0, 7, 9
+      if (-not $half -or $runs -ge $MostRuns) { break }
+      Start-Sleep -Seconds 2
+    }
+    if ($code -ne 0) { throw "$name ended with $code (runs: $runs). What it did is in setup.log." }
     $script:Reason = $null
-    $said = "Vibe Worker $($its.version) is installed."
+    $said = "Vibe Worker $($its.version) is installed (runs of setup: $runs)."
   } catch { $said = $_.Exception.Message }
-  Clear-Fetched
-  Write-Result $its.version 'install' $Reason $said
+  if (-not $half) { Clear-Fetched }
+  try { Write-Result $its.version 'install' $Reason $said } catch {
+    if (-not $half) { throw }
+    # (On a full drive there is no room for that beside the setup program. It is fetched again, then.)
+    Remove-Item -LiteralPath $file -Force
+    Write-Result $its.version 'install' $Reason $said
+  }
 }
 function Invoke-Install([string]$Version) {
   if ((Read-Values $FetchedFile).version -cne $Version) { return Write-Result $Version 'install' 'checksum' "$(Get-SetupName $Version) has not been fetched." }
@@ -173,11 +205,12 @@ function Get-Request {
   return $its
 }
 
+# What is half done is gone on with when nothing is asked for, as at a start of Windows, or just that.
 function Update-Worker {
-  if (Test-Path -LiteralPath $InstallingFile) { Complete-Install }
   $asked = Get-Request
-  if (-not $asked) { return }
-  if ($asked.step -ceq 'fetch') { Invoke-Fetch $asked.version } else { Invoke-Install $asked.version }
+  if ($asked.step -ceq 'fetch') { return Invoke-Fetch $asked.version }
+  if ($asked -and (Read-Values $InstallingFile).version -cne $asked.version) { return Invoke-Install $asked.version }
+  if (Test-Path -LiteralPath $InstallingFile) { Complete-Install }
 }
 
 try {

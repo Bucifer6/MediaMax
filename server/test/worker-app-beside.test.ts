@@ -161,7 +161,7 @@ const TASK_THAT_FAILS = (settings: string) => `
     const ok = step === 'fetch';
     const updates = path.join(path.dirname(process.execPath), 'updates');
     fs.mkdirSync(updates, { recursive: true });
-    fs.writeFileSync(path.join(updates, 'result.json'), JSON.stringify({ ok, version, step, reason: ok ? null : 'setup', message: 'It ended with 7.', at: new Date().toISOString() }));
+    fs.writeFileSync(path.join(updates, 'result.json'), JSON.stringify({ ok, version, step, reason: ok ? null : 'setup', message: 'It ended with 7.', at: new Date().toISOString(), installed: ${JSON.stringify(VERSION)} }));
     setImmediate(done, null, '', '');
   };
 `;

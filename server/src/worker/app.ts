@@ -452,6 +452,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       updating = false;
       settle();
     },
+    busy: () => !!going?.program.runs.length,
   });
 
   /* --------------------------------- the pairing --------------------------------- */

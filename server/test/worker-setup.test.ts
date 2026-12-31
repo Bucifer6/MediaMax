@@ -137,11 +137,20 @@ test('it looks at the folder before it stops anything, and its program is the fi
   assert.match(body('PrepareToInstall'), /^  Result := CheckFolder\([^]*?;\n  if Result = '' then\n  begin\n    Result := SetupScript\([^\n]*'-Stop /m);
   // In Program Files a folder is only taken again with that file in it: one that was begun and broke off, too.
   const installed = section('Files').filter((l) => !/Flags: dontcopy$/.test(l)).map((l) => /^Source: "([^"]+)"/.exec(l)?.[1]);
-  assert.deepEqual(installed, ['{#SourceDir}\\vibe-worker.exe', '{#SourceDir}\\*', '{#TrayExe}']);
+  assert.deepEqual(installed, ['{#SourceDir}\\vibe-worker.exe', '{#SourceDir}\\pages\\*', '{#SourceDir}\\*', '{#TrayExe}']);
   // Folders, account and task come once all files are there.
   assert.match(section('Files').at(-1)!, /AfterInstall: StartWorker$/);
   assert.match(body('StartWorker'), /'-Mode '/);
-  assert.ok(section('InstallDelete').includes('Type: filesandordirs; Name: "{app}\\pages"'));
+});
+
+test('when the copying breaks off, the program that runs then has its page: without it nobody would hear that the update has failed', () => {
+  // The files of an earlier page go once the new program is there, and those of this one come right after that.
+  assert.ok(!section('InstallDelete').some((l) => l.includes('pages')));
+  const files = section('Files');
+  assert.match(files.find((l) => l.includes('\\pages\\*'))!, /DestDir: "\{app\}\\pages"; .*BeforeInstall: RemoveOldPage$/);
+  assert.ok(files.some((l) => l.includes('Excludes: "\\vibe-worker.exe,\\pages\\*"')));
+  // (It is called for each of the files.)
+  assert.match(body('RemoveOldPage'), /if OldPageRemoved then exit;\n  OldPageRemoved := True;\n  DelTree\(ExpandConstant\('\{app\}\\pages'\), True, True, True\);/);
 });
 
 test('what an installation that broke off has left goes, so that the folder does not stay behind and is refused the next time', () => {
@@ -162,6 +171,11 @@ test('what was asked to quit is started again when nothing was installed: the ic
   assert.match(body('SetupScript'), /LastCode := Code;/);
   assert.match(body('DeinitializeSetup'), /Size = 0[^]*exit;[^]*'-Resume'\);\n  StartIconAgain\(StoppedIn\);/);
   assert.match(body('StartIconAgain'), /if FromUpdater or not FileExists\((\w+) \+ '\\VibeWorkerTray\.exe'\) then exit;[^]*ExecAsOriginalUser\(\1 \+ '\\VibeWorkerTray\.exe', '',/);
+});
+
+test('what came of an update before counts no more once somebody has installed one by hand', () => {
+  // All files are there by then, and the worker that reads it is started right after that.
+  assert.match(body('StartWorker'), /if not FromUpdater then\n  begin\n    DeleteFile\(ExpandConstant\('\{app\}\\updates\\result\.json'\)\);\n    DeleteFile\(ExpandConstant\('\{app\}\\updates\\installing\.json'\)\);\n  end;[^]*SetupScript\(/);
 });
 
 test('it opens nothing to the network, sets no variable for the PC, and starts the icon as the person', () => {

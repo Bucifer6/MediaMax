@@ -22,7 +22,7 @@ on:
         type: string
         required: true
       part:
-        description: 'Which of the jobs: "app" builds the setup program, and tries it on two more machines'
+        description: 'Which of the jobs: "app" builds the setup program and tries it'
         type: string
         required: true
 
@@ -40,10 +40,12 @@ jobs:
     name: Vibe Worker (Windows)
     if: github.event_name == 'pull_request' || inputs.part == 'app'
     runs-on: windows-latest
-    timeout-minutes: 25
+    # A pull request tries each thing in one way (--short), and a call for a release also in the others, for which a pull request has no time.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 25 || 40 }}
     env:
       VERSION: ${{ inputs.version || '9.9.9' }}
       GITHUB_TOKEN: ${{ github.token }}
+      SHORT: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -69,61 +71,21 @@ jobs:
           node scripts/package-worker.mjs --target windows-x64 --version $next --ffmpeg-dir build/ffmpeg --out build/next
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node scripts/build-worker-installer.mjs --version $next --out build/next --fast
+      # In Windows PowerShell 5.1, which every Windows has. Not in bash: what is started from there opens files that are closed to it.
+      - name: Try the setup
+        shell: powershell
+        run: |
+          $next = (Get-Item build\next\vibe-worker-*-windows-x64-setup.exe).FullName
+          scripts\worker-setup-test.ps1 -Setup "release\vibe-worker-$env:VERSION-windows-x64-setup.exe" -Package release\.worker-app-windows-x64 -Next $next -Short:($env:SHORT -eq 'true')
+      # Also after a red step before it: one run says everything. The last one that tries something, because it locks the screen.
+      - name: Try the icon's program
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          $short = @(if ($env:SHORT -eq 'true') { '--short' })
+          node scripts\worker-tray-check.mjs --program build\VibeWorkerTray.exe @short
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: vibe-worker-windows-x64
           path: release/vibe-worker-*-windows-x64-setup.exe*
           if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: vibe-worker-to-try
-          path: |
-            release/vibe-worker-*-windows-x64-setup.exe
-            release/.worker-app-windows-x64
-            build/next/vibe-worker-*-windows-x64-setup.exe
-            build/VibeWorkerTray.exe
-          include-hidden-files: true
-          compression-level: 1
-          retention-days: 1
-          if-no-files-found: error
-
-  # What was just built, on two machines side by side: one after the other it would take longer than a job may.
-  try:
-    name: Vibe Worker (Windows, ${{ matrix.name }})
-    needs: app
-    runs-on: windows-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: setup and icon
-            parts: Fresh, Refusals
-            icon: true
-          - name: modes and updates
-            parts: Uninstall, Icon, Modes, Update
-            icon: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 22
-          cache: npm
-      # (For the Vibe server that runs beside it.)
-      - run: npm ci --no-audit --no-fund
-      - run: npm run build -w shared
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: vibe-worker-to-try
-      # In Windows PowerShell 5.1, which every Windows has. Not in bash: what is started from there opens files that are closed to it.
-      - name: Try the setup
-        shell: powershell
-        run: |
-          $setup = (Get-Item release\vibe-worker-*-windows-x64-setup.exe).FullName
-          $next = (Get-Item build\next\vibe-worker-*-windows-x64-setup.exe).FullName
-          scripts\worker-setup-test.ps1 -Setup $setup -Package release\.worker-app-windows-x64 -Next $next -Part ${{ matrix.parts }}
-      # Also after a red step before it: one run says everything. The last one that tries something, because it locks the screen.
-      - name: Try the icon's program
-        if: ${{ !cancelled() && matrix.icon }}
-        shell: powershell
-        run: node scripts\worker-tray-check.mjs --program build\VibeWorkerTray.exe

@@ -8,7 +8,7 @@
 ;   1. looks whether the program may go into the chosen folder (-Check): on the page for the folder, where another one can still
 ;      be chosen, and before anything is changed. Refused: nothing is stopped, and what was installed before goes on;
 ;   2. ends what runs from there (-Stop), which also makes the folder and closes it for everybody but administrators;
-;   3. copies the files, vibe-worker.exe first and the icon's program last;
+;   3. copies the files, vibe-worker.exe first, then its page, and the icon's program last;
 ;   4. sets who may open the folders, makes the task and starts it, or takes it away as a tray app (-Mode).
 ; When it breaks off between 2 and 4, the task goes on with the program that is there then (-Resume). So does the icon, which was
 ; asked to quit and starts the worker of a tray app; also when 2 fails because something can't be ended. Not when the updater runs
@@ -110,8 +110,6 @@ Name: "tray\autostart"; Description: "Start Vibe Worker when I sign in"; Flags: 
 Name: "{app}"; Flags: uninsalwaysuninstall
 
 [InstallDelete]
-; The page of an earlier version: its file names change.
-Type: filesandordirs; Name: "{app}\pages"
 ; What an installation that broke off was just unpacking.
 Type: files; Name: "{app}\is-*.tmp"
 
@@ -129,7 +127,10 @@ Source: "{#SourceDir}\shared.ps1"; Flags: dontcopy
 Source: "{#SourceDir}\vibe-worker-setup.ps1"; Flags: dontcopy
 ; The first file in the folder: in Program Files one that isn't empty is only taken when this program is in it.
 Source: "{#SourceDir}\vibe-worker.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SourceDir}\*"; Excludes: "\vibe-worker.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Then its page: when the copying breaks off later, the new program can still say so. That of an earlier version goes just before,
+; for its file names change; when already the program can't be copied, the one from before keeps it.
+Source: "{#SourceDir}\pages\*"; DestDir: "{app}\pages"; Flags: ignoreversion recursesubdirs createallsubdirs; BeforeInstall: RemoveOldPage
+Source: "{#SourceDir}\*"; Excludes: "\vibe-worker.exe,\pages\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; The last one: right after it the worker is set up and started (CurStepChanged would be too late, it comes after [Run]).
 Source: "{#TrayExe}"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: StartWorker
 
@@ -158,6 +159,7 @@ var
   WhyNotRunning: String;
   // What vibe-worker-setup.ps1 ended with the last time.
   LastCode: Integer;
+  OldPageRemoved: Boolean;
   // Uninstalling: the server hasn't heard that this computer leaves.
   ServerNotTold: Boolean;
 
@@ -321,12 +323,26 @@ begin
   if (Result = '') and not FileExists(App + '\vibe-worker.exe') then SaveStringToFile(App + '\vibe-worker.exe', '', False);
 end;
 
+// Comes before each file of the page.
+procedure RemoveOldPage;
+begin
+  if OldPageRemoved then exit;
+  OldPageRemoved := True;
+  DelTree(ExpandConstant('{app}\pages'), True, True, True);
+end;
+
 procedure StartWorker;
 var
   Args: String;
 begin
   Args := '-Mode ' + Mode;
   if FromUpdater then Args := Args + ' -Update';
+  // All files are there, so what came of an update before counts no more, nor one that wasn't done to its end.
+  if not FromUpdater then
+  begin
+    DeleteFile(ExpandConstant('{app}\updates\result.json'));
+    DeleteFile(ExpandConstant('{app}\updates\installing.json'));
+  end;
   // From here on the script switches the task on again by itself, or leaves it off where it refuses the folder.
   StoppedIn := '';
   WhyNotRunning := SetupScript(ExpandConstant('{app}'), Args);

@@ -6,7 +6,9 @@
  * of its session, its menu, that it opens the page only for a worker that has shown its key, and that as a tray app it starts the
  * worker, ends it, and switches to the background and back. The worker is a stand-in there, and so is setup's script.
  *
- *   node scripts/worker-tray-check.mjs --program build/VibeWorkerTray.exe
+ *   node scripts/worker-tray-check.mjs --program build/VibeWorkerTray.exe [--short]
+ *
+ * --short: without what takes a minute of waiting each, the other ways in which a switch comes to nothing and what the icon says when nobody answers for that long.
  *
  * For GitHub's Windows machine (.github/workflows/worker-app.yml), or one that nobody needs: as administrator, in a signed-in
  * session, and without Vibe Worker. It makes an account, sets the power plan to "never sleep", leaves the browser open and locks
@@ -31,6 +33,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const REASON = 'Vibe Worker is converting a film';
 const LOCAL_SERVICE = 'S-1-5-19';
+const SHORT = process.argv.includes('--short');
 /** ENDSESSION_LOGOFF: only somebody signs out. */
 const [SIGN_OUT, SHUTDOWN] = [0x80000000, 0];
 
@@ -985,11 +988,13 @@ async function tryIcon(folder, own, person, account) {
     const since = performance.now();
     const its = start('--open');
     await until('"Starting"', () => /^Vibe Worker [|] Starting[.]$/m.test(inFront(folder, its.pid)));
-    await until("that nobody answers", () => /^Vibe Worker [|] .*Vibe Worker didn't answer/m.test(inFront(folder, its.pid)), 80_000);
+    const asked = () => another.heard.filter((h) => h.what === 'GET /local/hello');
+    if (SHORT) await until('it to be asked who it is, again and again', () => asked().length >= 3, 30_000);
+    else await until("that nobody answers", () => /^Vibe Worker [|] .*Vibe Worker didn't answer/m.test(inFront(folder, its.pid)), 80_000);
     const took = performance.now() - since;
     const seen = inFront(folder, its.pid);
-    expect(took > 58_000 && took < 70_000 && seen.includes('Open logs'), `"${seen}" after ${Math.round(took)} ms`);
-    expect(another.heard.some((h) => h.what === 'GET /local/hello'), 'it was never asked who it is');
+    expect(SHORT || (took > 58_000 && took < 70_000 && seen.includes('Open logs')), `"${seen}" after ${Math.round(took)} ms`);
+    expect(asked().length > 0, 'it was never asked who it is');
     const told = another.heard.filter((h) => `${h.url}${h.body}`.includes('t1.') || ['GET /', 'POST /local/open'].includes(h.what));
     expect(told.length === 0, `it got ${told.map((h) => h.what).join(', ')}`);
     return `gets no ticket and no browser, and after ${Math.round(took / 1000)} s it says: ${seen}`;
@@ -1147,6 +1152,7 @@ async function tryTrayApp({ folder, own, page, start, quit }) {
       const toldBack = () => page.heard.filter((h) => h.what === 'POST /local/do/mode' && h.at > since);
       const back = await until('the page to hear it', () => toldBack()[0], 40_000);
       expect(back.body === '{"mode":"background"}' && back.tab === 'of a tab' && back.icon, JSON.stringify(back));
+      if (SHORT) return 'the page has its mode from before';
       // The same once more, before the icon has heard that nothing is chosen any more.
       page.choose('tray');
       await until('the page to hear it once more', () => toldBack().length === 2, 40_000);

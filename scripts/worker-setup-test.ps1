@@ -7,9 +7,10 @@
   Windows PowerShell 5.1, in a signed-in session. It leaves the browser open.
 
     scripts\worker-setup-test.ps1 -Setup release\vibe-worker-9.9.9-windows-x64-setup.exe -Package release\.worker-app-windows-x64
-      [-Next build\next\vibe-worker-9.9.10-windows-x64-setup.exe] [-Part Fresh, Refusals, Uninstall, Icon, Modes, Update]
+      [-Next build\next\vibe-worker-9.9.10-windows-x64-setup.exe] [-Part Fresh, Refusals, Uninstall, Icon, Modes, Update] [-Short]
 
   -Package: the folder that the setup program was built from. The script is also called from there, to see one step of it alone.
+  -Short: what is tried in more than one way only in some of them. For pull requests, which have 25 minutes for all of it.
   -Next: a second setup program, of the next version. Only "Update" needs it, which brings the one to the other.
 
   Rights are tried by accounts that have none of an administrator's, through tasks, and always beside something that must work.
@@ -20,7 +21,8 @@ param(
   [Parameter(Mandatory = $true)][string]$Setup,
   [Parameter(Mandatory = $true)][string]$Package,
   [string]$Next,
-  [ValidateSet('Fresh', 'Refusals', 'Uninstall', 'Icon', 'Modes', 'Update')][string[]]$Part = @('Fresh', 'Refusals', 'Uninstall', 'Icon', 'Modes', 'Update')
+  [ValidateSet('Fresh', 'Refusals', 'Uninstall', 'Icon', 'Modes', 'Update')][string[]]$Part = @('Fresh', 'Refusals', 'Uninstall', 'Icon', 'Modes', 'Update'),
+  [switch]$Short
 )
 $ErrorActionPreference = 'Stop'
 $Package = (Resolve-Path -LiteralPath $Package).ProviderPath
@@ -205,10 +207,9 @@ function Remove-Drive([string]$Letter) {
   Remove-Item -LiteralPath "$work\$Letter.vhd" -Force
 }
 
-function Get-LogText {
-  $file = Join-Path $logsDir 'vibe.log'
-  if (-not (Test-Path -LiteralPath $file)) { return '' }
-  $stream = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite, Delete')
+function Get-LogText([string]$File = (Join-Path $logsDir 'vibe.log')) {
+  if (-not (Test-Path -LiteralPath $File)) { return '' }
+  $stream = [IO.File]::Open($File, 'Open', 'Read', 'ReadWrite, Delete')
   try { return (New-Object IO.StreamReader $stream).ReadToEnd() } finally { $stream.Dispose() }
 }
 # The one that runs now has said so. (The log can have the same line of one before it.)
@@ -818,6 +819,7 @@ function Test-Uninstall {
       $r = Install $inProgramFiles
       if ($r.Code -in 0, 7, 9 -or $r.Log -notmatch 'vibe-worker-setup\.ps1 -Stop' -or $r.Log -match 'vibe-worker-setup\.ps1 -Mode') { throw "with $file in use the copying should break off, and setup ended with $($r.Code):`n$($r.Log)" }
       Write-Host "  ok: with $file in use the copying breaks off (setup ended with $($r.Code))"
+      Expect (Test-Path -LiteralPath "$inProgramFiles\pages\index.html") 'the program that is there has its page'
       Expect ((Get-WorkerTask).State -ne 'Disabled' -and $null -eq (Get-Item -LiteralPath $registryKey).GetValue('Stopped')) 'its task is on again'
       Wait-Until { @(Get-Worker).Count -eq 1 -and @(Get-Worker)[0].Id -ne $running } 'the worker runs again'
       Expect-IconAgain
@@ -834,7 +836,7 @@ while (-not (Test-Path -LiteralPath '$work\enough')) {
   $keepers = 1..3 | ForEach-Object { Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$work\again.ps1`"" -WindowStyle Hidden -PassThru }
   try {
     Wait-Until { @(Get-Process -Name 'ffmpeg' -ErrorAction SilentlyContinue).Count -ge 3 } 'it runs'
-    foreach ($updater in $false, $true) {
+    foreach ($updater in @(if (-not $Short) { $false }) + $true) {
       $running = @(Get-Worker)[0].Id
       $r = Install $inProgramFiles $(if ($updater) { '/FROMUPDATER=1' } else { @() }) -AsSystem:$updater
       $said = [regex]::Match([string]$r.Log, 'PrepareToInstall failed: (.*)').Groups[1].Value.Trim()
@@ -861,7 +863,7 @@ while (-not (Test-Path -LiteralPath '$work\enough')) {
   Expect (-not (Get-WorkerTask) -and -not (Get-SignIn 'HKLM')) 'the task is gone, and what starts the icon for everybody'
   if (-not (Test-Path -LiteralPath "HKCU:\$signIn")) { New-Item -Path "HKCU:\$signIn" -Force | Out-Null }
   New-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker test' -Value 'something else' -Force | Out-Null
-  foreach ($start in 'off', 'on') {
+  foreach ($start in @(if (-not $Short) { 'off' }) + 'on') {
     Remove-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker' -ErrorAction SilentlyContinue
     if ($start -eq 'on') { New-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker' -Value "`"$inProgramFiles\VibeWorkerTray.exe`"" | Out-Null }
     $r = Install $inProgramFiles
@@ -1325,10 +1327,50 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
     Write-Host '  ok: and it is still paused'
     Wait-Until { @(Get-Icon).Count -eq 1 -and @(Get-Icon)[0].ProcessId -ne $icon } 'the icon is back' 60
     Expect-Same (Get-ProcessSid @(Get-Icon)[0].ProcessId) $me 'a new icon, of the one who is signed in'
-    Stop-Process -Id $server.Id -Force
     $files = Get-Files
 
-    # The PC goes off when the first file of the new version is there. At the next start of Windows that is finished.
+    # Setup breaks off each time after its first files, for something else has the next one open. The new program runs beside older
+    # files then, and is of its server's version, which asks it for nothing. So it says itself that this has failed, and is asked by hand.
+    Install-Works $inProgramFiles
+    Expect (-not (Test-Path -LiteralPath "$updates\result.json")) 'installed by hand, what came of an update before counts no more'
+    Wait-Up 'background'
+    Wait-Server 'here'
+    Expect ((Get-Files) -ne $files -and (Get-Installed) -eq $old) 'the old version is here again'
+    function Get-Told { return [string](Get-ItemProperty -LiteralPath $keptKey -ErrorAction SilentlyContinue).Told }
+    Wait-Until { -not (Get-Told) } 'nobody is told of anything' 30
+    Tell-Server @{ tell = @{ type = 'update'; version = $new; install = $false } }
+    Wait-Until { (Get-Result) -eq "True $new fetch" } 'it is fetched' 180
+    Wait-Updater
+    Start-Sleep -Seconds 3
+    $held = [IO.File]::Open("$inProgramFiles\ffmpeg.exe", 'Open', 'Read', 'Read')
+    try {
+      Tell-Server @{ tell = @{ type = 'update'; version = $new; install = $true } }
+      Wait-Until { (Get-Result) -eq "False $new install setup" } 'setup has broken off each time' 240
+      Wait-Updater
+      $its = Get-Content -Raw -LiteralPath "$updates\result.json" | ConvertFrom-Json
+      Expect ($its.message -match 'runs: 3') "it was run again before that ($($its.message))"
+      Expect-Same "$(Get-Installed) $($its.installed)" "$old $old" 'Windows lists the old version'
+      Expect-Same (Get-Fetched) "installing.json, result.json, setup.log, $(Get-SetupName $new)" 'and all is there to go on with'
+      Wait-Until { try { (Invoke-RestMethod "$(Get-Page)/local/state" -TimeoutSec 5).status.update.failed } catch { $false } } 'its page says that it has failed' 60
+      $state = Invoke-RestMethod "$(Get-Page)/local/state" -TimeoutSec 5
+      Expect-Same "$($state.version), to $($state.status.update.to)" "$new, to $new" 'and the program that says so is the new one'
+      Wait-Until { (Get-Told) -eq 'update' } 'and the icon tells the person' 60
+      Write-Host '  ok: the icon has told the person'
+    } finally { $held.Dispose() }
+    Wait-Server 'here'
+    $lines = @(Get-ServerLines).Count
+    Tell-Server @{ tell = @{ type = 'update'; version = $new; install = $false; byHand = $true } }
+    Wait-Until { (Get-Result) -eq "True $new install" } 'tried again by hand it is installed to its end' 180
+    Wait-Updater
+    Wait-Until { @(Get-ServerLines).Count -ge $lines + 2 } 'the worker is back' 60
+    Expect-Same (@(Get-ServerLines | Select-Object -Skip $lines) -join ', ') 'gone update, here' 'by hand it goes on, with a goodbye before'
+    Expect-Same "$(Get-Installed) $(Get-Fetched)" "$new result.json, setup.log" 'Windows lists the new version'
+    Expect-Same (Get-Files) $files 'and every file is of that one'
+    Wait-Until { try { $s = Invoke-RestMethod "$(Get-Page)/local/state" -TimeoutSec 5; $s.status -and -not $s.status.update } catch { $false } } 'the page says nothing more of it' 20
+    Stop-Process -Id $server.Id -Force
+
+    # The PC goes off when the first file of the new version is there. At the next start of Windows that is finished. Just then
+    # somebody signs in, and an icon starts from the folder that setup is copying into.
     Install-Works $inProgramFiles
     Wait-Up 'background'
     Expect ((Get-Files) -ne $files -and (Get-Installed) -eq $old) 'the old version is here again'
@@ -1342,9 +1384,15 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
     Wait-Until { (Get-UpdaterState) -eq 'Ready' -and -not (Get-Process | Where-Object { $_.ProcessName -like 'vibe-worker-*-setup*' }) } 'all of it is ended' 20
     Expect-Same "$(Get-Installed) $(@(Get-Worker).Count)" "$old 0" 'broken off: Windows knows the old version, and nothing runs'
     Expect ((Get-Files) -ne $files -and (Get-Fetched) -match 'installing\.json') 'the files are of both versions, and what was being installed is written down'
+    Remove-Item -LiteralPath "$updates\setup.log"
     Start-ScheduledTask -TaskName $updaterTask
+    Wait-Until { (Get-LogText "$updates\setup.log") -match '(?s)vibe-worker-setup\.ps1 -Stop .*?It ended with 0\.' } 'setup has ended what runs' 60
+    Start-Process -FilePath "$inProgramFiles\VibeWorkerTray.exe"
     Wait-Until { (Get-Result) -eq "True $new install" } 'it is installed to its end' 180
     Wait-Updater
+    # (Without that the icon would have come too late, and nothing would be tried here.)
+    $its = Get-Content -Raw -LiteralPath "$updates\result.json" | ConvertFrom-Json
+    Expect ($its.message -match 'runs of setup: [23]\)') "the icon was in the way, and setup was run again ($($its.message))"
     Expect-Same "$(Get-Installed) $(Get-Fetched)" "$new result.json, setup.log" 'Windows knows the new version'
     Expect-Same (Get-Files) $files 'and every file is of that one'
     Wait-Up 'background'
@@ -1392,17 +1440,17 @@ $theirPerson = New-Account 'vibeperson'
 $second = New-Account 'vibesecond'
 try {
   if ($Part -contains 'Fresh') {
-    Test-Fresh $inProgramFiles 'background' ''
+    if (-not $Short) { Test-Fresh $inProgramFiles 'background' '' }
     Test-Fresh $inProgramFiles 'tray' $theirPerson.Sid
     Test-Fresh $onDrive 'background' $theirPerson.Sid
-    Test-Fresh $onDrive 'tray' $theirPerson.Sid
+    if (-not $Short) { Test-Fresh $onDrive 'tray' $theirPerson.Sid }
   }
   if ($Part -contains 'Refusals') { Test-Refusals }
   if ($Part -contains 'Uninstall') { Test-Uninstall }
   if ($Part -contains 'Icon') { Test-Icon }
   if ($Part -contains 'Modes') { Test-Modes }
   if ($Part -contains 'Update') { Test-Update }
-  Write-Host "`nAll as it should be: $($Part -join ', ')."
+  Write-Host "`nAll as it should be: $($Part -join ', ')$(if ($Short) { ', in short' })."
 } catch {
   Write-Host "`n$($_.Exception.Message)`n$($_.ScriptStackTrace)"
   Write-Host "--- what runs`n$(Get-Process -Name 'vibe-worker', 'ffmpeg' -ErrorAction SilentlyContinue | Format-Table Id, Path -AutoSize | Out-String)"
