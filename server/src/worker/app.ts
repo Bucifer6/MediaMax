@@ -141,6 +141,7 @@ async function loadParts() {
     pages: await import('./page.js'),
     data: await import('./pageData.js'),
     searching: await import('./search.js'),
+    updating: await import('./update.js'),
     watching: await import('./watch.js'),
   };
 }
@@ -195,6 +196,8 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   let ending = false;
   /** It is just leaving its server for good. */
   let forgetting = false;
+  /** Setup is to end it for a newer version, and it has said goodbye for that. */
+  let updating = false;
   /** Whether the server that it left last has heard of that. */
   let leaveHeard: boolean | null = null;
   let pairing: Asking | null = null;
@@ -261,7 +264,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   /** The server to which the line goes. (What was asked counts only while that is tried: a note of it can be left that couldn't be taken off.) */
   const itsServer = () => (pairing?.now.state === 'trying' ? keys.askedServer() : null) ?? keys.pairedServer();
   const wanted = (): string | null => {
-    if (!complete || ending || (pairing && pairing.now.state !== 'trying')) return null;
+    if (!complete || ending || updating || (pairing && pairing.now.state !== 'trying')) return null;
     const its = itsServer();
     return its && [pairings, its.id, its.key, keys.identity().publicKey].join(' ');
   };
@@ -387,6 +390,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
         changed: onChanged,
         hears: (m) => {
           if (m.type === 'about') onAbout(m);
+          else if (m.type === 'update') updates.asked(m);
         },
       });
       going = { id, follower, program };
@@ -435,6 +439,20 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     settles = true;
     settling = settleAll();
   };
+
+  const updates = new parts.updating.Updates({
+    serverVersion: () => version,
+    stop: () => {
+      updating = true;
+      return end('update');
+    },
+    say: (state) => {
+      if (state === 'installing' || !updating) return;
+      // Nothing has come of the installation, so it goes on helping as it is.
+      updating = false;
+      settle();
+    },
+  });
 
   /* --------------------------------- the pairing --------------------------------- */
 
@@ -559,7 +577,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       return !!its && hardware.keptFromSpeedTest(its, device);
     },
     remote: () => hardware.remoteDesktop.now() === true, cardsThere: () => cardsThere, sleepAfterS: () => watch.sleepAfterS,
-    leaveHeard: () => leaveHeard,
+    leaveHeard: () => leaveHeard, updateFailed: () => updates.failed,
   };
 
   /** The computer is about to sleep: over once the goodbye is out. The line comes back when it is awake, or by itself when nobody says that. */
@@ -745,6 +763,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   let goodbye: Promise<void> | null = null;
   const sayGoodbye = (why?: 'shutdown') => {
     ending = true;
+    updates.close();
     return (goodbye ??= end(why));
   };
   /** It says goodbye, and the program is over. (When Windows shuts down it may have said it already, or be at it.) */

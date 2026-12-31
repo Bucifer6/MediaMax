@@ -44,7 +44,7 @@ export async function another(t?: TestContext) {
   one.server.prependListener('request', note).prependListener('upgrade', note);
   await one.listen({ port: 0, host: '127.0.0.1' });
   t?.after(() => one.close());
-  return { port: (one.server.address() as AddressInfo).port, asked, closes: () => one.close(), lines: () => one.websocketServer.clients.size, cut: () => one.websocketServer.clients.forEach((ws) => ws.terminate()) };
+  return { port: (one.server.address() as AddressInfo).port, asked, closes: () => one.close(), lines: () => one.websocketServer.clients.size, cut: () => one.websocketServer.clients.forEach((ws) => ws.terminate()), say: (m: object) => one.websocketServer.clients.forEach((ws) => ws.send(JSON.stringify(m))) };
 }
 export const home = await another();
 setMayAsk(true);

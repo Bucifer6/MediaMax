@@ -10,6 +10,7 @@
  * Options:
  *   --version <x.y.z | vX.Y.Z>   needed; the one that the folder was made with
  *   --fast                       packs less well in less time, to try it
+ *   --out <dir>                  where that folder is and the setup program goes, in place of release/
  *
  * Output: release/vibe-worker-<version>-windows-x64-setup.exe and its .sha256, and build/VibeWorkerTray.exe. The setup program is
  * packaging/windows-worker/vibe-worker.iss, the icon VibeWorkerTray.cs next to it.
@@ -23,18 +24,18 @@ const own = path.join(root, 'packaging', 'windows-worker');
 const log = (msg) => process.stdout.write(`[worker setup] ${msg}\n`);
 
 function main() {
-  const { values } = parseArgs({ options: { version: { type: 'string' }, fast: { type: 'boolean' } } });
+  const { values } = parseArgs({ options: { version: { type: 'string' }, fast: { type: 'boolean' }, out: { type: 'string', default: 'release' } } });
   const version = (values.version ?? '').replace(/^v/, '');
   const numbers = /^(\d+\.\d+\.\d+)(?:[-+][0-9A-Za-z.+-]+)?$/.exec(version)?.[1];
   if (!numbers) throw new Error(`--version must be x.y.z, not "${values.version ?? ''}"`);
   if (process.platform !== 'win32') throw new Error('The setup program is built on Windows (it needs csc.exe and Inno Setup)');
-  const app = path.join(root, 'release', '.worker-app-windows-x64');
+  const out = path.resolve(root, values.out);
+  const app = path.join(out, '.worker-app-windows-x64');
   checkVersion(app, version);
   const iscc = findIscc();
   const tray = path.join(root, 'build', 'VibeWorkerTray.exe');
   compileTray(path.join(own, 'VibeWorkerTray.cs'), tray, [`/win32icon:${path.join(own, 'vibe-worker.ico')}`, '/r:System.Drawing.dll', '/r:System.Web.Extensions.dll']);
 
-  const out = path.join(root, 'release');
   const name = `vibe-worker-${version}-windows-x64-setup`;
   run(iscc, ['/Qp', `/DAppVersion=${version}`, `/DNumericVersion=${numbers}.0`, `/DSourceDir=${app}`, `/DTrayExe=${tray}`, `/DOutputDir=${out}`,
     `/DOutputBase=${name}`, ...(values.fast ? ['/DFast'] : []), path.join(own, 'vibe-worker.iss')]);

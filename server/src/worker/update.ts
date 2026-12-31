@@ -1,0 +1,202 @@
+/**
+ * How Vibe Worker comes to a newer version of itself. The server says which one, and that is always its own. This program may not change what is installed: it
+ * writes the version into a file and starts a task of Windows, which has all rights and does the rest by a script of its own (update-vibe-worker.ps1). That runs
+ * twice: once to fetch the release and compare it with its checksum, while films go on, and once to install it, when the server says that it is a good moment. What came of it stands
+ * in the program folder, where only administrators write, so that it still counts after a restart.
+ */
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from '../config.js';
+import { logger } from '../util/log.js';
+import { compareSemver } from '../util/semver.js';
+
+const log = logger('update');
+
+export type UpdateState = 'fetching' | 'fetched' | 'installing' | 'gone' | 'failed';
+/**
+ * What the task leaves behind, {app}\updates\result.json. `reason`: gone: the release isn't there, or has no Vibe Worker in it. offline: it couldn't be fetched. checksum: what was fetched is
+ * another file than the release says. setup: the setup program failed.
+ */
+export type UpdateResult = { ok: boolean; version: string; step: 'fetch' | 'install'; reason: null | 'gone' | 'offline' | 'checksum' | 'setup'; message: string; at: string };
+
+/**
+ * (start) `againMs`: after a release that wasn't there, or no way to it. `afterFailureMs`: after one that went wrong, of which somebody was told. `lookMs`: how often it looks what has
+ * come of the task. `fetchMs`: the task has an hour, and after that nothing more comes. `installMs`: by then setup has ended this program, or it never will.
+ */
+export const updateTiming = { againMs: 4 * 3_600_000, afterFailureMs: 24 * 3_600_000, lookMs: 2000, fetchMs: 65 * 60_000, installMs: 10 * 60_000 };
+
+const TASK = 'Vibe Worker updater';
+/** The script takes no other either. */
+const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]{1,40})?$/;
+const REASONS = ['gone', 'offline', 'checksum', 'setup'];
+const MOST_BYTES = 64 * 1024;
+
+type Step = UpdateResult['step'];
+
+const isNewer = (version: string) => compareSemver(version, config.version) > 0;
+/** What the server hears of a result. null: nothing, for it is only tried again. */
+function stateOf({ ok, step, reason }: UpdateResult): UpdateState | null {
+  if (ok) return 'fetched';
+  // (Whatever it was: the installation was begun, and the server waits for a word.)
+  if (step === 'install' || reason === 'checksum' || reason === 'setup') return 'failed';
+  return reason === 'gone' ? 'gone' : null;
+}
+
+function readResult(file: string): UpdateResult | null {
+  try {
+    if (fs.statSync(file).size > MOST_BYTES) return null;
+    // (PowerShell 5.1 can begin a file with a byte order mark.)
+    const its = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) as Record<string, unknown> | null;
+    const { ok, version, step, reason, message, at } = its ?? {};
+    if (typeof ok !== 'boolean' || typeof version !== 'string' || !VERSION.test(version) || (step !== 'fetch' && step !== 'install')) return null;
+    if (ok ? reason !== null : typeof reason !== 'string' || !REASONS.includes(reason)) return null;
+    if (typeof message !== 'string' || typeof at !== 'string' || !Number.isFinite(Date.parse(at))) return null;
+    return { ok, version, step, reason: reason as UpdateResult['reason'], message, at };
+  } catch {
+    // (There is none yet, or it is just being written.)
+    return null;
+  }
+}
+
+/** Tells Windows to start a task. By its own program, never by one of that name that lies elsewhere. */
+function runTask(task: string): Promise<void> {
+  const file = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'schtasks.exe');
+  return new Promise((done, fail) => {
+    execFile(file, ['/Run', '/TN', task], { windowsHide: true, timeout: 60_000 }, (e, _out, said) => (e ? fail(new Error(String(said).trim() || e.message)) : done()));
+  });
+}
+
+export class Updates {
+  /** What the task is at. */
+  private doing: { version: string; step: Step; before: string | null } | null = null;
+  /** What came of it last. */
+  private last: UpdateResult | null;
+  /** Asked for while another version was being fetched. */
+  private next: string | null = null;
+  private looks?: ReturnType<typeof setInterval>;
+  private ends?: ReturnType<typeof setTimeout>;
+  private again?: ReturnType<typeof setTimeout>;
+  private closed = false;
+  private readonly resultFile: string;
+
+  /**
+   * `serverVersion`: that of the paired server, by its own word. `stop`: says goodbye to it, because of the update. `say`: what the server is to know; after 'installing' every other word means that
+   * the installation has come to nothing and the worker goes on. `run`: starts a task of Windows. `folder`: where the results are.
+   */
+  constructor(private readonly o: { serverVersion(): string | null; stop(): Promise<void>; say(s: UpdateState): void; run?: (task: string) => Promise<void>; folder?: string }) {
+    this.resultFile = path.join(o.folder ?? path.join(path.dirname(process.execPath), 'updates'), 'result.json');
+    this.last = readResult(this.resultFile);
+    this.waitAgain();
+  }
+
+  /** The version whose update has gone wrong, until it is tried again. */
+  get failed(): string | null {
+    const { last } = this;
+    return !this.doing && last && isNewer(last.version) && stateOf(last) === 'failed' ? last.version : null;
+  }
+
+  /** The server says which version there is, and whether it may be installed now. `byHand`: somebody has pressed it, so nothing waits. */
+  asked(m: { version: string; install: boolean; byHand?: true }): void {
+    const { version } = m;
+    if (this.closed || !this.takes(version)) return;
+    if (this.doing) {
+      if (this.doing.version !== version) this.next = version;
+      else if (this.doing.step === 'fetch') this.o.say('fetching');
+      return;
+    }
+    const last = this.last?.version === version ? this.last : null;
+    if (last && !last.ok && m.byHand !== true && this.restMs(last) > 0) {
+      const state = stateOf(last);
+      if (state) this.o.say(state);
+      return;
+    }
+    if (!last?.ok || last.step !== 'fetch') void this.begin(version, 'fetch');
+    else if (m.install === true) void this.begin(version, 'install');
+    else this.o.say('fetched');
+  }
+
+  close(): void {
+    this.closed = true;
+    clearTimeout(this.again);
+    this.stopLooking();
+  }
+
+  private takes(version: unknown): version is string {
+    return typeof version === 'string' && VERSION.test(version) && version === this.o.serverVersion() && isNewer(version);
+  }
+
+  private stopLooking(): void {
+    clearInterval(this.looks);
+    clearTimeout(this.ends);
+  }
+
+  /** How long nothing is tried after this one. (By the clock on the wall, which can have been wrong.) */
+  private restMs(last: UpdateResult): number {
+    const waits = stateOf(last) === 'failed' ? updateTiming.afterFailureMs : updateTiming.againMs;
+    return Math.max(0, waits - Math.abs(Date.now() - Date.parse(last.at)));
+  }
+
+  private waitAgain(): void {
+    clearTimeout(this.again);
+    const { last } = this;
+    if (!last || last.ok || !isNewer(last.version)) return;
+    const rest = this.restMs(last);
+    // (Whoever starts long after that is asked by the server anyway.)
+    if (!rest) return;
+    this.again = setTimeout(() => {
+      if (!this.doing && this.takes(last.version)) void this.begin(last.version, 'fetch');
+    }, rest);
+    this.again.unref();
+  }
+
+  private async begin(version: string, step: Step): Promise<void> {
+    clearTimeout(this.again);
+    const mine = { version, step, before: readResult(this.resultFile)?.at ?? null };
+    this.doing = mine;
+    log.info(step === 'fetch' ? `Vibe Worker ${version} is being fetched` : `Vibe Worker ${version} is being installed`);
+    this.o.say(step === 'fetch' ? 'fetching' : 'installing');
+    try {
+      if (step === 'install') await this.o.stop();
+      const file = path.join(config.dataDir, 'update-request.json');
+      fs.writeFileSync(`${file}.part`, JSON.stringify({ version, step }));
+      fs.renameSync(`${file}.part`, file);
+      await (this.o.run ?? runTask)(TASK);
+    } catch (e) {
+      return this.over(this.noResult(`The task that updates can't be started: ${(e as Error).message}`));
+    }
+    if (this.closed || this.doing !== mine) return;
+    this.looks = setInterval(() => this.look(), updateTiming.lookMs);
+    this.ends = setTimeout(() => this.over(this.noResult('The task that updates has said nothing')), step === 'fetch' ? updateTiming.fetchMs : updateTiming.installMs);
+    this.looks.unref();
+    this.ends.unref();
+  }
+
+  /** The task has left nothing behind, so this counts instead, until a restart. */
+  private noResult(message: string): UpdateResult {
+    const { version, step } = this.doing!;
+    return { ok: false, version, step, reason: step === 'fetch' ? 'offline' : 'setup', message, at: new Date().toISOString() };
+  }
+
+  private look(): void {
+    const { doing } = this;
+    const its = readResult(this.resultFile);
+    if (!doing || !its || its.version !== doing.version || its.step !== doing.step || its.at === doing.before) return;
+    // (An installation that has worked ends this program.)
+    if (its.ok && its.step === 'install') return;
+    this.over(its);
+  }
+
+  private over(its: UpdateResult): void {
+    this.stopLooking();
+    if (this.closed) return;
+    const { next } = this;
+    [this.doing, this.next, this.last] = [null, null, its];
+    if (its.ok) log.info(`Vibe Worker ${its.version} is fetched, and waits until nothing is converted here`);
+    else log.warn(`Vibe Worker ${its.version} is not ${its.step === 'fetch' ? 'fetched' : 'installed'} (${its.reason}): ${its.message}`);
+    this.waitAgain();
+    const state = stateOf(its);
+    if (state) this.o.say(state);
+    if (next && next !== its.version) this.asked({ version: next, install: false });
+  }
+}

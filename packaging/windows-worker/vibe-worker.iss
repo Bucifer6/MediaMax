@@ -23,7 +23,8 @@
 ; setup has been run again. Any other but 0 is Inno Setup's: most often the copying broke off, for a file was in use or the drive is
 ; full. What is there then is the version from before or partly the new one, and a task that was on is switched on again, unless
 ; vibe-worker.exe is still the empty file that setup itself begins with. Ended from outside or with the PC, setup can't do that:
-; then the task stays off until setup has been run again. Setup's log has all that the script says.
+; then the task stays off until setup has been run again. An update does that by itself when Windows starts the next time
+; (update-vibe-worker.ps1). Setup's log has all that the script says.
 
 #ifndef AppVersion
   #error Pass /DAppVersion=x.y.z
@@ -118,6 +119,8 @@ Type: files; Name: "{app}\is-*.tmp"
 ; Such a one also leaves an uninstaller that can't be used, and the next one gets another number. With anything left in it the
 ; folder would stay, and in Program Files it would be refused the next time.
 Type: files; Name: "{app}\unins*.*"
+; What came of the last update, and what was fetched for the next one (update-vibe-worker.ps1).
+Type: filesandordirs; Name: "{app}\updates"
 
 [Files]
 ; Run from setup's temp folder only (ExtractTemporaryFile). The first ones here: all that comes before them would have to be

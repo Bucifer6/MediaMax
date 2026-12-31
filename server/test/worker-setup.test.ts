@@ -86,9 +86,10 @@ test("none of the server's names stands in a file of the worker", () => {
 test('names of tasks stand in quotes', () => {
   assert.match(setup, /\$TaskName = 'Vibe Worker'\n/);
   assert.match(setup, /\$CardsTaskName = 'Vibe Worker graphics cards'\n/);
+  assert.match(setup, /\$UpdaterTaskName = 'Vibe Worker updater'\n/);
   const given = [...setup.matchAll(/-TaskName\s+([^\s)]+)/g)].map((m) => m[1]);
   assert.ok(given.length > 3, 'tasks are named');
-  assert.deepEqual(given.filter((name) => name !== '$TaskName' && name !== '$CardsTaskName'), []);
+  assert.deepEqual(given.filter((name) => !['$TaskName', '$CardsTaskName', '$UpdaterTaskName'].includes(name)), []);
   for (const file of own) assert.doesNotMatch(read(file), /\/TN\s+(?!["'$])/i, file);
 });
 
@@ -145,7 +146,7 @@ test('it looks at the folder before it stops anything, and its program is the fi
 
 test('what an installation that broke off has left goes, so that the folder does not stay behind and is refused the next time', () => {
   assert.ok(section('InstallDelete').includes('Type: files; Name: "{app}\\is-*.tmp"'));
-  assert.deepEqual(section('UninstallDelete'), ['Type: files; Name: "{app}\\unins*.*"']);
+  assert.deepEqual(section('UninstallDelete'), ['Type: files; Name: "{app}\\unins*.*"', 'Type: filesandordirs; Name: "{app}\\updates"']);
 });
 
 test('when the copying breaks off, the task that was switched off before it is switched on again, unless the program is the empty file', () => {
@@ -293,6 +294,7 @@ const TASK = `
   # (Without one Windows would load its own of all of these, and they would take the place of those here.)
   function Get-ScheduledTask { }
   function Set-SignIn { }
+  function Register-Updater { }
   function Get-AccountName($Sid) { $Sid }
   function Find-Account { $LocalServiceSid }
 `;
@@ -757,6 +759,128 @@ test('the uninstaller, which waits in the program folder for the script, is not 
   assert.equal(said, 'vibe-worker ffmpeg VibeWorkerTray');
 });
 
+test('the setup program that the updater has fetched into the program folder, and that runs this script, is not ended', { skip }, () => {
+  const said = inSetup('from-updates', `
+    function Test-Inside([string]$File, [string]$Dir) { $File.StartsWith((Join-Path $Dir 'x').TrimEnd('x')) }
+    function Get-Process { foreach ($path in 'vibe-worker.exe', 'updates/vibe-worker-1.0.71-windows-x64-setup.exe', 'updates 2/vibe-worker-1.0.71-windows-x64-setup.exe', 'ffmpeg.exe') {
+      [pscustomobject]@{ ProcessName = [IO.Path]::GetFileNameWithoutExtension($path); Path = Join-Path 'its folder' $path } } }
+    (Get-RunningFrom 'its folder').Path -replace '\\\\', '/' -join ', '
+  `);
+  assert.equal(said, 'its folder/vibe-worker.exe, its folder/updates 2/vibe-worker-1.0.71-windows-x64-setup.exe, its folder/ffmpeg.exe');
+});
+
+/** What Windows is asked about tasks, a line each. The one that updates is there when `$there` is. */
+const UPDATER = `
+  $script:there = $false
+  function Get-ScheduledTask($TaskName, $TaskPath, $ErrorAction) { if ($script:there -and $TaskName -eq $UpdaterTaskName) { [pscustomobject]@{ TaskName = $TaskName } } }
+  function New-ScheduledTaskAction($Execute, $Argument, $WorkingDirectory) { "$($Execute.Split([char]92)[-1]) $Argument" }
+  function New-ScheduledTaskTrigger([switch]$AtStartup) { "at startup $AtStartup" }
+  function New-ScheduledTaskSettingsSet($ExecutionTimeLimit, $MultipleInstances, [switch]$StartWhenAvailable, [switch]$AllowStartIfOnBatteries, [switch]$DontStopIfGoingOnBatteries) { "$ExecutionTimeLimit $MultipleInstances" }
+  function New-ScheduledTaskPrincipal($UserId, $LogonType, $RunLevel) { "$UserId $RunLevel" }
+  function Register-ScheduledTask($TaskName, $Action, $Trigger, $Settings, $Principal, $Description, [switch]$Force) { Write-Host "$TaskName, $Principal, $Settings, \${Trigger}: $Action" }
+  function Set-TaskAccess($Name, $Access) { Write-Host "\${Name}: $Access" }
+`;
+test('the task that updates runs with all rights, and only the account of the worker may start it; the others see how it is', { skip }, () => {
+  const said = inSetup('updater', `
+    ${UPDATER}
+    foreach ($account in $LocalServiceSid, $SystemSid, 'S-1-5-21-1-1001') { Register-Updater "it's folder" $account }
+    # An update runs in that task, and leaves it as it is. Where there is none it is made.
+    $Update = $true
+    Write-Host 'an update'; Register-Updater "it's folder" $LocalServiceSid
+    $script:there = $true
+    Write-Host 'an update of one that has it'; Register-Updater "it's folder" $LocalServiceSid
+    $Update = $false
+    Write-Host 'by hand'; Register-Updater "it's folder" $LocalServiceSid
+  `);
+  const script = path.join("it's folder", 'update-vibe-worker.ps1');
+  const task = `Vibe Worker updater, S-1-5-18 Highest, 01:00:00 Queue, at startup True: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${script}"`;
+  const list = (more = '') => `Vibe Worker updater: D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;GR;;;AU)${more}`;
+  const service = [task, list('(A;;GRGX;;;S-1-5-19)')];
+  assert.deepEqual(said.split('\n').map((line) => line.trim()), [...service, task, list(), task, list('(A;;GRGX;;;S-1-5-21-1-1001)'), 'an update', ...service, 'an update of one that has it', 'by hand', ...service]);
+});
+
+test('with each way to run the task that updates is for the account of the worker, before anything goes on; when the change fails it is again for the one from before', { skip }, () => {
+  const said = inSetup('updater-modes', `
+    ${TASK}
+    function Assert-Usable { }
+    function Find-Person { 'S-1-5-21-1-1001' }
+    function Protect-ProgramFolder { }
+    function New-OwnFolder { }
+    function Set-AllFolders { }
+    function Remove-SignIn { }
+    function Set-SignIn { Write-Host 'starts at sign-in' }
+    function Unregister-ScheduledTask { }
+    function Register-Updater($Dir, $Account) { Write-Host "updater for $Account" }
+    function Register-Worker($Dir, $Account) { if ($broken) { throw 'no new task' }; $script:state = 'Ready'; Write-Host "worker as $Account" }
+    foreach ($Mode in 'background', 'tray') { Set-Mode 'its folder' }
+    $broken = $true; $Mode = 'background'
+    try { Set-Mode 'its folder' } catch { Write-Host $_.Exception.Message }
+    $broken = $false; Set-Mode 'its folder'
+    # An update leaves what starts at sign-in as it is.
+    $Update = $true; Set-Mode 'its folder'
+  `);
+  const [service, person] = ['S-1-5-19', 'S-1-5-21-1-1001'];
+  const background = [`updater for ${service}`, `worker as ${service}`, 'starts at sign-in', 'started', `Vibe Worker runs in the background, as ${service}.`];
+  assert.deepEqual(said.split('\n'), [
+    ...background,
+    `updater for ${person}`, `Vibe Worker runs while ${person} is signed in.`,
+    `updater for ${service}`, `updater for ${person}`, 'no new task',
+    ...background,
+    ...background.filter((line) => line !== 'starts at sign-in'),
+  ]);
+});
+
+test('uninstalled, the task that updates goes first', { skip }, () => {
+  const said = inSetup('updater-goes', `
+    ${TASK}
+    ${UPDATER}
+    $ProgramData = $PSScriptRoot; $PageDir = Join-Path $PSScriptRoot 'no page'
+    function Stop-Worker { Write-Host 'the worker is stopped' }
+    function Stop-ScheduledTask($TaskName) { Write-Host "stops $TaskName" }
+    function Unregister-ScheduledTask($TaskName) { Write-Host "removes $TaskName" }
+    function Remove-SignIn { }
+    function Remove-Kept { }
+    function Remove-CardsTests { }
+    function Test-Path { $false }
+    $script:there = $true
+    Remove-Worker 'its folder'
+  `);
+  assert.deepEqual(said.split('\n'), ['stops Vibe Worker updater', 'removes Vibe Worker updater', 'the worker is stopped', 'removes Vibe Worker']);
+});
+
+test('the icon that was told to go waits for the task that updates, and an answer that it does not get counts as "it may run"', { skip }, () => {
+  // What it hands to PowerShell, out of its own code, with the answers of Windows made up.
+  const cs = read('windows-worker/VibeWorkerTray.cs');
+  const its = cs.slice(cs.indexOf('static string Script(string program)'), cs.indexOf('internal static void LeaveScript()'));
+  const script = [...its.slice(its.indexOf('return ')).matchAll(/"((?:[^"\\]|\\.)*)"|\+ (Task) \+/g)].map(([, text, task]) => (task ? 'Vibe Worker updater' : (JSON.parse(`"${text}"`) as string))).join('');
+  assert.match(script, /Start-Process/);
+  const look = script.replace(/Start-Process[^]*$/, "Write-Host 'the icon is started'\n");
+  fs.writeFileSync(path.join(folder, 'script-of-the-icon.ps1'), look);
+  const said = inSetup('waits', `
+    function Start-Sleep { $global:slept++ }
+    # (-2147024894: there is no such task. -2147024891: it isn't for this account.)
+    function New-Object($ComObject) {
+      if ($global:answers[0] -eq 'no service') { $global:answers = @($global:answers | Select-Object -Skip 1); throw 'The service is not available.' }
+      $tasks = [pscustomobject]@{} | Add-Member ScriptMethod Connect { } -PassThru
+      $tasks | Add-Member ScriptMethod GetFolder { $this } -PassThru | Add-Member ScriptMethod GetTask {
+        $is, $global:answers = $global:answers
+        if ($is -is [string]) { throw (Microsoft.PowerShell.Utility\\New-Object Runtime.InteropServices.COMException $is, $(if ($is -eq 'none') { -2147024894 } else { -2147024891 })) }
+        [pscustomobject]@{ State = $is }
+      } -PassThru
+    }
+    function Try-It($What, $Answers) { $global:answers = $Answers; $global:slept = 0; Write-Host "- $What"; & "$PSScriptRoot/script-of-the-icon.ps1"; Write-Host "slept $global:slept times" }
+    Try-It 'there is no such task' @('none')
+    Try-It 'it does not run' @(3, 3)
+    Try-It 'it runs' @(4, 4, 4, 3)
+    Try-It 'it is not said' @('denied', 'denied', 4, 3)
+    Try-It 'no service at first' @('no service', 4, 'none')
+  `);
+  const back = (times: number) => ['the icon is started', `slept ${times} times`];
+  assert.deepEqual(said.split('\n'), [
+    '- there is no such task', 'slept 0 times', '- it does not run', 'slept 0 times', '- it runs', ...back(3), '- it is not said', ...back(3), '- no service at first', ...back(2),
+  ]);
+});
+
 test('the key of the page is a new one when the person at setup is another one, and is written into a folder that is closed', { skip }, () => {
   const said = inSetup('key', `
     $SettingsDir = "$PSScriptRoot/settings"; $PageDir = "$PSScriptRoot/page"; $KeyDir = "$PageDir/key"; $LogsDir = "$PageDir/logs"
@@ -784,8 +908,9 @@ test('the key of the page is a new one when the person at setup is another one, 
 test('PowerShell can read the scripts, and compares versions with them as the server does', { skip }, () => {
   fs.writeFileSync(path.join(folder, 'shared.ps1'), sharedPs1(read));
   fs.writeFileSync(path.join(folder, 'setup.ps1'), setup);
+  fs.writeFileSync(path.join(folder, 'update.ps1'), read('windows-worker/update-vibe-worker.ps1'));
   fs.writeFileSync(path.join(folder, 'try.ps1'), `
-    foreach ($file in 'shared.ps1', 'setup.ps1') {
+    foreach ($file in 'shared.ps1', 'setup.ps1', 'update.ps1') {
       $tokens = $errors = $null
       [void][Management.Automation.Language.Parser]::ParseFile("$PSScriptRoot/$file", [ref]$tokens, [ref]$errors)
       foreach ($e in $errors) { "\${file}: $e" }

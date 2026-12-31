@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { another, approves, asks, at, code, computer, helper, home, icon, itsId, MINUTE, quiet, ready, write } from './worker-app-page.ts';
-import { newHome } from './worker-app.ts';
+import { newHome, program, VERSION } from './worker-app.ts';
 import { sleep, until } from './film-fake.ts';
 import { ask, filmJob, inLibrary, realFilm } from './film-jobs.ts';
 type WorkerPage = import('../src/worker/workerPage.ts').WorkerPage;
@@ -148,6 +148,55 @@ test('as a tray app it knows what its icon has said before the pairing, and says
   pc.endInput();
   assert.equal(await pc.exitCode(), 0, pc.said());
   assert.equal(listWorkers().find((w) => w.id === id)?.gone?.why, 'stop', 'its server has heard why');
+});
+
+/** For `first`: the task of Windows that updates. It fetches what it is asked for, and then its setup program fails. All that it was started with is in `tasks.txt`. */
+const TASK_THAT_FAILS = (settings: string) => `
+  const { execFile } = child;
+  child.execFile = (file, args, o, done) => {
+    if (!/schtasks/.test(file)) return execFile(file, args, o, done);
+    const asked = fs.readFileSync(path.join(${JSON.stringify(settings)}, 'update-request.json'), 'utf8');
+    const { version, step } = JSON.parse(asked);
+    fs.appendFileSync(path.join(__dirname, 'tasks.txt'), args.join(' ') + ' ' + asked + '\\n');
+    const ok = step === 'fetch';
+    const updates = path.join(path.dirname(process.execPath), 'updates');
+    fs.mkdirSync(updates, { recursive: true });
+    fs.writeFileSync(path.join(updates, 'result.json'), JSON.stringify({ ok, version, step, reason: ok ? null : 'setup', message: 'It ended with 7.', at: new Date().toISOString() }));
+    setImmediate(done, null, '', '');
+  };
+`;
+test('its server comes back with a newer version: that one is fetched, the worker says goodbye for it, and when nothing comes of it it helps on and says so', async (t) => {
+  const its = newHome();
+  const pc = await helper(its, { first: TASK_THAT_FAILS(its.settings) });
+  const id = itsId(pc);
+  const before = config.version;
+  const later = VERSION.replace(/\d+$/, (n) => String(Number(n) + 1));
+  t.after(async () => {
+    config.version = before;
+    await pc.kill();
+    fs.rmSync(path.join(program, 'updates'), { recursive: true, force: true });
+  });
+  const tasks = () => (fs.existsSync(path.join(its.home, 'tasks.txt')) ? fs.readFileSync(path.join(its.home, 'tasks.txt'), 'utf8') : '');
+  const asked = (step: string) => `/Run /TN Vibe Worker updater ${JSON.stringify({ version: later, step })}\n`;
+  home.say({ type: 'update', version: later, install: true });
+  config.version = later;
+  home.cut();
+  await until('it to be away', () => !workerOnline(id));
+  await until('it to be back', () => workerOnline(id));
+  await ready(pc);
+  assert.equal(tasks(), '', 'what its server was not is not taken');
+
+  home.say({ type: 'update', version: later, install: false });
+  await until('it to be fetched', () => pc.said().includes(`Vibe Worker ${later} is fetched`));
+  assert.equal(tasks(), asked('fetch'));
+  assert.ok(workerOnline(id));
+  home.say({ type: 'update', version: later, install: true });
+  await until('it to say goodbye', () => listWorkers().find((w) => w.id === id)?.gone?.why === 'update');
+  await until('it to be back', () => workerOnline(id), 20_000);
+  assert.equal(tasks(), asked('fetch') + asked('install'));
+  const { status } = await ready(pc);
+  assert.deepEqual(status!.update, { to: later, waits: null, failed: true });
+  assert.equal((await icon(pc, quiet)).message, 'update');
 });
 
 test('Windows shuts down, or setup wants the program to end: it says goodbye first', async () => {

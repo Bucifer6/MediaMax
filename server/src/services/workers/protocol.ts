@@ -87,6 +87,11 @@ export type ServerToWorker =
   | { type: 'removed' }
   /** Only for an approved computer. */
   | About
+  /**
+   * Only for Vibe Worker, and after its `about`: it is to come to this version, which is the server's own. `install`: now, for nothing is converted there; else it
+   * is only fetched. `byHand`: somebody has pressed it, so an earlier failure doesn't count. (worker/update.ts)
+   */
+  | { type: 'update'; version: string; install: boolean; byHand?: true }
   | { type: 'ping' };
 
 /** What a ticket is for: a test of the network between the two, or a hardware report from a worker that has no key for that. */

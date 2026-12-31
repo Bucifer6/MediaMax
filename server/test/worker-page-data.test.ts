@@ -38,7 +38,7 @@ const parts = (more: Partial<PageParts> = {}): PageParts => ({
   version: '1.0.71', startId: 'start1', hostname: 'GARAGE', thisComputer: false,
   kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW }), mode: () => 'background', guest: () => ({ state: IDLE, busy: null, rests: false, remote: false }), search: () => null, chosen: () => null, typed: () => null,
   pairing: () => null, paired: () => null, program: () => null, about: () => null, serverVersion: () => null, complete: () => true, report: () => null, detecting: () => false, testBegan: () => null, keptFromTest: () => false,
-  remote: () => false, cardsThere: () => null, sleepAfterS: () => null, leaveHeard: () => null, choice: () => null, ...more,
+  remote: () => false, cardsThere: () => null, sleepAfterS: () => null, leaveHeard: () => null, updateFailed: () => null, choice: () => null, ...more,
 });
 const program = (link: LinkNow, more: Partial<WorkerProgram> = {}) => () => ({ link, lostMs: null, runs: [], testing: false, line: null, ...more });
 const CONNECTED = program({ state: 'connected' });
@@ -186,6 +186,10 @@ test('what the server says of this computer', () => {
   assert.deepEqual([films, othersHaveCard, update], [2, true, { to: '1.0.72', waits: 'films' }]);
   const none = statusOf({ program: program({ state: 'connected' }, { runs: [{ jobId: 'a', pid: 1, onCard: false, stillSince: null }] }) });
   assert.deepEqual([none.films, none.othersHaveCard, none.update], [1, false, null]);
+  // This computer knows itself that an update of it has gone wrong, also while its server is away.
+  const failed = { to: '1.0.73', waits: null, failed: true };
+  for (const more of [{ about: () => about }, { program: program({ state: 'lost' }) }]) assert.deepEqual(statusOf({ ...more, updateFailed: () => '1.0.73' }).update, failed);
+  assert.equal(sessionAnswer(helps({ updateFailed: () => '1.0.73' }), 'background').message, 'update');
 });
 
 test('what keeps this computer from helping', () => {

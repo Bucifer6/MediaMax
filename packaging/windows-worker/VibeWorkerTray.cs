@@ -1639,15 +1639,18 @@ namespace Vibe.WorkerTray
         const string Task = "Vibe Worker updater";
 
         /// <summary>
-        /// Does nothing when the task doesn't run. Else it waits until that is over, an hour at most, and starts the icon then. (Where one runs already in this session, a
-        /// second one ends at once.)
+        /// Does nothing when the task doesn't run, or isn't there. Else it waits until that is over, an hour at most, and starts the icon then. (Where one runs already in
+        /// this session, a second one ends at once.) That Windows doesn't say how the task is counts as "it may run": nobody else would bring the icon back.
         /// </summary>
         static string Script(string program)
         {
             // (PowerShell takes the curved ones for quotes, too.)
-            return "$ErrorActionPreference = 'SilentlyContinue'\n" +
-                "$tasks = New-Object -ComObject 'Schedule.Service'; $tasks.Connect()\n" +
-                "function Test-Runs { $tasks.GetFolder('\\').GetTask('" + Task + "').State -eq 4 }\n" +
+            return "$ErrorActionPreference = 'Stop'\n" +
+                "function Test-Runs {\n" +
+                "try { $tasks = New-Object -ComObject 'Schedule.Service'; $tasks.Connect(); $tasks.GetFolder('\\').GetTask('" + Task + "').State -eq 4 }\n" +
+                // (0x80070002: there is no such task.)
+                "catch { $_.Exception.GetBaseException().HResult -ne -2147024894 }\n" +
+                "}\n" +
                 "if (-not (Test-Runs)) { exit }\n" +
                 "$until = (Get-Date).AddHours(1)\n" +
                 "while ((Get-Date) -lt $until -and (Test-Runs)) { Start-Sleep 1 }\n" +

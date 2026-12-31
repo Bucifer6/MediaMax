@@ -83,6 +83,8 @@ export interface PageParts {
   sleepAfterS(): number | null;
   /** Whether the server that was left last has heard of that. null: none was left. */
   leaveHeard(): boolean | null;
+  /** The version to which this computer couldn't be updated. null: none, or it is being tried again. */
+  updateFailed(): string | null;
 }
 
 /* ---------------------------------- the steps ---------------------------------- */
@@ -289,11 +291,14 @@ function statusNow(p: PageParts): PageStatus {
   const [program, about, report] = [p.program(), p.about(), p.report()];
   const { state: guest, busy } = p.guest();
   const inUse = guest.inUse && guest.onlyWhenUnused;
+  const failed = p.updateFailed();
   return {
     ...linkOf(program?.link, p.serverVersion(), p.version), lostMs: program?.lostMs ?? null,
     films: about?.films ?? program?.runs.length ?? 0, paused: guest.paused, battery: guest.battery, inUse, noIcon: inUse && busy === 'noReport', testing: program?.testing ?? false,
     broken: !p.complete() ? 'ffmpeg' : nothingWorks(report) ? 'nothing' : null,
-    hasCard: !!report?.methods.some((m) => m.hwAccel !== 'none' && m.works), othersHaveCard: about?.othersHaveCard ?? false, update: about?.update ? { ...about.update } : null,
+    hasCard: !!report?.methods.some((m) => m.hwAccel !== 'none' && m.works), othersHaveCard: about?.othersHaveCard ?? false,
+    // (That it went wrong this computer knows first, and also while its server is away.)
+    update: failed ? { to: failed, waits: null, failed: true } : about?.update ? { ...about.update } : null,
   };
 }
 

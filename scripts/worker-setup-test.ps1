@@ -7,22 +7,25 @@
   Windows PowerShell 5.1, in a signed-in session. It leaves the browser open.
 
     scripts\worker-setup-test.ps1 -Setup release\vibe-worker-9.9.9-windows-x64-setup.exe -Package release\.worker-app-windows-x64
-      [-Part Fresh, Refusals, Uninstall, Icon, Modes]
+      [-Next build\next\vibe-worker-9.9.10-windows-x64-setup.exe] [-Part Fresh, Refusals, Uninstall, Icon, Modes, Update]
 
   -Package: the folder that the setup program was built from. The script is also called from there, to see one step of it alone.
+  -Next: a second setup program, of the next version. Only "Update" needs it, which brings the one to the other.
 
   Rights are tried by accounts that have none of an administrator's, through tasks, and always beside something that must work.
-  Not from git's bash: what is started there has other rights than a person's programs. For "Icon" and "Modes" a Vibe server runs
+  Not from git's bash: what is started there has other rights than a person's programs. For "Icon", "Modes" and "Update" a Vibe server runs
   beside it, out of this folder's own code: that needs `npm ci` and `npm run build -w shared`.
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Setup,
   [Parameter(Mandatory = $true)][string]$Package,
-  [ValidateSet('Fresh', 'Refusals', 'Uninstall', 'Icon', 'Modes')][string[]]$Part = @('Fresh', 'Refusals', 'Uninstall', 'Icon', 'Modes')
+  [string]$Next,
+  [ValidateSet('Fresh', 'Refusals', 'Uninstall', 'Icon', 'Modes', 'Update')][string[]]$Part = @('Fresh', 'Refusals', 'Uninstall', 'Icon', 'Modes', 'Update')
 )
 $ErrorActionPreference = 'Stop'
 $Package = (Resolve-Path -LiteralPath $Package).ProviderPath
 $Setup = (Resolve-Path -LiteralPath $Setup).ProviderPath
+if ($Next) { $Next = (Resolve-Path -LiteralPath $Next).ProviderPath } elseif ($Part -contains 'Update') { throw 'For "Update" -Next is needed: the setup program of the next version' }
 $settingsDir = Join-Path $env:ProgramData 'Vibe Worker'
 $pageDir = Join-Path $env:ProgramData 'Vibe Worker Page'
 $keyDir = Join-Path $pageDir 'key'
@@ -33,6 +36,7 @@ $uninstallKey = "$uninstallKeys\{97A58AA9-E590-41D4-A59E-E4702BF29EA4}_is1"
 $signIn = 'Software\Microsoft\Windows\CurrentVersion\Run'
 # What the icon keeps for whoever is signed in here.
 $keptKey = 'HKCU:\Software\Vibe Worker'
+$updaterTask = 'Vibe Worker updater'
 $startMenu = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Vibe Worker.lnk'
 $inProgramFiles = Join-Path $env:ProgramFiles 'Vibe Worker'
 $onDrive = 'C:\Vibe Worker'
@@ -82,7 +86,7 @@ function Install-Works([string]$App, [string[]]$More = @(), [switch]$AsSystem) {
   Write-Host "  ok: setup $More$(if ($AsSystem) { ', as SYSTEM' })"
 }
 # What runs of it: the program itself, and the one that it has unpacked.
-function Stop-Setup { Get-Process | Where-Object { $_.ProcessName -like "$([IO.Path]::GetFileNameWithoutExtension($Setup))*" } | Stop-Process -Force -ErrorAction SilentlyContinue }
+function Stop-Setup { Get-Process | Where-Object { $_.ProcessName -like 'vibe-worker-*-setup*' } | Stop-Process -Force -ErrorAction SilentlyContinue }
 
 # The script under test, as the setup program calls it. Gives what it said and its exit code.
 function Setup([string]$From, [string[]]$Arguments) {
@@ -261,7 +265,7 @@ function Get-CardsTests {
 }
 
 function Remove-Test {
-  foreach ($task in 'Vibe Worker', 'Vibe Worker test', 'Vibe Worker test tray', 'Vibe Worker graphics cards') {
+  foreach ($task in $updaterTask, 'Vibe Worker', 'Vibe Worker test', 'Vibe Worker test tray', 'Vibe Worker graphics cards') {
     if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $task -Confirm:$false }
   }
   Stop-Setup
@@ -287,7 +291,7 @@ function Uninstall-Works([string]$App) {
   if (-not $p.WaitForExit(120000)) { throw "the uninstaller isn't done after 2 minutes:`n$(Get-SetupLog)" }
   if ($p.ExitCode) { throw "the uninstaller ended with $($p.ExitCode):`n$(Get-SetupLog)" }
   try { Wait-Until { -not (Test-Path -LiteralPath $App) } 'the program folder is gone' } catch { throw "$_`n$((Get-Everything $App) -join "`n")`n$(Get-SetupLog)" }
-  Expect (-not (Get-WorkerTask)) 'uninstalled: there is no task'
+  Expect (-not (Get-WorkerTask) -and -not (Get-ScheduledTask -TaskName $updaterTask -ErrorAction SilentlyContinue)) 'uninstalled: there is no task, nor the one that updates'
   Expect (-not (Get-Process -Name 'vibe-worker', 'VibeWorkerTray', 'ffmpeg' -ErrorAction SilentlyContinue)) 'no program and no converter'
   Expect (-not (Test-Path -LiteralPath $registryKey) -and -not (Test-Path -LiteralPath $uninstallKey) -and -not (Test-Path -LiteralPath $keptKey)) 'nothing in the registry'
   Expect-Same "$(Get-SignIn 'HKLM')$(Get-SignIn 'HKCU')" '' 'nothing that starts at sign-in'
@@ -884,6 +888,8 @@ while (-not (Test-Path -LiteralPath '$work\enough')) {
 
 # A Vibe server on this PC that takes in the worker which is installed here. It writes down how that worker is, one line for each
 # change: here, gone <why>, forgotten. With a button of the worker's page and what to choose with it, it only presses that one.
+# What it is to do later comes in a file beside that one: another version to be from then on, for which all lines begin anew, or
+# something to tell the worker.
 $serverCode = @'
 import fs from 'node:fs';
 import path from 'node:path';
@@ -916,6 +922,7 @@ const { buildApp } = await its('src/app.ts');
 const { createUser } = await its('src/services/auth.ts');
 const { approve, setMayAsk, waiting } = await its('src/services/workers/asking.ts');
 const { listWorkers } = await its('src/services/workers/registry.ts');
+const { config } = await its('src/config.ts');
 const app = await buildApp();
 await app.listen({ port: 0, host: '127.0.0.1' });
 const admin = await createUser({ username: 'lets-computers-in', password: 'pw-123456', isAdmin: true });
@@ -940,6 +947,16 @@ setInterval(() => {
   const now = !worker ? 'forgotten' : worker.online ? 'here' : `gone ${worker.gone?.why}`;
   if (now !== last && (worker || last)) say(now);
   last = now;
+  if (!fs.existsSync(`${file}.todo`)) return;
+  const { version, tell } = JSON.parse(fs.readFileSync(`${file}.todo`, 'utf8'));
+  fs.rmSync(`${file}.todo`);
+  const lines = app.websocketServer.clients;
+  if (tell) lines.forEach((line) => line.send(JSON.stringify(tell)));
+  if (!version) return;
+  config.version = version;
+  lines.forEach((line) => line.terminate());
+  // (Back at once, a worker would not have been away for this list.)
+  setTimeout(() => (last = 'cut'), 1000);
 }, 100);
 '@
 function Start-Server([string]$More = '') {
@@ -947,6 +964,11 @@ function Start-Server([string]$More = '') {
   Set-Content -LiteralPath "$work\server.mjs" -Value $serverCode -Encoding ASCII
   return Start-Process -FilePath 'node.exe' -WorkingDirectory "$root\server" -WindowStyle Hidden -PassThru `
     -ArgumentList "--disable-warning=ExperimentalWarning --import tsx `"$work\server.mjs`" `"$root`" `"$pageDir`" `"$work\server.txt`" $More"
+}
+function Tell-Server($What) {
+  [IO.File]::WriteAllText("$work\todo.txt", (ConvertTo-Json $What -Compress -Depth 5))
+  [IO.File]::Move("$work\todo.txt", "$work\server.txt.todo")
+  Wait-Until { -not (Test-Path -LiteralPath "$work\server.txt.todo") } 'the server has done it' 20
 }
 function Get-ServerLines { return @(Get-Content -LiteralPath "$work\server.txt" -ErrorAction SilentlyContinue) }
 function Wait-Server([string]$Says) {
@@ -1138,6 +1160,225 @@ function Test-Modes {
   Uninstall-Works $inProgramFiles
 }
 
+# ------------------------------ Update ------------------------------
+
+# Where releases come from here: every file in a folder, and a list of what it was asked for.
+$releasesCode = @'
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+const [folder, asked, said] = process.argv.slice(2);
+const server = http.createServer((req, res) => {
+  fs.appendFileSync(asked, req.url + '\n');
+  const file = path.join(folder, path.normalize(req.url));
+  if (!fs.existsSync(file)) return res.writeHead(404).end();
+  res.writeHead(200, { 'content-length': fs.statSync(file).size });
+  fs.createReadStream(file).pipe(res);
+});
+server.listen(0, '127.0.0.1', () => fs.writeFileSync(said, String(server.address().port)));
+'@
+
+function Test-Update {
+  Write-Host "`n--- Update"
+  Remove-Test
+  Remove-Item -LiteralPath "$work\server.txt" -ErrorAction SilentlyContinue
+  $old, $new = $Setup, $Next | ForEach-Object { [regex]::Match([IO.Path]::GetFileName($_), '^vibe-worker-(.+)-windows-x64-setup\.exe$').Groups[1].Value }
+  $none, $wrong = '99.0.1', '99.0.2'
+  $updates = "$inProgramFiles\updates"
+  function Get-SetupName([string]$Version) { return "vibe-worker-$Version-windows-x64-setup.exe" }
+  function Get-Installed { return [string](Get-ItemProperty -LiteralPath $uninstallKey).DisplayVersion }
+  function Get-Fetched { return (@(Get-ChildItem -LiteralPath $updates -Force | ForEach-Object { $_.Name } | Sort-Object) -join ', ') }
+  # (It isn't there for a moment when it is written anew.)
+  function Get-Result { try { $its = Get-Content -Raw -LiteralPath "$updates\result.json" | ConvertFrom-Json } catch { return '' }; return "$($its.ok) $($its.version) $($its.step) $($its.reason)".Trim() }
+  function Get-UpdaterState { return [string](Get-ScheduledTask -TaskName $updaterTask).State }
+  # What the web server was asked for since the last look.
+  function Get-WebAsked { if (Test-Path -LiteralPath "$work\asked-for.txt") { [IO.File]::ReadAllText("$work\asked-for.txt").Trim() -replace '\n', ', '; [IO.File]::Delete("$work\asked-for.txt") } }
+  # Starts the task as an account, with or without a request, and waits until it is over.
+  function Start-Updater($Who, [string]$Request) {
+    $before = (Get-ScheduledTaskInfo -TaskName $updaterTask).LastRunTime
+    $write = if ($Request) { "[IO.File]::WriteAllText('$settingsDir\update-request.json', '$Request')" }
+    Expect-Same (Invoke-As $Who "$write`nAttempt 'start the task that updates' { schtasks.exe /Run /TN '$updaterTask'; if (`$LASTEXITCODE) { throw } }") 'yes start the task that updates' "asked for $(if ($Request) { $Request } else { 'nothing' })"
+    Wait-Until { (Get-ScheduledTaskInfo -TaskName $updaterTask).LastRunTime -ne $before } 'the task runs' 30
+  }
+  function Wait-Updater([int]$Seconds = 60) { Wait-Until { (Get-UpdaterState) -eq 'Ready' } 'the task that updates is done' $Seconds }
+  function Ask([string]$Version, [string]$Step) { return (ConvertTo-Json ([ordered]@{ version = $Version; step = $Step }) -Compress) }
+  # Every file of the program, and what is in it. (Not what only this PC has: the uninstaller's list, and what came of updates.)
+  function Get-Files {
+    return (@(Get-ChildItem -LiteralPath $inProgramFiles -Recurse -File -Force | Where-Object { $_.Name -notlike 'unins*' -and $_.DirectoryName -ne $updates } |
+      ForEach-Object { "$($_.FullName.Substring($inProgramFiles.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)" } | Sort-Object) -join "`n")
+  }
+  # Who may start the task, and that everybody may see how it is: by that the icon knows when it can come back.
+  function Get-UpdaterAttempts($Who) {
+    return Invoke-As $Who @"
+`$tasks = New-Object -ComObject Schedule.Service
+`$tasks.Connect()
+Attempt 'see how it is' { if (`$tasks.GetFolder('\').GetTask('$updaterTask').State -ne 3) { throw } }
+Attempt 'change it' { `$tasks.GetFolder('\').GetTask('$updaterTask').SetSecurityDescriptor('D:(A;;FA;;;WD)', 0) }
+Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) }
+"@
+  }
+
+  # The releases: the next version, and one whose file isn't what its list says. (That one would leave a note if it ran.)
+  $releases = "$work\releases"
+  New-Item -ItemType Directory -Path "$releases\v$new", "$releases\v$wrong" -Force | Out-Null
+  Copy-Item -LiteralPath $Next -Destination "$releases\v$new\$(Get-SetupName $new)"
+  [IO.File]::WriteAllText("$releases\v$new\SHA256SUMS.txt", "$('0' * 64)  vibe-$new-windows-x64-setup.exe`n$((Get-FileHash -LiteralPath $Next).Hash.ToLowerInvariant())  $(Get-SetupName $new)`n")
+  Copy-Item -LiteralPath "$work\VibeWorkerTray.exe" -Destination "$releases\v$wrong\$(Get-SetupName $wrong)"
+  [IO.File]::WriteAllText("$releases\v$wrong\SHA256SUMS.txt", "$('0' * 64)  $(Get-SetupName $wrong)`n")
+  Set-Content -LiteralPath "$work\releases.mjs" -Value $releasesCode -Encoding ASCII
+  $web = Start-Process -FilePath 'node.exe' -ArgumentList "`"$work\releases.mjs`" `"$releases`" `"$work\asked-for.txt`" `"$work\web.txt`"" -WindowStyle Hidden -PassThru
+  $server = $null
+  try {
+    Wait-Until { (Test-Path -LiteralPath "$work\web.txt") -and [IO.File]::ReadAllText("$work\web.txt") } 'the web server runs' 20
+    $base = "http://127.0.0.1:$([IO.File]::ReadAllText("$work\web.txt"))"
+
+    Install-Works $inProgramFiles
+    Wait-Up 'background'
+    Set-ItemProperty -LiteralPath $registryKey -Name 'UpdateBase' -Value $base
+    $task = Get-ScheduledTask -TaskName $updaterTask
+    Expect ($task.Principal.UserId -in 'SYSTEM', $System -and $task.Triggers[0].CimClass.CimClassName -eq 'MSFT_TaskBootTrigger' -and $task.Settings.ExecutionTimeLimit -eq 'PT1H') 'the task that updates is SYSTEM''s, starts with Windows, too, and has an hour'
+
+    # Nothing newer is asked for: nothing happens at all.
+    foreach ($request in '', (Ask $old 'fetch'), (Ask '0.0.1' 'fetch'), (Ask "$new & more" 'fetch'), (Ask $new 'remove'), 'no request') {
+      Start-Updater $LocalService $request
+      Wait-Updater
+      Expect (-not (Test-Path -LiteralPath $updates) -and -not (Test-Path -LiteralPath "$settingsDir\update-request.json") -and -not (Get-WebAsked)) 'and nothing has happened'
+    }
+
+    # What goes wrong while it is fetched.
+    $running = @(Get-Worker)[0].Id
+    Start-Updater $LocalService (Ask $none 'fetch')
+    Wait-Updater
+    Expect-Same (Get-Result) "False $none fetch gone" 'there is no such release'
+    Expect-Same (Get-WebAsked) "/v$none/SHA256SUMS.txt" 'that is where it has looked'
+    Set-ItemProperty -LiteralPath $registryKey -Name 'UpdateBase' -Value 'http://127.0.0.1:1'
+    Start-Updater $LocalService (Ask $new 'fetch')
+    Wait-Updater
+    Expect-Same (Get-Result) "False $new fetch offline" 'nobody answers'
+    Set-ItemProperty -LiteralPath $registryKey -Name 'UpdateBase' -Value $base
+    Get-Asked | Out-Null
+    Start-Updater $LocalService (Ask $wrong 'fetch')
+    Wait-Updater
+    Expect-Same (Get-Result) "False $wrong fetch checksum" 'the file is another one than its release says'
+    Expect-Same (Get-Fetched) 'result.json' 'and is gone'
+    Start-Updater $LocalService (Ask $wrong 'install')
+    Wait-Updater
+    Expect-Same (Get-Result) "False $wrong install checksum" 'nor can it be installed'
+    Expect (-not (Get-Asked)) 'it has not run'
+
+    # Fetched, and then changed before it is installed.
+    Get-WebAsked | Out-Null
+    Start-Updater $LocalService (Ask $new 'fetch')
+    Wait-Updater 180
+    Expect-Same (Get-Result) "True $new fetch" 'the next version is fetched'
+    Expect-Same (Get-WebAsked) "/v$new/SHA256SUMS.txt, /v$new/$(Get-SetupName $new)" 'both files of it'
+    Expect-Same (Get-Fetched) "fetched.json, result.json, $(Get-SetupName $new)" 'and is there'
+    Expect-Same (Get-UpdaterAttempts $other) "yes see how it is`nno change it`nno start it" 'a second account may only see how the task is'
+    Expect-Same (Invoke-As $other "Attempt 'read the result' { [IO.File]::ReadAllText('$updates\result.json') }`nAttempt 'write one' { [IO.File]::WriteAllText('$updates\result.json', 'x') }`nAttempt 'change what is fetched' { [IO.File]::Open('$updates\$(Get-SetupName $new)', 'Open', 'Write').Close() }") "yes read the result`nno write one`nno change what is fetched" 'nor change what is fetched'
+    $file = [IO.File]::Open("$updates\$(Get-SetupName $new)", 'Append')
+    try { $file.WriteByte(0) } finally { $file.Dispose() }
+    Start-Updater $LocalService (Ask $new 'install')
+    Wait-Updater
+    Expect-Same (Get-Result) "False $new install checksum" 'changed since then it is not installed'
+    Expect-Same "$(Get-Fetched) $(Get-Installed) $(@(Get-Worker).Id)" "result.json $old $running" 'it is gone, and the worker has gone on all the time'
+
+    # All of it, by the word of its server: paused here, as it stays.
+    Stop-ScheduledTask -TaskName 'Vibe Worker'
+    Wait-Until { -not (Get-Worker) } 'the worker is stopped'
+    [IO.File]::WriteAllText("$settingsDir\test.json", '{ "thisComputer": true }')
+    Remove-Item -LiteralPath "$pageDir\page.json"
+    Start-ScheduledTask -TaskName 'Vibe Worker'
+    Test-Page
+    function Get-Page { return "http://127.0.0.1:$((Get-Content -Raw -LiteralPath "$pageDir\page.json" | ConvertFrom-Json).port)" }
+    $page = Get-Page
+    $server = Start-Server
+    Wait-Server 'here'
+    Invoke-WebRequest -UseBasicParsing "$page/local/pause" -Method Post -Headers @{ Origin = $page } -ContentType 'text/plain' -Body '{"on":true}' -TimeoutSec 5 | Out-Null
+    Wait-Until { (Invoke-RestMethod "$page/local/state" -TimeoutSec 5).status.paused } 'it is paused' 10
+    Wait-Until { @(Get-Icon).Count -eq 1 } 'there is an icon' 20
+    Expect-Same (Get-Mode) $inBackground 'it runs in the background'
+    $who = Get-Who
+    $key = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$keyDir\page.key"))
+    $icon = @(Get-Icon)[0].ProcessId
+    $lines = @(Get-ServerLines).Count
+    Tell-Server @{ version = $new }
+    Start-Sleep -Seconds 2
+    Wait-Until { @(Get-ServerLines).Count -gt $lines } 'the server is back as the next version' 60
+    Wait-Server 'here'
+    # (The last one has failed, and that was just now. Only somebody who presses it has it tried again.)
+    Tell-Server @{ tell = @{ type = 'update'; version = $new; install = $false; byHand = $true } }
+    Wait-Until { (Get-Result) -eq "True $new fetch" } 'it is fetched' 180
+    Wait-Updater
+    Expect-Same "$(Get-Installed) $(@(Get-ServerLines)[-1])" "$old here" 'the worker has started the task, and is still the old one'
+    $lines = @(Get-ServerLines).Count
+    Start-Sleep -Seconds 3
+    Tell-Server @{ tell = @{ type = 'update'; version = $new; install = $true } }
+    Wait-Until { @(Get-ServerLines).Count -ge $lines + 2 } 'the worker goes and comes back' 180
+    Expect-Same (@(Get-ServerLines | Select-Object -Skip $lines) -join ', ') 'gone update, here' 'it has said goodbye for the update, and is back'
+    Wait-Updater 120
+    Expect-Same "$(Get-Result), $(Get-Installed)" "True $new install, $new" 'the next version is installed'
+    Expect-Same (Get-Fetched) 'result.json, setup.log' 'and what was fetched for it is gone'
+    Expect-Same (Get-Mode) $inBackground 'it runs as before'
+    Expect-Same (Get-Who) $who 'as the same computer, of the same server'
+    Expect-Same ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$keyDir\page.key"))) $key 'the page has the same key'
+    Wait-Until { try { (Invoke-RestMethod "$(Get-Page)/local/state" -TimeoutSec 5).status.paused } catch { $false } } 'it is still paused' 20
+    Write-Host '  ok: and it is still paused'
+    Wait-Until { @(Get-Icon).Count -eq 1 -and @(Get-Icon)[0].ProcessId -ne $icon } 'the icon is back' 60
+    Expect-Same (Get-ProcessSid @(Get-Icon)[0].ProcessId) $me 'a new icon, of the one who is signed in'
+    Stop-Process -Id $server.Id -Force
+    $files = Get-Files
+
+    # The PC goes off when the first file of the new version is there. At the next start of Windows that is finished.
+    Install-Works $inProgramFiles
+    Wait-Up 'background'
+    Expect ((Get-Files) -ne $files -and (Get-Installed) -eq $old) 'the old version is here again'
+    Start-Updater $LocalService (Ask $new 'fetch')
+    Wait-Updater 180
+    $first = (Get-Item -LiteralPath "$inProgramFiles\vibe-worker.exe").LastWriteTimeUtc
+    Start-Updater $LocalService (Ask $new 'install')
+    Wait-Until { (Get-Item -LiteralPath "$inProgramFiles\vibe-worker.exe" -ErrorAction SilentlyContinue).LastWriteTimeUtc -notin $null, $first } 'the first file is exchanged' 90
+    Stop-ScheduledTask -TaskName $updaterTask
+    Stop-Setup
+    Wait-Until { (Get-UpdaterState) -eq 'Ready' -and -not (Get-Process | Where-Object { $_.ProcessName -like 'vibe-worker-*-setup*' }) } 'all of it is ended' 20
+    Expect-Same "$(Get-Installed) $(@(Get-Worker).Count)" "$old 0" 'broken off: Windows knows the old version, and nothing runs'
+    Expect ((Get-Files) -ne $files -and (Get-Fetched) -match 'installing\.json') 'the files are of both versions, and what was being installed is written down'
+    Start-ScheduledTask -TaskName $updaterTask
+    Wait-Until { (Get-Result) -eq "True $new install" } 'it is installed to its end' 180
+    Wait-Updater
+    Expect-Same "$(Get-Installed) $(Get-Fetched)" "$new result.json, setup.log" 'Windows knows the new version'
+    Expect-Same (Get-Files) $files 'and every file is of that one'
+    Wait-Up 'background'
+    Expect-Same (Get-Mode) $inBackground 'in the background, as before'
+
+    # As a tray app the worker's account is a person, and only that one may start the task.
+    Setup-Works $inProgramFiles @('-Mode', 'tray', '-Person', $theirPerson.Sid)
+    Expect-Same (Get-UpdaterAttempts $theirPerson) "yes see how it is`nno change it`nyes start it" 'as a tray app its person may start the task'
+    Wait-Updater
+    foreach ($who in $LocalService, $other) { Expect-Same (Get-UpdaterAttempts $who) "yes see how it is`nno change it`nno start it" 'and nobody else' }
+    Stop-Icon
+    Install-Works $inProgramFiles @('/TASKS="tray,tray\autostart"')
+    Wait-Until { (Get-Mode) -eq (Get-InTray) } 'the old version is a tray app for the one who is signed in here' 60
+    $icon = @(Get-Icon)[0].ProcessId
+    foreach ($step in 'fetch', 'install') {
+      [IO.File]::WriteAllText("$settingsDir\update-request.json", (Ask $new $step))
+      Start-ScheduledTask -TaskName $updaterTask
+      Wait-Until { (Get-Result) -eq "True $new $step" } "the $step is done" 180
+      Wait-Updater
+    }
+    Expect-Same (Get-Installed) $new 'updated as a tray app'
+    Wait-Until { @(Get-Icon).Count -eq 1 -and @(Get-Icon)[0].ProcessId -ne $icon -and (Get-Mode) -eq (Get-InTray) } 'the icon is back, and has started the worker' 60
+    Expect-Same (Get-Mode) (Get-InTray) 'it is a tray app of the same person, and starts at sign-in as before'
+    Uninstall-Works $inProgramFiles
+  } catch {
+    Write-Host "--- the task that updates: $(try { "$(Get-UpdaterState), $(Get-Fetched)`n$([IO.File]::ReadAllText("$updates\result.json"))" } catch { $_ })"
+    Write-Host "--- what the server says`n$((Get-ServerLines) -join "`n")"
+    if (Test-Path -LiteralPath "$updates\setup.log") { Copy-Item -LiteralPath "$updates\setup.log" -Destination "$work\setup.log" -Force }
+    throw
+  } finally {
+    Stop-Process -Id (@($web.Id) + @($server | ForEach-Object { $_.Id })) -Force -ErrorAction SilentlyContinue
+  }
+}
+
 # ------------------------------ all of it ------------------------------
 
 New-Item -ItemType Directory -Force $work | Out-Null
@@ -1160,6 +1401,7 @@ try {
   if ($Part -contains 'Uninstall') { Test-Uninstall }
   if ($Part -contains 'Icon') { Test-Icon }
   if ($Part -contains 'Modes') { Test-Modes }
+  if ($Part -contains 'Update') { Test-Update }
   Write-Host "`nAll as it should be: $($Part -join ', ')."
 } catch {
   Write-Host "`n$($_.Exception.Message)`n$($_.ScriptStackTrace)"

@@ -1,0 +1,453 @@
+import { after, afterEach, mock, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { functionsOf, sharedPs1 } from '../../scripts/lib/shared-ps1.mjs';
+import { removeAll } from './film-fake.ts';
+type UpdateResult = import('../src/worker/update.ts').UpdateResult;
+type UpdateState = import('../src/worker/update.ts').UpdateState;
+
+/* How Vibe Worker comes to a newer version: what the program itself does about it, and the script that Windows runs for it with all rights. The whole way, with
+   the setup program, is tried on Windows: scripts/worker-setup-test.ps1, "Update". */
+
+const { config } = await import('../src/config.ts');
+const { Updates, updateTiming } = await import('../src/worker/update.ts');
+
+const HOUR = 3_600_000;
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-update-'));
+after(() => removeAll(root));
+
+/* ------------------------------ the program ------------------------------ */
+
+const [major, minor, patch] = config.version.split('.').map((n) => parseInt(n, 10)) as [number, number, number];
+const NEXT = `${major}.${minor}.${patch + 1}`;
+const AFTER_NEXT = `${major}.${minor}.${patch + 2}`;
+const request = path.join(config.dataDir, 'update-request.json');
+
+const made: { close(): void }[] = [];
+/** A test with a PC has a clock of its own, which only goes when it is told to. */
+let itsClock = false;
+afterEach(() => {
+  for (const its of made.splice(0)) its.close();
+  mock.timers.reset();
+  itsClock = false;
+  fs.rmSync(request, { force: true });
+});
+/** Whatever was begun has got to where it waits for a clock. */
+const settled = () => new Promise((done) => setImmediate(done));
+const passes = async (ms: number) => {
+  mock.timers.tick(ms);
+  await settled();
+};
+
+let folders = 0;
+/** A PC with a paired server, which has `version`, and a task that only notes what it was asked for. What comes of it a test says itself. */
+function pc({ version = NEXT as string | null, folder = path.join(root, `updates-${++folders}`), broken = false } = {}) {
+  if (!itsClock) mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.parse('2027-01-01T20:00:00Z') });
+  itsClock = true;
+  fs.mkdirSync(folder, { recursive: true });
+  const its = { version, broken, folder, said: [] as string[] };
+  const updates = new Updates({
+    serverVersion: () => its.version, folder,
+    stop: async () => void its.said.push('goodbye'),
+    say: (state: UpdateState) => void its.said.push(state),
+    run: async (task) => {
+      if (its.broken) throw new Error('Access is denied.');
+      assert.equal(task, 'Vibe Worker updater');
+      const asked = JSON.parse(fs.readFileSync(request, 'utf8')) as { version: string; step: string };
+      assert.deepEqual(Object.keys(asked), ['version', 'step']);
+      its.said.push(`task: ${asked.step} ${asked.version}`);
+    },
+  });
+  made.push(updates);
+  /** What was said since it was asked last. */
+  const said = () => its.said.splice(0).join(', ');
+  const writes = (result: object) => fs.writeFileSync(path.join(folder, 'result.json'), JSON.stringify(result));
+  return {
+    its, updates, said, writes,
+    asks: async (m: object) => {
+      updates.asked({ version: NEXT, install: false, ...m });
+      await settled();
+      return said();
+    },
+    /** The task is through. */
+    ends: async (reason: UpdateResult['reason'], more: Partial<UpdateResult> = {}) => {
+      writes({ ok: reason === null, version: NEXT, step: 'fetch', reason, message: 'What came of it.', at: new Date().toISOString(), ...more });
+      await passes(updateTiming.lookMs);
+      return said();
+    },
+    /** The same PC after a restart of the program. */
+    again: () => pc({ version, folder }),
+  };
+}
+
+test('only the version of its own server is taken, and only a newer one', async () => {
+  const REFUSED: [string, object, (string | null)?][] = [
+    ["not the server's", { version: AFTER_NEXT }],
+    ['the same', { version: config.version }, config.version],
+    ['an older one', { version: '0.9.9' }, '0.9.9'],
+    ['one before it', { version: `${config.version}-beta.1` }, `${config.version}-beta.1`],
+    ["nobody knows the server's", {}, null],
+    ...['', 'latest', `v${NEXT}`, `${NEXT}\n`, `${NEXT}/../../x`, `${NEXT}-`, `${NEXT}-${'x'.repeat(41)}`, `${major}.${minor + 1}`, `${NEXT}.1`, '٣.٠.٠'].map((version): [string, object, string] => [JSON.stringify(version), { version }, version]),
+    ['a number', { version: 2 }, '2'],
+    ['a list', { version: [NEXT] }],
+    ['none', { version: undefined }],
+  ];
+  for (const [what, m, version = NEXT] of REFUSED) {
+    const it = pc({ version });
+    assert.equal(await it.asks(m), '', what);
+    assert.equal(await it.asks({ ...m, install: true, byHand: true }), '', `${what}, by hand`);
+    assert.ok(!fs.existsSync(request), what);
+  }
+  for (const version of [NEXT, `${NEXT}-beta.1`, `${major + 1}.0.0-rc.10`]) assert.equal(await pc({ version }).asks({ version }), `fetching, task: fetch ${version}`);
+});
+
+test('paired with a server of the same version: once that comes back with the next one, its request is taken', async () => {
+  const it = pc({ version: config.version });
+  assert.equal(await it.asks({ version: config.version }), '');
+  assert.equal(await it.asks({}), '', "it isn't the server's yet");
+  it.its.version = NEXT;
+  assert.equal(await it.asks({}), `fetching, task: fetch ${NEXT}`);
+});
+
+test('it is fetched first, and installed only when the server says so; before that the worker says goodbye', async () => {
+  const it = pc();
+  assert.equal(await it.asks({ install: true }), `fetching, task: fetch ${NEXT}`, 'also when the server is in a hurry');
+  assert.equal(await it.asks({ install: true }), 'fetching', 'asked again meanwhile, as when the line was cut');
+  await passes(10 * updateTiming.lookMs);
+  assert.equal(it.said(), '');
+  assert.equal(await it.ends(null), 'fetched');
+  await passes(48 * HOUR);
+  assert.equal(it.said(), '', 'nothing is installed by itself');
+  assert.equal(await it.asks({}), 'fetched');
+  assert.equal(await it.asks({ install: true }), `installing, goodbye, task: install ${NEXT}`);
+  assert.equal(await it.asks({ install: true }), '', 'only once');
+  assert.equal(it.updates.failed, null);
+});
+
+test('what was fetched is still there after a restart, and a newer version has to be fetched itself', async () => {
+  const it = pc();
+  await it.asks({});
+  await it.ends(null);
+  const again = it.again();
+  assert.equal(await again.asks({}), 'fetched');
+  again.its.version = AFTER_NEXT;
+  assert.equal(await again.asks({ version: AFTER_NEXT, install: true }), `fetching, task: fetch ${AFTER_NEXT}`);
+});
+
+test('the server gets a newer version while one is being fetched: that one comes after it', async () => {
+  const it = pc();
+  await it.asks({});
+  it.its.version = AFTER_NEXT;
+  assert.equal(await it.asks({ version: AFTER_NEXT }), '');
+  assert.equal(await it.ends(null), `fetched, fetching, task: fetch ${AFTER_NEXT}`);
+});
+
+test("a version that isn't there, and no way to it: nobody is troubled, and it is tried again after 4 hours", async () => {
+  for (const [reason, word] of [['gone', 'gone'], ['offline', '']] as const) {
+    const it = pc();
+    await it.asks({});
+    assert.equal(await it.ends(reason), word, reason);
+    assert.equal(it.updates.failed, null, reason);
+    assert.equal(await it.asks({}), word, 'asked again it waits');
+    const again = it.again();
+    await passes(4 * HOUR - 60_000);
+    assert.equal(it.said() + again.said(), '', reason);
+    await passes(60_000);
+    assert.equal(it.said(), `fetching, task: fetch ${NEXT}`, reason);
+    assert.equal(again.said(), `fetching, task: fetch ${NEXT}`, 'also after a restart');
+    assert.equal(await it.ends(null), 'fetched');
+  }
+});
+
+test('a file that is not the one of the release, and a setup program that fails: said, and tried again after 24 hours or by hand', async () => {
+  for (const step of ['fetch', 'install'] as const) {
+    const begin = async () => {
+      const it = pc();
+      await it.asks({});
+      if (step === 'install') {
+        await it.ends(null);
+        await passes(1000);
+        await it.asks({ install: true });
+      }
+      assert.equal(await it.ends(step === 'fetch' ? 'checksum' : 'setup', { step }), 'failed', step);
+      return it;
+    };
+    const it = await begin();
+    assert.equal(it.updates.failed, NEXT);
+    assert.equal(await it.asks({ install: true }), 'failed', 'asked again it waits');
+    const again = it.again();
+    assert.equal(again.updates.failed, NEXT, 'after a restart, too');
+    assert.equal(await again.asks({}), 'failed');
+    await passes(24 * HOUR - 60_000);
+    assert.equal(it.said() + again.said(), '', step);
+    await passes(60_000);
+    for (const one of [it, again]) {
+      assert.equal(one.said(), `fetching, task: fetch ${NEXT}`, 'from the beginning');
+      assert.equal(one.updates.failed, null);
+    }
+
+    const byHand = await begin();
+    assert.equal(await byHand.asks({ byHand: true }), `fetching, task: fetch ${NEXT}`, 'by hand at once');
+    assert.equal(byHand.updates.failed, null);
+    const other = await begin();
+    other.its.version = AFTER_NEXT;
+    assert.equal(await other.asks({ version: AFTER_NEXT }), `fetching, task: fetch ${AFTER_NEXT}`, 'and another version has not failed yet');
+  }
+});
+
+test('when its time has come it is only tried again if the server still has that version', async () => {
+  const it = pc();
+  await it.asks({});
+  await it.ends('gone');
+  it.its.version = AFTER_NEXT;
+  await passes(5 * HOUR);
+  assert.equal(it.said(), '');
+});
+
+test('what was installed meanwhile has not failed any more', () => {
+  const it = pc();
+  for (const version of [config.version, '0.9.9']) {
+    it.writes({ ok: false, version, step: 'install', reason: 'setup', message: '', at: new Date().toISOString() });
+    assert.equal(it.again().updates.failed, null);
+  }
+});
+
+test('by a clock that was wrong nothing waits for years', async () => {
+  const it = pc();
+  it.writes({ ok: false, version: NEXT, step: 'install', reason: 'setup', message: '', at: '2039-01-01T00:00:00.000Z' });
+  assert.equal(await it.again().asks({}), `fetching, task: fetch ${NEXT}`);
+});
+
+test("the task can't be started: while fetching that is as without a network, and before the installation a failure", async () => {
+  const it = pc({ broken: true });
+  assert.equal(await it.asks({}), 'fetching');
+  assert.equal(it.updates.failed, null);
+  it.its.broken = false;
+  await passes(4 * HOUR);
+  assert.equal(it.said(), `fetching, task: fetch ${NEXT}`);
+  await it.ends(null);
+  it.its.broken = true;
+  assert.equal(await it.asks({ install: true }), 'installing, goodbye, failed');
+  assert.equal(it.updates.failed, NEXT);
+});
+
+test('a task that says nothing: the worker does not wait for it for ever', async () => {
+  const it = pc();
+  await it.asks({});
+  await passes(updateTiming.fetchMs);
+  assert.equal(it.said(), '');
+  assert.equal(it.updates.failed, null);
+  await passes(4 * HOUR);
+  assert.equal(it.said(), `fetching, task: fetch ${NEXT}`);
+  await it.ends(null);
+  await it.asks({ install: true });
+  // (An installation that has worked ends this program. Of one that says so and leaves it running nothing has come.)
+  assert.equal(await it.ends(null, { step: 'install' }), '');
+  await passes(updateTiming.installMs);
+  assert.equal(it.said(), 'failed');
+});
+
+test('a result is taken field by field, and only the one of this step', async () => {
+  const good = { ok: true, version: NEXT, step: 'fetch', reason: null, message: '' };
+  const it = pc();
+  await it.asks({});
+  const at = () => new Date().toISOString();
+  for (const bad of [
+    null, [], 'fetched', {}, { ...good }, { ...good, at: 'yesterday' }, { ...good, at: at(), ok: 'true' }, { ...good, at: at(), ok: false }, { ...good, at: at(), reason: 'other' }, { ...good, at: at(), reason: 'gone' },
+    { ...good, at: at(), step: 'install' }, { ...good, at: at(), version: AFTER_NEXT }, { ...good, at: at(), message: 5 }, { ...good, at: at(), message: 'x'.repeat(70_000) },
+  ]) {
+    it.writes(bad as object);
+    await passes(updateTiming.lookMs);
+    assert.equal(it.said(), '', JSON.stringify(bad)?.slice(0, 200));
+  }
+  // (PowerShell 5.1 can begin a file with a byte order mark.)
+  fs.writeFileSync(path.join(it.its.folder, 'result.json'), `\uFEFF${JSON.stringify({ ...good, at: at() })}`);
+  await passes(updateTiming.lookMs);
+  assert.equal(it.said(), 'fetched');
+});
+
+/* ------------------------------ the script, in PowerShell where there is one ------------------------------ */
+
+const powershell = ['powershell.exe', 'pwsh'].find((name) => spawnSync(name, ['-NoProfile', '-Command', 'exit 0']).status === 0);
+const skip = !powershell && 'no PowerShell here';
+const packaging = new URL('../../packaging/', import.meta.url);
+const read = (file: string) => fs.readFileSync(new URL(file, packaging), 'utf8').replace(/\r\n/g, '\n');
+const SETUP = (version: string) => `vibe-worker-${version}-windows-x64-setup.exe`;
+const sumOf = (what: string) => createHash('sha256').update(what).digest('hex');
+
+/** Where releases can be fetched, by their files. All that was asked for is noted. */
+const releases: Record<string, string> = {};
+const wanted: string[] = [];
+const web = http.createServer((req, res) => {
+  wanted.push(req.url!);
+  const file = releases[req.url!];
+  res.writeHead(file === undefined ? 404 : 200, { 'content-type': 'application/octet-stream' }).end(file);
+});
+let base = '';
+const publish = (version: string, setup: string, sums = `${sumOf('x')}  vibe-${version}-windows-x64-setup.exe\n${sumOf(setup)}  ${SETUP(version)}\n`) => {
+  Object.assign(releases, { [`/v${version}/${SETUP(version)}`]: setup, [`/v${version}/SHA256SUMS.txt`]: sums });
+};
+after(() => void web.close());
+
+let scripts = 0;
+/** A PC with Vibe Worker 1.0.70. Its setup program only notes that it was run, and with what in its file. */
+async function installed(more = '') {
+  if (!base) {
+    await new Promise<void>((done) => web.listen(0, '127.0.0.1', done));
+    base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`;
+  }
+  wanted.length = 0;
+  const app = path.join(root, `it's $app ${++scripts}`);
+  const updates = path.join(app, 'updates');
+  const asked = path.join(app, 'update-request.json');
+  fs.mkdirSync(app);
+  const script = read('windows-worker/update-vibe-worker.ps1');
+  const values = script.slice(script.indexOf("$ErrorActionPreference = "), script.indexOf('\nfunction '));
+  // (Without its accounts, which only Windows has.)
+  fs.writeFileSync(path.join(app, 'shared.ps1'), [...functionsOf(sharedPs1(read)).values()].join('\n\n'));
+  fs.writeFileSync(path.join(app, 'try.ps1'), [values, ...functionsOf(script).values(), `
+    $RequestFile = Join-Path $PSScriptRoot 'update-request.json'
+    $script:values = @{ DisplayVersion = '1.0.70'; UpdateBase = '${base}/' }
+    function Get-Value($Key, $Name) { [string]$script:values[$Name] }
+    function Start-Setup($File) { Write-Host "runs $([IO.File]::ReadAllText($File)), beside $((Get-ChildItem -LiteralPath $UpdatesDir | Sort-Object Name | ForEach-Object { $_.Name }) -join ' ')"; 0 }
+    ${more}
+    Update-Worker
+  `].join('\n\n'));
+  return {
+    app, updates,
+    /** Runs it, as the task does, and gives what it said. `ask`: with this request. */
+    run: async (ask?: unknown) => {
+      if (ask !== undefined) fs.writeFileSync(asked, typeof ask === 'string' ? ask : JSON.stringify(ask));
+      const said = await new Promise<string>((done, fail) => {
+        execFile(powershell!, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(app, 'try.ps1')], { encoding: 'utf8' }, (e, stdout, stderr) => (e ? fail(new Error(`${stdout}${stderr}`)) : done(stdout.trim())));
+      });
+      assert.ok(!fs.existsSync(asked), 'a request counts once');
+      return said;
+    },
+    result: () => {
+      const { at, message, ...its } = JSON.parse(fs.readFileSync(path.join(updates, 'result.json'), 'utf8')) as UpdateResult;
+      assert.ok(Math.abs(Date.parse(at) - Date.now()) < 60_000 && message, `${at} ${message}`);
+      return its;
+    },
+    files: () => (fs.existsSync(updates) ? fs.readdirSync(updates).sort() : null),
+  };
+}
+const fetched = { ok: true, version: '1.0.71', step: 'fetch', reason: null };
+
+test('the script fetches the release from its one place, checks it, and only runs it when that is asked for as well', { skip }, async () => {
+  publish('1.0.71', 'the new setup');
+  const it = await installed();
+  assert.equal(await it.run({ version: '1.0.71', step: 'fetch' }), '');
+  assert.deepEqual(it.result(), fetched);
+  assert.deepEqual(it.files(), ['fetched.json', 'result.json', SETUP('1.0.71')]);
+  assert.deepEqual(wanted, ['/v1.0.71/SHA256SUMS.txt', `/v1.0.71/${SETUP('1.0.71')}`]);
+  assert.equal(await it.run({ version: '1.0.71', step: 'install' }), `runs the new setup, beside installing.json result.json ${SETUP('1.0.71')}`);
+  assert.deepEqual(it.result(), { ...fetched, step: 'install' });
+  assert.deepEqual(it.files(), ['result.json']);
+  assert.equal(wanted.length, 2, 'nothing more is fetched for that');
+});
+
+test('without a request for a newer version it does nothing at all', { skip }, async () => {
+  const it = await installed();
+  const OF_NONE = [
+    undefined, { version: '1.0.70', step: 'fetch' }, { version: '1.0.69', step: 'install' }, { version: '1.0.70-beta.1', step: 'fetch' }, { version: 'latest', step: 'fetch' }, { version: '1.0.71\n', step: 'fetch' },
+    { version: '../1.0.71', step: 'fetch' }, { version: ['1.0.71'], step: 'fetch' }, { version: '1.0.71' }, { version: '1.0.71', step: 'other' }, { step: 'fetch' }, 'not JSON', '[]', '', JSON.stringify({ version: '1.0.71', step: 'fetch', more: 'x'.repeat(5000) }),
+  ];
+  for (const ask of OF_NONE) {
+    assert.equal(await it.run(ask), '', JSON.stringify(ask)?.slice(0, 100));
+    assert.equal(it.files(), null, JSON.stringify(ask)?.slice(0, 100));
+  }
+  assert.deepEqual(wanted, []);
+  const none = await installed("$script:values.DisplayVersion = ''");
+  await none.run({ version: '1.0.71', step: 'fetch' });
+  assert.equal(none.files(), null, 'Windows knows of no Vibe Worker');
+});
+
+test('a release that is not there, no answer, and a file that is another one: what is said of each, and nothing stays', { skip }, async () => {
+  publish('1.0.72', 'something else', `${sumOf('the new setup')} *${SETUP('1.0.72')}\r\n`);
+  publish('1.0.73', 'the new setup', `${sumOf('x')}  vibe-1.0.73-windows-x64-setup.exe\n`);
+  publish('1.0.74', 'the new setup');
+  delete releases[`/v1.0.74/${SETUP('1.0.74')}`];
+  const it = await installed();
+  for (const [version, reason] of [['1.0.79', 'gone'], ['1.0.72', 'checksum'], ['1.0.73', 'gone'], ['1.0.74', 'gone']]) {
+    assert.equal(await it.run({ version, step: 'fetch' }), '');
+    assert.deepEqual(it.result(), { ok: false, version, step: 'fetch', reason });
+    assert.deepEqual(it.files(), ['result.json']);
+  }
+  publish('1.0.71', 'the new setup');
+  // Nobody listens there; and a drive on which nothing can be kept.
+  for (const more of ["$script:values.UpdateBase = 'http://127.0.0.1:9'", "function Invoke-WebRequest { throw 'There is not enough space on the disk.' }"]) {
+    const other = await installed(more);
+    await other.run({ version: '1.0.71', step: 'fetch' });
+    assert.deepEqual(other.result(), { ...fetched, ok: false, reason: 'offline' });
+    assert.deepEqual(other.files(), ['result.json']);
+  }
+});
+
+test('what was fetched is compared once more before it runs', { skip }, async () => {
+  publish('1.0.71', 'the new setup');
+  const it = await installed();
+  const failed = { ok: false, version: '1.0.71', step: 'install', reason: 'checksum' };
+  for (const change of [(file: string) => fs.appendFileSync(file, '!'), (file: string) => fs.rmSync(file)]) {
+    await it.run({ version: '1.0.71', step: 'fetch' });
+    change(path.join(it.updates, SETUP('1.0.71')));
+    assert.equal(await it.run({ version: '1.0.71', step: 'install' }), '');
+    assert.deepEqual(it.result(), failed);
+    assert.deepEqual(it.files(), ['result.json']);
+  }
+  assert.equal(await it.run({ version: '1.0.71', step: 'install' }), '', 'and what was never fetched not at all');
+  assert.deepEqual(it.result(), failed);
+});
+
+test('a setup program that fails, or that Windows does not run', { skip }, async () => {
+  publish('1.0.71', 'the new setup');
+  for (const how of ['7', "throw 'This program is blocked by group policy.'"]) {
+    const it = await installed(`function Start-Setup { ${how} }`);
+    await it.run({ version: '1.0.71', step: 'fetch' });
+    await it.run({ version: '1.0.71', step: 'install' });
+    assert.deepEqual(it.result(), { ok: false, version: '1.0.71', step: 'install', reason: 'setup' });
+    assert.deepEqual(it.files(), ['result.json']);
+  }
+});
+
+test('the PC went off while setup ran: at the next start it is compared again and run to its end, and only as long as that is newer', { skip }, async () => {
+  publish('1.0.71', 'the new setup');
+  const off = async (more = '') => {
+    const it = await installed(`${more}\nif (Test-Path -LiteralPath "$PSScriptRoot/off") { [IO.File]::Delete("$PSScriptRoot/off"); function Start-Setup { exit 0 } }`);
+    await it.run({ version: '1.0.71', step: 'fetch' });
+    fs.writeFileSync(path.join(it.app, 'off'), '');
+    await it.run({ version: '1.0.71', step: 'install' });
+    assert.deepEqual(it.files(), ['installing.json', 'result.json', SETUP('1.0.71')]);
+    return it;
+  };
+  const it = await off();
+  assert.match(await it.run(), /^runs the new setup, beside installing\.json /);
+  assert.deepEqual(it.result(), { ...fetched, step: 'install' });
+  assert.deepEqual(it.files(), ['result.json']);
+
+  const changed = await off();
+  fs.appendFileSync(path.join(changed.updates, SETUP('1.0.71')), '!');
+  assert.equal(await changed.run(), '');
+  assert.deepEqual([changed.result().reason, changed.files()], ['checksum', ['result.json']]);
+
+  // Somebody has installed one by hand meanwhile.
+  const newer = await off("if (Test-Path -LiteralPath \"$PSScriptRoot/newer\") { $script:values.DisplayVersion = '1.0.72' }");
+  fs.writeFileSync(path.join(newer.app, 'newer'), '');
+  assert.equal(await newer.run(), '');
+  assert.deepEqual(newer.files(), ['result.json']);
+});
+
+test('it goes to no other place than its own, and runs the setup program so that nobody is asked', () => {
+  const script = read('windows-worker/update-vibe-worker.ps1');
+  const code = script.replace(/<#[^]*?#>/g, '').replace(/^\s*#.*$/gm, '');
+  assert.deepEqual([...code.matchAll(/https?:\/\/[^'"\s]+/g)].map(String), ['https://github.com/Bucifer6/MediaMax/releases/download']);
+  const starts = functionsOf(script).get('Start-Setup') ?? '';
+  for (const word of ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/FROMUPDATER=1', '/DIR=']) assert.ok(starts.includes(word), word);
+  assert.match(functionsOf(script).get('Update-Worker') ?? '', /^function/);
+});

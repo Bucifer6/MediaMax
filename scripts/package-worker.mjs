@@ -7,10 +7,11 @@
  *   node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg
  *   node scripts/package-worker.mjs --target windows-x64 --version 1.0.70 --ffmpeg-dir build/ffmpeg
  *
- * Options (all of them are needed):
+ * Options (all but the last one are needed):
  *   --target <windows-x64|linux-x64>   this machine's own. Linux only to test the program: there is no setup program for it
  *   --version <x.y.z | vX.Y.Z>         what the program says of itself
  *   --ffmpeg-dir <dir>                 folder with ffmpeg(.exe), its licence and its source notice (scripts/fetch-ffmpeg.mjs)
+ *   --out <dir>                        where it goes, in place of release/: a second version, to try an update, isn't one that is released
  *
  * Output: release/.worker-app-<target>/ with the program, ffmpeg and its two texts, LICENSE.txt, pages/ (web/worker/dist) and,
  * on Windows, the scripts of packaging/windows-worker/ and shared.ps1 for them (scripts/lib/shared-ps1.mjs). Nothing in it could be a server: no web app, help or fonts, and no ffprobe,
@@ -27,7 +28,7 @@ const TARGETS = ['windows-x64', 'linux-x64'];
 const log = (msg) => process.stdout.write(`[worker] ${msg}\n`);
 
 async function main() {
-  const { target, version: given = '', 'ffmpeg-dir': ffmpegDir } = parseArgs(process.argv.slice(2));
+  const { target, version: given = '', 'ffmpeg-dir': ffmpegDir, out: into = 'release' } = parseArgs(process.argv.slice(2));
   if (!TARGETS.includes(target)) throw new Error(`--target must be one of ${TARGETS.join(', ')}`);
   if (target !== hostTarget()) throw new Error(`${target} is built on a machine of its own kind, and this one is ${hostTarget()}`);
   const version = given.replace(/^v/, '');
@@ -37,8 +38,8 @@ async function main() {
   const isWin = target === 'windows-x64';
   const exe = isWin ? '.exe' : '';
 
-  const out = path.join(root, 'release', `.worker-app-${target}`);
-  const work = path.join(root, 'release', `.work-worker-${target}`);
+  const out = path.join(path.resolve(root, into), `.worker-app-${target}`);
+  const work = path.join(path.resolve(root, into), `.work-worker-${target}`);
   noteVersion(out, null);
   for (const dir of [out, work]) {
     fs.rmSync(dir, { recursive: true, force: true });

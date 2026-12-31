@@ -1,7 +1,8 @@
 <#
   The folders, the account and the background task of Vibe Worker, the program by which another PC converts films for a Vibe
   server. The setup program runs this, as administrator or as SYSTEM, and so does the icon when somebody switches between
-  background and tray (vibe-worker.iss is the setup program). In Windows PowerShell 5.1; shared.ps1 lies beside it.
+  background and tray (vibe-worker.iss is the setup program). In Windows PowerShell 5.1; shared.ps1 lies beside it. So does
+  update-vibe-worker.ps1, for which this makes the task "Vibe Worker updater" and which runs setup again for a newer version.
 
     vibe-worker-setup.ps1 -Check -AppDir <folder> [-Mode background|tray]
         Before anything is stopped or changed: may the program go into this folder? Refused is one that holds, is, contains or
@@ -24,12 +25,13 @@
         starts for whoever signs in (HKLM's Run); as a tray app the person has an entry of their own, which the icon writes, and
         which goes when it runs in the background again.
         The program folder is the one that this script lies in. -Person: who set it up, when the one who is signed in here
-        isn't meant. -Update: the task keeps its account; else the graphics cards are tried first, which takes some seconds.
+        isn't meant. -Update: this runs in the task that updates, so that one stays as it is; the worker's keeps its account, and
+        what starts at sign-in isn't touched. Else the graphics cards are tried first, which takes some seconds.
         When it fails after it has stopped the worker, the folders go back to the account from before, and a task that was on
         goes on.
 
     vibe-worker-setup.ps1 -Uninstall [-RemoveData]
-        Takes away the task, the page's folder and the values in the registry, also what starts the icon at sign-in and what
+        Takes away the two tasks, the page's folder and the values in the registry, also what starts the icon at sign-in and what
         that has kept for each person (theirs as long as they are signed in), and what is left of a test of the graphics cards
         that was broken off; with -RemoveData the settings too. The program
         folder is left to the uninstaller, which waits in there meanwhile.
@@ -47,6 +49,7 @@
 
   The worker's account is LOCAL SERVICE in the background, which has few rights, and in tray mode the person at setup. Only
   where a graphics card of this PC doesn't work for LOCAL SERVICE and does for SYSTEM is it SYSTEM in the background.
+  The task that updates always runs as SYSTEM. The worker's account may start it, and that is all; everybody may see how it is.
 #>
 [CmdletBinding()]
 param(
@@ -66,6 +69,7 @@ $TaskName = 'Vibe Worker'
 # Tries the graphics cards while the worker is set up, and is taken away right after that. (Its folder has the name, too.)
 $CardsTaskName = 'Vibe Worker graphics cards'
 $CardsSeconds = 60
+$UpdaterTaskName = 'Vibe Worker updater'
 $RegistryKey = 'HKLM:\SOFTWARE\Vibe Worker'
 $SignInName = 'Vibe Worker'
 $LocalServiceSid = 'S-1-5-19'
@@ -291,10 +295,10 @@ function Get-TaskFolder($Task) { return Get-FullName ([IO.Path]::GetDirectoryNam
 function Get-RunningFrom([string]$Dir, [switch]$ButIcons) {
   foreach ($p in Get-Process) {
     if ($ButIcons -and $p.ProcessName -eq 'VibeWorkerTray') { continue }
-    # The uninstaller waits in there until this script is done.
+    # The uninstaller waits in there until this script is done, and so does the setup program that an update has fetched.
     if ($p.ProcessName -match '^unins\d+$') { continue }
     $file = try { $p.Path } catch { $null }
-    if ($file -and (Test-Inside $file $Dir)) { $p | Add-Member -NotePropertyName File -NotePropertyValue $file -PassThru }
+    if ($file -and (Test-Inside $file $Dir) -and [IO.Path]::GetDirectoryName($file) -ne (Join-Path $Dir 'updates')) { $p | Add-Member -NotePropertyName File -NotePropertyValue $file -PassThru }
   }
 }
 
@@ -345,6 +349,31 @@ function Register-Worker([string]$Dir, [string]$Account) {
   $who = New-ScheduledTaskPrincipal -UserId $Account -LogonType ServiceAccount
   Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @((New-ScheduledTaskTrigger -AtStartup), $again) -Settings $how `
     -Principal $who -Description 'Vibe Worker: converts films for the Vibe server at home.' -Force | Out-Null
+}
+
+# Who may do what with a task, as Windows writes such a list (SDDL).
+function Set-TaskAccess([string]$Name, [string]$Access) {
+  $tasks = New-Object -ComObject 'Schedule.Service'
+  $tasks.Connect()
+  $tasks.GetFolder('\').GetTask($Name).SetSecurityDescriptor($Access, 0)
+}
+
+# The task that updates (update-vibe-worker.ps1): when the worker asks for it, and with Windows, for an installation that was cut
+# off. It has all rights, so only the worker's account may start it, and nobody but administrators may change it. That everybody
+# may see how it is the icon needs (VibeWorkerTray.cs, Updater). An update runs in it, and leaves it as it is.
+function Register-Updater([string]$Dir, [string]$Account) {
+  if ($Update -and (Get-ScheduledTask -TaskName $UpdaterTaskName -TaskPath '\' -ErrorAction SilentlyContinue)) { return }
+  $action = New-ScheduledTaskAction -Execute "$([Environment]::SystemDirectory)\WindowsPowerShell\v1.0\powershell.exe" `
+    -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$(Join-Path $Dir 'update-vibe-worker.ps1')`""
+  # Queue: the worker asks for the installation as soon as it reads that all is fetched, and the task may not be quite over then.
+  $how = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 1) -StartWhenAvailable -AllowStartIfOnBatteries `
+    -DontStopIfGoingOnBatteries -MultipleInstances Queue
+  $who = New-ScheduledTaskPrincipal -UserId $SystemSid -LogonType ServiceAccount -RunLevel Highest
+  Register-ScheduledTask -TaskName $UpdaterTaskName -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -Settings $how `
+    -Principal $who -Description 'Installs a newer version of Vibe Worker when the Vibe server at home has one.' -Force | Out-Null
+  $access = 'D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;GR;;;AU)'
+  if ($Account -ne $SystemSid) { $access += "(A;;GRGX;;;$Account)" }
+  Set-TaskAccess $UpdaterTaskName $access
 }
 
 # ------------------------------ its graphics cards ------------------------------
@@ -566,8 +595,10 @@ function Set-Mode([string]$Dir) {
     $given = $true
     # All four before the first gets its list: what somebody has open can't be put aside.
     foreach ($own in $SettingsDir, $PageDir, $KeyDir, $LogsDir) { New-OwnFolder $own }
-    Set-AllFolders $(if ($Mode -eq 'tray') { $who } else { $account }) $who -NewKey:$newKey
+    $worker = if ($Mode -eq 'tray') { $who } else { $account }
+    Set-AllFolders $worker $who -NewKey:$newKey
 
+    Register-Updater $Dir $worker
     if ($Mode -eq 'background') { Register-Worker $Dir $account }
     elseif (Get-WorkerTask) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
     # From here on the folders fit the task.
@@ -578,7 +609,7 @@ function Set-Mode([string]$Dir) {
     Set-Stored 'Account' 'String' $account
 
     if ($Mode -eq 'background') {
-      Set-SignIn $Dir
+      if (-not $Update) { Set-SignIn $Dir }
       Start-ScheduledTask -TaskName $TaskName
       # (The person of the tray app until now can be another one than whoever does this, and their own icon isn't asked.)
       if ($whoBefore) { Remove-SignIn "HKEY_USERS\$whoBefore" }
@@ -595,6 +626,7 @@ function Set-Mode([string]$Dir) {
     # the change came to an end, this may too, and what comes after was not changed.
     if ($given -and $before) {
       try { Set-AllFolders $before $whoBefore -NewKey:$newKey } catch { Write-Log "Not all folders have their list from before: $($_.Exception.Message)" }
+      try { Register-Updater $Dir $before } catch { Write-Log "The task that updates is not for the account from before: $($_.Exception.Message)" }
     }
     Resume-Worker
     throw $failed
@@ -602,6 +634,11 @@ function Set-Mode([string]$Dir) {
 }
 
 function Remove-Worker([string]$Dir) {
+  # (First, so that it installs nothing meanwhile.)
+  if (Get-ScheduledTask -TaskName $UpdaterTaskName -TaskPath '\' -ErrorAction SilentlyContinue) {
+    Stop-ScheduledTask -TaskName $UpdaterTaskName
+    Unregister-ScheduledTask -TaskName $UpdaterTaskName -Confirm:$false
+  }
   Stop-Worker $Dir
   if (Get-WorkerTask) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
   $who = Get-Stored 'TrayUser'
