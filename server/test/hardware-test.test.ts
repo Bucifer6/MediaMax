@@ -430,6 +430,33 @@ if (process.platform !== 'darwin') {
     assert.deepEqual([tests(), inDoubt('nvenc')], [3, [undefined, undefined]]);
   });
 
+  for (const [how, ends] of [['can be ended', true], ['can\'t be ended', false]] as const) {
+    test(`Remote Desktop is over, and the card hangs in the one test, in a program that ${how}: what was left out of it is no reason for another one at once, but it is tested at the next look`, { skip: lacking('h264_nvenc', 'h264_qsv') }, async (t) => {
+      await worker(t);
+      let [remote, hangs] = [true, true];
+      t.after(() => (hangs = false));
+      const looksTwice = remoteWhen(t, () => remote);
+      // (Only a card whose maker isn't known is tried in several ways.)
+      const card: HwDevice = { kind: 'windows-gpu', path: null, name: 'A graphics card', driver: null, vendor: 'unknown', index: 0, pci: 'PCI\\VEN_0000&DEV_0002\\4&1' };
+      computer(t, { platform: 'win32', cards: [card], run: (what) => (!/_(nvenc|qsv)$/.test(what) ? fine : remote ? fails : hangs && what.endsWith('_nvenc') ? late(() => hangs && !ends) : fine) });
+      const tests = testsFromNow(t);
+      const known = () => [inDoubt('nvenc'), inDoubt('qsv'), tests()];
+      await detectHardware();
+      assert.deepEqual(known(), [[true, undefined], [true, undefined], 1]);
+      await looksTwice();
+      remote = false;
+      await until('the test', () => tests() === 2);
+      await until('its end', () => !testing);
+      await looksTwice();
+      await until('no other one', () => !testing);
+      assert.deepEqual(known(), [[undefined, true], [true, true], 2]);
+      hangs = false;
+      assert.equal(await detectIfChanged(), true);
+      await looksTwice();
+      assert.deepEqual(known(), [[undefined, undefined], [undefined, undefined], 3]);
+    });
+  }
+
   test('a card of which something failed over Remote Desktop is still recommended after a test of another card', { skip: lacking('h264_qsv', 'av1_qsv', 'h264_nvenc') }, async (t) => {
     t.mock.method(remoteDesktop, 'now', () => true);
     computer(t, { platform: 'win32', cards: [INTEL_770, nvidia(1, 1, true)], run: (what) => (what === 'av1_qsv' || what.endsWith('_nvenc') ? fails : fine) });

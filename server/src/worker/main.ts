@@ -628,9 +628,8 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     if (jobs.size < size) changed();
   }, LOOK_AT_RUNS_MS).unref();
 
-  const failedOverRemote = (report: HwDetectReport | null) => !!report?.methods.some((m) => m.failedOverRemote);
   /** Somebody has used this computer over Remote Desktop, and what that means for its cards wasn't looked at since. (It can have ended while this program wasn't there.) */
-  let wasRemote = failedOverRemote(getDetectReport(false));
+  let wasRemote = !!getDetectReport(false)?.methods.some((m) => m.failedOverRemote);
   /** Before this there is no other test because of that: ffmpeg hasn't answered the last one. */
   let notBefore = 0;
   /** A card can have failed only because of that (hwdetect.ts remoteDesktop). So once somebody sits at the computer again they are all tested, if one is in doubt. */
@@ -644,8 +643,9 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       return;
     }
     void detect(false).then((report) => {
-      // (It can have been on for a while during this test, too.)
-      if (report) wasRemote = failedOverRemote(report);
+      // (It can have been on for a while during this test, too. What isn't complete says nothing about that: a card that hangs leaves methods out, which
+      // keep their old mark, and another test at once would leave them out again. The watch comes back to those, after its pauses.)
+      if (report) wasRemote = report.methods.some((m) => m.failedOverRemote && !m.incomplete);
       else notBefore = performance.now() + watchTiming.soonMs;
     });
   }, LOOK_AT_DESKTOP_MS).unref();
