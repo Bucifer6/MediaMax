@@ -37,10 +37,11 @@ const log = logger('worker');
  * idleOpenMs: the same while none does. Looking up the server's name is a part of it, and that alone can take 5 s and more. replacedMs:
  * how long this program keeps away when another one has taken its place. goOnMs: how long the converters go on without the server.
  * endedMs: how long the word that a run has ended can have been lost with its connection. reportMs: how long the server may take to
- * answer a hardware report. ticketMs: how long it may take to give a ticket. nextMs: how long a greeting waits for the server's next word. (Tests
- * shorten them.)
+ * answer a hardware report. ticketMs: how long it may take to give a ticket. nextMs: how long a greeting waits for the server's next word. goodbyeMs: how long
+ * the goodbye before a sleep may take to get out. asleepMs: how long this program keeps away after it, if nobody says before that the computer is awake: it can
+ * have stayed so. (Tests shorten them.)
  */
-export const workerTiming = { silenceMs: 60_000, quietMs: 10_000, openMs: 3000, idleOpenMs: 15_000, replacedMs: 60_000, goOnMs: 120_000, endedMs: 30_000, reportMs: 30_000, ticketMs: 5000, nextMs: 10_000 };
+export const workerTiming = { silenceMs: 60_000, quietMs: 10_000, openMs: 3000, idleOpenMs: 15_000, replacedMs: 60_000, goOnMs: 120_000, endedMs: 30_000, reportMs: 30_000, ticketMs: 5000, nextMs: 10_000, goodbyeMs: 1000, asleepMs: 20_000 };
 /** The encoders of graphics cards are named like this one, h264_nvenc. (Those of a processor: libx264.) */
 const ON_CARD = /^(h264|hevc|av1)_/;
 /** When a converter couldn't be started it is tried once more, after this time: something can hold its file for a moment. */
@@ -122,6 +123,13 @@ export interface WorkerProgram {
   say(m: WorkerToServer): void;
   /** Try to connect now, whatever it waits for. */
   tryNow(): void;
+  /**
+   * This computer is about to sleep: says goodbye to its server and closes the line. Over once that is out, or can't get out in time. The converters stay, and it
+   * comes back by itself after a while (workerTiming.asleepMs). When that has begun, asking again changes nothing.
+   */
+  leave(why: 'sleep'): Promise<void>;
+  /** This computer is awake again: connects at once, and looks again at its graphics cards and for what is to be measured, for a card can have been changed meanwhile. */
+  comeBack(): void;
   /** Leaves its server, for this reason, and ends all it has at work. The process goes on, and another worker can be started in it once this is over. */
   stop(why?: Extract<WorkerToServer, { type: 'goodbye' }>['why']): Promise<void>;
 }
@@ -281,6 +289,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   let lostAt: number | null = null;
   /** How often it has tried to connect again since then. */
   let tries = 0;
+  /** The next try. (While there is no line and none is being tried. undefined then: it isn't tried again by itself.) */
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   /** Hardware tests are running: all of them, or those of single cards. (Also one that a worker has left behind which was stopped in this process.) */
   let detecting = hardwareTestRunning();
@@ -288,6 +297,10 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   let asked = false;
   /** Ends the look at its graphics cards, and at how fast its devices are. They begin when the server has let this worker in, and not again with each connection. */
   let endWatch: (() => void) | null = null;
+  /** The goodbye before a sleep, until it tries to connect again. */
+  let asleep: Promise<void> | null = null;
+  /** How long it had been without the server when it tried again after a sleep. The pauses between its tries count from there. */
+  let sleptMs = 0;
   /** Whether the server takes reports from the middle of a test, as its welcome says. null: there is no connection. */
   let partReports: boolean | null = null;
   /** Hardware reports are on their way, one after the other. Aborted: they went to a connection that is lost. */
@@ -532,6 +545,25 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     job.heard = setTimeout(() => jobs.delete(jobId), workerTiming.endedMs).unref();
   };
 
+  /** Nothing is said or heard any more on the present line. */
+  const endLine = () => {
+    ws = null;
+    greeted = false;
+    // (No answer comes any more, and one on the next line is for somebody else.)
+    for (const { has } of forTicket) has(null);
+    lineTest?.abort();
+    lineTest = null;
+    // (The next connection begins with the newest report.)
+    posting?.abort();
+    posting = waiting = partReports = null;
+  };
+  /** @param wasGreeted on the line that is gone now. */
+  const relayWithoutLine = (wasGreeted: boolean) => {
+    if (o.way.proven) relay.askNobody();
+    // What was on its way will most likely never arrive.
+    else if (wasGreeted) relay.newLine(null);
+  };
+
   /** The connection is gone. The converters go on if the server is one that asks for them afterwards. */
   const withoutServer = (goOn: boolean) => {
     // (Of a run that has no converter yet there is nothing to keep. The server begins another one when this one isn't named.)
@@ -587,6 +619,13 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     if (jobs.size < size) changed();
   }, LOOK_AT_RUNS_MS).unref();
 
+  /** From now on it looks at its graphics cards, first of all now, and at how fast its devices are. */
+  const beginWatch = () => {
+    endWatch?.();
+    const ends = [watchHardware({ firstMs: 0, restMs: LOOK_MS }), measureSpeeds({ idle: () => idle() && !lineTest && !guest.paused, wanted: () => true, below: true })];
+    endWatch = () => ends.forEach((end) => end());
+  };
+
   const onMessage = (m: ServerToWorker) => {
     switch (m.type) {
       case 'welcome': {
@@ -594,13 +633,10 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
         log.info(`Paired with ${base} as "${m.name}"`);
         letsRunsGoOn = Array.isArray(m.runs);
         lostAt = null;
-        tries = 0;
+        tries = sleptMs = 0;
         judge(answers);
         partReports = m.partReports === true;
-        if (!endWatch) {
-          const ends = [watchHardware({ firstMs: 0, restMs: LOOK_MS }), measureSpeeds({ idle: () => idle() && !lineTest && !guest.paused, wanted: () => true, below: true })];
-          endWatch = () => ends.forEach((end) => end());
-        }
+        if (!endWatch) beginWatch();
         link = { state: 'connected' };
         o.tried?.(at, 'in');
         changed();
@@ -667,8 +703,8 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     const wasIn = link.state === 'connected';
     // (Asked in any case: the time for which the converters go on begins with it.)
     const ms = lostMs();
-    const pause = refused ? refused.againMs : Math.max(0, since + pauseBefore(tries++, ms) - performance.now());
-    if (pause !== null) reconnect = setTimeout(tryAgain, pause);
+    const pause = refused ? refused.againMs : Math.max(0, since + pauseBefore(tries++, ms - sleptMs) - performance.now());
+    reconnect = pause === null ? undefined : setTimeout(tryAgain, pause);
     link = refused && ms >= refused.quietMs ? { state: 'refused', why: refused.why, ...(refused.says !== undefined && { says: refused.says }) } : { state: 'lost' };
     // (Only now: whoever hears this can want it to be tried at once, or to stop.)
     if (!wasIn) o.tried?.(to, refused ? 'refused' : 'unreachable');
@@ -682,6 +718,8 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   /** Somebody can have typed an address that can't be one. That is a try that has failed, as with a server that isn't there. */
   const tryAgain = () => {
     if (stopped) return;
+    // (The network may take a moment to be there again, and the next tries aren't to be as far apart as after such a time without a server.)
+    if (asleep) [asleep, sleptMs, tries] = [null, lostMs(), 0];
     const to = o.server();
     const since = performance.now();
     try {
@@ -730,15 +768,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       waits?.ends('the line has closed');
       if (ws !== sock) return;
       const wasGreeted = greeted;
-      ws = null;
-      greeted = false;
-      // (No answer comes any more, and one on the next line is for somebody else.)
-      for (const { has } of forTicket) has(null);
-      lineTest?.abort();
-      lineTest = null;
-      // (The next connection begins with the newest report.)
-      posting?.abort();
-      posting = waiting = partReports = null;
+      endLine();
       // (What it still has to send may get there all the same.)
       if (stopped) return;
       // (The server ends the line of a computer that it has forgotten, and says `removed` as it does when an administrator has removed one.)
@@ -750,9 +780,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       // (Nobody comes back for them, or whoever is at their server's address now isn't believed, and they would go on asking there. On a proven way
       // they ask nobody meanwhile.)
       withoutServer(letsRunsGoOn && refused?.againMs !== null && (o.way.proven || !(unbelieved && url === base)));
-      if (o.way.proven) relay.askNobody();
-      // What was on its way will most likely never arrive.
-      else if (wasGreeted) relay.newLine(null);
+      relayWithoutLine(wasGreeted);
       // After a try that never got through, the pause counts from its start.
       tryLater(to, heardAt === null || atOnce ? triedAt : performance.now(), refused, why);
     };
@@ -886,6 +914,47 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     });
   };
 
+  const tryNow = () => {
+    // (A line that is open has a server that answers, or is given up soon.)
+    if (stopped || (ws && ws.readyState !== WebSocket.CONNECTING)) return;
+    const opening = ws;
+    ws = null;
+    opening?.terminate();
+    clearTimeout(reconnect);
+    tryAgain();
+  };
+
+  /** (Ended here and at once, not when the server closes the line as well: whoever wakes up meanwhile can connect again.) */
+  const leaveForSleep = (): Promise<void> => {
+    // (A server that isn't asked again by itself isn't asked because of a sleep either.)
+    if (!ws && !reconnect) return Promise.resolve();
+    const [line, wasGreeted] = [ws, greeted];
+    send({ type: 'goodbye', why: 'sleep' });
+    clearTimeout(reconnect);
+    endLine();
+    withoutServer(letsRunsGoOn);
+    relayWithoutLine(wasGreeted);
+    // (The time for which the converters go on begins now.)
+    lostMs();
+    reconnect = setTimeout(tryAgain, workerTiming.asleepMs);
+    if (link.state !== 'refused') link = { state: 'lost' };
+    log.info(`This computer goes to sleep, so ${base} is left alone until it is awake again`);
+    const isOut = new Promise<void>((resolve) => {
+      if (!line) return resolve();
+      // (Without a network 'close' would come much later.)
+      const late = setTimeout(() => line.terminate(), workerTiming.goodbyeMs);
+      line.once('close', () => {
+        clearTimeout(late);
+        resolve();
+      });
+      line.close();
+    });
+    asleep = isOut;
+    // (Last: whoever hears it can want it to come back, or to stop.)
+    changed();
+    return isOut;
+  };
+
   /** Nothing of this program begins by itself any more. */
   const rest = () => {
     stopped = true;
@@ -895,7 +964,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     endWatch?.();
     guest.close();
   };
-  const leave = async (why: NonNullable<Parameters<WorkerProgram['stop']>[0]>) => {
+  const endAll = async (why: NonNullable<Parameters<WorkerProgram['stop']>[0]>) => {
     rest();
     send({ type: 'goodbye', why });
     for (const jobId of held.keys()) letGo(jobId);
@@ -917,7 +986,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     changed();
   };
   let leaving: Promise<void> | null = null;
-  const stop: WorkerProgram['stop'] = (why = 'stop') => (leaving ??= leave(why));
+  const stop: WorkerProgram['stop'] = (why = 'stop') => (leaving ??= endAll(why));
 
   log.info(`Vibe transcoding worker ${config.version} on ${os.hostname()} (ffmpeg: ${config.ffmpeg}, data: ${config.dataDir})`);
   try {
@@ -950,14 +1019,14 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
       if (m.type === 'leaves') leaves = true;
       send(m);
     },
-    tryNow: () => {
-      // (A line that is open has a server that answers, or is given up soon.)
-      if (stopped || (ws && ws.readyState !== WebSocket.CONNECTING)) return;
-      const opening = ws;
-      ws = null;
-      opening?.terminate();
-      clearTimeout(reconnect);
-      tryAgain();
+    tryNow,
+    // (One that has said that it leaves for good ends with this line, as with every other end of it.)
+    leave: (why) => (stopped || leaves ? stop(why) : asleep ?? leaveForSleep()),
+    comeBack: () => {
+      if (stopped) return;
+      // (They begin when the server has let it in for the first time.)
+      if (endWatch) beginWatch();
+      if (ws || reconnect) tryNow();
     },
     stop,
   };

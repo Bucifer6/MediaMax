@@ -1,5 +1,5 @@
 // The real worker program, in a process of its own, and a server for it that does only what the test says. For the tests of a worker's side of
-// its connection: worker-socket.test.ts and worker-reconnect.test.ts.
+// its connection: worker-socket.test.ts and worker-reconnect.test.ts. And a stand-in for the program that does for it what Node can't do on Windows.
 import { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -56,6 +56,28 @@ interface WayInHere { waits?: true; refuses?: Record<number, [why: WhyNot, again
 interface Refusal { status: number; error: string; message: string }
 
 /**
+ * Stands in for VibeWorkerTray.exe --watch, whose words it speaks (packaging/windows-worker/VibeWorkerTray.cs). Whoever starts it with a line for messages hears each
+ * line that it gets (`heard`), and has it say more (`says`). `state`: it says how the computer is now, which the real one does every 2 s; it never does so by itself.
+ */
+export const COPY = `
+  let [awake, films] = [false, []];
+  const say = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+  say({ type: 'hello', session: 0, sleepNotice: true, sleepAfterS: 1800 });
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    const [word, what = ''] = line.split(' ');
+    if (word === 'awake') awake = what === '1';
+    if (word === 'films') films = what.split(',').filter(Boolean).map(Number);
+    process.send({ heard: line });
+  }).on('close', () => process.exit());
+  process.on('message', ({ says = [], state }) => {
+    says.forEach(say);
+    if (state) say({ type: 'state', battery: false, awake, cpu: films.map((pid) => [pid, 500]), sessions: [[1, false]] });
+  });
+  process.on('disconnect', () => process.exit());
+`;
+export const startCopy = () => spawn(process.execPath, ['-e', COPY], { stdio: ['pipe', 'pipe', 'inherit', 'ipc'] });
+
+/**
  * What the process of a worker program runs, in the server's folder. The same for every test: what a test wants of it comes in
  * its environment, as JSON.
  */
@@ -96,11 +118,15 @@ const WORKER = `
   /** For one that is started by startWorker: that program, and where its server is. */
   let own = null;
   let server = process.env.VIBE_WORKER_SERVER;
-  process.on('message', async ({ sleptMs = 0, heldUpMs = 0, freeMemory = memory, signal, speedTest, hardwareTest, serverIsAt = server, start, tryNow, stop }) => {
+  process.on('message', async ({ sleptMs = 0, heldUpMs = 0, freeMemory = memory, signal, speedTest, hardwareTest, serverIsAt = server, start, tryNow, stop, say, leave, comeBack, copySays }) => {
     server = serverIsAt;
     if (start) own = await startOwn().catch((e) => void process.send({ notStarted: e.message })) ?? own;
     if (tryNow) own.tryNow();
     if (stop) await stopOwn(stop);
+    if (say) own.say(say);
+    if (leave) await leaveOwn(leave);
+    if (comeBack) own.comeBack();
+    if (copySays) copy.send({ says: copySays });
     if (hardwareTest) void (await import('./src/services/hwdetect.ts')).detectHardware();
     ahead += sleptMs;
     memory = freeMemory;
@@ -231,6 +257,23 @@ const WORKER = `
     },
     hears: (m) => process.send({ hears: m }),
   });
+  /** How long it took until that was over. */
+  const leaveOwn = async (why) => {
+    const begun = performance.now();
+    await own.leave(why);
+    process.send({ leftAfter: performance.now() - begun });
+  };
+  let copy = null;
+  /** The stand-in for the program that does for it what Node can't do on Windows, and what comes of its words. */
+  const startWatch = async () => {
+    const { spawn } = await import('node:child_process');
+    const { Watch, watchSpawn } = await import('./src/worker/watch.ts');
+    watchSpawn.run = () => {
+      copy = spawn(process.execPath, ['-e', o.watch], { stdio: ['pipe', 'pipe', 'inherit', 'ipc'] });
+      return copy.on('message', ({ heard }) => process.send({ copyHeard: heard }));
+    };
+    new Watch({ state: () => {}, sleep: () => leaveOwn('sleep'), wake: () => own.comeBack(), shutdown: () => stopOwn('shutdown'), quit: () => void stopOwn() });
+  };
   /** Let in as by command, it looks for its server when that is gone. (The search is a real one, on this computer.) */
   const startFollowing = async () => {
     const { followServer, followTiming } = await import('./src/worker/follow.ts');
@@ -256,6 +299,7 @@ const WORKER = `
   } else if (o.way) {
     own = await startOwn();
     everyMs(says, 50, 'now');
+    if (o.watch) await startWatch();
   } else {
     await runWorker(o.platform);
     process.channel.unref();
@@ -334,9 +378,10 @@ function endsWithTest(folder: string, end: () => Promise<void>) {
  * its Full HD picture like this (speedPictures); `lineTest`: the times of a test of its line (lineTiming), `onLine`: how the server answers the
  * requests of one, and `onWord`: what the server does when the worker says something; `hadAddress`: the address that its connection seems to have there,
  * with `from`; `way`: it is started by startWorker instead of the command, in a program that goes on without it, with a way in that says "knock" before
- * its hello (WayInHere); `follows`: it is started by startWorker, with the command's way in, and follows its server to another address (followTiming).
+ * its hello (WayInHere); `watch`, with `way`: it has a stand-in for the program that tells it of sleep and shutdown (COPY), and does what that says;
+ * `follows`: it is started by startWorker, with the command's way in, and follows its server to another address (followTiming).
  */
-export async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; nameMs?: number; busy?: number[]; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; reportStatus?: number; hangs?: string; tries?: Record<string, object>; priority?: number; data?: string; freeMemory?: number; guest?: Partial<GuestTiming>; from?: string; speeds?: { watch: Partial<SpeedWatch>; timing: Partial<SpeedTiming>; picture: string[] }; lineTest?: Partial<LineTiming>; onLine?: http.RequestListener; onWord?: (link: Link, m: Link['heard'][number]) => void; hadAddress?: string; way?: WayInHere; follows?: Partial<FollowTiming> }) {
+export async function program(o: { handshake?: (n: number) => boolean | Promise<boolean>; onHello?: (link: Link, n: number) => void; ffmpeg?: string; fake?: Record<string, string>; platform?: string; timing?: Partial<WorkerTiming>; answer?: { ms: number; afterStartMs: number }; relay?: Partial<RelayTiming>; env?: Record<string, string>; name?: string; nameMs?: number; busy?: number[]; onUpload?: (n: number) => Refusal | Promise<void> | void; report?: object; cards?: HwDevice[]; cardsMs?: number; reportTo?: string; reportStatus?: number; hangs?: string; tries?: Record<string, object>; priority?: number; data?: string; freeMemory?: number; guest?: Partial<GuestTiming>; from?: string; speeds?: { watch: Partial<SpeedWatch>; timing: Partial<SpeedTiming>; picture: string[] }; lineTest?: Partial<LineTiming>; onLine?: http.RequestListener; onWord?: (link: Link, m: Link['heard'][number]) => void; hadAddress?: string; way?: WayInHere; watch?: true; follows?: Partial<FollowTiming> }) {
   const links: Link[] = [];
   /** How it has started its fake converters. */
   const started: { args: string[]; stdin: string }[] = [];
@@ -398,12 +443,15 @@ export async function program(o: { handshake?: (n: number) => boolean | Promise<
   if (o.follows) await new Promise<void>((r) => search.bind(0, '127.0.0.1', r));
   const data = o.data ?? fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-silence-'));
   const fakeLog = path.join(data, 'fake.jsonl');
-  const wants = { ...o, timing: { silenceMs: SILENCE, ...o.timing }, converter: FAKE, fake: o.fake && { FAKE_LOG: fakeLog, ...o.fake }, follows: o.follows && { ...o.follows, searchPort: search.address().port } };
+  const wants = { ...o, timing: { silenceMs: SILENCE, ...o.timing }, converter: FAKE, fake: o.fake && { FAKE_LOG: fakeLog, ...o.fake }, watch: o.watch && COPY, follows: o.follows && { ...o.follows, searchPort: search.address().port } };
   const { p, said, ended, killAll } = workerProgram(data, base, 'vw_a-key-for-this-test', wants, { ...(o.ffmpeg ? { MEDIAMAX_FFMPEG: o.ffmpeg } : {}), ...(o.speeds ? { VIBE_CONVERSION_TEST: '' } : {}), ...o.env });
   p.on('message', (m: (typeof started)[number]) => void ('args' in m && started.push(m)));
-  /** With `way`: what that program has said. `now`: the last word. `kept`, with `follows`: the addresses that it has stored. */
-  const own = { now: null as SaysOfItself | null, changed: [] as SaysOfItself[], tried: [] as [url: string, how: string][], endedSo: [] as Ended[], hears: [] as object[], stopped: 0, notStarted: [] as string[], kept: [] as ServerAddress[] };
-  p.on('message', (m: { now?: SaysOfItself; changed?: SaysOfItself; tried?: [string, string]; endedSo?: Ended; hears?: object; stopped?: true; notStarted?: string; kept?: ServerAddress }) => {
+  /**
+   * With `way`: what that program has said. `now`: the last word. `leftAfter`: how long it took each time to leave its server for a sleep, in ms. `copyHeard`, with `watch`:
+   * the lines that the stand-in has got. `kept`, with `follows`: the addresses that it has stored.
+   */
+  const own = { now: null as SaysOfItself | null, changed: [] as SaysOfItself[], tried: [] as [url: string, how: string][], endedSo: [] as Ended[], hears: [] as object[], stopped: 0, notStarted: [] as string[], leftAfter: [] as number[], copyHeard: [] as string[], kept: [] as ServerAddress[] };
+  p.on('message', (m: { now?: SaysOfItself; changed?: SaysOfItself; tried?: [string, string]; endedSo?: Ended; hears?: object; stopped?: true; notStarted?: string; leftAfter?: number; copyHeard?: string; kept?: ServerAddress }) => {
     own.now = m.now ?? m.changed ?? own.now;
     if (m.stopped) own.stopped++;
     if (m.notStarted !== undefined) own.notStarted.push(m.notStarted);
@@ -411,6 +459,8 @@ export async function program(o: { handshake?: (n: number) => boolean | Promise<
     if (m.tried) own.tried.push(m.tried);
     if (m.endedSo) own.endedSo.push(m.endedSo);
     if (m.hears) own.hears.push(m.hears);
+    if (m.leftAfter !== undefined) own.leftAfter.push(m.leftAfter);
+    if (m.copyHeard !== undefined) own.copyHeard.push(m.copyHeard);
     if (m.kept) own.kept.push(m.kept);
   });
   endsWithTest(data, async () => {
@@ -428,7 +478,7 @@ export async function program(o: { handshake?: (n: number) => boolean | Promise<
   /** The keys that they have read. */
   const keys = () => log().flatMap((l) => l.key ?? []);
   return { pid: p.pid!, links, reports, uploads, from, started, log, keys, until, stop: () => p.kill('SIGTERM'), ended, sleep: (ms: number) => p.send({ sleptMs: ms }), said, base, data,
-    heldUp: (ms: number) => p.send({ heldUpMs: ms }), freeMemory: (bytes: number) => p.send({ freeMemory: bytes }), speedTest: (args: string[]) => p.send({ speedTest: args }), own, tell: (word: { hardwareTest?: true; serverIsAt?: string; start?: true; tryNow?: true; stop?: 'shutdown' | 'update' | 'stop' }) => p.send(word), kill: () => p.kill('SIGKILL'), killAll,
+    heldUp: (ms: number) => p.send({ heldUpMs: ms }), freeMemory: (bytes: number) => p.send({ freeMemory: bytes }), speedTest: (args: string[]) => p.send({ speedTest: args }), own, tell: (word: { hardwareTest?: true; serverIsAt?: string; start?: true; tryNow?: true; stop?: 'shutdown' | 'update' | 'stop'; say?: object; leave?: 'sleep'; comeBack?: true; copySays?: { type: string }[] }) => p.send(word), kill: () => p.kill('SIGKILL'), killAll,
     /** As the system does it. (Windows has no signals to send: there the program gets what Node makes of Ctrl+C and of a closed window.) */
     signal: (name: NodeJS.Signals) => (process.platform === 'win32' ? p.send({ signal: name }) : p.kill(name)),
     /** The server ends every connection, and comes back at another port: this is its address then. */
