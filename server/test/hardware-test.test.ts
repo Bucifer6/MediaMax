@@ -271,7 +271,7 @@ if (process.platform !== 'darwin') {
     return w;
   };
   /** Remote Desktop is on when `is` says so. Answers what waits until the worker has looked at that twice more. (While a hardware test runs that asks too.) */
-  const remoteWhen = (t: TestContext, is: () => boolean) => {
+  const remoteWhen = (t: TestContext, is: () => boolean | null) => {
     const { mock } = t.mock.method(remoteDesktop, 'now', is);
     return async () => {
       const looks = mock.callCount();
@@ -352,6 +352,82 @@ if (process.platform !== 'darwin') {
     await until('its end', () => !testing);
     await looksTwice();
     assert.deepEqual([tests(), inDoubt('nvenc')], [2, [undefined, undefined]]);
+  });
+
+  test('at the worker\'s start nobody has said yet whether Remote Desktop is on: until then no card is tested, neither by itself nor when somebody asks for it', NVENC, async (t) => {
+    let remote: boolean | null = true;
+    const looksTwice = remoteWhen(t, () => remote);
+    const { tried } = computer(t, { cards: [nvidia(0)], run: (what) => (what === 'av1_nvenc' && remote !== false ? fails : fine) });
+    const tests = testsFromNow(t);
+    await detectHardware();
+    remote = null;
+    await worker(t);
+    await looksTwice();
+    assert.equal(tests(), 1);
+    // Somebody asks for a test: the processor's part of it needs no answer.
+    tried.length = 0;
+    const whole = detectHardware();
+    await until('the processor', () => tried.includes('libx264'));
+    await sleep(1000);
+    assert.deepEqual([tried.filter((x) => x.endsWith('on 0')), testing], [[], true]);
+    remote = true;
+    await whole;
+    assert.deepEqual([inDoubt('nvenc'), tests()], [[true, undefined], 2]);
+    await looksTwice();
+    assert.equal(tests(), 2);
+    remote = false;
+    await until('the test', () => tests() === 3);
+    await until('its end', () => !testing);
+    await looksTwice();
+    assert.deepEqual([tests(), inDoubt('nvenc')], [3, [undefined, undefined]]);
+  });
+
+  test('Remote Desktop is over, and ffmpeg doesn\'t answer just then: the one test comes after a pause', NVENC, async (t) => {
+    const [timing, { ffmpeg }] = [{ ...watchTiming }, config];
+    t.after(() => {
+      Object.assign(watchTiming, timing);
+      config.ffmpeg = ffmpeg;
+    });
+    await worker(t);
+    let remote = true;
+    const looksTwice = remoteWhen(t, () => remote);
+    computer(t, { cards: [nvidia(0)], run: (what) => (what === 'av1_nvenc' && remote ? fails : fine) });
+    const tests = testsFromNow(t);
+    await detectHardware();
+    await looksTwice();
+    watchTiming.soonMs = 3000;
+    // (Node knows none of its questions.)
+    config.ffmpeg = process.execPath;
+    remote = false;
+    await until('a test without an answer', () => tests() === 2 && !testing);
+    const from = performance.now();
+    config.ffmpeg = ffmpeg;
+    assert.deepEqual(inDoubt('nvenc'), [true, undefined], 'nothing was tested');
+    await until('the next one', () => tests() === 3);
+    const ms = performance.now() - from;
+    assert.ok(ms > 2500, `after ${ms} ms`);
+    await until('its end', () => !testing);
+    await looksTwice();
+    assert.deepEqual([tests(), inDoubt('nvenc')], [3, [undefined, undefined]]);
+  });
+
+  test('Remote Desktop comes and goes while the one test runs: what has failed meanwhile is tested once more', NVENC, async (t) => {
+    await worker(t);
+    let remote = true;
+    const looksTwice = remoteWhen(t, () => remote);
+    const tests = testsFromNow(t);
+    computer(t, { cards: [nvidia(0)], run: (what) => {
+      // (So short that the worker's own looks miss it.)
+      if (tests() === 2) remote = what === 'av1_nvenc';
+      return what === 'av1_nvenc' && remote ? fails : fine;
+    } });
+    await detectHardware();
+    await looksTwice();
+    remote = false;
+    await until('both tests', () => tests() === 3);
+    await until('their end', () => !testing);
+    await looksTwice();
+    assert.deepEqual([tests(), inDoubt('nvenc')], [3, [undefined, undefined]]);
   });
 
   test('a card of which something failed over Remote Desktop is still recommended after a test of another card', { skip: lacking('h264_qsv', 'av1_qsv', 'h264_nvenc') }, async (t) => {

@@ -239,7 +239,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   /** Where films and commands come from: the server that was greeted last. (Before the first greeting there are none.) */
   let base = trimBase(at.url);
   const { converterSpawn, ffmpegVersionString, getDetectReport } = await import('../services/transcoder.js');
-  const { detectHardware, hardwareTestRunning, measureAgain, measureSpeeds, onHardwareTest, remoteDesktop, speedTestRunning, testCard, watchHardware } = await import('../services/hwdetect.js');
+  const { detectHardware, hardwareTestRunning, measureAgain, measureSpeeds, onHardwareTest, remoteDesktop, speedTestRunning, testCard, watchHardware, watchTiming } = await import('../services/hwdetect.js');
   const { Guest } = await import('./guest.js');
   const changed = () => o.changed?.();
   /** Tells the server that this is another start of the program, and not only another connection. */
@@ -405,15 +405,20 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     },
   });
 
-  /** Test everything. `wanted`: the server says so, which it does when somebody there has pressed "Detect hardware". */
-  const detect = async (wanted: boolean) => {
-    if (asked) return;
+  /** Test everything. `wanted`: the server says so, which it does when somebody there has pressed "Detect hardware". null: nothing was tested. */
+  const detect = async (wanted: boolean): Promise<HwDetectReport | null> => {
+    if (asked) return null;
     asked = wanted;
     log.info('Detecting transcoding hardware…');
     // (One that begins by itself fails when ffmpeg doesn't answer, and the watch makes up for it.)
-    const report = await detectHardware(undefined, { asked: wanted }).catch((e: unknown) => (wanted ? log.error('Hardware detection failed', e) : log.warn(`Hardware detection failed: ${(e as Error).message}`)));
+    const report = await detectHardware(undefined, { asked: wanted }).catch((e: unknown) => {
+      if (wanted) log.error('Hardware detection failed', e);
+      else log.warn(`Hardware detection failed: ${(e as Error).message}`);
+      return null;
+    });
     if (wanted) asked = false;
     if (report) log.info(`Hardware detection: ${report.recommendation.reason}`);
+    return report;
   };
 
   /** Try one card that the server has set aside. The server only names it: where it is, and how it is tried, this computer's own report says. */
@@ -623,16 +628,26 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     if (jobs.size < size) changed();
   }, LOOK_AT_RUNS_MS).unref();
 
+  const failedOverRemote = (report: HwDetectReport | null) => !!report?.methods.some((m) => m.failedOverRemote);
   /** Somebody has used this computer over Remote Desktop, and what that means for its cards wasn't looked at since. (It can have ended while this program wasn't there.) */
-  let wasRemote = !!getDetectReport(false)?.methods.some((m) => m.failedOverRemote);
+  let wasRemote = failedOverRemote(getDetectReport(false));
+  /** Before this there is no other test because of that: ffmpeg hasn't answered the last one. */
+  let notBefore = 0;
   /** A card can have failed only because of that (hwdetect.ts remoteDesktop). So once somebody sits at the computer again they are all tested, if one is in doubt. */
   const looksAtDesktop = setInterval(() => {
-    if (remoteDesktop.now()) wasRemote = true;
-    // (A test that had begun before ends first: its report says which.)
-    else if (wasRemote && !detecting) {
+    const remote = remoteDesktop.now();
+    if (remote) wasRemote = true;
+    // (null: nobody has said yet whether it is over. A test that had begun before ends first: its report says which.)
+    if (remote !== false || !wasRemote || detecting || performance.now() < notBefore) return;
+    if (!getDetectReport(false)?.methods.some((m) => m.hwAccel !== 'none' && m.available && (m.failedOverRemote || m.incomplete || !m.works))) {
       wasRemote = false;
-      if (getDetectReport(false)?.methods.some((m) => m.hwAccel !== 'none' && m.available && (m.failedOverRemote || m.incomplete || !m.works))) void detect(false);
+      return;
     }
+    void detect(false).then((report) => {
+      // (It can have been on for a while during this test, too.)
+      if (report) wasRemote = failedOverRemote(report);
+      else notBefore = performance.now() + watchTiming.soonMs;
+    });
   }, LOOK_AT_DESKTOP_MS).unref();
 
   /** From now on it looks at its graphics cards, first of all now, and at how fast its devices are. */

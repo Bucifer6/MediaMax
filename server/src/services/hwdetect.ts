@@ -80,8 +80,13 @@ const cardList = (cards: HwDevice[] | CardList): CardList => (Array.isArray(card
 /** What the hardware tests run, and the devices they are for (tests give others). `speed` and `picture`: for how fast those are. */
 export const hardwareTest = { run: runFfmpeg, cards: (): Cards => askCards(), speed: runSpeed, picture: speedPicture };
 
-/** Whether somebody uses this computer over Remote Desktop, where Windows may keep the cards from Vibe. (Only a worker that runs on somebody's desktop puts its own answer here.) */
-export const remoteDesktop = { now: (): boolean => false };
+/**
+ * Whether somebody uses this computer over Remote Desktop, where Windows may keep the cards from Vibe. null: that isn't known yet, and no card is tested until it
+ * is. (Only a worker that runs on somebody's desktop puts its own answer here. Once that is yes or no it is never null again.)
+ */
+export const remoteDesktop = { now: (): boolean | null => false };
+/** How often it is asked again while that isn't known. */
+const ASK_DESKTOP_MS = 250;
 
 /** What a program says; null when it can't be started, fails or isn't done in time. Exported for tests. */
 export async function cmd(bin: string, args: string[], timeout = 5000): Promise<string | null> {
@@ -592,7 +597,7 @@ class MethodTests {
     const r = await (!this.sw ? testOn(cardOf(this.cand), args, this.cand) : toneMap === 'libplacebo' ? testOn(ANY_CARD, args, this.cand) : hardwareTest.run(args));
     this.late ||= r.timedOut;
     this.noPlace ||= !r.ok && noFreePlace(r.stderr ?? '');
-    this.remote ||= !r.ok && !this.sw && remoteDesktop.now();
+    this.remote ||= !r.ok && !this.sw && remoteDesktop.now() !== false;
     return r;
   }
 }
@@ -1348,6 +1353,8 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   };
   const progressAfter = (done: number) => progress?.(Math.round(5 + (done / (1 + cards.length)) * 95));
   progressAfter(1);
+  // (What failed on a card before that is known would count as broken. This alone doesn't keep the program going.)
+  while (cards.length && remoteDesktop.now() === null) await sleep(ASK_DESKTOP_MS, undefined, { ref: false });
   for (const [done, i] of cards.entries()) {
     if (await hangs(i)) {
       methods[i] = { ...methods[i], incomplete: true };

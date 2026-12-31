@@ -203,7 +203,7 @@ test('pause and "only when unused" are there again after a restart', (t) => {
 
 test('over Remote Desktop, until an icon says something else', (t) => {
   const { guest, pass } = guestOf(t);
-  assert.equal(guest.remote, false);
+  assert.equal(guest.remote, null, 'nobody has said anything yet');
   guest.report(quiet({ remote: true }));
   assert.equal(guest.remote, true);
   // (Its session has been left, and nobody uses it.)

@@ -52,7 +52,7 @@ export class Guest {
   /** So long it counts as in use because of what others have taken. */
   private busyUntil = -Infinity;
   private why: Guest['busy'] = null;
-  private overRemote = false;
+  private overRemote: boolean | null = null;
 
   /** @param tell hears of every change, and of each word about what somebody has chosen, also when that changes nothing: it is the answer to it. */
   constructor(private readonly tell: (g: GuestState) => void) {
@@ -87,8 +87,8 @@ export class Guest {
     return this.why;
   }
 
-  /** Somebody uses it over Remote Desktop, by the last icon that has said something. */
-  get remote(): boolean {
+  /** Somebody uses it over Remote Desktop, by the last icon that has said something. null: none has yet. */
+  get remote(): boolean | null {
     return this.overRemote;
   }
 
