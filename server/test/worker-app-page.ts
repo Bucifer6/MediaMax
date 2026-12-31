@@ -9,6 +9,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 type WorkerPage = import('../src/worker/workerPage.ts').WorkerPage;
 type PageAction = import('../src/worker/workerPage.ts').PageAction;
+type SessionAnswer = import('../src/worker/pageData.ts').SessionAnswer;
 type PairedServer = import('../src/worker/identity.ts').PairedServer;
 type AskedServer = import('../src/worker/identity.ts').AskedServer;
 
@@ -182,6 +183,10 @@ export async function computer(its: Home = newHome(), { first = '', port = home.
   return pc;
 }
 export type Computer = Awaited<ReturnType<typeof computer>>;
+/** What the icon of a session asks: it is no browser, and has no secret. */
+export const icon = async ({ where: { port } }: Pick<Computer, 'where'>, body: object) =>
+  (await fetch(`http://127.0.0.1:${port}/local/session`, { method: 'POST', headers: { 'x-vibe-worker': '1' }, body: JSON.stringify(body) })).json() as Promise<SessionAnswer>;
+export const quiet = { session: 1, idleMs: 3_600_000, fullScreen: false, locked: false, remote: false };
 /** Ended after each test. */
 export const running = new Set<{ kill(): Promise<void> }>();
 afterEach(async () => {
@@ -211,9 +216,10 @@ export async function code({ page }: Computer) {
   return full.pairing!.code!;
 }
 export const approves = async () => approve((await theRequest()).id, admin);
-/** A computer that this server knows and that is through with its setup. */
+/** A computer that this server knows and that is through with its setup. As a tray app it has its icon, without whose word on Remote Desktop no card is tested. */
 export async function helper(...o: Parameters<typeof computer>) {
   const pc = await computer(...o);
+  if (o[1]?.args?.includes('--tray')) await icon(pc, quiet);
   await asks(pc);
   await approves();
   await pc.page.is('the test', at('hardware'));

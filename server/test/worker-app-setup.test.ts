@@ -4,13 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { admin, another, approves, asks, at, clock, code, computer, finds, helper, home, itsId, MINUTE, ready, tab, theRequest, write } from './worker-app-page.ts';
+import { admin, another, approves, asks, at, clock, code, computer, finds, helper, home, icon, itsId, MINUTE, quiet, ready, tab, theRequest, write } from './worker-app-page.ts';
 import { newHome } from './worker-app.ts';
 import { sleep, until } from './film-fake.ts';
 import { ask, filmJob, inLibrary, realFilm } from './film-jobs.ts';
 type Computer = import('./worker-app-page.ts').Computer;
 type PageAction = import('../src/worker/workerPage.ts').PageAction;
-type SessionAnswer = import('../src/worker/pageData.ts').SessionAnswer;
 
 const { getBranding } = await import('../src/services/branding.ts');
 const { config } = await import('../src/config.ts');
@@ -251,11 +250,6 @@ test('"Change server": the first one has forgotten it, and it looks for another 
 });
 
 /* ---------------------------------- the icon ---------------------------------- */
-
-/** What the icon of a session asks: it is no browser, and has no secret. */
-const icon = async ({ where: { port } }: Computer, body: object) =>
-  (await fetch(`http://127.0.0.1:${port}/local/session`, { method: 'POST', headers: { 'x-vibe-worker': '1' }, body: JSON.stringify(body) })).json() as Promise<SessionAnswer>;
-const quiet = { session: 1, idleMs: 3_600_000, fullScreen: false, locked: false, remote: false };
 
 test('the icon says how the computer is used and hears how it is, and before a sleep the goodbye is out, the converter lives and the line comes back by itself', async (t) => {
   // It notes which converters it starts.

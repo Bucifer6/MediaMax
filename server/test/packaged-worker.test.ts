@@ -133,7 +133,9 @@ test('as a tray app it ends when its input ends, and leaves its folder to the ne
   assert.equal(await second.exitCode(), 5, 'the first one still runs, for its input is open');
   tray.endInput();
   assert.equal(await tray.exitCode(), 0, tray.said());
-  assert.ok(!/\[(ERROR|WARN)\]/.test(tray.said()), tray.said());
+  // (On Windows it misses the program beside it, which isn't in this folder.)
+  const wrong = tray.said().split('\n').filter((line) => /\[(ERROR|WARN)\]/.test(line) && !line.includes("VibeWorkerTray.exe isn't running"));
+  assert.deepEqual(wrong, []);
   const next = start(home, ['--tray']);
   await next.isUp();
   next.endInput();

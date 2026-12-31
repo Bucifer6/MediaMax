@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { another, code, helper, home, itsId, MINUTE, ready, write } from './worker-app-page.ts';
+import { another, approves, asks, at, code, computer, helper, home, icon, itsId, MINUTE, quiet, ready, write } from './worker-app-page.ts';
 import { newHome } from './worker-app.ts';
 import { sleep, until } from './film-fake.ts';
 import { ask, filmJob, inLibrary, realFilm } from './film-jobs.ts';
@@ -111,6 +111,26 @@ test('a film is converted here: the program beside it hears of its converter, an
   job.stop();
   await until('it to hear that this is over', () => /^films $/m.test(heard()));
   await ready(pc);
+});
+
+test('as a tray app it tests no card before its icon has said whether somebody uses Remote Desktop', { skip: process.platform === 'win32' && 'cards of its own can only be put into a Linux' }, async () => {
+  const its = newHome();
+  // Where a program is asked for NVIDIA's cards there is one, which nothing here can use.
+  const bin = path.join(its.home, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'nvidia-smi'), '#!/bin/sh\necho "GPU 0: NVIDIA GeForce RTX 3060 (UUID: GPU-1)"\n', { mode: 0o755 });
+  const pc = await computer(its, { args: ['--tray'], first: `process.env.PATH = ${JSON.stringify(bin)} + ':' + process.env.PATH;` });
+  await asks(pc);
+  await approves();
+  const hardware = async () => (await pc.page.state()).full!.hardware!;
+  await pc.page.is('the processor', (p) => p.full.hardware?.processor);
+  await sleep(3000);
+  const { test: before, cards: none } = await hardware();
+  assert.deepEqual([before, none], ['running', []]);
+  await icon(pc, { ...quiet, remote: true });
+  await pc.page.is('the card', (p) => p.full.hardware?.cards.length);
+  const { cards: [card], remote } = await hardware();
+  assert.deepEqual([card!.name, card!.works, remote], ['NVIDIA GeForce RTX 3060', false, true]);
 });
 
 test('as a tray app it says goodbye and ends when its input ends, however its icon has gone', async () => {

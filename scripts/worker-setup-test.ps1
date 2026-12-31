@@ -335,6 +335,16 @@ function Test-Fresh([string]$App, [string]$Mode, [string]$Who) {
   # (As a tray app it doesn't start at sign-in: that would be an entry of whoever is signed in here, who isn't the person below.)
   Install-Works $App $(if ($Mode -eq 'tray') { '/TASKS="tray"' } else { @() })
   Expect (Test-Path -LiteralPath "$App\pages\index.html" -PathType Leaf) 'the page of the program is beside it'
+  # In the background it runs as the account for which its cards work, and only that one can say so. (GitHub's machine has none.)
+  if ($Mode -eq 'background') {
+    $said = [regex]::Matches((Get-SetupLog), 'The graphics cards for .*') | ForEach-Object { $_.Value.Trim() }
+    Expect ("$said" -match ', exit code 0: [^,]*\.$' -and "$said" -notmatch 'nothing was said') "the cards were tried once, by that account ($said)"
+    $itsTemp = Invoke-As $LocalService '[IO.Path]::GetTempPath()'
+    Expect (Test-Path -LiteralPath $itsTemp) "its folder for a while is $itsTemp"
+    $left = @(Get-ChildItem -Path "$env:ProgramData\Vibe Worker graphics cards*", (Join-Path $itsTemp 'vibe-worker-cards-*') -Force) +
+      @(Get-ScheduledTask -TaskName 'Vibe Worker graphics cards' -ErrorAction SilentlyContinue)
+    Expect (-not $left) "and nothing is left of that ($left)"
+  }
   # As a tray app it runs in the session of its person, where the icon that setup has started takes care of it.
   if ($Mode -eq 'tray') {
     Wait-Up 'tray'
@@ -1030,8 +1040,11 @@ function Test-Modes {
   net.exe localgroup (Get-LocalGroup -SID $Administrators).Name $second.Name /add | Out-Null
   if ($LASTEXITCODE) { throw "$($second.Name) is no administrator" }
   @"
-`$p = Start-Process -FilePath '$work\setup.exe' -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="$work\setup.log" /DIR="$inProgramFiles" /TASKS="tray"' -Verb RunAs -PassThru -Wait
-[IO.File]::WriteAllText('$work\second.txt', "`$(whoami.exe /user /fo csv /nh) `$(`$p.ExitCode)")
+`$p = Start-Process -FilePath '$work\setup.exe' -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="$work\setup.log" /DIR="$inProgramFiles" /TASKS="tray"' -Verb RunAs -PassThru
+`$null = `$p.Handle
+`$p.WaitForExit()
+[IO.File]::WriteAllText('$work\second.part', "`$(whoami.exe /user /fo csv /nh) `$(`$p.ExitCode)")
+[IO.File]::Move('$work\second.part', '$work\second.txt')
 "@ | Set-Content -LiteralPath "$work\second.ps1" -Encoding UTF8
   $credential = New-Object Management.Automation.PSCredential $second.Name, (ConvertTo-SecureString $second.Password -AsPlainText -Force)
   Start-Process -FilePath 'powershell.exe' -Credential $credential -LoadUserProfile -WorkingDirectory $work -WindowStyle Hidden `
