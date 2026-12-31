@@ -93,6 +93,8 @@ const HELP_MS = 20_000;
 const BEHIND_S = 90;
 /** Its fragLoadPolicy: this long to a part's first byte. */
 const FIRST_BYTE_MS = 10_000;
+/** A film is over when its picture is this near to the length that its file says: a file can be a little longer than its picture, and so than what is made of it. */
+const END_S = 0.5;
 
 /**
  * Plays a film as Vibe's web app does with hls.js, without a picture: one part at a time, 30 s in hand, its time-outs and
@@ -117,7 +119,7 @@ export class Player {
   /** Presses Play. Doesn't wait for the picture: see `goingOn`. */
   async play(title, from = 0) {
     this.headers ??= await this.server.signIn(`rig-${this.name}`);
-    Object.assign(this, { title, position: from, playing: true, closed: false, dead: false, session: null, loaded: new Map(), parts: null, tries: 0, reloads: 0, openedAt: Date.now() });
+    Object.assign(this, { title, position: from, playing: true, closed: false, dead: false, session: null, loaded: new Map(), parts: null, over: null, tries: 0, reloads: 0, openedAt: Date.now() });
     this.had = new Set(this.server.folders());
     this.stands('start');
     this.tickedAt = performance.now();
@@ -225,7 +227,7 @@ export class Player {
     this.switchedAt ??= now;
     this.position += Math.min(hand, passed);
     this.watched += Math.min(hand, passed);
-    if (hand <= passed && this.position < this.info.durationMs / 1000 - 0.5) this.stands('stop');
+    if (hand <= passed && this.position < this.info.durationMs / 1000 - END_S) this.stands('stop');
     for (const n of this.loaded.keys()) if (this.parts?.[n]?.until < this.position - BEHIND_S) this.loaded.delete(n);
     this.chooseLevel(now, hand);
   }
@@ -322,7 +324,7 @@ export class Player {
           this.read(list);
         }
         const hand = this.inHand();
-        const next = this.parts.find((p) => p.until > this.position + hand + 0.001 && !this.loaded.has(p.n));
+        const next = this.parts.find((p) => p.until > this.position + hand + 0.001 && !this.loaded.has(p.n) && p.n !== this.over);
         if (hand >= this.most || !next || this.loaded.size >= this.limit) {
           await sleep(50);
           continue;
@@ -333,6 +335,8 @@ export class Player {
           this.loaded.set(next.n, true);
           this.tries = 0;
           this.tick();
+        } else if (answer === 'over') {
+          this.over = next.n;
         } else if (answer === 'dead') {
           this.dead = true;
           return this.error('ERROR SCREEN');
@@ -368,6 +372,10 @@ export class Player {
       said = e.message;
     }
     if (stale() || this.lost(status, said)) return 'stale';
+    // The film ends before this part: the app plays what it has to its end, and that is the film's (streamFailure.ts). Any earlier the viewer would lose
+    // some of it: the app ends it there all the same, but the server is wrong then. After a skip into the last part the app ends it, too; here that stays an error on
+    // purpose, for no script skips there and nothing shows that the film was made to there.
+    if (status === 416 && part.from >= this.info.durationMs / 1000 - END_S && this.loaded.has(part.n - 1)) return 'over';
     if (late && !this.standing) this.askedAgain.push({ at: round((Date.now() - this.openedAt) / 1000), part: part.n, inHandS: round(this.inHand()) });
     else this.error(late ? `part ${part.n}: nothing within 10 s` : `part ${part.n}: ${status} ${said}`);
     const tries = this.tries++;
