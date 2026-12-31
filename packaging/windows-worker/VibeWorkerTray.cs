@@ -89,7 +89,7 @@ namespace Vibe.WorkerTray
             quit = QuitSignal.Make();
             if (quit != null) ThreadPool.RegisterWaitForSingleObject(quit, delegate { if (icon != null) icon.Quit(); else Line.End(); }, null, Timeout.Infinite, true);
 
-            if (icon == null) new OpenWindow().Disposed += delegate { Application.ExitThread(); };
+            if (icon == null) new OpenWindow(null).Disposed += delegate { Application.ExitThread(); };
             else if (open) icon.Open();
             Application.Run();
             return 0;
@@ -128,6 +128,7 @@ namespace Vibe.WorkerTray
 
         [StructLayout(LayoutKind.Sequential)] internal struct LastInput { public uint Size; public uint Tick; }
         [DllImport("user32.dll")] internal static extern bool GetLastInputInfo(ref LastInput info);
+        [DllImport("kernel32.dll")] internal static extern ulong GetTickCount64();
         [DllImport("shell32.dll")] internal static extern int SHQueryUserNotificationState(out int state);
         [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] internal static extern IntPtr GetShellWindow();
@@ -798,10 +799,40 @@ namespace Vibe.WorkerTray
         internal static string Cut(string text, int most) { return text.Length > most ? text.Substring(0, most - 1) + "\u2026" : text; }
     }
 
+    /// <summary>
+    /// For how long nobody has used a session. Windows says when somebody last has, but in milliseconds of 32 bits, which begin again at 0 after 49.7 days. So that
+    /// moment is kept for as long as Windows names the same one: a PC that nobody touches for months stays one that nobody uses.
+    /// </summary>
+    sealed class IdleClock
+    {
+        const uint AheadMs = 24 * 60 * 60 * 1000;
+        bool any;
+        uint tick;
+        long used;
+
+        /// <summary>`now`: the milliseconds since Windows started. `last`: what Windows says of the last use, the lower 32 bits of such a number.</summary>
+        internal long Ms(long now, uint last)
+        {
+            lock (this)
+            {
+                if (!any || last != tick)
+                {
+                    any = true;
+                    tick = last;
+                    uint ago = unchecked((uint)now - last);
+                    // (A little in the future: programs that press keys can say any time. That is now.)
+                    used = ago > UInt32.MaxValue - AheadMs ? now : now - ago;
+                }
+                return Math.Max(0, now - used);
+            }
+        }
+    }
+
     /// <summary>How the session of this program is used.</summary>
     static class OwnSession
     {
         internal static readonly int Id = Process.GetCurrentProcess().SessionId;
+        static readonly IdleClock idle = new IdleClock();
 
         /// <summary>`going`: "sleep", "shutdown" or null.</summary>
         internal static string Report(string going)
@@ -810,14 +841,11 @@ namespace Vibe.WorkerTray
                 ",\"locked\":" + Line.Word(Sessions.IsLocked(Id) == true) + ",\"remote\":" + Line.Word(Remote()) + (going == null ? "" : ",\"going\":\"" + going + "\"") + "}";
         }
 
-        static uint IdleMs()
+        static long IdleMs()
         {
             Native.LastInput last = new Native.LastInput();
             last.Size = (uint)Marshal.SizeOf(typeof(Native.LastInput));
-            if (!Native.GetLastInputInfo(ref last)) return 0;
-            // Both count milliseconds in 32 bits: the difference is right also when they have begun again at 0, after 49.7 days.
-            uint idle = unchecked((uint)Environment.TickCount - last.Tick);
-            return idle > Int32.MaxValue ? 0 : idle; // in the future: programs that press keys can say any time
+            return Native.GetLastInputInfo(ref last) ? idle.Ms((long)Native.GetTickCount64(), last.Tick) : 0;
         }
 
         static bool FullScreen()
@@ -873,7 +901,7 @@ namespace Vibe.WorkerTray
         Stopwatch silent = Stopwatch.StartNew();
         Answer last;
         string told;
-        OpenWindow opens;
+        OpenWindow opens, changes;
 
         internal readonly ContextMenuStrip Menu = new ContextMenuStrip();
 
@@ -938,27 +966,20 @@ namespace Vibe.WorkerTray
             return news;
         }
 
-        internal void Open()
+        internal void Open() { opens = OneOf(opens, null); }
+        void ChangeSettings() { changes = OneOf(changes, Permission.Ask); }
+
+        static OpenWindow OneOf(OpenWindow its, Asks asks)
         {
-            if (opens == null || opens.IsDisposed) opens = new OpenWindow();
-            else opens.Activate();
+            if (its == null || its.IsDisposed) return new OpenWindow(asks);
+            its.Activate();
+            return its;
         }
 
         void Pause()
         {
             bool on = last != null && !last.Paused;
             ThreadPool.QueueUserWorkItem(delegate { if (WorkerPage.Pause(on)) reports.Change(0, Timeout.Infinite); });
-        }
-
-        static void ChangeSettings()
-        {
-            Thread asks = new Thread(delegate()
-            {
-                string address = Permission.Ask();
-                if (address != null) Shell.OpenBrowser(address);
-            });
-            asks.IsBackground = true;
-            asks.Start();
         }
 
         void Close()
@@ -971,12 +992,15 @@ namespace Vibe.WorkerTray
         }
 
         /// <summary>--quit: when that is for an update, the icon is to be there again afterwards.</summary>
-        internal void Quit()
+        internal void Quit() { Quit(Updater.Runs, Updater.LeaveScript); }
+
+        /// <summary>All of it takes 8 s at most, whatever Windows is busy with: after 10 s --quit gives up, and setup ends the icon by force.</summary>
+        internal void Quit(Func<bool> runs, Action<bool> leaveScript)
         {
-            if (Updater.Runs()) Updater.LeaveScript();
+            Updater.PrepareReturn(runs, leaveScript);
             ui.Post(delegate { End(); }, null);
             Thread.Sleep(2000);
-            Line.End(); // it is busy with something else: setup doesn't wait for long
+            Line.End(); // the thread of the windows is busy with something else
         }
 
         void End()
@@ -986,8 +1010,11 @@ namespace Vibe.WorkerTray
         }
     }
 
+    /// <summary>Has somebody permit something. False: that one has said no. `address`: that of the page, null when the worker doesn't answer.</summary>
+    delegate bool Asks(out string address);
+
     /// <summary>
-    /// Opens the page as soon as the worker answers. It shows itself only when that takes a moment, with "Starting…", and after a minute that nobody has answered.
+    /// Opens the page as soon as the worker answers. It shows itself only when that takes a moment, with "Starting…", and when nobody answers, after a minute.
     /// </summary>
     sealed class OpenWindow : Form
     {
@@ -996,7 +1023,8 @@ namespace Vibe.WorkerTray
         readonly FlowLayoutPanel buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Margin = new Padding(6), Visible = false };
         readonly System.Windows.Forms.Timer shows = new System.Windows.Forms.Timer { Interval = AtOnceMs };
 
-        internal OpenWindow()
+        /// <summary>`asks`: what still has to be permitted once the worker answers. null: nothing.</summary>
+        internal OpenWindow(Asks asks)
         {
             Text = "Vibe Worker";
             Font = SystemFonts.MessageBoxFont;
@@ -1025,7 +1053,13 @@ namespace Vibe.WorkerTray
             {
                 string address = null;
                 for (Stopwatch since = Stopwatch.StartNew(); !IsDisposed && (address = WorkerPage.Address()) == null && since.ElapsedMilliseconds < WaitMs; ) Thread.Sleep(500);
-                ui.Post(delegate { Found(address); }, null);
+                bool permitted = true;
+                if (asks != null && address != null && !IsDisposed)
+                {
+                    ui.Post(delegate { shows.Stop(); }, null); // it isn't to come up beside Windows' question
+                    permitted = asks(out address);
+                }
+                ui.Post(delegate { if (permitted) Found(address); else Dispose(); }, null);
             });
             waits.IsBackground = true;
             waits.Start();
@@ -1087,9 +1121,10 @@ namespace Vibe.WorkerTray
                 return me.HasClaim(ClaimTypes.DenyOnlySid, new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null).Value);
         }
 
-        /// <summary>The address with the ticket. null: Windows didn't permit it, or the worker doesn't answer.</summary>
-        internal static string Ask()
+        /// <summary>The address with the ticket (Asks).</summary>
+        internal static bool Ask(out string address)
         {
+            address = null;
             string name = Pipe + Guid.NewGuid().ToString("N");
             PipeSecurity who = new PipeSecurity();
             who.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, AccessControlType.Allow));
@@ -1099,12 +1134,13 @@ namespace Vibe.WorkerTray
                 try
                 {
                     using (Process other = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--ticket " + name) { UseShellExecute = true, Verb = "runas" }))
-                        while (!comes.AsyncWaitHandle.WaitOne(200)) if (other.HasExited && !comes.AsyncWaitHandle.WaitOne(0)) return null;
+                        while (!comes.AsyncWaitHandle.WaitOne(200)) if (other.HasExited && !comes.AsyncWaitHandle.WaitOne(0)) return true;
                 }
-                catch (Win32Exception) { return null; } // somebody has said no
+                catch (Win32Exception e) { return e.NativeErrorCode != 1223; } // ERROR_CANCELLED: somebody has said no
                 pipe.EndWaitForConnection(comes);
-                string address = new StreamReader(pipe).ReadLine();
-                return WorkerPage.HasTicket(address) ? address : null;
+                string said = new StreamReader(pipe).ReadLine();
+                if (WorkerPage.HasTicket(said)) address = said;
+                return true;
             }
         }
 
@@ -1129,6 +1165,28 @@ namespace Vibe.WorkerTray
     static class Updater
     {
         const string Task = "Vibe Worker updater";
+        const int AskMs = 3000, AllMs = 6000;
+
+        /// <summary>
+        /// For an icon that is told to go: when the task runs, a script is left that starts it again (`leaveScript`, with whether that is known). Neither what asks Windows
+        /// nor what starts a program there has a limit of its own, so each gets a thread that isn't waited for longer than this. Without an answer the script
+        /// is left all the same, and asks itself.
+        /// </summary>
+        internal static void PrepareReturn(Func<bool> runs, Action<bool> leaveScript)
+        {
+            Stopwatch since = Stopwatch.StartNew();
+            bool does = false;
+            bool known = IsDone(delegate { does = runs(); }, AskMs);
+            if (!known || does) IsDone(delegate { leaveScript(known); }, AllMs - (int)since.ElapsedMilliseconds);
+        }
+
+        static bool IsDone(ThreadStart what, int withinMs)
+        {
+            Thread its = new Thread(what);
+            its.IsBackground = true;
+            its.Start();
+            return its.Join(Math.Max(0, withinMs));
+        }
 
         internal static bool Runs()
         {
@@ -1142,23 +1200,28 @@ namespace Vibe.WorkerTray
             catch (Exception) { return false; }
         }
 
-        /// <summary>Waits until the task is over, an hour at most, and starts the icon then. (Where one runs already in this session, a second one ends at once.)</summary>
-        internal static string Script(string program)
+        /// <summary>
+        /// Waits until the task is over, an hour at most, and starts the icon then. (Where one runs already in this session, a second one ends at once.) `known`: the task
+        /// ran when the icon was told to go. If not, the script looks first, and does nothing when it doesn't run.
+        /// </summary>
+        internal static string Script(string program, bool known)
         {
             // (PowerShell takes the curved ones for quotes, too.)
             return "$ErrorActionPreference = 'SilentlyContinue'\n" +
                 "$tasks = New-Object -ComObject 'Schedule.Service'; $tasks.Connect()\n" +
+                "function Test-Runs { $tasks.GetFolder('\\').GetTask('" + Task + "').State -eq 4 }\n" +
+                (known ? "" : "if (-not (Test-Runs)) { exit }\n") +
                 "$until = (Get-Date).AddHours(1)\n" +
-                "while ((Get-Date) -lt $until -and $tasks.GetFolder('\\').GetTask('" + Task + "').State -eq 4) { Start-Sleep 1 }\n" +
+                "while ((Get-Date) -lt $until -and (Test-Runs)) { Start-Sleep 1 }\n" +
                 "Start-Sleep 2\n" +
                 "Start-Process -FilePath '" + Regex.Replace(program, "['\u2018\u2019\u201A\u201B]", "$0$0") + "'\n";
         }
 
-        internal static void LeaveScript()
+        internal static void LeaveScript(bool known)
         {
             // Through the shell, for PowerShell does nothing without a console, and this program has none. In a folder of Windows: its own is to be free.
             ProcessStartInfo start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-                "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(Script(Application.ExecutablePath))));
+                "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(Script(Application.ExecutablePath, known))));
             start.UseShellExecute = true;
             start.WindowStyle = ProcessWindowStyle.Hidden;
             start.WorkingDirectory = Environment.SystemDirectory;

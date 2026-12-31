@@ -162,16 +162,17 @@ static class Session
 
 /**
  * inside.exe: the icon's own code, asked from beside it. `values`: what it works out with a known key. `menu`: for each answer of the worker, one a line, what the menu says
- * then, and what Windows shows. `account`: 1 when it gets the address of the page without a ticket, and 2 more when it can pause. `updater`: whether it sees the task that
- * updates run, and how many ms each step takes before the icon goes for that one. (What it leaves behind starts it again, without a word: that ends at once.)
+ * then, and what Windows shows. `account`: 1 when it gets the address of the page without a ticket, and 2 more when it can pause.
+ * `idle`: for how long nobody has used a session, by its clock. `settings`: an icon in whose menu somebody presses "Change settings…". `refused`: somebody says no to
+ * Windows' question then. `stuck`: an icon that is told to go while Windows answers nothing. `script`: leaves the script that starts the icon again, without knowing
+ * whether the task runs. What that starts is this program without a word: it leaves a file.
  */
 const INSIDE = `
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
-using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 namespace Vibe.WorkerTray
@@ -181,7 +182,8 @@ namespace Vibe.WorkerTray
         [STAThread]
         static int Main(string[] args)
         {
-            if (args.Length == 0) return 0;
+            if (args.Length == 0) { File.WriteAllText(Application.ExecutablePath + ".started", ""); return 0; }
+            if (args[0] == "--ticket") return Permission.Give(args[1]);
             JavaScriptSerializer json = new JavaScriptSerializer();
             TextWriter say = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
             if (args[0] == "account")
@@ -197,18 +199,41 @@ namespace Vibe.WorkerTray
                 say.WriteLine(Proof.Ticket(key, "start1", 8485, 1767081600000, Proof.Text(two)));
                 say.WriteLine(Proof.OfHello(key, 8485, "abc"));
             }
-            if (args[0] == "updater")
+            if (args[0] == "idle")
             {
-                Stopwatch t = Stopwatch.StartNew();
-                object tasks = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true));
-                say.Write("made " + t.ElapsedMilliseconds);
-                tasks.GetType().InvokeMember("Connect", BindingFlags.InvokeMethod, null, tasks, null);
-                say.Write(", connected " + t.ElapsedMilliseconds);
-                bool runs = Updater.Runs();
-                say.Write(", runs " + runs + " " + t.ElapsedMilliseconds);
-                Updater.LeaveScript();
-                say.WriteLine(", script " + t.ElapsedMilliseconds);
+                const long Day = 24 * 60 * 60 * 1000;
+                IdleClock left = new IdleClock();
+                say.WriteLine(left.Ms(40 * Day, (uint)(15 * Day)) / Day);
+                say.WriteLine(left.Ms(75 * Day, (uint)(15 * Day)) / Day);
+                say.WriteLine(left.Ms(75 * Day, unchecked((uint)(75 * Day - 3000))));
+                IdleClock ahead = new IdleClock();
+                say.WriteLine(ahead.Ms(40 * Day, (uint)(40 * Day + 20)));
+                say.WriteLine(ahead.Ms(40 * Day + 5000, (uint)(40 * Day + 20)));
+                say.WriteLine(new IdleClock().Ms((1L << 32) + 1000, UInt32.MaxValue - 3999));
             }
+            if (args[0] == "settings")
+            {
+                foreach (ToolStripItem item in new TrayIcon().Menu.Items) if (item.Text.StartsWith("Change")) item.PerformClick();
+                Application.Run();
+            }
+            if (args[0] == "refused")
+            {
+                new OpenWindow(delegate(out string address) { address = null; return false; }).Disposed += delegate { Application.ExitThread(); };
+                Application.Run();
+            }
+            if (args[0] == "stuck")
+            {
+                TrayIcon icon = new TrayIcon();
+                Thread told = new Thread(delegate()
+                {
+                    icon.Quit(delegate { Thread.Sleep(Timeout.Infinite); return true; },
+                        delegate(bool known) { say.WriteLine("a script, " + known); say.Flush(); Thread.Sleep(Timeout.Infinite); });
+                });
+                told.IsBackground = true;
+                told.Start();
+                Application.Run();
+            }
+            if (args[0] == "script") Updater.LeaveScript(false);
             if (args[0] == "menu")
             {
                 TrayIcon icon = new TrayIcon();
@@ -551,7 +576,7 @@ async function workerPage() {
     return kind === 't1' && Math.abs(Date.now() - ms) < 60_000 && its === signed('ticket', startId, page.port, ms, nonce);
   };
   const its = await pageProgram((what, url, body) => ({
-    'GET /local/hello': () => ({ proof: signed('hello', page.port, new URL(url, 'http://x').searchParams.get('c')) }),
+    'GET /local/hello': () => page.proofs-- > 0 && ({ proof: signed('hello', page.port, new URL(url, 'http://x').searchParams.get('c')) }),
     'GET /local/state': () => ({ startId }),
     'POST /local/session': () => QUIET,
     'POST /local/pause': () => ({}),
@@ -561,6 +586,8 @@ async function workerPage() {
   })[what]?.());
   const page = {
     ...its, isTicket,
+    /** How often it still shows that it has the key. */
+    proofs: Infinity,
     says: (port = its.port) => fs.writeFileSync(path.join(PAGE, 'page.json'), JSON.stringify({ port, startId })),
     /** What the icon says of its session, the next time from now on. */
     report: async (like = () => true, since = performance.now()) => until('a report of the icon', () => {
@@ -617,6 +644,13 @@ async function tryIcon(folder, own, person, account) {
     const wrong = cases.flatMap(([, wanted], i) => (JSON.stringify(is[i]) === JSON.stringify(wanted) ? [] : [`${JSON.stringify(is[i])} instead of ${JSON.stringify(wanted)}`]));
     expect(wrong.length === 0, wrong.join('; '));
     return `right for ${cases.length} answers, and Windows shows each message once`;
+  });
+
+  await check('icon, for how long nobody has used it', () => {
+    // Days, twice from the same moment (Windows begins again at 0 after 49.7), then milliseconds: 3 s ago; 20 ms ahead, and 5 s later; and 5 s ago, before that new beginning.
+    const is = run(inside, ['idle']).trim().split(/\r?\n/);
+    expect(is.join() === '25,60,3000,0,5000,5000', is.join());
+    return 'is right after 25 and after 60 days, and for a key a little in the future';
   });
 
   const page = await workerPage();
@@ -701,6 +735,42 @@ async function tryIcon(folder, own, person, account) {
     return 'is given over the line that it was started for';
   });
 
+  /** Somebody presses "Change settings…". (On GitHub's machine Windows permits it without a question.) */
+  const settings = async (how) => {
+    const its = spawn(inside, ['settings'], { stdio: 'ignore', cwd: own });
+    try {
+      return await how(its, performance.now());
+    } finally {
+      its.kill();
+      page.proofs = Infinity;
+      page.says();
+    }
+  };
+  await check('icon, "Change settings…" while the worker is just starting', () => (fs.rmSync(path.join(PAGE, 'page.json')), settings(async (its, since) => {
+    await until('"Starting"', () => /^Vibe Worker [|] Starting[.]$/m.test(inFront(folder, its.pid)));
+    await sleep(2000);
+    page.says();
+    const opened = await until('the browser to open the page', () => page.heard.find((h) => h.what === 'POST /local/open' && h.at > since), 60_000);
+    expect(page.isTicket(opened.body.replace('#ticket=', '')), `the page was opened with "${opened.body}"`);
+    return 'waits for it, and opens the page with a ticket';
+  })));
+  await check('icon, "Change settings…" when the worker goes meanwhile', () => settings(async (its, since) => {
+    page.proofs = 1; // it is there before Windows asks, and no longer afterwards
+    const seen = await until('that nobody answers', () => /^Vibe Worker [|] .*Vibe Worker didn't answer.*/m.exec(inFront(folder, its.pid))?.[0], 20_000);
+    expect(seen.includes('Open logs') && !page.heard.some((h) => h.what === 'POST /local/open' && h.at > since), seen);
+    return `says so: ${seen}`;
+  }));
+  await check('icon, "Change settings…" and somebody says no to Windows', async () => {
+    const its = spawn(inside, ['refused'], { stdio: 'ignore', cwd: own });
+    try {
+      const code = await codeOf(its);
+      expect(code === 0, `exit code ${code}`);
+    } finally {
+      its.kill();
+    }
+    return 'nothing more comes';
+  });
+
   await check('icon, before a shutdown', async () => {
     const since = performance.now();
     // (Not with "run", which holds up the page as well.)
@@ -721,6 +791,22 @@ async function tryIcon(folder, own, person, account) {
     const code = await codeOf(start('--quit'));
     expect(code === 0 && before.length === 1 && icons().length === 0, `exit code ${code}, icons ${before.join(', ')} before and ${icons().join(', ')} after`);
   };
+  await check('icon, told to quit while Windows answers nothing', async () => {
+    const its = spawn(inside, ['stuck'], { stdio: ['ignore', 'pipe', 'inherit'], cwd: own });
+    let said = '';
+    its.stdout.on('data', (d) => (said += d));
+    const since = performance.now();
+    try {
+      await codeOf(its, 15_000);
+    } finally {
+      its.kill();
+    }
+    const took = Math.round(performance.now() - since);
+    // (With the start of this program. After 10 s --quit gives up.)
+    expect(took < 9800 && said.trim() === 'a script, False', `gone after ${took} ms, and left "${said.trim()}"`);
+    return `it is gone after ${took} ms, and has left a script that asks itself`;
+  });
+  const startedAgain = () => fs.existsSync(`${inside}.started`);
   await check('icon, told to quit for an update', async () => {
     startAs(LOCAL_SERVICE, 'powershell.exe', '-NoProfile -Command Start-Sleep 120', UPDATER);
     await until('the task to run', () => powershell(`(Get-ScheduledTask -TaskName '${UPDATER}').State`) === 'Running', 20_000);
@@ -743,19 +829,23 @@ async function tryIcon(folder, own, person, account) {
       if (took.at(-1) > 3000) await waits;
     }
     tell('INFO', 'icon, gone for an update', `after ${took.join(', ')} ms`);
+    run(inside, ['script']);
     await sleep(8000);
-    expect(icons().length === 0, 'an icon is there while the task still runs');
+    expect(icons().length === 0 && !startedAgain(), 'an icon is there while the task still runs');
     powershell(`Stop-ScheduledTask -TaskName '${UPDATER}'`);
     const begun = performance.now();
     await until('the icon to come back', () => icons().length > 0, 20_000);
     const { session } = await page.report();
     expect(session === person && icons().length === 1, `session ${session}, icons ${icons().join(', ')}`);
+    await until('the one whose script has asked itself to come back, too', startedAgain, 20_000);
     return `it is back ${Math.round(performance.now() - begun)} ms after the task has ended, not before`;
   });
   await check('icon, told to quit', async () => {
+    fs.rmSync(`${inside}.started`, { force: true });
     await quit();
+    run(inside, ['script']);
     await sleep(8000);
-    expect(icons().length === 0, 'it is there again');
+    expect(icons().length === 0 && !startedAgain(), 'it is there again');
     return 'it goes, and stays away';
   });
 

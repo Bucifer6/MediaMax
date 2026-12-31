@@ -1287,7 +1287,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   Without either it is the icon, one for each session (`TrayIcon`): every 5 s `/local/session` gets how the session is used (`OwnSession`) and answers what the menu shows (`Answer`; a new
   word in `sessionAnswer` needs its text there). `WorkerPage` is all that it says to the worker. Watch out: a ticket is made only for whoever has just proved that it has the key (`HasKey`), for another
   program can have the port; `Leave` counts only `full.leaveHeard`, not that the server is gone from the page; told to quit while the task `Vibe Worker updater` runs, it leaves a PowerShell behind
-  that starts it again. `scripts/worker-tray-check.mjs` tries it all on Windows, `--watch` and `--quit` as the signed-in person and as LOCAL SERVICE, the icon with a stand-in for the worker.
+  that starts it again, and it is gone within 8 s whatever Windows is busy with (`Updater.PrepareReturn`; `--quit` waits 10 s): without an answer in time the script looks for the task itself. `scripts/worker-tray-check.mjs` tries it all on Windows, `--watch` and `--quit` as the signed-in person and as LOCAL SERVICE, the icon with a stand-in for the worker.
 - Docker installer (`deploy/install.sh`): `sudo bash scripts/test-install.sh` dry-runs install and `--upgrade` for each
   proxy kind with a stand-in for docker (CI job "Installer dry run and shell checks", with ShellCheck on every .sh).
 - New-episode alerts: `src/player/episodeAlerts.ts` (expo-notifications, local only) + pure `episodeAlertPlan.ts`; started in `app/_layout.tsx`.
