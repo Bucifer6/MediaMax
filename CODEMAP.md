@@ -1265,7 +1265,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
 - What Node can't do on Windows (`packaging/windows-worker/VibeWorkerTray.cs`, C# 5, compiled in `worker-app.yml`): `--watch`, which
   the worker starts under its own account, keeps the PC awake, tells of sleep and shutdown, and gives battery, processor time of
   films and sessions in use, by lines over input and output (listed at the top of the file; the worker's end is `worker/watch.ts`); `--quit` ends every copy and icon of
-  its folder in all sessions. `scripts/worker-tray-check.mjs` tries both on Windows, as the signed-in person and as LOCAL SERVICE.
+  its folder in all sessions, and knows another `--quit` by the mark that each one sets for itself, so that two at once don't wait for each other. `scripts/worker-tray-check.mjs` tries both on Windows, as the signed-in person and as LOCAL SERVICE.
 - Docker installer (`deploy/install.sh`): `sudo bash scripts/test-install.sh` dry-runs install and `--upgrade` for each
   proxy kind with a stand-in for docker (CI job "Installer dry run and shell checks", with ShellCheck on every .sh).
 - New-episode alerts: `src/player/episodeAlerts.ts` (expo-notifications, local only) + pure `episodeAlertPlan.ts`; started in `app/_layout.tsx`.

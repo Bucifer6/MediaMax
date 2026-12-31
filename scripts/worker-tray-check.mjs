@@ -135,9 +135,19 @@ async function check(name, how) {
   }
 }
 
+/** A part of the clean-up. When it fails that is told and counted, and the rest is still done. */
+async function cleanUp(what, how) {
+  try {
+    await how();
+  } catch (e) {
+    failed++;
+    tell('FAIL', `clean-up, ${what}`, e.message);
+  }
+}
+
 /* ------------------------------ programs under other accounts ------------------------------ */
 
-const tasks = [];
+const [tasks, accounts] = [[], []];
 /** Starts a program through a task: as LOCAL SERVICE, or as an account with its password. */
 function startAs(who, program, args) {
   const task = `Vibe Worker tray check ${tasks.length + 1}`;
@@ -161,6 +171,7 @@ async function exitCodeOf(task) {
 function newAccount(name) {
   const password = `Vw!7${randomBytes(5).toString('hex')}`; // 14 characters: with more "net user" asks whether that is meant
   run('net.exe', ['user', name, password, '/add']);
+  accounts.push(name);
   run('net.exe', ['localgroup', 'Performance Log Users', name, '/add']);
   return { name: `${process.env.COMPUTERNAME}\\${name}`, password };
 }
@@ -352,7 +363,25 @@ async function tryQuit(folder, elsewhere, account) {
     nobodyHas(since, other);
     return `heard in session 0 and by the copy of another account, not in another folder; all are gone after ${took} ms`;
   });
-  await closeInput(other);
+  // (Also those of a check that has failed: the next one is only about its own.)
+  await Promise.all([mine, service, other].map(closeInput));
+
+  await check('two --quit at once', async () => {
+    const own = await theirs();
+    const since = performance.now();
+    // One of an ordinary account doesn't hold up an administrator's either.
+    const task = startAs(account, quitProgram, '--quit');
+    await hears(own, 'quit', since, 20_000); // so it waits for the others
+    const begun = performance.now();
+    const over = [1, 2].map(() => once(spawn(quitProgram, ['--quit'], { stdio: 'ignore', windowsHide: true }), 'exit'));
+    await sleep(1000); // both are at work
+    await closeInput(own);
+    const codes = (await Promise.all(over)).map(([code]) => code);
+    const took = Math.round(performance.now() - begun);
+    expect(codes.every((code) => code === 0) && took < 6000, `exit codes ${codes.join(' and ')} after ${took} ms`);
+    const code = await exitCodeOf(task);
+    return `both say that all are gone, after ${took} ms, beside one of an ordinary account (exit code ${code})`;
+  });
 }
 
 async function tryLocked(folder, person) {
@@ -372,7 +401,6 @@ async function main() {
   if (process.platform !== 'win32' || !process.argv.includes('--program')) throw new Error('usage, on Windows: worker-tray-check.mjs --program <VibeWorkerTray.exe>');
   const folder = path.join(process.env.PUBLIC, 'vibe-worker-tray-check');
   const elsewhere = path.join(folder, 'elsewhere');
-  const accountName = 'vibetray';
   try {
     fs.mkdirSync(folder, { recursive: true });
     run('icacls.exe', [folder, '/grant', '*S-1-1-0:(OI)(CI)RX']);
@@ -391,16 +419,21 @@ async function main() {
 
     await tryWatch('person', startHere, folder, { session: person, person, sleepAfterS: 1800 });
     await tryWatch('service', (...a) => startAs(LOCAL_SERVICE, ...a), folder, { session: 0, person, sleepAfterS: 0 });
-    await tryQuit(folder, elsewhere, newAccount(accountName));
+    await tryQuit(folder, elsewhere, newAccount('vibetray'));
     await tryLocked(folder, person);
   } catch (e) {
     failed++;
     tell('FAIL', 'the check itself', e.stack);
   } finally {
-    for (const w of workers.values()) if (!isGone(w.worker)) spawnSync('taskkill.exe', ['/F', '/T', '/PID', String(w.worker)]);
-    if (tasks.length) powershell(`Unregister-ScheduledTask -TaskName ${tasks.map((t) => `'${t}'`).join(', ')} -Confirm:$false`);
-    spawnSync('net.exe', ['user', accountName, '/delete']);
-    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+    await cleanUp('its programs', () => {
+      for (const w of workers.values()) if (!isGone(w.worker)) spawnSync('taskkill.exe', ['/F', '/T', '/PID', String(w.worker)]);
+    });
+    await cleanUp('its account', () => accounts.forEach((name) => run('net.exe', ['user', name, '/delete'])));
+    // (Each on its own as well, but all in one PowerShell, which takes a second to start.)
+    await cleanUp('its tasks', () => tasks.length && powershell(`$its = Get-ScheduledTask | Where-Object TaskName -in ${tasks.map((t) => `'${t}'`).join(', ')}
+      $left = foreach ($task in $its) { try { $task | Unregister-ScheduledTask -Confirm:$false } catch { $task.TaskName + ': ' + $_.Exception.Message } }
+      if ($left) { throw ($left -join '; ') }`));
+    await cleanUp('its folder', () => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }));
     server.close();
   }
   console.log(failed ? `${failed} failed` : 'All as it should be');

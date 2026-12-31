@@ -103,7 +103,8 @@ namespace Vibe.WorkerTray
 
         /// <summary>
         /// Ends this program at once, whatever else it is doing: it may not hang on its way out, or it would keep the PC awake for good.
-        /// (Environment.Exit does more on its way, and has been seen to hang.) Windows takes back all that this program had.
+        /// Windows takes back all that this program had. (A precaution: Environment.Exit does more on its way, and was seen to hang in Wine,
+        /// with its Mono; with .NET on Windows that hasn't been seen.)
         /// </summary>
         internal static void End() { Native.TerminateProcess(new IntPtr(-1), 0); }
 
@@ -344,13 +345,34 @@ namespace Vibe.WorkerTray
         }
     }
 
-    /// <summary>What --quit sets: one event for each process, by its number.</summary>
+    /// <summary>What --quit sets: one event for each process, by its number. And by what one --quit knows another.</summary>
     static class QuitSignal
     {
         static string NameFor(int pid) { return @"Global\VibeWorkerTray.Quit." + Line.Number(pid); }
+        /// <summary>The mark of a --quit: it is there for as long as that one runs, and nobody sets it.</summary>
+        static string MarkOf(int pid) { return @"Global\VibeWorkerTray.Quits." + Line.Number(pid); }
 
-        /// <summary>Only SYSTEM, administrators and this program's own account may set it. null when that can't be had.</summary>
+        /// <summary>null when it can't be had.</summary>
         internal static EventWaitHandle Make()
+        {
+            EventWaitHandle made = MakeOwn(NameFor(Process.GetCurrentProcess().Id));
+            if (made == null) Line.SayError("quit", 183); // ERROR_ALREADY_EXISTS
+            return made;
+        }
+
+        /// <summary>Marks this program as a --quit. (Without its mark others take it for an icon, and wait for it too.)</summary>
+        internal static EventWaitHandle Mark() { return MakeOwn(MarkOf(Process.GetCurrentProcess().Id)); }
+
+        /// <summary>Whether that is a --quit, as far as this account may know.</summary>
+        internal static bool IsMarked(int pid)
+        {
+            try { using (EventWaitHandle.OpenExisting(MarkOf(pid), EventWaitHandleRights.Synchronize)) return true; }
+            catch (WaitHandleCannotBeOpenedException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
+        /// <summary>An event for which only SYSTEM, administrators and this program's own account have rights. null when that can't be had.</summary>
+        static EventWaitHandle MakeOwn(string name)
         {
             EventWaitHandleSecurity who = new EventWaitHandleSecurity();
             foreach (SecurityIdentifier sid in new SecurityIdentifier[] {
@@ -360,13 +382,12 @@ namespace Vibe.WorkerTray
                 who.AddAccessRule(new EventWaitHandleAccessRule(sid, EventWaitHandleRights.FullControl, AccessControlType.Allow));
             bool isNew = false;
             EventWaitHandle made = null;
-            try { made = new EventWaitHandle(false, EventResetMode.ManualReset, NameFor(Process.GetCurrentProcess().Id), out isNew, who); }
+            try { made = new EventWaitHandle(false, EventResetMode.ManualReset, name, out isNew, who); }
             catch (UnauthorizedAccessException) { }
             catch (WaitHandleCannotBeOpenedException) { }
             if (isNew) return made;
             // One that was there before has a list of its own.
             if (made != null) made.Dispose();
-            Line.SayError("quit", 183); // ERROR_ALREADY_EXISTS
             return null;
         }
 
@@ -382,6 +403,7 @@ namespace Vibe.WorkerTray
     static class Quit
     {
         const int WaitMs = 10000;
+        static EventWaitHandle mark; // for as long as this runs
 
         internal static int Run()
         {
@@ -389,15 +411,18 @@ namespace Vibe.WorkerTray
             try { Process.EnterDebugMode(); } catch (Win32Exception) { }
             int own = Process.GetCurrentProcess().Id;
             string folder = Path.GetDirectoryName(FileOf(own));
+            mark = QuitSignal.Mark();
             Stopwatch since = Stopwatch.StartNew();
             for (;;)
             {
                 List<int> icons = From(folder, "VibeWorkerTray");
                 icons.Remove(own);
-                if (icons.Count == 0 && From(folder, "vibe-worker").Count == 0) return 0;
-                if (since.ElapsedMilliseconds > WaitMs) return 1;
                 // Each time anew: one can just have started.
                 foreach (int pid in icons) QuitSignal.Give(pid);
+                // Another --quit isn't waited for. (It has been told like the rest, which means nothing to it: so no mark keeps an icon from hearing it.)
+                icons.RemoveAll(QuitSignal.IsMarked);
+                if (icons.Count == 0 && From(folder, "vibe-worker").Count == 0) return 0;
+                if (since.ElapsedMilliseconds > WaitMs) return 1;
                 Thread.Sleep(200);
             }
         }
