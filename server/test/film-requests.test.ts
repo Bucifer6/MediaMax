@@ -114,7 +114,7 @@ function player() {
     get: (s: PlaybackInfo, file: string) => send('GET', `/stream/hls/${s.sessionId}/${file}`).answer,
   };
 }
-const jobOf = (s: PlaybackInfo) => getSession(s.sessionId)!.job as unknown as { dir: string; film: { waiting: Set<unknown>; total: number } };
+const jobOf = (s: PlaybackInfo) => getSession(s.sessionId)!.job as unknown as { dir: string; startNumber: number; film: { waiting: Set<unknown>; total: number } };
 const parts = (playlist: Answer) => playlist.body.toString().match(/#EXTINF/g)!.length;
 
 /* --------------------------------- answers -------------------------------- */
@@ -200,9 +200,9 @@ test('nor does the request for the header of a part, where each has its own', as
 
 /* --------------------------------- skipping ------------------------------- */
 
-test('short skips forward one after the other, at three times playing speed: the last one is answered within 5 s, but for one that waits for four parts', async () => {
+test('short skips forward one after the other, at three times playing speed: the last one is answered within 5 s, unless it waits for the run that is about to make it', async () => {
   fakeConverter(() => ({ FAKE_PART_MS: 1333 }));
-  const cases = [2, 3, 4].flatMap((step) => [300, 700, 1500].flatMap((apart) => [2, 4].map((presses) => ({ step, apart, presses }))));
+  const cases = [2, 3, 4].flatMap((step) => [300, 700, 1500].flatMap((apart) => [2, 3, 4].map((presses) => ({ step, apart, presses }))));
   const waited = await Promise.all(cases.map(async ({ step, apart, presses }, i) => {
     // Not all of them at once: starting converters is what a slow machine is slow at.
     await sleep(150 * i);
@@ -218,13 +218,12 @@ test('short skips forward one after the other, at three times playing speed: the
     }
     const r = await request.answer;
     assert.equal(r.status, 200);
-    return { step, presses, apart, ms: r.ms };
+    return { step, presses, apart, ms: r.ms, own: jobOf(s).startNumber === n };
   }));
-  // The one that can't: from part 1 to part 5 while part 2 has only just been begun. A part up to three beyond the one
-  // being made waits for the run (nextRun, rule 1), and at this speed those four parts alone take 5.3 s.
-  const fourParts = (w: (typeof waited)[number]) => w.step === 2 && w.presses === 2 && w.apart === 300;
-  assert.deepEqual(waited.filter((w) => !fourParts(w) && w.ms > 5000), [], JSON.stringify(waited));
-  assert.ok(waited.find(fourParts)!.ms < 4 * 1333 + 700, JSON.stringify(waited));
+  // A part up to three beyond the one being made waits for the run (nextRun, rule 1), and at this speed those four parts alone take
+  // 5.3 s. Every skip moves the run or waits for it, so whether the last one waits hangs on how fast each converter began.
+  assert.deepEqual(waited.filter((w) => w.ms > (w.own ? 5000 : 4 * 1333 + 700)), [], JSON.stringify(waited));
+  assert.deepEqual(new Set(waited.map((w) => w.own)), new Set([true, false]), JSON.stringify(waited));
 });
 
 test('one skip of four parts, and ten skips ahead, back and to the end of what is converted, at three times playing speed: each is answered within 6 s', async (t) => {
