@@ -1099,10 +1099,11 @@ test('a way in that throws: the relay asks for nothing at that server, the run g
   await goesOn(w);
   w.tell({ serverIsAt: other.url });
   link.raw.destroy();
-  await w.until('two tries that end so', () => w.own.tried.length === 3 && other.lines.length === 2 && other.lines.every((l) => l.heard.length > 0));
+  // (It says how a try has ended, and only then what has changed.)
+  const refused = () => w.own.changed.map((c) => c.link).filter(({ state }) => state === 'refused');
+  await w.until('two tries that end so', () => w.own.tried.length === 3 && refused().length === 2 && other.lines.length === 2 && other.lines.every((l) => l.heard.length > 0));
   assert.deepEqual(w.own.tried.slice(1), [[other.url, 'refused'], [other.url, 'refused']]);
-  const refused = w.own.changed.map((c) => c.link).filter(({ state }) => state === 'refused');
-  assert.deepEqual(refused, [{ state: 'refused', why: 'changed' }, { state: 'refused', why: 'otherAddress', says: '192.168.1.20:8484' }]);
+  assert.deepEqual(refused(), [{ state: 'refused', why: 'changed' }, { state: 'refused', why: 'otherAddress', says: '192.168.1.20:8484' }]);
   assert.deepEqual([other.lines.map((l) => l.heard.map((m) => m.type)), other.asked], [[['knock'], ['knock']], []]);
 
   // The next one is believed: the same run goes on there.
