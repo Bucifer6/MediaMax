@@ -234,8 +234,8 @@ function Remove-Test {
 
 # The uninstaller, without its questions, and what must be gone then. (It runs from a copy of itself, which goes on for a moment.)
 function Uninstall-Works([string]$App) {
-  $its = (Get-ItemProperty -LiteralPath $uninstallKey).UninstallString.Trim('"')
-  Expect ($its -like "$([Management.Automation.WildcardPattern]::Escape($App))\unins*.exe") "Windows knows its uninstaller ($its)"
+  $its = [regex]::Match((Get-ItemProperty -LiteralPath $uninstallKey).UninstallString, '^"([^"]+)"').Groups[1].Value
+  Expect-Same (Split-Path -Parent $its) $App "Windows knows its uninstaller ($its)"
   $p = Start-Process -FilePath $its -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$work\setup.log`"" -PassThru
   $null = $p.Handle
   if (-not $p.WaitForExit(120000)) { throw "the uninstaller isn't done after 2 minutes:`n$(Get-SetupLog)" }
