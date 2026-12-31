@@ -32,7 +32,7 @@ function main() {
   checkVersion(app, version);
   const iscc = findIscc();
   const tray = path.join(root, 'build', 'VibeWorkerTray.exe');
-  compileTray(path.join(own, 'VibeWorkerTray.cs'), tray);
+  compileTray(path.join(own, 'VibeWorkerTray.cs'), tray, [`/win32icon:${path.join(own, 'vibe-worker.ico')}`, '/r:System.Drawing.dll', '/r:System.Web.Extensions.dll']);
 
   const out = path.join(root, 'release');
   const name = `vibe-worker-${version}-windows-x64-setup`;

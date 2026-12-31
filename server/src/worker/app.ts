@@ -165,6 +165,8 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   let ending = false;
   /** It is just leaving its server for good. */
   let forgetting = false;
+  /** Whether the server that it left last has heard of that. */
+  let leaveHeard: boolean | null = null;
   let pairing: Asking | null = null;
   let joins: { stop(): void } | null = null;
   /** How many pairings there were: after each one the line begins anew. */
@@ -525,6 +527,23 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       return !!its && hardware.keptFromSpeedTest(its, device);
     },
     remote: () => hardware.remoteDesktop.now() === true, sleepAfterS: () => watch.sleepAfterS,
+    leaveHeard: () => leaveHeard,
+  };
+
+  /** The computer is about to sleep: over once the goodbye is out. The line comes back when it is awake, or by itself when nobody says that. */
+  const leaveForSleep = async () => {
+    asleepUntil = now() + workerTiming.asleepMs;
+    await going?.program.leave('sleep');
+  };
+  /**
+   * The icon of a session says how the computer is used there, and that it is about to sleep or to be shut down: in the background the program beside this one may not
+   * hear of that. Every account may say so. So the line is only left for a while in both cases, and it comes back by itself.
+   */
+  const session = async (body: unknown) => {
+    const report = data.readSession(body);
+    if (report) guest().report(report);
+    if (report?.going) await leaveForSleep();
+    return data.sessionAnswer(source, started);
   };
 
   /** Somebody has typed where the server is. */
@@ -602,14 +621,14 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
 
   const forget = async () => {
     if (!keys.pairedServer() || forgetting) return;
-    forgetting = true;
+    [forgetting, leaveHeard] = [true, null];
     try {
       endPairing();
       await settling;
       const was = going;
       [going, about, version, typed, chosen, testBegan] = [null, null, null, null, null, null];
       was?.follower.close();
-      await parts.ways.leaveForGood(was?.program ?? null);
+      leaveHeard = await parts.ways.leaveForGood(was?.program ?? null);
       keep({ at: 'hardware', setupAt: Date.now() });
     } finally {
       forgetting = false;
@@ -658,7 +677,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       const key = fs.readFileSync(file);
       if (key.length < PAGE_KEY_BYTES) throw new Error(`${file} has no key in it`);
       opened = await parts.pages.startPage({
-        files: path.join(folders.program, 'pages'), key, startId, act, report,
+        files: path.join(folders.program, 'pages'), key, startId, act, report, session,
         state: (access) => {
           lookAtSearch();
           return data.workerPage(source, access);
@@ -691,10 +710,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       lookAtRuns();
       lookAtLoad(s);
     },
-    sleep: async () => {
-      asleepUntil = now() + workerTiming.asleepMs;
-      await going?.program.leave('sleep');
-    },
+    sleep: leaveForSleep,
     wake: () => {
       asleepUntil = 0;
       going?.program.comeBack();

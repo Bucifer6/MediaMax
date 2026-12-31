@@ -111,9 +111,9 @@ async function sayGoodbye(its: PairedServer): Promise<void> {
 const NOT_LISTED: WhyNot[] = ['unknown', 'removed', 'taken'];
 /**
  * The worker leaves its server for good: that forgets it, if it is there, and the worker forgets the server. Its keys stay, so it is the same computer to every other one.
- * `p`: the program that goes there; null: none does, as without its FFmpeg. When the server can't be told, the log says what is left to do there.
+ * `p`: the program that goes there; null: none does, as without its FFmpeg. When the server can't be told, the log says what is left to do there. Answers whether it was told.
  */
-export async function leaveForGood(p: WorkerProgram | null): Promise<void> {
+export async function leaveForGood(p: WorkerProgram | null): Promise<boolean> {
   const its = pairedServer();
   let over = false;
   if (p?.link.state === 'connected') {
@@ -126,4 +126,5 @@ export async function leaveForGood(p: WorkerProgram | null): Promise<void> {
   await p?.stop();
   keepServer(null);
   if (!over && its) log.warn(`${its.name} could not be told that this computer leaves it. An administrator has to remove it there, under "Other computers".`);
+  return over;
 }

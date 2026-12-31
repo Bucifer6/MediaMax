@@ -7,14 +7,18 @@ import { DatabaseSync } from 'node:sqlite';
 import { admin, another, approves, asks, at, clock, code, computer, finds, helper, home, itsId, MINUTE, ready, tab, theRequest, write } from './worker-app-page.ts';
 import { newHome } from './worker-app.ts';
 import { sleep, until } from './film-fake.ts';
+import { ask, filmJob, inLibrary, realFilm } from './film-jobs.ts';
+type Computer = import('./worker-app-page.ts').Computer;
 type PageAction = import('../src/worker/workerPage.ts').PageAction;
+type SessionAnswer = import('../src/worker/pageData.ts').SessionAnswer;
 
 const { getBranding } = await import('../src/services/branding.ts');
 const { config } = await import('../src/config.ts');
 const { serverId } = await import('../src/services/settings.ts');
+const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { approve, decline, setMayAsk, waiting } = await import('../src/services/workers/asking.ts');
 const { approvedComputers } = await import('../src/services/workers/computers.ts');
-const { workerOnline } = await import('../src/services/workers/registry.ts');
+const { listWorkers, workerOnline } = await import('../src/services/workers/registry.ts');
 
 /* ---------------------------------- the whole way ---------------------------------- */
 
@@ -238,11 +242,62 @@ test('"Change server": the first one has forgotten it, and it looks for another 
   const { full, name } = await pc.page.is('the servers', (p) => p.step === 'server' && p.full.search?.found.length);
   assert.deepEqual([approvedComputers().some((c) => c.id === id), pc.stored().paired, name], [false, null, 'Garage PC']);
   assert.equal(full.hardware, null);
+  assert.equal((await pc.page.is('that the server has heard it', (p) => p.full.leaveHeard !== undefined)).full.leaveHeard, true);
   // The same server again, from the beginning.
   await pc.page.press('connect', { key: full.search!.found[0]!.key });
   await code(pc);
   await approves();
   await pc.page.is('the test', (p) => p.step === 'hardware' && p.status?.link === 'ok');
+});
+
+/* ---------------------------------- the icon ---------------------------------- */
+
+/** What the icon of a session asks: it is no browser, and has no secret. */
+const icon = async ({ where: { port } }: Computer, body: object) =>
+  (await fetch(`http://127.0.0.1:${port}/local/session`, { method: 'POST', headers: { 'x-vibe-worker': '1' }, body: JSON.stringify(body) })).json() as Promise<SessionAnswer>;
+const quiet = { session: 1, idleMs: 3_600_000, fullScreen: false, locked: false, remote: false };
+
+test('the icon says how the computer is used and hears how it is, and before a sleep the goodbye is out, the converter lives and the line comes back by itself', async (t) => {
+  // It notes which converters it starts.
+  const pc = await helper(newHome(), { first: `
+    const starts = child.spawn;
+    child.spawn = (file, args, ...more) => {
+      const p = starts(file, args, ...more);
+      if (args?.some?.((a) => a.startsWith('http://127.0.0.1:'))) fs.appendFileSync(path.join(__dirname, 'converters.txt'), p.pid + '\\n');
+      return p;
+    };
+  ` });
+  const id = itsId(pc);
+  assert.deepEqual(await icon(pc, quiet), { state: 'ready', films: 0, serverName: getBranding().serverName, paused: false, onlyWhenUnused: false, message: null, switchTo: null });
+  await pc.page.press('onlyWhenUnused', { on: true });
+  await pc.page.press('mode', { mode: 'tray' });
+  const { state, onlyWhenUnused, switchTo } = await icon(pc, { ...quiet, idleMs: 100 });
+  assert.deepEqual([state, onlyWhenUnused, switchTo], ['inUse', true, 'tray']);
+  assert.equal((await icon(pc, { ...quiet, idleMs: 'x' })).state, 'inUse', 'what is no report counts for nothing, and is answered all the same');
+  await pc.page.press('onlyWhenUnused', { on: false });
+  assert.equal((await icon(pc, quiet)).state, 'ready');
+
+  const job = filmJob({ input: inLibrary(realFilm(600)) });
+  t.after(() => job.stop());
+  Object.assign(job, { chain: [{ ...softwareTarget(), entryId: 'garage', label: 'Garage PC', workerId: id, physicalKey: `worker:${id}:cpu` }] });
+  job.start(0);
+  await ask(job, 0);
+  const converters = fs.readFileSync(path.join(pc.its.home, 'converters.txt'), 'utf8').trim().split('\n').map(Number);
+  assert.equal(converters.length, 1);
+
+  const began = performance.now();
+  await icon(pc, { ...quiet, going: 'shutdown' });
+  assert.ok(!workerOnline(id), 'the answer comes when the goodbye is out');
+  assert.equal(listWorkers().find((w) => w.id === id)?.gone?.why, 'sleep');
+  // (What becomes of it once the line is back is for the server to say, which has given the film to another machine.)
+  while (performance.now() - began < 15_000) {
+    process.kill(converters[0]!, 0); // (Throws when that one is gone.)
+    assert.ok(!workerOnline(id));
+    await sleep(200);
+  }
+  await until('its line, by itself', () => workerOnline(id), 40_000);
+  const passed = performance.now() - began;
+  assert.ok(passed > 19_000 && passed < 30_000, `after ${Math.round(passed)} ms`);
 });
 
 /* ---------------------------------- the search ---------------------------------- */

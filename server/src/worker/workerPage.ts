@@ -55,6 +55,8 @@ export interface WorkerPage {
     /** The one that is asked, or paired. */
     server: SeenServer | null;
     onlyWhenUnused: boolean;
+    /** Whether the server that was left last has heard of that. Missing: none was left since the program started. */
+    leaveHeard?: boolean;
     /** After how long without use Windows puts this computer to sleep. 0: never; null: that isn't known. */
     sleepsAfterMin: number | null;
     search: { sinceMs: number; found: SeenServer[] } | null;

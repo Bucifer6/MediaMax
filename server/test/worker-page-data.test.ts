@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HwDetectReport, HwMethodResult } from '@mediamax/shared';
-import { goesOnTo, isUntested, KEPT, readKept, seenServer, startsAgain, testLimits, testsAgain, workerPage, type PageParts, type Pairing } from '../src/worker/pageData.ts';
+import { goesOnTo, isUntested, KEPT, readKept, readSession, seenServer, sessionAnswer, startsAgain, testLimits, testsAgain, workerPage, type PageParts, type Pairing } from '../src/worker/pageData.ts';
 import { nameOfProcessor, plainName } from '../src/util/deviceName.ts';
 import { Guest } from '../src/worker/guest.ts';
 type FoundServer = import('../src/worker/search.ts').FoundServer;
@@ -10,6 +10,7 @@ type LinkNow = import('../src/worker/main.ts').LinkNow;
 type WorkerProgram = import('../src/worker/main.ts').WorkerProgram;
 type ServerProblem = import('../src/worker/workerPage.ts').ServerProblem;
 type GuestState = import('../src/services/workers/protocol.ts').GuestState;
+type SessionAnswer = import('../src/worker/pageData.ts').SessionAnswer;
 
 const NOW = 1_767_081_600_000;
 const MINUTE = 60_000;
@@ -37,7 +38,7 @@ const parts = (more: Partial<PageParts> = {}): PageParts => ({
   version: '1.0.71', startId: 'start1', hostname: 'GARAGE', thisComputer: false,
   kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW }), mode: () => 'background', guest: () => ({ state: IDLE, busy: null, rests: false }), search: () => null, chosen: () => null, typed: () => null,
   pairing: () => null, paired: () => null, program: () => null, about: () => null, serverVersion: () => null, complete: () => true, report: () => null, detecting: () => false, testBegan: () => null, keptFromTest: () => false,
-  remote: () => false, sleepAfterS: () => null, ...more,
+  remote: () => false, sleepAfterS: () => null, leaveHeard: () => null, ...more,
 });
 const program = (link: LinkNow, more: Partial<WorkerProgram> = {}) => () => ({ link, lostMs: null, runs: [], testing: false, line: null, ...more });
 const CONNECTED = program({ state: 'connected' });
@@ -202,7 +203,59 @@ test('what keeps this computer from helping', () => {
   assert.deepEqual([statusOf({}).hasCard, statusOf({ report: () => report([processor(), FAILS]) }).hasCard], [true, false]);
 });
 
-test('what is chosen for this computer, and when it goes to sleep', () => {
+/* ---------------------------------- the icon ---------------------------------- */
+
+test('what the icon of a session is told: a word for each state, and the first that counts', () => {
+  const says = (more: Partial<PageParts> = {}) => sessionAnswer(helps(more), 'background');
+  const guest = (state: Partial<GuestState>) => ({ guest: () => ({ state: { ...IDLE, ...state }, busy: null, rests: false }) });
+  const refused = (why: string) => ({ program: program({ state: 'refused', why } as LinkNow) });
+  const about = (more: object) => ({ about: () => ({ type: 'about' as const, name: 'Garage PC', server: 'Vibe at home', version: '1.0.72', films: 0, othersHaveCard: false, ...more }) });
+  assert.deepEqual(says(), { state: 'ready', films: 0, serverName: 'Vibe at home', paused: false, onlyWhenUnused: false, message: null, switchTo: null });
+  assert.deepEqual(sessionAnswer(parts(), 'background'), { state: 'setup', films: 0, serverName: null, paused: false, onlyWhenUnused: false, message: null, switchTo: null });
+
+  const states: [SessionAnswer['state'], Partial<PageParts>, SessionAnswer['message']?][] = [
+    ['removed', { ...refused('removed'), complete: () => false }, 'removed'],
+    ['unknown', refused('unknown'), 'unknown'],
+    ['changed', refused('changed'), 'changed'],
+    ['twice', refused('taken')],
+    ['versions', refused('version')],
+    ['broken', { program: () => null, complete: () => false }],
+    ['away', { program: program({ state: 'lost' }), ...guest({ paused: true }) }],
+    ['paused', { ...about({ films: 2 }), ...guest({ paused: true, battery: true }) }],
+    ['battery', guest({ battery: true, inUse: true, onlyWhenUnused: true })],
+    ['inUse', guest({ inUse: true, onlyWhenUnused: true })],
+    ['testing', { program: program({ state: 'connected' }, { testing: true }) }],
+    ['converting', about({ films: 2, update: { to: '1.0.73', waits: 'films' } })],
+    ['update', about({ update: { to: '1.0.73', waits: 'admin' } })],
+    ['ready', about({ update: { to: '1.0.73', waits: null, failed: true } }), 'update'],
+    ['ready', guest({ inUse: true })],
+  ];
+  for (const [state, more, message = null] of states) {
+    const its = says(more);
+    assert.deepEqual([its.state, its.message], [state, message]);
+  }
+  assert.deepEqual([says(states[7]![1]).films, says(states[7]![1]).paused, says(states[9]![1]).onlyWhenUnused], [2, true, true]);
+});
+
+test('somebody has chosen another way to run: the icon hears which, until it is so', () => {
+  const chosen = (mode: 'background' | 'tray', started: 'background' | 'tray') => sessionAnswer(helps({ mode: () => mode }), started).switchTo;
+  assert.deepEqual([chosen('background', 'background'), chosen('tray', 'background'), chosen('background', 'tray'), chosen('tray', 'tray')], [null, 'tray', 'background', null]);
+});
+
+test('what an icon reports is taken field by field, and only whole', () => {
+  const good = { session: 1, idleMs: 4000, fullScreen: false, locked: false, remote: true };
+  assert.deepEqual(readSession({ ...good, later: 'x' }), good);
+  for (const going of ['sleep', 'shutdown']) assert.deepEqual(readSession({ ...good, going }), { ...good, going });
+  const bad = [
+    null, 'report', [], {}, ...Object.keys(good).map((left) => ({ ...good, [left]: undefined })),
+    { ...good, session: -1 }, { ...good, session: 1.5 }, { ...good, session: 2 ** 32 }, { ...good, session: '1' },
+    { ...good, idleMs: -1 }, { ...good, idleMs: null }, { ...good, idleMs: Infinity }, { ...good, fullScreen: 1 }, { ...good, locked: 'no' }, { ...good, going: 'stop' }, { ...good, going: null },
+  ];
+  for (const body of bad) assert.equal(readSession(body), null, JSON.stringify(body));
+});
+
+test('what is chosen for this computer, whether the server it has left knows that, and when it goes to sleep', () => {
+  assert.deepEqual([null, true, false].map((heard) => full(parts({ leaveHeard: () => heard })).leaveHeard), [undefined, true, false]);
   const p = full(helps({ mode: () => 'tray', guest: () => ({ state: { ...IDLE, onlyWhenUnused: true }, busy: null, rests: false }), sleepAfterS: () => 1800 }));
   assert.deepEqual([p.mode, p.onlyWhenUnused, p.sleepsAfterMin], ['tray', true, 30]);
   assert.deepEqual([null, 0, 20].map((s) => full(helps({ sleepAfterS: () => s })).sleepsAfterMin), [null, 0, 1]);

@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
- * Tries what Vibe Worker's program for Windows (packaging/windows-worker/VibeWorkerTray.cs) does without an icon: keep the PC
+ * Tries Vibe Worker's program for Windows (packaging/windows-worker/VibeWorkerTray.cs). What it does without an icon: keep the PC
  * awake, tell of a shutdown, measure films, name the sessions in use, and end when it is told to. Once as the signed-in person
- * and once as LOCAL SERVICE with nobody at its screen, which is how the worker runs in the background.
+ * and once as LOCAL SERVICE with nobody at its screen, which is how the worker runs in the background. And the icon: what it says
+ * of its session, its menu, and that it opens the page only for a worker that has shown its key. The worker is a stand-in there.
  *
  *   node scripts/worker-tray-check.mjs --program build/VibeWorkerTray.exe
  *
  * For GitHub's Windows machine (.github/workflows/worker-app.yml), or one that nobody needs: as administrator, in a signed-in
- * session. It makes an account, sets the power plan to "never sleep" and locks the screen at the end. Node builtins only.
+ * session, and without Vibe Worker. It makes an account, sets the power plan to "never sleep", leaves the browser open and locks
+ * the screen at the end. Node builtins only.
  *
  * It prints one line per check, `PASS|FAIL|INFO <name>: <measured>`, and goes on after a FAIL, so that a single run tells
  * everything. Exit code 0 when no check failed, 1 otherwise. What it can't try is a PC that really sleeps or shuts down.
@@ -16,9 +18,10 @@
  * one starts the program, passes its words on to here and those from here back, and has a "film" that takes processor time.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -95,10 +98,124 @@ static class Send
     }
 }`;
 
+/**
+ * session.exe: somebody at this PC. `move`: moves the mouse. `full`: has a window over the whole screen until it is ended, and says whether that is in front.
+ * `windows <pid>`: what stands in the windows of a program that can be seen, one line each.
+ */
+const SESSION = `
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+static class Session
+{
+    delegate bool Each(IntPtr window, IntPtr context);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr context);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Each each, IntPtr context);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int length);
+    [DllImport("user32.dll")] static extern void mouse_event(uint what, int x, int y, uint data, UIntPtr more);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint what, UIntPtr more);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    static void AddText(List<string> to, IntPtr window)
+    {
+        StringBuilder text = new StringBuilder(500);
+        if (IsWindowVisible(window) && GetWindowText(window, text, text.Capacity) > 0) to.Add(text.ToString());
+    }
+    static void Main(string[] args)
+    {
+        if (args[0] == "move") mouse_event(1, 7, 7, 0, UIntPtr.Zero);
+        if (args[0] == "windows") EnumWindows(delegate(IntPtr window, IntPtr context)
+        {
+            uint pid;
+            GetWindowThreadProcessId(window, out pid);
+            if (pid != UInt32.Parse(args[1]) || !IsWindowVisible(window)) return true;
+            List<string> texts = new List<string>();
+            AddText(texts, window);
+            EnumChildWindows(window, delegate(IntPtr child, IntPtr c) { AddText(texts, child); return true; }, IntPtr.Zero);
+            Console.WriteLine(String.Join(" | ", texts.ToArray()).Replace('\\u2026', '.'));
+            return true;
+        }, IntPtr.Zero);
+        if (args[0] != "full") return;
+        Form form = new Form();
+        form.FormBorderStyle = FormBorderStyle.None;
+        form.StartPosition = FormStartPosition.Manual;
+        form.Bounds = Screen.PrimaryScreen.Bounds;
+        form.Shown += delegate
+        {
+            // (Windows lets a program come to the front that has just had a key.)
+            keybd_event(0x12, 0, 0, UIntPtr.Zero);
+            SetForegroundWindow(form.Handle);
+            keybd_event(0x12, 0, 2, UIntPtr.Zero);
+            Timer soon = new Timer();
+            soon.Interval = 500;
+            soon.Tick += delegate { soon.Stop(); Console.WriteLine(GetForegroundWindow() == form.Handle ? "in front" : "behind"); };
+            soon.Start();
+        };
+        Application.Run(form);
+    }
+}`;
+
+/**
+ * inside.exe: the icon's own code, asked from beside it. `values`: what it works out with a known key. `menu`: for each answer of the worker, one a line, what the menu says
+ * then, and what Windows shows. `account`: 1 when it gets the address of the page without a ticket, and 2 more when it can pause.
+ */
+const INSIDE = `
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+namespace Vibe.WorkerTray
+{
+    static class Inside
+    {
+        [STAThread]
+        static int Main(string[] args)
+        {
+            JavaScriptSerializer json = new JavaScriptSerializer();
+            TextWriter say = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
+            if (args[0] == "account")
+            {
+                string address = WorkerPage.Address();
+                return (address != null && !address.Contains("ticket") ? 1 : 0) + (WorkerPage.Pause(true) ? 2 : 0);
+            }
+            if (args[0] == "values")
+            {
+                byte[] key = new byte[32], two = new byte[16];
+                for (int i = 0; i < 32; i++) key[i] = 1;
+                for (int i = 0; i < 16; i++) two[i] = 2;
+                say.WriteLine(Proof.Ticket(key, "start1", 8485, 1767081600000, Proof.Text(two)));
+                say.WriteLine(Proof.OfHello(key, 8485, "abc"));
+            }
+            if (args[0] == "menu")
+            {
+                TrayIcon icon = new TrayIcon();
+                TextReader read = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
+                for (string line; (line = read.ReadLine()) != null; )
+                {
+                    string news = icon.Show(Answer.From(Json.Read(line)));
+                    List<string> items = new List<string>();
+                    foreach (ToolStripItem item in icon.Menu.Items) if (!(item is ToolStripSeparator)) items.Add(item.Enabled ? item.Text : "(" + item.Text + ")");
+                    say.WriteLine(json.Serialize(new object[] { items, news }));
+                }
+            }
+            say.Flush();
+            Line.End();
+            return 0;
+        }
+    }
+}`;
+
 /* ------------------------------ helpers ------------------------------ */
 
-function run(program, args) {
-  const p = spawnSync(program, args, { encoding: 'utf8', timeout: 60_000, windowsHide: true });
+function run(program, args, input) {
+  const p = spawnSync(program, args, { encoding: 'utf8', timeout: 60_000, windowsHide: true, input });
   if (p.error) throw p.error;
   if (p.status !== 0) throw new Error(`${path.basename(program)} ended with ${p.status}: ${p.stderr}${p.stdout}`);
   return p.stdout;
@@ -149,11 +266,10 @@ async function cleanUp(what, how) {
 
 const [tasks, accounts] = [[], []];
 /** Starts a program through a task: as LOCAL SERVICE, or as an account with its password. */
-function startAs(who, program, args) {
-  const task = `Vibe Worker tray check ${tasks.length + 1}`;
+function startAs(who, program, args, task = `Vibe Worker tray check ${tasks.length + 1}`) {
   tasks.push(task);
   const as = who === LOCAL_SERVICE ? `-Principal (New-ScheduledTaskPrincipal -UserId '${who}' -LogonType ServiceAccount)` : `-User '${who.name}' -Password '${who.password}'`;
-  powershell(`$do = New-ScheduledTaskAction -Execute '${program}' -Argument '${args}'
+  powershell(`$do = New-ScheduledTaskAction -Execute '${program.replaceAll("'", "''")}' -Argument '${args}'
     Register-ScheduledTask -TaskName '${task}' -Action $do -Settings (New-ScheduledTaskSettingsSet -Priority 4) ${as} | Out-Null
     Start-ScheduledTask -TaskName '${task}'`);
   return task;
@@ -384,6 +500,251 @@ async function tryQuit(folder, elsewhere, account) {
   });
 }
 
+/* ------------------------------ the icon ------------------------------ */
+
+const PAGE = path.join(process.env.ProgramData ?? '', 'Vibe Worker Page');
+const UPDATER = 'Vibe Worker updater';
+/** What the worker says when there is nothing to say (SessionAnswer in server/src/worker/pageData.ts). */
+const QUIET = { state: 'ready', films: 0, serverName: 'Living room', paused: false, onlyWhenUnused: false, message: null, switchTo: null };
+
+/** The program behind a port of this PC, for the icon and the browser. `answers(what, body)`: undefined for "no such thing". */
+async function pageProgram(answers) {
+  const heard = [];
+  const program = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const piece of req) body += piece;
+    const what = `${req.method} ${req.url.replace(/[?].*/, '')}`;
+    heard.push({ what, url: req.url, body, icon: req.headers['x-vibe-worker'] !== undefined, at: performance.now() });
+    const answer = answers(what, req.url, body);
+    if (typeof answer === 'string') res.writeHead(200, { 'content-type': 'text/html' }).end(answer);
+    else res.writeHead(answer ? 200 : 404, { 'content-type': 'application/json' }).end(JSON.stringify(answer ?? {}));
+  });
+  program.listen(0, '127.0.0.1');
+  await once(program, 'listening');
+  return { heard, port: program.address().port, close: () => (program.closeAllConnections(), program.close()) };
+}
+
+/** Stands in for the worker with its page, where the icon looks for it. */
+async function workerPage() {
+  if (fs.existsSync(PAGE)) throw new Error(`${PAGE} is there: this isn't for a PC with Vibe Worker`);
+  const key = randomBytes(32);
+  const startId = randomBytes(8).toString('hex');
+  const signed = (...lines) => createHmac('sha256', key).update(lines.join('\n')).digest('base64url');
+  const isTicket = (ticket) => {
+    const [kind, ms, nonce, its] = String(ticket).split('.');
+    return kind === 't1' && Math.abs(Date.now() - ms) < 60_000 && its === signed('ticket', startId, page.port, ms, nonce);
+  };
+  const its = await pageProgram((what, url, body) => ({
+    'GET /local/hello': () => ({ proof: signed('hello', page.port, new URL(url, 'http://x').searchParams.get('c')) }),
+    'GET /local/state': () => ({ startId }),
+    'POST /local/session': () => QUIET,
+    'POST /local/pause': () => ({}),
+    // (As the page does it: what stands behind the "#" goes to no server by itself.)
+    'GET /': () => `<title>Vibe Worker</title><script>fetch('/local/open', { method: 'POST', body: location.hash })</script>`,
+    'POST /local/open': () => ({ is: isTicket(body.replace('#ticket=', '')) }),
+  })[what]?.());
+  const page = {
+    ...its, isTicket,
+    says: (port = its.port) => fs.writeFileSync(path.join(PAGE, 'page.json'), JSON.stringify({ port, startId })),
+    /** What the icon says of its session, the next time from now on. */
+    report: async (like = () => true, since = performance.now()) => until('a report of the icon', () => {
+      const one = its.heard.find((h) => h.what === 'POST /local/session' && h.at > since && like(JSON.parse(h.body)));
+      return one && { ...JSON.parse(one.body), at: one.at };
+    }, 15_000),
+  };
+  fs.mkdirSync(path.join(PAGE, 'key'), { recursive: true });
+  run('icacls.exe', [path.join(PAGE, 'key'), '/inheritance:r', '/grant', '*S-1-5-32-544:(OI)(CI)F']);
+  fs.writeFileSync(path.join(PAGE, 'key', 'page.key'), key);
+  page.says();
+  return page;
+}
+
+/** All icons that run. (While no worker does, whose copies have the same name.) */
+const icons = () => [...run('tasklist.exe', ['/FI', 'IMAGENAME eq VibeWorkerTray.exe', '/FO', 'CSV', '/NH']).matchAll(/^"VibeWorkerTray[.]exe","(\d+)"/gm)].map(([, pid]) => Number(pid));
+const inFront = (folder, pid) => run(path.join(folder, 'session.exe'), ['windows', String(pid)]).trim();
+
+/** `folder`: with what this check starts. `own`: the icon's folder, whose name has what PowerShell reads as something else. */
+async function tryIcon(folder, own, person, account) {
+  const icon = path.join(own, 'VibeWorkerTray.exe');
+  const inside = path.join(own, 'inside.exe');
+  const start = (...args) => spawn(icon, args, { stdio: 'ignore', cwd: own });
+  /** One that ends by itself: its exit code. */
+  const codeOf = async (p, ms = 20_000) => (await until('it to end', () => p.exitCode !== null && [p.exitCode], ms))[0];
+
+  await check('icon, ticket and proof', () => {
+    // (The same two as in server/test/worker-page.test.ts.)
+    const wanted = ['t1.1767081600000.AgICAgICAgICAgICAgICAg.uaaZnIDPmaJGRO77qfrsR8DRi7D6NwT3yU8kmTFxQvg', '09yHnSSPrWGV5ryouTqYWXwkn-C2Sr1po21oN6uH9k0'];
+    const is = run(inside, ['values']).trim().split(/\r?\n/);
+    expect(is.join() === wanted.join(), is.join(' and '));
+    return 'are those that the worker works out';
+  });
+
+  await check('icon, the menu', () => {
+    const removed = 'An admin has removed this computer from Living room. It converts no more films.';
+    const changed = 'Living room was set up again, or another computer is posing as it.';
+    const cases = [
+      [{}, 'Ready'], [{ state: 'setup', serverName: null }, 'Not set up yet'], [{ state: 'converting', films: 1 }, 'Converting 1 film'], [{ state: 'converting', films: 2 }, 'Converting 2 films'],
+      [{ state: 'paused', paused: true }, 'Paused'], [{ state: 'battery' }, 'On battery'], [{ state: 'inUse' }, 'Waiting because somebody uses this computer'],
+      [{ state: 'testing' }, 'Testing this computer'], [{ state: 'broken' }, "Can't convert on this computer yet"], [{ state: 'update' }, 'Update ready'],
+      [{ state: 'twice' }, 'Another computer uses the same pairing'], [{ state: 'versions', serverName: 'A & B' }, "Vibe Worker and A && B have versions that don't fit"],
+      [{ state: 'removed', message: 'removed' }, 'Removed by an admin', removed],
+      // (Each once, and a line that is gone meanwhile makes no new one of it.)
+      [{ state: 'removed', message: 'removed' }, 'Removed by an admin'], [{ state: 'away' }, "Can't reach the server"], [{ state: 'removed', message: 'removed' }, 'Removed by an admin'],
+      [{ state: 'unknown', message: 'unknown' }, "Living room doesn't recognise this computer any more", "Living room doesn't recognise this computer any more. Open Vibe Worker."],
+      [{ state: 'changed', message: 'changed' }, changed.slice(0, -1), `${changed} Open Vibe Worker.`],
+      [{ message: 'update' }, 'Ready', "The update of Vibe Worker didn't work. It is tried again tomorrow."], [{}, 'Ready'],
+      [{ state: 'removed', message: 'removed' }, 'Removed by an admin', removed],
+      [{ state: 'of a later version' }, 'Running'],
+    ].map(([more, state, news = null]) => [{ ...QUIET, ...more }, [[`(${state})`, 'Open', 'Change settings…', more.paused ? 'Go on' : 'Pause', 'Open logs', 'Close this icon'], news]]);
+    cases.push([null, [['(Starting…)', 'Open', 'Change settings…', '(Pause)', 'Open logs', 'Close this icon'], null]]);
+    const is = run(inside, ['menu'], cases.map(([answer]) => `${JSON.stringify(answer)}\n`).join('')).trim().split(/\r?\n/).map((line) => JSON.parse(line));
+    const wrong = cases.flatMap(([, wanted], i) => (JSON.stringify(is[i]) === JSON.stringify(wanted) ? [] : [`${JSON.stringify(is[i])} instead of ${JSON.stringify(wanted)}`]));
+    expect(wrong.length === 0, wrong.join('; '));
+    return `right for ${cases.length} answers, and Windows shows each message once`;
+  });
+
+  const page = await workerPage();
+  await check('icon, an ordinary account', async () => {
+    const task = startAs(account, inside, 'account');
+    // (Asking Windows for the exit code holds this program up, and with it the page.)
+    const pressed = await until('it to press "Pause"', () => page.heard.find((h) => h.what === 'POST /local/pause'), 30_000);
+    await sleep(500);
+    const code = await exitCodeOf(task);
+    expect(code === 3 && pressed.body === '{"on":true}' && pressed.icon, `exit code ${code}, pause ${JSON.stringify(pressed)}`);
+    // (That there is one for whoever may read the key: "icon, opening the page".)
+    return 'can pause, and gets the page without a ticket';
+  });
+
+  let first;
+  await check('icon, what it says of its session', async () => {
+    first = start();
+    const one = await page.report();
+    const two = await page.report(undefined, one.at);
+    const { at, idleMs, ...rest } = one;
+    // (Whether it is seen from afar depends on the machine that this runs on.)
+    expect(Number.isInteger(idleMs) && JSON.stringify(rest) === JSON.stringify({ session: person, fullScreen: false, locked: false, remote: rest.remote }) && typeof rest.remote === 'boolean', JSON.stringify(one));
+    const every = Math.round(two.at - at);
+    expect(every > 4500 && every < 8000, `one every ${every} ms`);
+    return `${JSON.stringify({ idleMs, ...rest })}, every ${every} ms`;
+  });
+
+  await check('icon, somebody moves the mouse', async () => {
+    run(path.join(folder, 'session.exe'), ['move']);
+    const moved = await page.report();
+    const later = await page.report(undefined, moved.at);
+    const latest = await page.report(undefined, later.at);
+    expect(moved.idleMs < 8000 && later.idleMs - moved.idleMs > 4000 && latest.idleMs - later.idleMs > 4000, `${moved.idleMs}, ${later.idleMs}, ${latest.idleMs} ms`);
+    return `nobody has used it for ${moved.idleMs}, then ${later.idleMs}, then ${latest.idleMs} ms`;
+  });
+
+  await check('icon, a window over the whole screen', async () => {
+    const full = spawn(path.join(folder, 'session.exe'), ['full'], { stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+      const [where] = await once(createInterface({ input: full.stdout }), 'line');
+      expect(where === 'in front', `the window is ${where}`);
+      await page.report((r) => r.fullScreen);
+    } finally {
+      full.kill();
+    }
+    await page.report((r) => !r.fullScreen);
+    return 'counts as full screen, and no longer once it is closed';
+  });
+
+  await check('icon, a second one', async () => {
+    const code = await codeOf(start());
+    expect(code === 0 && icons().join() === String(first.pid), `exit code ${code}, icons ${icons().join(', ')} instead of ${first.pid}`);
+    return 'ends at once, and the first one stays';
+  });
+
+  await check('icon, opening the page', async () => {
+    const since = performance.now();
+    const second = start('--open');
+    const opened = await until('the browser to open the page', () => page.heard.find((h) => h.what === 'POST /local/open' && h.at > since), 60_000);
+    expect(!opened.icon && page.isTicket(opened.body.replace('#ticket=', '')), `the page was opened with "${opened.body}"`);
+    const code = await codeOf(second);
+    expect(code === 0 && icons().join() === String(first.pid), `exit code ${code}, icons ${icons().join(', ')} instead of ${first.pid}`);
+    return `with a ticket, after ${Math.round(opened.at - since)} ms, and no second icon stays`;
+  });
+
+  await check('icon, a ticket for the one without the rights', async () => {
+    const name = `VibeWorkerTray.Ticket.${randomBytes(16).toString('hex')}`;
+    let said = '';
+    const pipe = net.createServer((line) => line.on('data', (d) => (said += d)).on('error', () => {}));
+    pipe.listen(`\\\\.\\pipe\\${name}`);
+    await once(pipe, 'listening');
+    try {
+      const code = await codeOf(start('--ticket', name));
+      await until('the address', () => said.endsWith('\n'));
+      const [, port, ticket] = /^http:[/][/]127[.]0[.]0[.]1:(\d+)[/]#ticket=(\S+)\r?\n$/.exec(said) ?? [];
+      expect(code === 0 && Number(port) === page.port && page.isTicket(ticket), `exit code ${code}, "${said}"`);
+    } finally {
+      pipe.close();
+    }
+    const other = await codeOf(start('--ticket', 'another'));
+    expect(other === 2, `for another name: exit code ${other}`);
+    return 'is given over the line that it was started for';
+  });
+
+  await check('icon, before a shutdown', async () => {
+    const since = performance.now();
+    // (Not with "run", which holds up the page as well.)
+    const send = async (bits) => {
+      const p = spawn(path.join(folder, 'send.exe'), [String(first.pid), String(bits)], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+      return Number((await once(createInterface({ input: p.stdout }), 'line'))[0]);
+    };
+    const ms = await send(SIGN_OUT);
+    expect(ms >= 0 && !page.heard.some((h) => h.at > since && h.body.includes('going')), 'somebody who signs out was taken for a shutdown');
+    const took = await send(SHUTDOWN);
+    const { going } = await page.report((r) => r.going, since);
+    expect(going === 'shutdown' && took >= 0 && took < 1500, `it says "${going}" after ${took} ms`);
+    return `it says so, and Windows waits ${took} ms`;
+  });
+
+  const quit = async () => {
+    const before = icons();
+    const code = await codeOf(start('--quit'));
+    expect(code === 0 && before.length === 1 && icons().length === 0, `exit code ${code}, icons ${before.join(', ')} before and ${icons().join(', ')} after`);
+  };
+  await check('icon, told to quit for an update', async () => {
+    startAs(LOCAL_SERVICE, 'powershell.exe', '-NoProfile -Command Start-Sleep 120', UPDATER);
+    await until('the task to run', () => powershell(`(Get-ScheduledTask -TaskName '${UPDATER}').State`) === 'Running', 20_000);
+    await quit();
+    await sleep(8000);
+    expect(icons().length === 0, 'an icon is there while the task still runs');
+    powershell(`Stop-ScheduledTask -TaskName '${UPDATER}'`);
+    const begun = performance.now();
+    await until('the icon to come back', () => icons().length > 0, 20_000);
+    const { session } = await page.report();
+    expect(session === person && icons().length === 1, `session ${session}, icons ${icons().join(', ')}`);
+    return `it is back ${Math.round(performance.now() - begun)} ms after the task has ended, not before`;
+  });
+  await check('icon, told to quit', async () => {
+    await quit();
+    await sleep(8000);
+    expect(icons().length === 0, 'it is there again');
+    return 'it goes, and stays away';
+  });
+
+  const another = await pageProgram((what) => (what === 'GET /' ? 'Hello' : { ...QUIET, proof: 'none' }));
+  await check('icon, another program at the port of the page', async () => {
+    page.says(another.port);
+    const since = performance.now();
+    const its = start('--open');
+    await until('"Starting"', () => /^Vibe Worker [|] Starting[.]$/m.test(inFront(folder, its.pid)));
+    await until("that nobody answers", () => /^Vibe Worker [|] .*Vibe Worker didn't answer/m.test(inFront(folder, its.pid)), 80_000);
+    const took = performance.now() - since;
+    const seen = inFront(folder, its.pid);
+    expect(took > 58_000 && took < 70_000 && seen.includes('Open logs'), `"${seen}" after ${Math.round(took)} ms`);
+    expect(another.heard.some((h) => h.what === 'GET /local/hello'), 'it was never asked who it is');
+    const told = another.heard.filter((h) => `${h.url}${h.body}`.includes('t1.') || ['GET /', 'POST /local/open'].includes(h.what));
+    expect(told.length === 0, `it got ${told.map((h) => h.what).join(', ')}`);
+    return `gets no ticket and no browser, and after ${Math.round(took / 1000)} s it says: ${seen}`;
+  });
+  await check('icon, told to quit with a window open', async () => (await quit(), 'it goes'));
+  another.close();
+  page.close();
+}
+
 async function tryLocked(folder, person) {
   const both = [await newWorker('person', startHere, folder), await newWorker('service', (...a) => startAs(LOCAL_SERVICE, ...a), folder)];
   await check('a locked session', async () => {
@@ -401,12 +762,22 @@ async function main() {
   if (process.platform !== 'win32' || !process.argv.includes('--program')) throw new Error('usage, on Windows: worker-tray-check.mjs --program <VibeWorkerTray.exe>');
   const folder = path.join(process.env.PUBLIC, 'vibe-worker-tray-check');
   const elsewhere = path.join(folder, 'elsewhere');
+  const own = path.join(folder, "it's $its own");
+  const hadPage = fs.existsSync(PAGE);
   try {
     fs.mkdirSync(folder, { recursive: true });
     run('icacls.exe', [folder, '/grant', '*S-1-1-0:(OI)(CI)RX']);
     fs.mkdirSync(elsewhere, { recursive: true });
-    fs.writeFileSync(path.join(folder, 'send.cs'), SEND);
-    run(path.join(process.env.WINDIR, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'), ['/nologo', `/out:${path.join(folder, 'send.exe')}`, path.join(folder, 'send.cs')]);
+    const compile = (name, code, ...more) => {
+      fs.writeFileSync(path.join(folder, `${name}.cs`), code);
+      run(path.join(process.env.WINDIR, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'), ['/nologo', `/out:${path.join(folder, `${name}.exe`)}`, path.join(folder, `${name}.cs`), ...more]);
+    };
+    compile('send', SEND);
+    compile('session', SESSION);
+    compile('inside', INSIDE, '/main:Vibe.WorkerTray.Inside', path.join(import.meta.dirname, '..', 'packaging', 'windows-worker', 'VibeWorkerTray.cs'));
+    fs.mkdirSync(own, { recursive: true });
+    fs.copyFileSync(program, path.join(own, 'VibeWorkerTray.exe'));
+    fs.copyFileSync(path.join(folder, 'inside.exe'), path.join(own, 'inside.exe'));
     for (const to of [folder, elsewhere]) {
       fs.copyFileSync(program, path.join(to, 'VibeWorkerTray.exe'));
       fs.copyFileSync(process.execPath, path.join(to, 'vibe-worker.exe'));
@@ -419,7 +790,9 @@ async function main() {
 
     await tryWatch('person', startHere, folder, { session: person, person, sleepAfterS: 1800 });
     await tryWatch('service', (...a) => startAs(LOCAL_SERVICE, ...a), folder, { session: 0, person, sleepAfterS: 0 });
-    await tryQuit(folder, elsewhere, newAccount('vibetray'));
+    const account = newAccount('vibetray');
+    await tryQuit(folder, elsewhere, account);
+    await tryIcon(folder, own, person, account);
     await tryLocked(folder, person);
   } catch (e) {
     failed++;
@@ -427,7 +800,9 @@ async function main() {
   } finally {
     await cleanUp('its programs', () => {
       for (const w of workers.values()) if (!isGone(w.worker)) spawnSync('taskkill.exe', ['/F', '/T', '/PID', String(w.worker)]);
+      for (const pid of icons()) spawnSync('taskkill.exe', ['/F', '/PID', String(pid)]);
     });
+    await cleanUp('its page', () => hadPage || fs.rmSync(PAGE, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 }));
     await cleanUp('its account', () => accounts.forEach((name) => run('net.exe', ['user', name, '/delete'])));
     // (Each on its own as well, but all in one PowerShell, which takes a second to start.)
     await cleanUp('its tasks', () => tasks.length && powershell(`$its = Get-ScheduledTask | Where-Object TaskName -in ${tasks.map((t) => `'${t}'`).join(', ')}

@@ -66,7 +66,7 @@ jobs:
         shell: powershell
         run: scripts\worker-setup-test.ps1 -Setup "release\vibe-worker-$env:VERSION-windows-x64-setup.exe" -Package release\.worker-app-windows-x64
       # Also after a red step before it: one run says everything. The last one that tries something, because it locks the screen.
-      - name: Try the icon's program without an icon
+      - name: Try the icon's program
         if: ${{ !cancelled() }}
         shell: powershell
         run: node scripts\worker-tray-check.mjs --program build\VibeWorkerTray.exe

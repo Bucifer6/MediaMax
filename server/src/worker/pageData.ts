@@ -8,9 +8,9 @@ import { devicesOf, makerOf, methodDeviceKey, untested } from '../services/gpuSe
 import { lineMbps } from '../services/workers/line.js';
 import type { About } from '../services/workers/protocol.js';
 import { nameOfProcessor, plainName } from '../util/deviceName.js';
-import { objectOr } from '../util/misc.js';
+import { isObject, objectOr } from '../util/misc.js';
 import { compareSemver } from '../util/semver.js';
-import type { Guest } from './guest.js';
+import type { Guest, SessionReport } from './guest.js';
 import type { PairedServer } from './identity.js';
 import type { Joining } from './joining.js';
 import type { LinkNow, ServerAddress, WhyNot, WorkerProgram } from './main.js';
@@ -76,6 +76,8 @@ export interface PageParts {
   remote(): boolean;
   /** Watch.sleepAfterS. */
   sleepAfterS(): number | null;
+  /** Whether the server that was left last has heard of that. null: none was left. */
+  leaveHeard(): boolean | null;
 }
 
 /* ---------------------------------- the steps ---------------------------------- */
@@ -270,7 +272,7 @@ export function workerPage(p: PageParts, access: 'view' | 'full', now = Date.now
     serverName: pairing?.server.name ?? paired?.name ?? null, status: paired ? statusNow(p) : null,
   };
   if (access === 'view') return { ...page, full: null };
-  const [search, chosen, typed, after] = [p.search(), p.chosen(), p.typed(), p.sleepAfterS()];
+  const [search, chosen, typed, after, heard] = [p.search(), p.chosen(), p.typed(), p.sleepAfterS(), p.leaveHeard()];
   const approval = pairing && approvalOf(pairing, p.version, now);
   const seen = (s: FoundServer) => seenServer(s, p.thisComputer);
   return {
@@ -279,6 +281,7 @@ export function workerPage(p: PageParts, access: 'view' | 'full', now = Date.now
       mode: p.mode(),
       server: pairing ? { ...pairing.server, problem: approval!.problem } : paired ? storedServer(paired, p.serverVersion()) : chosen && seen(chosen),
       onlyWhenUnused: p.guest().state.onlyWhenUnused,
+      ...(heard !== null && { leaveHeard: heard }),
       sleepsAfterMin: after === null ? null : Math.ceil(after / 60),
       search: search && { sinceMs: search.sinceMs, found: search.found.map(seen) },
       typed: typed && typed.seen === null ? { text: typed.text, problem: typed.problem } : null,
@@ -287,4 +290,56 @@ export function workerPage(p: PageParts, access: 'view' | 'full', now = Date.now
       hardware: paired ? hardwareOf(p, now) : null,
     },
   };
+}
+
+/* ---------------------------------- the icon ---------------------------------- */
+
+/** What the icon of a session shows (VibeWorkerTray.cs): it is told every few seconds, as the answer to its report. */
+export interface SessionAnswer {
+  /** The first of these that holds, as on the page. setup: no server is paired. changed: the server has another key than the one that was stored. update: one waits. */
+  state: 'setup' | 'removed' | 'unknown' | 'changed' | 'twice' | 'versions' | 'broken' | 'away' | 'paused' | 'battery' | 'inUse' | 'testing' | 'converting' | 'update' | 'ready';
+  films: number;
+  serverName: string | null;
+  paused: boolean;
+  onlyWhenUnused: boolean;
+  /** For somebody who doesn't look: Windows shows it once. update: one went wrong. */
+  message: 'removed' | 'unknown' | 'changed' | 'update' | null;
+  /** Somebody has chosen that it runs like this, and it doesn't yet. */
+  switchTo: Full['mode'] | null;
+}
+
+const LINK_STATES: Partial<Record<PageStatus['link'], SessionAnswer['state']>> = { removed: 'removed', unknown: 'unknown', posing: 'changed', twice: 'twice', versions: 'versions' };
+function sessionState(s: PageStatus | null): SessionAnswer['state'] {
+  if (!s) return 'setup';
+  const link = LINK_STATES[s.link];
+  if (link) return link;
+  if (s.broken) return 'broken';
+  if (s.link === 'away') return 'away';
+  if (s.paused) return 'paused';
+  if (s.battery) return 'battery';
+  if (s.inUse) return 'inUse';
+  if (s.testing) return 'testing';
+  if (s.films) return 'converting';
+  return s.update && !s.update.failed ? 'update' : 'ready';
+}
+
+/** `started`: how the program runs. */
+export function sessionAnswer(p: PageParts, started: Full['mode']): SessionAnswer {
+  const [paired, mode, { paused, onlyWhenUnused }] = [p.paired(), p.mode(), p.guest().state];
+  const status = paired && statusNow(p);
+  const state = sessionState(status);
+  const message = state === 'removed' || state === 'unknown' || state === 'changed' ? state : status?.update?.failed ? 'update' : null;
+  return { state, films: status?.films ?? 0, serverName: paired?.name ?? null, paused, onlyWhenUnused, message, switchTo: mode === started ? null : mode };
+}
+
+/** The report of an icon, which every account can send. null: it is none. */
+export function readSession(body: unknown): SessionReport | null {
+  if (!isObject(body)) return null;
+  const { session, idleMs, fullScreen, locked, remote, going } = body as { [member in keyof SessionReport]?: unknown };
+  // (Windows counts sessions with 32 bits.)
+  if (typeof session !== 'number' || !Number.isInteger(session) || session < 0 || session >= 2 ** 32) return null;
+  if (typeof idleMs !== 'number' || !Number.isFinite(idleMs) || idleMs < 0) return null;
+  if (typeof fullScreen !== 'boolean' || typeof locked !== 'boolean' || typeof remote !== 'boolean') return null;
+  if (going !== undefined && going !== 'sleep' && going !== 'shutdown') return null;
+  return { session, idleMs, fullScreen, locked, remote, ...(going && { going }) };
 }

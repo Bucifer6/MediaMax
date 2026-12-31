@@ -89,6 +89,8 @@ test('"Change server" while nothing goes to the server: it hears of it all the s
       await pc.page.is('the servers', (p) => p.step === 'server', 8000);
       assert.equal(pc.stored().paired, null);
     }
+    const heard = await Promise.all([near, far].map(({ page }) => page.is('whether the server has heard it', (p) => p.full.leaveHeard !== undefined)));
+    assert.deepEqual(heard.map(({ full }) => full.leaveHeard), [true, false]);
   } finally {
     fs.renameSync(aside, ffmpeg);
   }

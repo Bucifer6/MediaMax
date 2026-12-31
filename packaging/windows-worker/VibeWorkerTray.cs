@@ -1,15 +1,21 @@
-// VibeWorkerTray.exe: does for Vibe Worker what Node can't do on Windows. It lies beside vibe-worker.exe.
+// VibeWorkerTray.exe: Vibe Worker's icon next to the clock, and what Node can't do for it on Windows. It lies beside vibe-worker.exe.
 //
 // Compiled with the C# compiler that comes with the .NET Framework (scripts/build-worker-installer.mjs), so it must stay C# 5:
 // no string interpolation, no ?. operator. scripts/worker-tray-check.mjs tries it on a real Windows.
 //
+//   VibeWorkerTray.exe            the icon, one for each session: says how the worker is, and tells it how the session is used. A
+//                                 second one ends at once.
+//   VibeWorkerTray.exe --open     the same, and opens the worker's page in the browser once that answers
+//   VibeWorkerTray.exe --autostart on|off
+//                                 whether the icon starts when this person signs in (setup, for a tray app)
+//   VibeWorkerTray.exe --leave    the worker leaves its server for good (the uninstaller). Exit code 0: the server has heard it,
+//                                 1: it hasn't within 3 s
+//   VibeWorkerTray.exe --ticket <pipe>
+//                                 started by the icon with Windows' permission, only to make a ticket for the page
 //   VibeWorkerTray.exe --watch    started by the worker, under its account, with nothing to see: keeps this PC awake, hears of
 //                                 sleep and shutdown, and says what the worker can't ask Windows itself. Ends with its input.
 //   VibeWorkerTray.exe --quit     tells every program of this name in this folder, in all sessions, to end. Exit code 0 when they
 //                                 and vibe-worker.exe of this folder are gone, 1 when they aren't after 10 s.
-//
-// What setup calls as well, and what does nothing yet: --open and --autostart on|off end with 0, --leave ends with 1 (the server
-// hasn't been told).
 //
 // The worker and --watch talk by lines, over input and output:
 //   in    awake 1|0 · films <pid>,<pid> · done sleep · done shutdown
@@ -22,15 +28,23 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.IO.Pipes;
+using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
+using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Vibe Worker")]
 [assembly: AssemblyProduct("Vibe Worker")]
@@ -40,15 +54,45 @@ namespace Vibe.WorkerTray
 {
     static class Program
     {
+        const int LeaveMs = 3000;
+
+        // For as long as this program runs.
+        static Mutex running;
+        static EventWaitHandle quit;
+
         [STAThread]
         static int Main(string[] args)
         {
-            string asked = args.Length == 1 ? args[0] : "";
-            if (asked == "--watch") return Watch.Run();
-            if (asked == "--quit") return Quit.Run();
-            if (asked == "--open" || (args.Length == 2 && args[0] == "--autostart" && (args[1] == "on" || args[1] == "off"))) return 0;
-            if (asked == "--leave") return 1;
-            return 2;
+            switch (String.Join(" ", args))
+            {
+                case "": return RunIcon(false);
+                case "--open": return RunIcon(true);
+                case "--watch": return Watch.Run();
+                case "--quit": return Quit.Run();
+                case "--autostart on": return Autostart.Set(true);
+                case "--autostart off": return Autostart.Set(false);
+                case "--leave": return WorkerPage.Leave(LeaveMs) ? 0 : 1;
+            }
+            return args.Length == 2 && args[0] == "--ticket" ? Permission.Give(args[1]) : 2;
+        }
+
+        static int RunIcon(bool open)
+        {
+            bool first;
+            try { running = new Mutex(true, @"Local\VibeWorkerTray.Running", out first); }
+            catch (UnauthorizedAccessException) { first = false; } // that of another account, in this same session
+            if (!first && !open) return 0;
+
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            TrayIcon icon = first ? new TrayIcon() : null;
+            quit = QuitSignal.Make();
+            if (quit != null) ThreadPool.RegisterWaitForSingleObject(quit, delegate { if (icon != null) icon.Quit(); else Line.End(); }, null, Timeout.Infinite, true);
+
+            if (icon == null) new OpenWindow().Disposed += delegate { Application.ExitThread(); };
+            else if (open) icon.Open();
+            Application.Run();
+            return 0;
         }
     }
 
@@ -81,6 +125,18 @@ namespace Vibe.WorkerTray
         internal static extern bool WTSQuerySessionInformation(IntPtr server, int session, int what, out IntPtr answer, out int bytes);
         [DllImport("wtsapi32.dll")] internal static extern void WTSFreeMemory(IntPtr memory);
         [DllImport("kernel32.dll")] internal static extern int WTSGetActiveConsoleSessionId();
+
+        [StructLayout(LayoutKind.Sequential)] internal struct LastInput { public uint Size; public uint Tick; }
+        [DllImport("user32.dll")] internal static extern bool GetLastInputInfo(ref LastInput info);
+        [DllImport("shell32.dll")] internal static extern int SHQueryUserNotificationState(out int state);
+        [DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] internal static extern IntPtr GetShellWindow();
+        [DllImport("user32.dll")] internal static extern IntPtr GetDesktopWindow();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern int GetClassName(IntPtr window, StringBuilder name, int length);
+        [StructLayout(LayoutKind.Sequential)] internal struct Rect { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll")] internal static extern bool GetWindowRect(IntPtr window, out Rect rect);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        internal static extern uint ExtractIconEx(string file, int index, IntPtr[] large, IntPtr[] small, uint count);
 
         [DllImport("kernel32.dll", SetLastError = true)] internal static extern IntPtr OpenProcess(uint access, bool inherit, int id);
         [DllImport("kernel32.dll")] internal static extern bool TerminateProcess(IntPtr process, uint exitCode); // -1: this one
@@ -155,6 +211,7 @@ namespace Vibe.WorkerTray
 
             quit = QuitSignal.Make();
             if (quit != null) ThreadPool.RegisterWaitForSingleObject(quit, delegate { Line.Say("{\"type\":\"quit\"}"); }, null, Timeout.Infinite, true);
+            else Line.SayError("quit", 183); // ERROR_ALREADY_EXISTS
 
             Thread reader = new Thread(Listen);
             reader.IsBackground = true;
@@ -327,24 +384,27 @@ namespace Vibe.WorkerTray
                 for (int i = 0; i < count; i++)
                 {
                     Native.SessionInfo s = (Native.SessionInfo)Marshal.PtrToStructure(new IntPtr(list.ToInt64() + i * size), typeof(Native.SessionInfo));
-                    if (s.State == 0) sessions.Add("[" + Line.Number(s.Id) + "," + Locked(s.Id) + "]"); // WTSActive
+                    if (s.State != 0) continue; // WTSActive
+                    bool? locked = IsLocked(s.Id);
+                    sessions.Add("[" + Line.Number(s.Id) + "," + (locked == null ? "null" : Line.Word(locked == true)) + "]");
                 }
             }
             finally { Native.WTSFreeMemory(list); }
             return sessions;
         }
 
-        static string Locked(int id)
+        /// <summary>null: Windows doesn't say it.</summary>
+        internal static bool? IsLocked(int id)
         {
             IntPtr answer;
             int bytes;
-            if (!Native.WTSQuerySessionInformation(IntPtr.Zero, id, 25, out answer, out bytes)) return "null"; // WTSSessionInfoEx
+            if (!Native.WTSQuerySessionInformation(IntPtr.Zero, id, 25, out answer, out bytes)) return null; // WTSSessionInfoEx
             try
             {
                 // WTSINFOEXW: the level (1), and from byte 8 on id, state and flags. Flags: 0 locked, 1 not locked, else unknown.
-                if (bytes < 20 || Marshal.ReadInt32(answer) != 1) return "null";
+                if (bytes < 20 || Marshal.ReadInt32(answer) != 1) return null;
                 int flags = Marshal.ReadInt32(answer, 16);
-                return flags == 0 ? "true" : flags == 1 ? "false" : "null";
+                return flags == 0 ? true : flags == 1 ? false : (bool?)null;
             }
             finally { Native.WTSFreeMemory(answer); }
         }
@@ -358,12 +418,7 @@ namespace Vibe.WorkerTray
         static string MarkOf(int pid) { return @"Global\VibeWorkerTray.Quits." + Line.Number(pid); }
 
         /// <summary>null when it can't be had.</summary>
-        internal static EventWaitHandle Make()
-        {
-            EventWaitHandle made = MakeOwn(NameFor(Process.GetCurrentProcess().Id));
-            if (made == null) Line.SayError("quit", 183); // ERROR_ALREADY_EXISTS
-            return made;
-        }
+        internal static EventWaitHandle Make() { return MakeOwn(NameFor(Process.GetCurrentProcess().Id)); }
 
         /// <summary>Marks this program as a --quit. (Without its mark others take it for an icon, and wait for it too.)</summary>
         internal static EventWaitHandle Mark() { return MakeOwn(MarkOf(Process.GetCurrentProcess().Id)); }
@@ -462,6 +517,672 @@ namespace Vibe.WorkerTray
                 return Native.QueryFullProcessImageName(process, 0, name, ref length) ? name.ToString() : null;
             }
             finally { Native.CloseHandle(process); }
+        }
+    }
+
+    /* ------------------------------ the icon ------------------------------ */
+
+    /// <summary>The worker's page on this PC: where it is, and what this program says and asks there.</summary>
+    sealed class WorkerPage
+    {
+        /// <summary>One that is there answers in far less. (Before a sleep or a shutdown Windows doesn't wait longer than about 2 s either.)</summary>
+        internal const int AnswerMs = 1500;
+        const int LongestAnswer = 256 * 1024;
+        static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Vibe Worker Page");
+        internal static readonly string Logs = Path.Combine(Folder, "logs");
+
+        readonly int port;
+        readonly string startId;
+        WorkerPage(int port, string startId) { this.port = port; this.startId = startId; }
+
+        string Origin { get { return "http://127.0.0.1:" + Line.Number(port); } }
+
+        /// <summary>null: the worker hasn't said yet where it is.</summary>
+        internal static WorkerPage Find()
+        {
+            try
+            {
+                Dictionary<string, object> said = Json.Read(Encoding.UTF8.GetString(BytesOf("page.json")));
+                object port = Json.Of(said, "port");
+                string startId = Json.Of(said, "startId") as string;
+                return port is int && (int)port > 0 && (int)port < 65536 && !String.IsNullOrEmpty(startId) ? new WorkerPage((int)port, startId) : null;
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+        }
+
+        /// <summary>The key of the page. null: this account may not read it. An IOException: there is none.</summary>
+        static byte[] Key()
+        {
+            try { return BytesOf(@"key\page.key"); }
+            catch (UnauthorizedAccessException) { return null; }
+        }
+        internal static bool IsKeyClosed()
+        {
+            try { return Key() == null; }
+            catch (IOException) { return false; }
+        }
+
+        /// <summary>The worker and setup can write the file meanwhile: they aren't to be kept from that.</summary>
+        static byte[] BytesOf(string file)
+        {
+            using (FileStream from = new FileStream(Path.Combine(Folder, file), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (MemoryStream all = new MemoryStream())
+            {
+                from.CopyTo(all);
+                return all.ToArray();
+            }
+        }
+
+        /// <summary>
+        /// The address for the browser, as soon as the worker answers there: with a ticket, once it has shown that it has the key, too, for another program can have
+        /// taken the port. Without one where this account may not read the key: such a page can be looked at, and has Pause. null: the worker doesn't answer.
+        /// </summary>
+        internal static string Address()
+        {
+            WorkerPage page = Find();
+            if (page == null) return null;
+            byte[] key;
+            try { key = Key(); }
+            catch (IOException) { return null; }
+            if (key != null) return page.HasKey(key) ? page.Origin + "/#ticket=" + page.Ticket(key) : null;
+            return Json.Of(Json.Read(page.Ask("GET", "/local/state", null, null, AnswerMs)), "startId") as string == page.startId ? page.Origin + "/" : null;
+        }
+        internal static bool HasTicket(string address) { return address != null && Regex.IsMatch(address, @"^http://127\.0\.0\.1:\d{1,5}/#ticket=[\w.-]{1,200}\z"); }
+
+        bool HasKey(byte[] key)
+        {
+            string challenge = Proof.NewNonce();
+            string said = Json.Of(Json.Read(Ask("GET", "/local/hello?c=" + challenge, null, null, AnswerMs)), "proof") as string;
+            return said == Proof.OfHello(key, port, challenge);
+        }
+        string Ticket(byte[] key)
+        {
+            long now = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds;
+            return Proof.Ticket(key, startId, port, now, Proof.NewNonce());
+        }
+
+        /// <summary>Says how this session is used. null: nobody answers.</summary>
+        internal static Answer Tell(string report)
+        {
+            WorkerPage page = Find();
+            return page == null ? null : Answer.From(Json.Read(page.Ask("POST", "/local/session", report, null, AnswerMs)));
+        }
+
+        internal static bool Pause(bool on)
+        {
+            WorkerPage page = Find();
+            return page != null && page.Ask("POST", "/local/pause", "{\"on\":" + Line.Word(on) + "}", null, AnswerMs) != null;
+        }
+
+        /// <summary>
+        /// Lets the worker leave its server for good. True: that has forgotten this PC, or there was none to tell. False also when that can't be said within this time.
+        /// </summary>
+        internal static bool Leave(int withinMs)
+        {
+            Stopwatch since = Stopwatch.StartNew();
+            Func<int> left = delegate { return Math.Max(1, Math.Min(AnswerMs, withinMs - (int)since.ElapsedMilliseconds)); };
+            WorkerPage page = Find();
+            byte[] key;
+            try { key = Key(); }
+            catch (IOException) { return false; }
+            if (page == null || key == null || !page.HasKey(key)) return false;
+            string secret = Json.Of(Json.Read(page.Ask("POST", "/local/open", "{\"ticket\":\"" + page.Ticket(key) + "\"}", null, left())), "secret") as string;
+            if (secret == null) return false;
+            Func<Dictionary<string, object>> look = delegate { return Json.Read(page.Ask("GET", "/local/state", null, secret, left())); };
+            Dictionary<string, object> before = look();
+            if (before == null) return false;
+            // (It has a status when a server is paired.)
+            if (Json.Of(before, "status") == null) return true;
+            if (page.Ask("POST", "/local/do/forget", "{}", secret, left()) == null) return false;
+            while (since.ElapsedMilliseconds < withinMs)
+            {
+                object heard = Json.Of(Json.Of(look(), "full") as Dictionary<string, object>, "leaveHeard");
+                if (heard is bool) return (bool)heard;
+                Thread.Sleep(50);
+            }
+            return false;
+        }
+
+        /// <summary>What is answered. null: nobody does in this time, or it is refused.</summary>
+        string Ask(string method, string at, string body, string secret, int ms)
+        {
+            Stopwatch since = Stopwatch.StartNew();
+            HttpWebRequest ask = (HttpWebRequest)WebRequest.Create(Origin + at);
+            ask.Method = method;
+            ask.Proxy = null;
+            ask.KeepAlive = false;
+            ask.AllowAutoRedirect = false;
+            ask.Timeout = ask.ReadWriteTimeout = ms;
+            // (What has no address of its own, as a page in a browser has, says with this that it is a program.)
+            ask.Headers["x-vibe-worker"] = "1";
+            if (secret != null) ask.Headers["x-vibe-tab"] = secret;
+            try
+            {
+                if (body != null)
+                {
+                    byte[] bytes = Encoding.UTF8.GetBytes(body);
+                    ask.ServicePoint.Expect100Continue = false;
+                    ask.ContentType = "application/json";
+                    ask.ContentLength = bytes.Length;
+                    using (Stream to = ask.GetRequestStream()) to.Write(bytes, 0, bytes.Length);
+                }
+                using (WebResponse answer = ask.GetResponse())
+                using (Stream from = answer.GetResponseStream())
+                using (MemoryStream all = new MemoryStream())
+                {
+                    byte[] piece = new byte[8192];
+                    for (int n; (n = from.Read(piece, 0, piece.Length)) > 0; )
+                    {
+                        all.Write(piece, 0, n);
+                        if (all.Length > LongestAnswer || since.ElapsedMilliseconds > ms) return null;
+                    }
+                    return Encoding.UTF8.GetString(all.ToArray());
+                }
+            }
+            catch (WebException) { return null; }
+            catch (IOException) { return null; }
+        }
+    }
+
+    /// <summary>
+    /// What is worked out with the key of the page, which itself never leaves this program: HMAC-SHA256 as base64url without "=". The worker works out the same bytes
+    /// (worker/pageKeys.ts), so what is signed here never changes.
+    /// </summary>
+    static class Proof
+    {
+        internal static string OfHello(byte[] key, int port, string challenge) { return Sign(key, "hello", Line.Number(port), challenge); }
+
+        internal static string Ticket(byte[] key, string startId, int port, long ms, string nonce)
+        {
+            return "t1." + Line.Number(ms) + "." + nonce + "." + Sign(key, "ticket", startId, Line.Number(port), Line.Number(ms), nonce);
+        }
+
+        internal static string NewNonce()
+        {
+            byte[] bytes = new byte[16];
+            using (RandomNumberGenerator chance = RandomNumberGenerator.Create()) chance.GetBytes(bytes);
+            return Text(bytes);
+        }
+
+        static string Sign(byte[] key, params string[] lines)
+        {
+            using (HMACSHA256 hmac = new HMACSHA256(key)) return Text(hmac.ComputeHash(Encoding.UTF8.GetBytes(String.Join("\n", lines))));
+        }
+        internal static string Text(byte[] bytes) { return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_'); }
+    }
+
+    static class Json
+    {
+        /// <summary>null: it is no object.</summary>
+        internal static Dictionary<string, object> Read(string text)
+        {
+            if (text == null) return null;
+            try { return new JavaScriptSerializer().DeserializeObject(text) as Dictionary<string, object>; }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+        }
+        internal static object Of(Dictionary<string, object> o, string member)
+        {
+            object its;
+            return o != null && o.TryGetValue(member, out its) ? its : null;
+        }
+    }
+
+    /// <summary>What the worker answers to each report (worker/pageData.ts SessionAnswer), field by field: another program can have taken its port.</summary>
+    sealed class Answer
+    {
+        internal string State, Message, Server;
+        internal int Films;
+        internal bool Paused, OnlyWhenUnused;
+
+        /// <summary>null: that is none.</summary>
+        internal static Answer From(Dictionary<string, object> said)
+        {
+            string state = Json.Of(said, "state") as string;
+            if (state == null) return null;
+            Answer a = new Answer();
+            a.State = state;
+            a.Message = Json.Of(said, "message") as string;
+            string server = Regex.Replace(Json.Of(said, "serverName") as string ?? "", @"\p{C}", "").Trim();
+            a.Server = server == "" ? "The server" : Cut(server, 60);
+            object films = Json.Of(said, "films");
+            a.Films = films is int ? (int)films : 0;
+            a.Paused = true.Equals(Json.Of(said, "paused"));
+            a.OnlyWhenUnused = true.Equals(Json.Of(said, "onlyWhenUnused"));
+            return a;
+        }
+
+        internal string Words
+        {
+            get
+            {
+                switch (State)
+                {
+                    case "setup": return "Not set up yet";
+                    case "removed": return "Removed by an admin";
+                    case "unknown": return Server + " doesn't recognise this computer any more";
+                    case "changed": return Server + " was set up again, or another computer is posing as it";
+                    case "twice": return "Another computer uses the same pairing";
+                    case "versions": return "Vibe Worker and " + Server + " have versions that don't fit";
+                    case "broken": return "Can't convert on this computer yet";
+                    case "away": return "Can't reach the server";
+                    case "paused": return "Paused";
+                    case "battery": return "On battery";
+                    case "inUse": return "Waiting because somebody uses this computer";
+                    case "testing": return "Testing this computer";
+                    case "converting": return Films == 1 ? "Converting 1 film" : "Converting " + Line.Number(Films) + " films";
+                    case "update": return "Update ready";
+                    case "ready": return "Ready";
+                    default: return "Running"; // a word of a later version
+                }
+            }
+        }
+
+        /// <summary>For somebody who doesn't look. null: nothing.</summary>
+        internal string News
+        {
+            get
+            {
+                switch (Message)
+                {
+                    case "removed": return "An admin has removed this computer from " + Server + ". It converts no more films.";
+                    case "unknown": return Server + " doesn't recognise this computer any more. Open Vibe Worker.";
+                    case "changed": return Server + " was set up again, or another computer is posing as it. Open Vibe Worker.";
+                    case "update": return "The update of Vibe Worker didn't work. It is tried again tomorrow.";
+                    default: return null;
+                }
+            }
+        }
+
+        internal static string Cut(string text, int most) { return text.Length > most ? text.Substring(0, most - 1) + "\u2026" : text; }
+    }
+
+    /// <summary>How the session of this program is used.</summary>
+    static class OwnSession
+    {
+        internal static readonly int Id = Process.GetCurrentProcess().SessionId;
+
+        /// <summary>`going`: "sleep", "shutdown" or null.</summary>
+        internal static string Report(string going)
+        {
+            return "{\"session\":" + Line.Number(Id) + ",\"idleMs\":" + Line.Number(IdleMs()) + ",\"fullScreen\":" + Line.Word(FullScreen()) +
+                ",\"locked\":" + Line.Word(Sessions.IsLocked(Id) == true) + ",\"remote\":" + Line.Word(Remote()) + (going == null ? "" : ",\"going\":\"" + going + "\"") + "}";
+        }
+
+        static uint IdleMs()
+        {
+            Native.LastInput last = new Native.LastInput();
+            last.Size = (uint)Marshal.SizeOf(typeof(Native.LastInput));
+            if (!Native.GetLastInputInfo(ref last)) return 0;
+            // Both count milliseconds in 32 bits: the difference is right also when they have begun again at 0, after 49.7 days.
+            uint idle = unchecked((uint)Environment.TickCount - last.Tick);
+            return idle > Int32.MaxValue ? 0 : idle; // in the future: programs that press keys can say any time
+        }
+
+        static bool FullScreen()
+        {
+            int state;
+            if (Native.SHQueryUserNotificationState(out state) == 0)
+            {
+                if (state == 1) return false;              // QUNS_NOT_PRESENT: nobody sees it
+                if (state >= 2 && state <= 4) return true; // QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
+            }
+            IntPtr window = Native.GetForegroundWindow();
+            Native.Rect its;
+            if (window == IntPtr.Zero || IsDesktop(window) || !Native.GetWindowRect(window, out its)) return false;
+            Rectangle screen = Screen.FromHandle(window).Bounds;
+            return Rectangle.FromLTRB(its.Left, its.Top, its.Right, its.Bottom).Contains(screen);
+        }
+
+        /// <summary>After a click on it the desktop is the window in front, too: one of these two.</summary>
+        static bool IsDesktop(IntPtr window)
+        {
+            StringBuilder name = new StringBuilder(64);
+            Native.GetClassName(window, name, name.Capacity);
+            return window == Native.GetShellWindow() || window == Native.GetDesktopWindow() || name.ToString() == "Progman" || name.ToString() == "WorkerW";
+        }
+
+        static bool Remote()
+        {
+            if (SystemInformation.TerminalServerSession) return true;
+            // (With RemoteFX and the like the first one says no: then this is not the session at the screen.)
+            using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Terminal Server"))
+            {
+                object atScreen = key == null ? null : key.GetValue("GlassSessionId");
+                return atScreen is int && (int)atScreen != Id;
+            }
+        }
+    }
+
+    /// <summary>The icon next to the clock, one for each session: it reports how that is used, and shows how the worker is.</summary>
+    sealed class TrayIcon : ApplicationContext
+    {
+        const int EveryMs = 5000;
+        /// <summary>So long an icon that hears nothing takes the worker for one that is just starting.</summary>
+        const int StartsMs = 60000;
+
+        // What Windows calls for as long as this runs.
+        static readonly Native.PowerCallback powerCallback = OnPower;
+        static HiddenWindow window;
+
+        readonly NotifyIcon icon = new NotifyIcon();
+        readonly ToolStripMenuItem state, pause, settings;
+        readonly SynchronizationContext ui;
+        readonly System.Threading.Timer reports;
+        Stopwatch silent = Stopwatch.StartNew();
+        Answer last;
+        string told;
+        OpenWindow opens;
+
+        internal readonly ContextMenuStrip Menu = new ContextMenuStrip();
+
+        internal TrayIcon()
+        {
+            ToolStripMenuItem open = new ToolStripMenuItem("Open", null, delegate { Open(); });
+            open.Font = new Font(open.Font, FontStyle.Bold);
+            state = new ToolStripMenuItem("") { Enabled = false };
+            pause = new ToolStripMenuItem("Pause", null, delegate { Pause(); });
+            settings = new ToolStripMenuItem("Change settings\u2026", null, delegate { ChangeSettings(); });
+            Menu.Items.AddRange(new ToolStripItem[] {
+                state, new ToolStripSeparator(), open, settings, pause, new ToolStripMenuItem("Open logs", null, delegate { Shell.OpenLogs(); }),
+                new ToolStripSeparator(), new ToolStripMenuItem("Close this icon", null, delegate { Close(); }) });
+            Menu.Opening += delegate { settings.Visible = Permission.CanBeAsked(); };
+            ui = SynchronizationContext.Current; // (Windows Forms has made it with the first control.)
+
+            icon.Icon = Shell.OwnIcon();
+            icon.ContextMenuStrip = Menu;
+            icon.DoubleClick += delegate { Open(); };
+            icon.BalloonTipClicked += delegate { Open(); };
+            Show(null);
+            icon.Visible = true;
+
+            window = new HiddenWindow(delegate { WorkerPage.Tell(OwnSession.Report("shutdown")); });
+            Native.PowerSubscriber subscriber = new Native.PowerSubscriber();
+            subscriber.Callback = powerCallback;
+            IntPtr registered;
+            Native.PowerRegisterSuspendResumeNotification(2, ref subscriber, out registered);
+
+            reports = new System.Threading.Timer(delegate { Report(); });
+            reports.Change(0, Timeout.Infinite);
+        }
+
+        static uint OnPower(IntPtr context, uint type, IntPtr setting)
+        {
+            if (type == 4) WorkerPage.Tell(OwnSession.Report("sleep")); // PBT_APMSUSPEND
+            return 0;
+        }
+
+        /// <summary>(Begun anew after each, so that they don't pile up when one takes long.)</summary>
+        void Report()
+        {
+            Answer answer = WorkerPage.Tell(OwnSession.Report(null));
+            ui.Post(delegate { Show(answer); }, null);
+            reports.Change(EveryMs, Timeout.Infinite);
+        }
+
+        /// <summary>null: the worker hasn't answered. Gives what Windows shows beside the icon; null: nothing.</summary>
+        internal string Show(Answer answer)
+        {
+            if (answer != null) silent = Stopwatch.StartNew();
+            last = answer;
+            string words = answer != null ? answer.Words : silent.ElapsedMilliseconds < StartsMs ? "Starting\u2026" : "Vibe Worker doesn't answer";
+            state.Text = words.Replace("&", "&&"); // (One alone would underline the next letter.)
+            icon.Text = Answer.Cut("Vibe Worker - " + words, 63); // the most that Windows Forms takes
+            pause.Enabled = answer != null;
+            pause.Text = answer != null && answer.Paused ? "Go on" : "Pause";
+            if (answer == null || answer.State == "away") return null; // (That says nothing of what it was told before.)
+            string news = answer.Message == told ? null : answer.News;
+            told = answer.Message;
+            if (news != null) icon.ShowBalloonTip(20000, "Vibe Worker", news, ToolTipIcon.Warning);
+            return news;
+        }
+
+        internal void Open()
+        {
+            if (opens == null || opens.IsDisposed) opens = new OpenWindow();
+            else opens.Activate();
+        }
+
+        void Pause()
+        {
+            bool on = last != null && !last.Paused;
+            ThreadPool.QueueUserWorkItem(delegate { if (WorkerPage.Pause(on)) reports.Change(0, Timeout.Infinite); });
+        }
+
+        static void ChangeSettings()
+        {
+            Thread asks = new Thread(delegate()
+            {
+                string address = Permission.Ask();
+                if (address != null) Shell.OpenBrowser(address);
+            });
+            asks.IsBackground = true;
+            asks.Start();
+        }
+
+        void Close()
+        {
+            if (last != null && last.OnlyWhenUnused && MessageBox.Show(
+                "Vibe Worker converts only while nobody uses this computer. Without this icon it can't tell, so the computer counts as in use for as long as somebody is " +
+                "signed in, and no films are converted then.\n\nClose the icon all the same?", "Vibe Worker", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            End();
+        }
+
+        /// <summary>--quit: when that is for an update, the icon is to be there again afterwards.</summary>
+        internal void Quit()
+        {
+            ui.Post(delegate
+            {
+                if (Updater.Runs()) Updater.LeaveScript();
+                End();
+            }, null);
+        }
+
+        void End()
+        {
+            icon.Dispose(); // else it stays there until somebody points at it
+            Line.End();
+        }
+    }
+
+    /// <summary>
+    /// Opens the page as soon as the worker answers. It shows itself only when that takes a moment, with "Starting…", and after a minute that nobody has answered.
+    /// </summary>
+    sealed class OpenWindow : Form
+    {
+        const int WaitMs = 60000, AtOnceMs = 500;
+        readonly Label text = new Label { Text = "Starting\u2026", AutoSize = true, Margin = new Padding(12, 16, 12, 12) };
+        readonly FlowLayoutPanel buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Margin = new Padding(6), Visible = false };
+        readonly System.Windows.Forms.Timer shows = new System.Windows.Forms.Timer { Interval = AtOnceMs };
+
+        internal OpenWindow()
+        {
+            Text = "Vibe Worker";
+            Font = SystemFonts.MessageBoxFont;
+            Icon = Shell.OwnIcon();
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            MinimumSize = new Size(340, 0);
+
+            Button close = new Button { Text = "Close", AutoSize = true }, logs = new Button { Text = "Open logs", AutoSize = true };
+            close.Click += delegate { Close(); };
+            logs.Click += delegate { Shell.OpenLogs(); };
+            buttons.Controls.AddRange(new Control[] { close, logs });
+            TableLayoutPanel all = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill };
+            all.Controls.Add(text);
+            all.Controls.Add(buttons);
+            Controls.Add(all);
+            CancelButton = close;
+
+            shows.Tick += delegate { shows.Stop(); Show(); Activate(); };
+            shows.Start();
+            SynchronizationContext ui = SynchronizationContext.Current;
+            Thread waits = new Thread(delegate()
+            {
+                string address = null;
+                for (Stopwatch since = Stopwatch.StartNew(); !IsDisposed && (address = WorkerPage.Address()) == null && since.ElapsedMilliseconds < WaitMs; ) Thread.Sleep(500);
+                ui.Post(delegate { Found(address); }, null);
+            });
+            waits.IsBackground = true;
+            waits.Start();
+        }
+
+        void Found(string address)
+        {
+            if (IsDisposed) return; // somebody has closed it
+            shows.Stop();
+            if (address != null)
+            {
+                Shell.OpenBrowser(address);
+                Dispose();
+                return;
+            }
+            text.Text = "Vibe Worker didn't answer";
+            buttons.Visible = true;
+            Show();
+            Activate();
+        }
+    }
+
+    /// <summary>What Windows opens or shows for this program.</summary>
+    static class Shell
+    {
+        internal static void OpenBrowser(string address) { Start(new ProcessStartInfo(address)); }
+
+        internal static void OpenLogs() { Start(new ProcessStartInfo("explorer.exe", "\"" + WorkerPage.Logs + "\"")); }
+
+        static void Start(ProcessStartInfo what)
+        {
+            what.UseShellExecute = true;
+            what.WorkingDirectory = Environment.SystemDirectory; // not the program folder, which an update has to have for itself
+            try { using (Process.Start(what)) { } }
+            catch (Win32Exception e) { MessageBox.Show(e.Message, "Vibe Worker", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        }
+
+        /// <summary>The one of this program, in the size that Windows has next to the clock.</summary>
+        internal static Icon OwnIcon()
+        {
+            IntPtr[] small = new IntPtr[1];
+            return Native.ExtractIconEx(Application.ExecutablePath, 0, null, small, 1) > 0 && small[0] != IntPtr.Zero ? Icon.FromHandle(small[0]) : SystemIcons.Application;
+        }
+    }
+
+    /// <summary>
+    /// For an administrator who isn't the person from setup: only with Windows' permission can that one read the key of the page. So this program starts itself once with
+    /// that permission, only to make a ticket (--ticket). The browser is opened by the one without it.
+    /// </summary>
+    static class Permission
+    {
+        const string Pipe = "VibeWorkerTray.Ticket.";
+
+        internal static bool CanBeAsked()
+        {
+            if (!WorkerPage.IsKeyClosed()) return false;
+            // An administrator whose programs run without those rights.
+            using (WindowsIdentity me = WindowsIdentity.GetCurrent())
+                return me.HasClaim(ClaimTypes.DenyOnlySid, new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null).Value);
+        }
+
+        /// <summary>The address with the ticket. null: Windows didn't permit it, or the worker doesn't answer.</summary>
+        internal static string Ask()
+        {
+            string name = Pipe + Guid.NewGuid().ToString("N");
+            PipeSecurity who = new PipeSecurity();
+            who.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, AccessControlType.Allow));
+            using (NamedPipeServerStream pipe = new NamedPipeServerStream(name, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, who))
+            {
+                IAsyncResult comes = pipe.BeginWaitForConnection(null, null);
+                try
+                {
+                    using (Process other = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--ticket " + name) { UseShellExecute = true, Verb = "runas" }))
+                        while (!comes.AsyncWaitHandle.WaitOne(200)) if (other.HasExited && !comes.AsyncWaitHandle.WaitOne(0)) return null;
+                }
+                catch (Win32Exception) { return null; } // somebody has said no
+                pipe.EndWaitForConnection(comes);
+                string address = new StreamReader(pipe).ReadLine();
+                return WorkerPage.HasTicket(address) ? address : null;
+            }
+        }
+
+        /// <summary>--ticket</summary>
+        internal static int Give(string name)
+        {
+            if (!Regex.IsMatch(name, "^" + Regex.Escape(Pipe) + @"[0-9a-f]{32}\z")) return 2;
+            string address = WorkerPage.Address();
+            if (!WorkerPage.HasTicket(address)) return 1;
+            // (Whoever has the other end hears the address, and can do nothing in the name of this one.)
+            using (NamedPipeClientStream pipe = new NamedPipeClientStream(".", name, PipeDirection.Out, PipeOptions.None, TokenImpersonationLevel.Anonymous))
+            {
+                try { pipe.Connect(5000); }
+                catch (TimeoutException) { return 1; }
+                using (StreamWriter to = new StreamWriter(pipe)) to.WriteLine(address);
+            }
+            return 0;
+        }
+    }
+
+    /// <summary>The task that updates Vibe Worker. It ends all that runs from this folder, and nobody is there to start the icon again.</summary>
+    static class Updater
+    {
+        const string Task = "Vibe Worker updater";
+
+        internal static bool Runs()
+        {
+            try
+            {
+                dynamic tasks = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true));
+                tasks.Connect();
+                return tasks.GetFolder("\\").GetTask(Task).State == 4; // TASK_STATE_RUNNING
+            }
+            // There is none, or this account may not see it. (What is thrown for that differs, and an icon has to go in any case.)
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>Waits until the task is over, an hour at most, and starts the icon then. (Where one runs already in this session, a second one ends at once.)</summary>
+        internal static string Script(string program)
+        {
+            // (PowerShell takes the curved ones for quotes, too.)
+            return "$ErrorActionPreference = 'SilentlyContinue'\n" +
+                "$tasks = New-Object -ComObject 'Schedule.Service'; $tasks.Connect()\n" +
+                "$until = (Get-Date).AddHours(1)\n" +
+                "while ((Get-Date) -lt $until -and $tasks.GetFolder('\\').GetTask('" + Task + "').State -eq 4) { Start-Sleep 1 }\n" +
+                "Start-Sleep 2\n" +
+                "Start-Process -FilePath '" + Regex.Replace(program, "['\u2018\u2019\u201A\u201B]", "$0$0") + "'\n";
+        }
+
+        internal static void LeaveScript()
+        {
+            // Through the shell, for PowerShell does nothing without a console, and this program has none. In a folder of Windows: its own is to be free.
+            ProcessStartInfo start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+                "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(Script(Application.ExecutablePath))));
+            start.UseShellExecute = true;
+            start.WindowStyle = ProcessWindowStyle.Hidden;
+            start.WorkingDirectory = Environment.SystemDirectory;
+            try { using (Process.Start(start)) { } }
+            catch (Win32Exception) { } // then it comes back when somebody signs in or opens it
+        }
+    }
+
+    /// <summary>--autostart: whether the icon starts when this person signs in.</summary>
+    static class Autostart
+    {
+        internal static int Set(bool on)
+        {
+            try
+            {
+                using (RegistryKey run = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+                {
+                    if (on) run.SetValue("Vibe Worker", "\"" + Application.ExecutablePath + "\"");
+                    else run.DeleteValue("Vibe Worker", false);
+                }
+                return 0;
+            }
+            catch (UnauthorizedAccessException) { return 1; } // (Whoever looks after this PC can have closed that. Setup goes on.)
         }
     }
 }
