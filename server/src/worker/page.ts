@@ -89,15 +89,12 @@ async function bodyOf(req: http.IncomingMessage): Promise<unknown> {
   const parts: Buffer[] = [];
   let bytes = 0;
   try {
-    for await (const part of req.iterator({ destroyOnReturn: false })) {
-      parts.push(part);
-      if ((bytes += part.length) > MAX_BODY) break;
-    }
+    // (One that is too long is read to its end all the same, and answered only then: an answer before that can be lost with the line, on which more still comes.)
+    for await (const part of req) if ((bytes += part.length) <= MAX_BODY) parts.push(part);
     if (bytes <= MAX_BODY) return JSON.parse(Buffer.concat(parts).toString() || '{}');
   } catch {
     throw new Refusal(400);
   }
-  req.resume(); // (Read to its end all the same: the browser asks for the next thing on this line.)
   throw new Refusal(413);
 }
 async function objectOf(req: http.IncomingMessage): Promise<Record<string, unknown>> {

@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { HwDetectReport } from '@mediamax/shared';
 import type { PageStep, WorkerPage } from '../src/worker/workerPage.ts';
-import { removeAll, until } from './film-fake.ts';
+import { removeAll, sleep, until } from './film-fake.ts';
 
 const { startPage } = await import('../src/worker/page.ts');
 const { helloProof, makeTicket } = await import('../src/worker/pageKeys.ts');
@@ -416,6 +416,19 @@ test('a body is JSON, up to 16 KB', async (t) => {
   assert.deepEqual(p.asked, []);
   assert.equal((await post(p, '/local/do/address', ofLength(16 * 1024), tab)).status, 204);
   assert.equal(p.asked.length, 1);
+});
+
+// (While more of it is on its way the line can break under the answer: on Windows what has arrived already is lost with it.)
+test('a body that is too long is answered when all of it is there, not before', async (t) => {
+  const p = await page(t);
+  const line = net.connect(p.port, '127.0.0.1').setEncoding('utf8');
+  let heard = '';
+  line.on('data', (d) => (heard += d)).write(`POST /local/session HTTP/1.1\r\nhost: 127.0.0.1:${p.port}\r\norigin: ${p.origin}\r\ncontent-length: ${40 * 1024}\r\nconnection: close\r\n\r\n${'x'.repeat(20 * 1024)}`);
+  await sleep(300);
+  assert.equal(heard, '');
+  line.write('x'.repeat(20 * 1024));
+  await once(line, 'close');
+  assert.match(heard, /^HTTP\/1\.1 413 /);
 });
 
 test('after a body that is too long the same line goes on', async (t) => {
