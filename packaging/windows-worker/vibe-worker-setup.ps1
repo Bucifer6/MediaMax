@@ -195,7 +195,7 @@ function Assert-Lockable([string]$Dir) {
   $attempt = Join-Path $near "vibe-worker-check-$PID"
   try { $folder = New-Item -ItemType Directory -Path $attempt }
   catch { throw "$Dir can't be used: administrators can't make a folder in $near ($($_.Exception.Message))." }
-  $why = $who = $file = ''
+  $why = $who = $file = $failed = ''
   $new = 'a new folder'
   try {
     try {
@@ -217,12 +217,15 @@ function Assert-Lockable([string]$Dir) {
       if ($file) { Remove-Item -LiteralPath $file.FullName -Force }
       Remove-Item -LiteralPath $attempt -Force
     }
-  } catch { $why = $_.Exception.Message }
+  } catch { $failed = $_.Exception.Message }
   $rest = "only administrators may change Vibe Worker's program, and"
   if ($who) { throw "$Dir can't be used: $rest $new in $near can also be changed by $(Get-AccountName $who). $(Get-OtherPlaces $Dir (Get-Item -LiteralPath $near -Force) 'Vibe Worker')" }
-  if (-not $why) { return }
-  Write-Log "$Dir can't be locked: $why."
-  throw "$Dir can't be used: $rest on that drive Windows can't keep others from it. $(Get-OtherPlaces $Dir (Get-Item -LiteralPath $near -Force).Root 'Vibe Worker')"
+  if ($why) {
+    Write-Log "$Dir can't be locked: $why."
+    throw "$Dir can't be used: $rest on that drive Windows can't keep others from it. $(Get-OtherPlaces $Dir (Get-Item -LiteralPath $near -Force).Root 'Vibe Worker')"
+  }
+  # (That says nothing about the drive: another one can fail in the same way.)
+  if ($failed) { throw "$Dir can't be used: Windows can't make a folder in $near that only administrators may change ($failed)." }
 }
 
 # Everything that can be refused, while the one that was there before still runs.
@@ -270,14 +273,14 @@ function Get-WorkerTask { return Get-ScheduledTask -TaskName $TaskName -TaskPath
 
 function Get-TaskFolder($Task) { return Get-FullName ([IO.Path]::GetDirectoryName($Task.Actions[0].Execute.Trim('"'))) }
 
+# Each with its path as File, for whoever names it later: one that has ended by then has no path any more.
 function Get-RunningFrom([string]$Dir, [switch]$ButIcons) {
   foreach ($p in Get-Process) {
     if ($ButIcons -and $p.ProcessName -eq 'VibeWorkerTray') { continue }
     # The uninstaller waits in there until this script is done.
     if ($p.ProcessName -match '^unins\d+$') { continue }
-    # (Asked for once: a program that ends in between has no path the second time.)
     $file = try { $p.Path } catch { $null }
-    if ($file -and (Test-Inside $file $Dir)) { $p }
+    if ($file -and (Test-Inside $file $Dir)) { $p | Add-Member -NotePropertyName File -NotePropertyValue $file -PassThru }
   }
 }
 
@@ -305,7 +308,7 @@ function Stop-Worker([string]$Dir, [switch]$ButIcons) {
     $left | Stop-Process -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 200
   }
-  throw "$($left[0].Path) can't be ended."
+  throw "$($left[0].File) can't be ended."
 }
 
 # After a failure, here or in the setup program: switches the task on again that Stop-Worker has switched off.

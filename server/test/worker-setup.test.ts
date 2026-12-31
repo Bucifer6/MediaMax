@@ -436,7 +436,9 @@ test('its exit code says whether it was refused or something could not be ended,
     ${TASK}
     function Assert-Usable { if ($refused) { throw 'refused' } }
     function New-ProgramFolder { }
-    function Get-RunningFrom { [pscustomobject]@{ Path = 'its folder/vibe-worker.exe'; ProcessName = 'vibe-worker' } }
+    ${functionsOf(setup).get('Get-RunningFrom')}
+    function Test-Inside { $true }
+    function Get-Process { [pscustomobject]@{ Path = 'its folder/vibe-worker.exe'; ProcessName = 'vibe-worker' } }
     function Stop-Process { }
     function Start-Sleep { }
     function Try-It($What) { Write-Host "- $What"; . "$PSScriptRoot/end.ps1"; Write-Host "$script:state, left [$(Get-Stored 'Stopped')]" }
@@ -468,10 +470,13 @@ test('what it says of a folder that it refuses is about Vibe Worker and for a pe
     # A drive that takes every list and keeps none.
     function New-Access { 'wanted' }
     function Get-Access { 'everybody' }
-    function Set-ItemAccess { }
+    function Set-ItemAccess { if ($scanned) { throw 'The file is in use by another program.' } }
     function Get-AccessSummary($Access) { "for $Access" }
     function Get-OtherPlaces($Dir, $Folder, $Name) { "Choose another for $Name than one on $(if ($Folder.Parent) { 'a folder' } else { 'the drive' })." }
     foreach ($dir in 'Vibe Worker', 'Vibe Worker Page/in it', 'people', 'people/somebody', 'new') { try { Assert-Usable "$here/$dir" ''; 'taken' } catch { Show $_.Exception.Message } }
+    # Something else than the drive is in the way.
+    $scanned = $true
+    try { Assert-Usable "$here/new" ''; 'taken' } catch { Show $_.Exception.Message }
   `);
   assert.deepEqual(said.split('\n'), [
     "X/Vibe Worker can't be used: Vibe Worker keeps its own files in X/Vibe Worker. Choose another folder.",
@@ -480,6 +485,7 @@ test('what it says of a folder that it refuses is about Vibe Worker and for a pe
     "X/people/somebody is a person's folder, not one of Vibe Worker's own.",
     "(log) X/new can't be locked: a folder that was made in X to try it is for everybody instead of for wanted.",
     "X/new can't be used: only administrators may change Vibe Worker's program, and on that drive Windows can't keep others from it. Choose another for Vibe Worker than one on the drive.",
+    "X/new can't be used: Windows can't make a folder in X that only administrators may change (The file is in use by another program.).",
   ]);
 });
 
@@ -626,7 +632,10 @@ test('when something cannot be ended, a task that was on goes on, and nothing is
     function New-ProgramFolder { Write-Host 'made' }
     function Start-Sleep { }
     function Stop-Process { }
-    function Get-RunningFrom { if ($stays) { [pscustomobject]@{ ProcessName = 'ffmpeg'; Path = 'its folder/ffmpeg.exe' } } }
+    ${functionsOf(setup).get('Get-RunningFrom')}
+    function Test-Inside { $true }
+    # Whoever asks a second time gets no path: by then this one has ended, and there is another.
+    function Get-Process { if ($stays) { [pscustomobject]@{ ProcessName = 'ffmpeg'; Asked = 0 } | Add-Member ScriptProperty Path { if (($this.Asked++)) { $null } else { 'its folder/ffmpeg.exe' } } -PassThru } }
     function Try-It($What) { Write-Host "- $What"; try { Stop-ForFiles 'its folder' } catch { Write-Host $_.Exception.Message }; Write-Host "$script:state, left [$(Get-Stored 'Stopped')]" }
     $stays = $true; Try-It 'it was on'
     $script:state = 'Disabled'; Try-It 'it was off'
