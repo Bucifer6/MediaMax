@@ -207,6 +207,42 @@ test('a computer without the task that updates doesn\'t say that it can, so its 
   assert.deepEqual([workerOnline(id), listWorkers().find((w) => w.id === id)!.update], [true, undefined]);
 });
 
+/** For `first`: Windows doesn't say whether that task is there before there is a file `answers`. What the task is started with is in `tasks.txt`, and nothing comes of it. */
+const TASK_NOT_HEARD_OF_AT_FIRST = `
+  const { execFile } = child;
+  child.execFile = (file, args, o, done) => {
+    if (!/schtasks/.test(file)) return execFile(file, args, o, done);
+    if (args[0] === '/Run') fs.appendFileSync(path.join(__dirname, 'tasks.txt'), args.join(' ') + '\\n');
+    else fs.appendFileSync(path.join(__dirname, 'queries.txt'), args.join(' ') + '\\n');
+    setImmediate(done, args[0] === '/Run' || fs.existsSync(path.join(__dirname, 'answers')) ? null : new Error('Access is denied.'), '', '');
+  };
+`;
+test('Windows can\'t say at first whether the task that updates is there: it is asked again when the line ends, and the next one says that this computer can', async (t) => {
+  const its = newHome();
+  const pc = await helper(its, { first: TASK_NOT_HEARD_OF_AT_FIRST });
+  const id = itsId(pc);
+  const before = config.version;
+  t.after(async () => {
+    config.version = before;
+    await pc.kill();
+  });
+  const read = (file: string) => (fs.existsSync(path.join(its.home, file)) ? fs.readFileSync(path.join(its.home, file), 'utf8') : '');
+  const inAdmin = () => listWorkers().find((w) => w.id === id)!;
+  assert.match(read('queries.txt'), /^\/Query \/TN Vibe Worker updater$/m, 'it was asked, and gave no answer');
+  config.version = VERSION.replace(/\d+$/, (n) => String(Number(n) + 1));
+  assert.deepEqual([workerOnline(id), inAdmin().update], [true, undefined]);
+  fs.writeFileSync(path.join(its.home, 'answers'), '');
+  home.cut();
+  await until('Admin to say that it comes to the newer version', () => inAdmin().update === 'running');
+  await until('the task to be started', () => read('tasks.txt') === '/Run /TN Vibe Worker updater\n');
+  // What is known stays known.
+  const queries = read('queries.txt');
+  home.cut();
+  await until('it to be away', () => !workerOnline(id));
+  await until('it to be back', () => workerOnline(id));
+  assert.equal(read('queries.txt'), queries);
+});
+
 test('Windows shuts down, or setup wants the program to end: it says goodbye first', async () => {
   const { pc, heard, says } = await beside();
   const id = itsId(pc);

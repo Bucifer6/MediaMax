@@ -143,7 +143,7 @@ export interface WorkerOptions {
   way: WayIn;
   /** The system it pauses its converters for (tests give another one). */
   platform?: string;
-  /** Laid over the hello. */
+  /** Laid over the hello, on each line as it is by then. */
   says?: Partial<Said>;
   /** How each try has ended. (Not how a line ends on which it was let in.) */
   tried?: (at: ServerAddress, how: 'in' | 'refused' | 'unreachable') => void;

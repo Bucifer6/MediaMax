@@ -198,8 +198,12 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   let forgetting = false;
   /** Setup is to end it for a newer version, and it has said goodbye for that. */
   let updating = false;
-  /** Setup has made the task that updates (not where this program was only unpacked): its server is told so. */
-  const canUpdate = parts.updating.taskIsThere();
+  /** Laid over each hello. `selfUpdate`: setup has made the task that updates (not where this program was only unpacked). */
+  const says: { selfUpdate?: true } = {};
+  /** Asks for that task as long as it wasn't found: Windows can have been too busy to answer. */
+  const lookForTask = async () => {
+    if (!says.selfUpdate && (await parts.updating.taskIsThere())) says.selfUpdate = true;
+  };
   /** Whether the server that it left last has heard of that. */
   let leaveHeard: boolean | null = null;
   let pairing: Asking | null = null;
@@ -349,7 +353,11 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   const onChanged = () => {
     const link = going?.program.link;
     if (link) {
-      if (link.state !== 'connected') about = null;
+      if (link.state !== 'connected') {
+        // (A line has just ended. A server that comes to a newer version ends it, too, and at the next one it wants to know.)
+        if (about) void lookForTask();
+        about = null;
+      }
       lookAtAsked();
       // (While it is only tried whether it was approved, a no is no news.)
       if (!pairing) sayRefusal(link);
@@ -383,7 +391,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       }),
     });
     try {
-      const says = (await canUpdate) ? { selfUpdate: true as const } : {};
+      await lookForTask();
       const program = await startWorker({
         server: follower.server,
         // (By the time that somebody asks, the one that was asked can be the paired one.)

@@ -66,16 +66,27 @@ function readResult(file: string): UpdateResult | null {
   }
 }
 
+/** (Windows itself says nothing when its program is ended for being too slow.) */
+const SCHTASKS_MS = 60_000;
 /** Has Windows do something with a task. By its own program, never by one of that name that lies elsewhere. */
 function schtasks(what: '/Run' | '/Query', task: string): Promise<void> {
   const file = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'schtasks.exe');
   return new Promise((done, fail) => {
-    execFile(file, [what, '/TN', task], { windowsHide: true, timeout: 60_000 }, (e, _out, said) => (e ? fail(new Error(String(said).trim() || e.message)) : done()));
+    execFile(file, [what, '/TN', task], { windowsHide: true, timeout: SCHTASKS_MS }, (e, _out, said) => {
+      if (!e) return done();
+      fail(new Error(String(said).trim() || (e.killed ? `Windows has not answered in ${SCHTASKS_MS / 1000} s` : e.message)));
+    });
   });
 }
 const runTask = (task: string) => schtasks('/Run', task);
-/** Whether the task that updates is there: without it this program can't come to another version. */
-export const taskIsThere = (): Promise<boolean> => schtasks('/Query', TASK).then(() => true, () => false);
+/**
+ * Whether the task that updates is there: without it this program can't come to another version. A no needn't last: Windows says the same when it is only too busy to
+ * answer, as just after its start. So the log says why, and whoever hears a no asks again later.
+ */
+export const taskIsThere = (): Promise<boolean> => schtasks('/Query', TASK).then(() => true, (e: Error) => {
+  if (process.platform === 'win32') log.info(`This computer can't be asked for a newer version, for the task that updates isn't found: ${e.message}`);
+  return false;
+});
 
 export class Updates {
   /** What the task is at. */

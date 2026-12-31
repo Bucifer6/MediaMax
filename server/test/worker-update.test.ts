@@ -1,9 +1,10 @@
 import { after, afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile, spawnSync } from 'node:child_process';
+import child, { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,7 +17,8 @@ type UpdateState = import('../src/worker/update.ts').UpdateState;
    the setup program, is tried on Windows: scripts/worker-setup-test.ps1, "Update". */
 
 const { config } = await import('../src/config.ts');
-const { Updates, updateTiming } = await import('../src/worker/update.ts');
+const { Updates, taskIsThere, updateTiming } = await import('../src/worker/update.ts');
+const { recentLogLines } = await import('../src/util/log.ts');
 
 const HOUR = 3_600_000;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-update-'));
@@ -316,6 +318,39 @@ test("the task can't be started: while fetching that is as without a network, an
   it.its.broken = true;
   assert.equal(await it.asks({ install: true }), 'installing, goodbye, failed');
   assert.equal(it.updates.failed, NEXT);
+});
+
+test("whether the task is there: on Windows the log says why it can't be found, elsewhere there is none to look for", async (t) => {
+  const system = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  let answer: [Error | null, string, string] = [null, '', ''];
+  t.mock.method(child, 'execFile', (_file: string, args: string[], _o: object, done: (...o: unknown[]) => void) => {
+    assert.deepEqual(args, ['/Query', '/TN', 'Vibe Worker updater']);
+    setImmediate(done, ...answer);
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    Object.defineProperty(process, 'platform', system);
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  /** What it answers, and what the log says of it, where Windows answers with `error` and `said`. */
+  const looks = async (platform: string, error: object | null, said = '') => {
+    Object.defineProperty(process, 'platform', { ...system, value: platform });
+    answer = [error && Object.assign(new Error('Command failed: schtasks.exe /Query'), error), '', said];
+    const before = recentLogLines(2000).length;
+    const there = await taskIsThere();
+    return [there, recentLogLines(2000).slice(before).map((l) => l.replace(/^.*can't be asked for a newer version/, '')).join()];
+  };
+  assert.deepEqual(await looks('win32', null), [true, '']);
+  const WHY: [string, object, string, string][] = [
+    ['no task, or no right to see it', { code: 1 }, 'ERROR: Access is denied.\r\n', 'ERROR: Access is denied.'],
+    ['no answer in time', { killed: true, signal: 'SIGTERM', code: null }, '', 'Windows has not answered in 60 s'],
+    ['it does not start', { code: 'ENOENT', message: 'spawn schtasks.exe ENOENT' }, '', 'spawn schtasks.exe ENOENT'],
+  ];
+  for (const [what, error, said, why] of WHY) {
+    assert.deepEqual(await looks('win32', error, said), [false, `, for the task that updates isn't found: ${why}`], what);
+    assert.deepEqual(await looks('linux', error, said), [false, ''], what);
+  }
 });
 
 test('a task that says nothing: the worker does not wait for it for ever', async () => {
