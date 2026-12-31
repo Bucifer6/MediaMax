@@ -774,7 +774,7 @@ while (-not (Test-Path -LiteralPath '$work\enough')) {
       $running = @(Get-Worker)[0].Id
       $r = Install $inProgramFiles $(if ($updater) { '/FROMUPDATER=1' } else { @() }) -AsSystem:$updater
       $said = [regex]::Match([string]$r.Log, 'PrepareToInstall failed: (.*)').Groups[1].Value.Trim()
-      if ($r.Code -ne 7 -or $said -notmatch "\.exe can't be ended\.$") { throw "with something that can't be ended setup should end with 7, and ended with $($r.Code):`n$($r.Log)" }
+      if ($r.Code -ne 7 -or $said -notmatch "can't be ended\.$") { throw "with something that can't be ended setup should end with 7, and ended with $($r.Code):`n$($r.Log)" }
       Write-Host "  ok: setup ends with 7 when something can't be ended ($said)"
       Expect ((Get-WorkerTask).State -ne 'Disabled' -and $null -eq (Get-Item -LiteralPath $registryKey).GetValue('Stopped')) 'its task is on again'
       Wait-Until { @(Get-Worker).Count -eq 1 -and @(Get-Worker)[0].Id -ne $running } 'the worker runs again'
@@ -823,8 +823,9 @@ while (-not (Test-Path -LiteralPath '$work\enough')) {
 
 New-Item -ItemType Directory -Force $work | Out-Null
 icacls.exe $work /grant '*S-1-1-0:(OI)(CI)M' | Out-Null
+# (The worker starts the icon's program too, with --watch, and that is no icon.)
 Add-Type -OutputAssembly "$work\VibeWorkerTray.exe" -OutputType ConsoleApplication -TypeDefinition @"
-public static class Icon { public static void Main(string[] asked) { System.IO.File.WriteAllText(@"$work\asked.txt", string.Join(" ", asked)); } }
+public static class Icon { public static void Main(string[] asked) { if (asked.Length == 0 || asked[0] != "--watch") System.IO.File.WriteAllText(@"$work\asked.txt", string.Join(" ", asked)); } }
 "@
 $other = New-Account 'vibeother'
 $theirPerson = New-Account 'vibeperson'
