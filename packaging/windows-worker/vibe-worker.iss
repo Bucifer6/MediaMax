@@ -128,8 +128,9 @@ Source: "{#SourceDir}\vibe-worker-setup.ps1"; Flags: dontcopy
 ; The first file in the folder: in Program Files one that isn't empty is only taken when this program is in it.
 Source: "{#SourceDir}\vibe-worker.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; Then its page: when the copying breaks off later, the new program can still say so. That of an earlier version goes just before,
-; for its file names change; when already the program can't be copied, the one from before keeps it.
-Source: "{#SourceDir}\pages\*"; DestDir: "{app}\pages"; Flags: ignoreversion recursesubdirs createallsubdirs; BeforeInstall: RemoveOldPage
+; for its file names change; when already the program can't be copied, the one from before keeps it. Setup takes back each new file when
+; it breaks off, but for those that it wouldn't uninstall: CurUninstallStepChanged removes these.
+Source: "{#SourceDir}\pages\*"; DestDir: "{app}\pages"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall; BeforeInstall: RemoveOldPage
 Source: "{#SourceDir}\*"; Excludes: "\vibe-worker.exe,\pages\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; The last one: right after it the worker is set up and started (CurStepChanged would be too late, it comes after [Run]).
 Source: "{#TrayExe}"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: StartWorker
@@ -395,6 +396,7 @@ begin
         ServerNotTold := not Exec(App + '\VibeWorkerTray.exe', '--leave', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0);
       end;
     Why := SetupScript(App, Args);
+    DelTree(App + '\pages', True, True, True);
     if (Why <> '') and not UninstallSilent then MsgBox('Not all of Vibe Worker could be removed: ' + Why, mbError, MB_OK);
   end;
   if (CurUninstallStep = usDone) and ServerNotTold then

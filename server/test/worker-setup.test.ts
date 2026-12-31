@@ -148,6 +148,10 @@ test('when the copying breaks off, the program that runs then has its page: with
   assert.ok(!section('InstallDelete').some((l) => l.includes('pages')));
   const files = section('Files');
   assert.match(files.find((l) => l.includes('\\pages\\*'))!, /DestDir: "\{app\}\\pages"; .*BeforeInstall: RemoveOldPage$/);
+  // Setup takes back each new file when it breaks off, but for those that it wouldn't uninstall. So uninstalling removes the page by itself,
+  // once the programs have been ended.
+  assert.match(files.find((l) => l.includes('\\pages\\*'))!, /Flags: [^;]*\buninsneveruninstall\b/);
+  assert.match(body('CurUninstallStepChanged'), /Why := SetupScript\(App, Args\);\n    DelTree\(App \+ '\\pages', True, True, True\);/);
   assert.ok(files.some((l) => l.includes('Excludes: "\\vibe-worker.exe,\\pages\\*"')));
   // (It is called for each of the files.)
   assert.match(body('RemoveOldPage'), /if OldPageRemoved then exit;\n  OldPageRemoved := True;\n  DelTree\(ExpandConstant\('\{app\}\\pages'\), True, True, True\);/);
