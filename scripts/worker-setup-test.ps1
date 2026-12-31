@@ -331,7 +331,8 @@ function Test-Fresh([string]$App, [string]$Mode, [string]$Who) {
     Expect-Same (Invoke-As $other "Attempt 'put something into it' { [IO.File]::WriteAllText('$App\x', 'x') }") 'no put something into it' 'a second account puts nothing there'
   }
   # In the background it runs when nobody has chosen.
-  Install-Works $App $(if ($Mode -eq 'tray') { '/TASKS="tray,tray\autostart"' } else { @() })
+  # (As a tray app it doesn't start at sign-in: that would be an entry of whoever is signed in here, who isn't the person below.)
+  Install-Works $App $(if ($Mode -eq 'tray') { '/TASKS="tray"' } else { @() })
   Expect (Test-Path -LiteralPath "$App\pages\index.html" -PathType Leaf) 'the page of the program is beside it'
   # The one who is signed in here is the person, unless another one is named.
   if ($Who) { Setup-Works $App @('-Mode', $Mode, '-Person', $Who) }

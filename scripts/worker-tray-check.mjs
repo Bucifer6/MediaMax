@@ -162,12 +162,15 @@ static class Session
 
 /**
  * inside.exe: the icon's own code, asked from beside it. `values`: what it works out with a known key. `menu`: for each answer of the worker, one a line, what the menu says
- * then, and what Windows shows. `account`: 1 when it gets the address of the page without a ticket, and 2 more when it can pause.
+ * then, and what Windows shows. `account`: 1 when it gets the address of the page without a ticket, and 2 more when it can pause. `updater`: whether it sees the task that
+ * updates run, and how many ms each step takes before the icon goes for that one. (What it leaves behind starts it again, without a word: that ends at once.)
  */
 const INSIDE = `
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -178,6 +181,7 @@ namespace Vibe.WorkerTray
         [STAThread]
         static int Main(string[] args)
         {
+            if (args.Length == 0) return 0;
             JavaScriptSerializer json = new JavaScriptSerializer();
             TextWriter say = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
             if (args[0] == "account")
@@ -192,6 +196,18 @@ namespace Vibe.WorkerTray
                 for (int i = 0; i < 16; i++) two[i] = 2;
                 say.WriteLine(Proof.Ticket(key, "start1", 8485, 1767081600000, Proof.Text(two)));
                 say.WriteLine(Proof.OfHello(key, 8485, "abc"));
+            }
+            if (args[0] == "updater")
+            {
+                Stopwatch t = Stopwatch.StartNew();
+                object tasks = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true));
+                say.Write("made " + t.ElapsedMilliseconds);
+                tasks.GetType().InvokeMember("Connect", BindingFlags.InvokeMethod, null, tasks, null);
+                say.Write(", connected " + t.ElapsedMilliseconds);
+                bool runs = Updater.Runs();
+                say.Write(", runs " + runs + " " + t.ElapsedMilliseconds);
+                Updater.LeaveScript();
+                say.WriteLine(", script " + t.ElapsedMilliseconds);
             }
             if (args[0] == "menu")
             {
@@ -708,7 +724,11 @@ async function tryIcon(folder, own, person, account) {
   await check('icon, told to quit for an update', async () => {
     startAs(LOCAL_SERVICE, 'powershell.exe', '-NoProfile -Command Start-Sleep 120', UPDATER);
     await until('the task to run', () => powershell(`(Get-ScheduledTask -TaskName '${UPDATER}').State`) === 'Running', 20_000);
-    await quit();
+    tell('INFO', 'icon, before it goes for an update', run(inside, ['updater']).trim());
+    const told = performance.now();
+    const over = once(start('--quit'), 'exit');
+    await until('the icon to go', () => icons().length === 0, 40_000);
+    tell('INFO', 'icon, gone for an update', `after ${Math.round(performance.now() - told)} ms, exit code ${(await over)[0]}`);
     await sleep(8000);
     expect(icons().length === 0, 'an icon is there while the task still runs');
     powershell(`Stop-ScheduledTask -TaskName '${UPDATER}'`);
