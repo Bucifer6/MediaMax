@@ -3,6 +3,9 @@
 .worker .btn { --btn-h: 44px; height: auto; min-height: var(--btn-h); padding-block: 8px; line-height: 1.25; white-space: normal; text-align: center; }
 .worker .btn-lg { --btn-h: 48px; }
 .worker .input { height: 48px; font-size: var(--t-md); }
+/* (An empty one is told from the card by its edge alone. With the focus it has the web app's.) */
+.worker .input:not(:focus) { border-color: color-mix(in srgb, var(--text) 40%, transparent); }
+.worker .input:not(:focus):hover { border-color: color-mix(in srgb, var(--text) 60%, transparent); }
 .worker .field-label { font-size: var(--t-base); }
 .worker-loading { min-height: 100vh; display: grid; place-items: center; }
 

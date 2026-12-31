@@ -5,7 +5,7 @@
  *   npm run build && node scripts/worker-pages-check.cjs [states | away | guard] [--pictures <folder>]
  *
  * states: everything that it can say (the made-up pages of web/test/worker-states.ts), in five languages, on a phone's width and on a computer's: the words and
- *         the buttons are there, nothing sticks out, everything can be hit, and the console stays empty. Then the same way by keyboard alone, and what a tab does
+ *         the buttons are there, nothing sticks out, everything can be hit, a field has an edge, and the console stays empty. Then the same way by keyboard alone, and what a tab does
  *         with its secret. --pictures: keeps a picture of each.
  * away:   the program behind the page is gone and comes back, there or elsewhere, or as another version; the computer has slept while a code was shown.
  * guard:  the page works under its own rules, another website can neither show it in a frame nor do anything with it, and it isn't too large.
@@ -110,18 +110,36 @@ const look = (page, of = '.setup-card') => page.evaluate(async (of) => {
   const isPicked = (el) => el.matches('[type=radio], [type=checkbox]');
   const hit = (el) => (isPicked(el) ? el.labels[0] : el).getBoundingClientRect();
   const all = [...card.querySelectorAll('*')].filter(shown);
+  const isField = (el) => el.matches('input') && !isPicked(el);
+  /** The brightness of these colours, one laid over the other. */
+  const pen = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+  const brightness = (colours) => {
+    for (const colour of colours) {
+      pen.fillStyle = colour;
+      pen.fillRect(0, 0, 1, 1);
+    }
+    const [r, g, b] = [...pen.getImageData(0, 0, 1, 1).data].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const fills = (el) => (el ? [...fills(el.parentElement), getComputedStyle(el).backgroundColor] : ['#000']);
+  /** How much the edge of a field stands out from what is around it: 1 (not at all) to 21. */
+  const edge = (el) => {
+    const [a, b] = [[...fills(el), getComputedStyle(el).borderTopColor], fills(el.parentElement)].map(brightness).sort((x, y) => y - x);
+    return (a + 0.05) / (b + 0.05);
+  };
   const words = all.filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) && getComputedStyle(el).fontSize !== '0px');
   return {
     text: card.innerText.replace(/\s+/g, ' '),
     buttons: all.filter((el) => el.matches('button, a')).map(named),
-    fields: all.filter((el) => el.matches('input') && !isPicked(el)).map((el) => ({ label: el.labels[0]?.innerText.trim(), value: el.value })),
+    fields: all.filter(isField).map((el) => ({ label: el.labels[0]?.innerText.trim(), value: el.value })),
     choices: all.filter((el) => el.matches('input') && isPicked(el)).map((el) => ({ label: el.labels[0]?.innerText.trim().replace(/\s+/g, ' '), on: el.checked })),
     wrong: [
       ...(document.scrollingElement.scrollWidth > innerWidth ? ['the page scrolls sideways'] : []),
       ...all.filter((el) => el.getBoundingClientRect().left < inner.left || el.getBoundingClientRect().right > inner.right + 0.5).map((el) => `sticks out: ${el.outerHTML.slice(0, 120)}`),
       ...words.filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline').map((el) => `its words stick out: ${el.outerHTML.slice(0, 120)}`),
       ...all.filter((el) => el.matches('button, a, input') && (hit(el).height < 44 || hit(el).width < 44)).map((el) => `too small to hit: ${el.outerHTML.slice(0, 120)}`),
-      ...all.filter((el) => el.matches('input') && !isPicked(el) && parseFloat(getComputedStyle(el).fontSize) < 16).map(() => 'a phone zooms into this field'),
+      ...all.filter((el) => isField(el) && parseFloat(getComputedStyle(el).fontSize) < 16).map(() => 'a phone zooms into this field'),
+      ...all.filter((el) => isField(el) && edge(el) < 3).map((el) => `the edge of this field can hardly be seen: ${edge(el).toFixed(2)} to 1, instead of 3`),
       ...(all.filter((el) => el.matches('.btn-primary')).length > 1 ? ['more than one filled button'] : []),
     ],
   };
@@ -278,10 +296,10 @@ async function noticesWhatIsWrong(page) {
     Object.assign(body.querySelector('.wide').style, { width: '600px' });
     Object.assign(body.querySelector('.long').style, { overflow: 'hidden', overflowWrap: 'normal' });
     Object.assign(body.querySelector('.low').style, { height: '30px', minHeight: '0' });
-    Object.assign(body.querySelector('.small').style, { fontSize: '14px', height: '50px' });
+    Object.assign(body.querySelector('.small').style, { fontSize: '14px', height: '50px', border: '1px solid rgb(255 255 255 / 0.1)' });
   });
   const { wrong } = await look(page);
-  for (const what of [/^sticks out.*wide/, /^its words stick out.*long/, /^too small to hit.*low/, /zooms/, /more than one filled/]) assert.ok(wrong.some((text) => what.test(text)), `${what} in ${wrong.join('\n')}`);
+  for (const what of [/^sticks out.*wide/, /^its words stick out.*long/, /^too small to hit.*low/, /zooms/, /hardly be seen/, /more than one filled/]) assert.ok(wrong.some((text) => what.test(text)), `${what} in ${wrong.join('\n')}`);
 }
 
 /* ----------------------------- by keyboard ----------------------------- */

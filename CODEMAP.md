@@ -1228,7 +1228,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   `shared/src`, `scripts/sync-types.mjs` or the workflow, and for such pushes to main. Watch out: a branch without a pull
   request isn't built (start it by hand: Actions → Native apps → Run workflow), and GitHub starts neither this nor `ci.yml`
   for a pull request with a merge conflict until that is solved.
-- Programs of one file: `scripts/lib/sea.mjs` bundles an entry of `server/src` and puts it into a copy of Node, for the server (`scripts/package.mjs`) and for Vibe Worker (`scripts/package-worker.mjs`, which makes only the folder `release/.worker-app-<target>`). The program says the version of `--version`, which `withVersion` puts in place of the line in `config.ts`; without that line nothing is packed.
+- Programs of one file: `scripts/lib/sea.mjs` bundles an entry of `server/src` and puts it into a copy of Node, for the server (`scripts/package.mjs`) and for Vibe Worker (`scripts/package-worker.mjs`, which makes only the folder `release/.worker-app-<target>`). The program says the version of `--version`, which `withVersion` puts in place of the line in `config.ts`; without that line nothing is packed. Nor is Vibe Worker without its page (`web/worker/dist`, by `npm run build:worker -w web` alone), which goes into `pages/`.
 - Releasing: merge a version bump into main (package.json, the workspaces and `server/src/config.ts` together); `.github/workflows/auto-tag.yml`
   tags `v<version>` when that tag is missing and starts `release.yml` on it (a tag pushed by a workflow starts nothing by itself).
 - Release jobs: `.github/workflows/release.yml` `android-apps` (needs signing secrets), `webos` (`tv/webos-version.mjs`,

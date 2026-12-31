@@ -9,6 +9,7 @@ on:
       - 'server/src/worker/**'
       - 'server/src/worker-entry.ts'
       - 'web/worker/**'
+      - 'web/vite.worker.config.ts'
       - 'scripts/*worker*'
       - 'scripts/lib/sea.mjs'
       - 'scripts/lib/shared-ps1.mjs'
@@ -50,6 +51,8 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run build -w shared
+      # (The program's page. The packer stops without it.)
+      - run: npm run build:worker -w web
       - run: node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg
       - run: node scripts/package-worker.mjs --target windows-x64 --version $env:VERSION --ffmpeg-dir build/ffmpeg
       # In Windows PowerShell 5.1, which every Windows has. Not in bash: what is started from there opens files that are closed to it.

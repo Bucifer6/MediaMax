@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { bundle, withVersion } from '../../scripts/lib/sea.mjs';
+import { builtPage, bundle, withVersion } from '../../scripts/lib/sea.mjs';
 import { DB_FILE, LEGACY_DB_FILES } from '../src/config.ts';
 import { until } from './film-fake.ts';
 import { entryOf, ffmpeg, modules, newHome, program, start, VERSION, type Home } from './worker-app.ts';
@@ -293,6 +293,15 @@ test('nothing of the server that could serve is in the program', () => {
   const its = modules.filter((m) => m.startsWith('server/src/')).map((m) => m.slice('server/src/'.length));
   for (const m of ['worker-entry.ts', 'worker/packaged.ts', 'worker/app.ts', 'worker/main.ts', 'config.ts']) assert.ok(its.includes(m), `${m} is in it`);
   assert.deepEqual(its.filter((m) => m.startsWith('routes/') || ['app.ts', 'index.ts', 'sea-entry.ts', 'bootstrap-restore.ts'].includes(m)), []);
+});
+
+test('the page of the program is there, or nothing is packed', () => {
+  const folder = path.join(newHome().home, 'dist');
+  assert.throws(() => builtPage(folder), /has no index\.html: run `npm run build` first$/);
+  fs.mkdirSync(path.join(folder, 'assets'), { recursive: true });
+  assert.throws(() => builtPage(folder), /has no index\.html/, 'a build that has ended halfway');
+  fs.writeFileSync(path.join(folder, 'index.html'), '<div id="root"></div>');
+  assert.equal(builtPage(folder), folder);
 });
 
 test('the version is put where the program looks it up, or nothing is packed', async () => {

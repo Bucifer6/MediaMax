@@ -204,6 +204,7 @@ function Test-Fresh([string]$App, [string]$Mode, [string]$Who) {
   Expect ((Test-Path -LiteralPath $App) -and -not (Get-Everything $App)) 'it is there, and empty'
   Expect-Same (Invoke-As $other "Attempt 'put something into it' { [IO.File]::WriteAllText('$App\x', 'x') }") 'no put something into it' 'a second account puts nothing there'
   Copy-Item -Path "$Package\*" -Destination $App -Recurse -Force
+  Expect (Test-Path -LiteralPath "$App\pages\index.html" -PathType Leaf) 'the page of the program is beside it'
   Copy-Icon $App
   Setup-Works $App (@('-Mode', $Mode) + @(if ($Who) { '-Person', $Who }))
   $person = if ($Who) { $Who } else { $me }

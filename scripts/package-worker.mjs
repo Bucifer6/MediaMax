@@ -3,7 +3,7 @@
  * Builds the program folder of Vibe Worker, the program that lets another PC convert films for a Vibe server: what its setup
  * program puts on that PC.
  *
- *   npm run build                      # shared (and the program's pages, where they are built)
+ *   npm run build                      # shared, and the program's page
  *   node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg
  *   node scripts/package-worker.mjs --target windows-x64 --version 1.0.70 --ffmpeg-dir build/ffmpeg
  *
@@ -18,7 +18,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { bundle, hostTarget, makeProgram, parseArgs, root } from './lib/sea.mjs';
+import { builtPage, bundle, hostTarget, makeProgram, parseArgs, root } from './lib/sea.mjs';
 import { sharedPs1 } from './lib/shared-ps1.mjs';
 
 const TARGETS = ['windows-x64', 'linux-x64'];
@@ -32,6 +32,7 @@ async function main() {
   const version = given.replace(/^v/, '');
   if (!/^[0-9A-Za-z.+-]+$/.test(version)) throw new Error(`Bad version "${given}"`);
   if (!ffmpegDir) throw new Error('--ffmpeg-dir is missing: the program uses no other FFmpeg than the one beside it');
+  const page = builtPage(path.join(root, 'web', 'worker', 'dist'));
   const isWin = target === 'windows-x64';
   const exe = isWin ? '.exe' : '';
 
@@ -54,8 +55,7 @@ async function main() {
   for (const file of [`ffmpeg${exe}`, 'FFMPEG-LICENSE.txt', 'FFMPEG-SOURCE.txt']) fs.copyFileSync(path.join(path.resolve(ffmpegDir), file), path.join(out, file));
   fs.chmodSync(path.join(out, `ffmpeg${exe}`), 0o755);
   fs.copyFileSync(path.join(root, 'LICENSE'), path.join(out, 'LICENSE.txt'));
-  const pages = path.join(root, 'web', 'worker', 'dist');
-  if (fs.existsSync(pages)) fs.cpSync(pages, path.join(out, 'pages'), { recursive: true });
+  fs.cpSync(page, path.join(out, 'pages'), { recursive: true });
   if (isWin) {
     const read = (file) => fs.readFileSync(path.join(root, 'packaging', file), 'utf8');
     // Windows PowerShell 5.1 expects CRLF line endings.

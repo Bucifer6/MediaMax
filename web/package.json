@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && vite build -c vite.worker.config.ts",
+    "build": "tsc --noEmit && vite build && npm run build:worker",
+    "build:worker": "vite build -c vite.worker.config.ts",
     "preview": "vite preview",
     "test": "node --import tsx --test test/*.test.ts"
   },
