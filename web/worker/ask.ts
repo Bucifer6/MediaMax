@@ -23,7 +23,7 @@ function keep(given: string) {
   } catch { /* as above */ }
 }
 
-/** The last question for the state had no answer. */
+/** The last question had no answer. */
 let unanswered = false;
 
 const ask = (what: string, { withSecret = false, body }: { withSecret?: boolean; body?: object } = {}) => fetch(`/local/${what}`, {
@@ -57,7 +57,10 @@ export async function state(): Promise<WorkerPage> {
 /** (After a question without an answer it asks for the state first, as above.) */
 async function answered(what: string, more: { withSecret?: boolean; body?: object }): Promise<Response> {
   if (unanswered) await state();
-  const answer = await ask(what, more);
+  const answer = await ask(what, more).catch((e: unknown) => {
+    unanswered = true;
+    throw e;
+  });
   if (!answer.ok) throw new Error(`${what}: ${answer.status}`);
   return answer;
 }

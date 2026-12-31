@@ -609,6 +609,19 @@ async function itsTab(browser) {
   await page.getByRole('button', { name: 'Get started' }).click();
   await page.getByText('Nothing was changed.').waitFor({ state: 'detached' });
 
+  // After a press without an answer the next question doesn't bring the secret either.
+  await page.route('**/local/do/*', (route) => {
+    p.looks.length = 0;
+    return route.abort();
+  });
+  const asked = p.looks.length;
+  await until('it has just asked by itself', () => p.looks.length > asked, 5000);
+  await page.getByRole('button', { name: 'Get started' }).click();
+  await reads(page, 'Nothing was changed.');
+  await until('it asks again', () => p.looks.length > 1, 5000);
+  assert.deepEqual(p.looks.slice(0, 2), ['view', 'full']);
+  await page.unroute('**/local/do/*');
+
   // While the program is away another one can have its port. So the first question afterwards doesn't bring the secret.
   await p.close();
   const refused = page.waitForEvent('requestfailed');
