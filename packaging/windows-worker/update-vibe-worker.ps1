@@ -11,9 +11,9 @@
     install   compares once more and runs that setup program, which ends what runs from here and starts it again.
 
   A request counts once, and only for a version that is newer than the installed one; without such a request this does nothing.
-  There is one exception: when the PC went off while setup ran, or setup broke off each time while it copied, {app}\updates\installing.json
-  and the setup program are still there. The task also starts with Windows, and then that installation is compared again and run
-  to its end.
+  There is one exception: when the PC went off while setup ran, or setup broke off while it copied and wasn't through after that,
+  {app}\updates\installing.json and the setup program are still there. The task also starts with Windows, and then that installation
+  is compared again and run to its end.
 
   Where a release comes from is fixed here. Only an administrator can set another place: UpdateBase in HKLM\SOFTWARE\Vibe Worker.
 
@@ -157,8 +157,10 @@ function Start-Setup([string]$File) {
 # Until setup has ended its program and installing.json stay where they are: by them an installation is found again that ended
 # with the PC. Setup ends with 7 when it has changed nothing, and with 9 when all files are there. With any other code but 0 it broke
 # off while it copied, and files of two versions can lie side by side. Most often one of them was in use: by an icon that has just
-# started, for somebody signs in, or by a virus scanner. So it is run again, which ends such an icon anew.
-function Complete-Install {
+# started, for somebody signs in, or by a virus scanner. So it is run again, which ends such an icon anew. Once it has broken off, a
+# 7 says nothing of the files that are there already: all stays until Windows lists the new version. -Again: this was begun
+# earlier, and nobody knows how far it came.
+function Complete-Install([switch]$Again) {
   $its = Read-Values $InstallingFile
   if (-not (Test-Newer $its.version)) {
     # (The PC went off when setup was through, and before that was said.)
@@ -172,10 +174,12 @@ function Complete-Install {
   try {
     if (-not (Test-Fetched $its)) { throw "$name is not there any more as it was fetched." }
     $script:Reason = 'setup'
+    $half = [bool]$Again
     for ($runs = 1; ; $runs++) {
       $code = Start-Setup $file
-      $half = $code -notin 0, 7, 9
-      if (-not $half -or $runs -ge $MostRuns) { break }
+      $broke = $code -notin 0, 7, 9
+      $half = $broke -or ($half -and $code -eq 7)
+      if (-not $broke -or $runs -ge $MostRuns) { break }
       Start-Sleep -Seconds 2
     }
     if ($code -ne 0) { throw "$name ended with $code (runs: $runs). What it did is in setup.log." }
@@ -210,7 +214,7 @@ function Update-Worker {
   $asked = Get-Request
   if ($asked.step -ceq 'fetch') { return Invoke-Fetch $asked.version }
   if ($asked -and (Read-Values $InstallingFile).version -cne $asked.version) { return Invoke-Install $asked.version }
-  if (Test-Path -LiteralPath $InstallingFile) { Complete-Install }
+  if (Test-Path -LiteralPath $InstallingFile) { Complete-Install -Again }
 }
 
 try {

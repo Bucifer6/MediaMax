@@ -36,6 +36,9 @@ const SAID_NOTHING = 'The task that updates has said nothing';
 
 type Step = UpdateResult['step'];
 
+/** What the task is asked for. It takes that away, and also looks for it when Windows starts. */
+const requestFile = () => path.join(config.dataDir, 'update-request.json');
+
 const isNewer = (version: string) => compareSemver(version, config.version) > 0;
 /** Something went wrong, and this program is newer than what Windows lists: files of the version before lie beside it. */
 const isHalf = (last: UpdateResult) => !last.ok && compareSemver(config.version, last.installed) > 0;
@@ -101,6 +104,8 @@ export class Updates {
   private closed = false;
   /** Setup can have started this program just now, and what came of it isn't written yet. */
   private awaits = false;
+  /** The server has said meanwhile that it may be installed. */
+  private mayInstall = false;
   private readonly resultFile: string;
 
   /**
@@ -138,8 +143,12 @@ export class Updates {
       return;
     }
     if (!last?.ok || last.step !== 'fetch') void this.begin(version, 'fetch');
-    else if (m.install === true) void this.begin(version, 'install');
-    else this.o.say('fetched');
+    else if (m.install !== true) this.o.say('fetched');
+    // (When setup breaks off, the task runs it again, and between two of its runs this program is started. What comes of that isn't to be asked for a second time.)
+    else if (this.awaits && fs.existsSync(path.join(path.dirname(this.resultFile), 'installing.json'))) {
+      this.mayInstall = true;
+      this.o.say('installing');
+    } else void this.begin(version, 'install');
   }
 
   close(): void {
@@ -159,15 +168,18 @@ export class Updates {
     this.awaits = true;
     this.looks = setInterval(() => this.look(), updateTiming.lookMs);
     this.ends = setTimeout(() => {
+      const { mayInstall } = this;
       this.stopLooking();
       if (last.version === config.version) this.over({ ...last, ok: false, step: 'install', reason: 'setup', message: SAID_NOTHING, at: new Date().toISOString() });
+      // (Nobody was at it, as when the PC went off meanwhile.)
+      else if (mayInstall && this.takes(last.version)) this.finish(last.version);
     }, updateTiming.installMs);
     this.looks.unref();
     this.ends.unref();
   }
 
   private stopLooking(): void {
-    this.awaits = false;
+    this.awaits = this.mayInstall = false;
     clearInterval(this.looks);
     clearTimeout(this.ends);
   }
@@ -193,7 +205,7 @@ export class Updates {
     this.again.unref();
   }
 
-  /** Installs what no server gives its word for, as soon as nothing is converted here. */
+  /** Installs what no server gives its word for, or gave it a while ago, as soon as nothing is converted here. */
   private finish(version: string): void {
     if (!this.o.busy?.()) return void this.begin(version, 'install');
     this.again = setTimeout(() => this.finish(version), updateTiming.lookMs);
@@ -209,7 +221,7 @@ export class Updates {
     this.o.say(step === 'fetch' ? 'fetching' : 'installing');
     try {
       if (step === 'install') await this.o.stop();
-      const file = path.join(config.dataDir, 'update-request.json');
+      const file = requestFile();
       fs.writeFileSync(`${file}.part`, JSON.stringify({ version, step }));
       fs.renameSync(`${file}.part`, file);
       await (this.o.run ?? runTask)(TASK);
@@ -223,9 +235,14 @@ export class Updates {
     this.ends.unref();
   }
 
-  /** The task has left nothing behind, so this counts instead, until a restart. */
+  /** The task has left nothing behind, so this counts instead, until a restart. What it was asked for isn't to be done later, at a moment for which nobody has given his word. */
   private noResult(message: string): UpdateResult {
     const { version, step } = this.doing!;
+    try {
+      fs.rmSync(requestFile(), { force: true });
+    } catch (e) {
+      log.warn(`The request to the task that updates can't be taken back: ${(e as Error).message}`);
+    }
     return { ok: false, version, step, reason: step === 'fetch' ? 'offline' : 'setup', message, at: new Date().toISOString(), installed: this.last?.installed ?? config.version };
   }
 

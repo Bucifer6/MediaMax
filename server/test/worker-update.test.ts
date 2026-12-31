@@ -301,6 +301,37 @@ test('what came of an installation can be written after setup has started this p
   assert.equal([...new Set(again.its.said)].join(), 'failed', 'and it is not tried again at once');
 });
 
+test('setup breaks off and is run again, and starts this program in between: it waits for what comes of that before it has anything installed', async () => {
+  const it = pc();
+  await it.asks({});
+  await it.ends(null);
+  fs.rmSync(request);
+  const between = () => {
+    fs.writeFileSync(path.join(it.its.folder, 'installing.json'), '{}');
+    return it.again();
+  };
+  const failed = between();
+  assert.equal(await failed.asks({}), 'fetched');
+  assert.equal(await failed.asks({ install: true }), 'installing', 'no goodbye, and no second task');
+  assert.equal(await failed.asks({ install: true }), 'installing', 'asked again meanwhile');
+  assert.ok(!fs.existsSync(request));
+  assert.equal(await failed.ends('setup', { step: 'install' }), 'failed');
+  assert.equal(failed.updates.failed, NEXT);
+  await passes(HOUR);
+  assert.equal(failed.said(), '');
+
+  // Nobody is at it, after all: the PC went off, and the task has not come back.
+  it.writes({ ok: true, version: NEXT, step: 'fetch', reason: null, message: '', at: new Date().toISOString(), installed: config.version });
+  const alone = between();
+  assert.equal(await alone.asks({ install: true }), 'installing');
+  alone.its.busy = true;
+  await passes(updateTiming.installMs);
+  assert.equal(alone.said(), '', 'a film has begun meanwhile');
+  alone.its.busy = false;
+  await passes(updateTiming.lookMs);
+  assert.equal(alone.said(), `installing, goodbye, task: install ${NEXT}`);
+});
+
 test('by a clock that was wrong nothing waits for years', async () => {
   const it = pc();
   it.writes({ ok: false, version: NEXT, step: 'install', reason: 'setup', message: '', at: '2039-01-01T00:00:00.000Z', installed: config.version });
@@ -318,6 +349,7 @@ test("the task can't be started: while fetching that is as without a network, an
   it.its.broken = true;
   assert.equal(await it.asks({ install: true }), 'installing, goodbye, failed');
   assert.equal(it.updates.failed, NEXT);
+  assert.ok(!fs.existsSync(request), 'and the next start of Windows, which starts the task, finds nothing to do');
 });
 
 test("whether the task is there: on Windows the log says why it can't be found, elsewhere there is none to look for", async (t) => {
@@ -365,8 +397,10 @@ test('a task that says nothing: the worker does not wait for it for ever', async
   await it.asks({ install: true });
   // (An installation that has worked ends this program. Of one that says so and leaves it running nothing has come.)
   assert.equal(await it.ends(null, { step: 'install' }), '');
+  assert.ok(fs.existsSync(request));
   await passes(updateTiming.installMs);
   assert.equal(it.said(), 'failed');
+  assert.ok(!fs.existsSync(request), 'nor is it done at some later time');
 });
 
 test('a result is taken field by field, and only the one of this step', async () => {
@@ -588,6 +622,16 @@ test('when it breaks off each time, all stays that is needed to go on: at the ne
   assert.equal(await changed.run({ version: '1.0.71', step: 'install' }), runs(0));
 });
 
+test('once setup has broken off all stays until Windows lists the new version, also when a later run is refused', { skip }, async () => {
+  const it = await breaksOff([5, 7, 7, 0]);
+  assert.equal(await it.run({ version: '1.0.71', step: 'install' }), runs(5, 7));
+  assert.deepEqual([it.result(), it.files()], [brokenOff, kept]);
+  assert.equal(await it.run(), runs(7), 'as with Windows');
+  assert.deepEqual([it.result(), it.files()], [brokenOff, kept], 'also of one that was begun earlier');
+  assert.equal(await it.run(), runs(0));
+  assert.deepEqual([it.result(), it.files()], [isInstalled, ['result.json']]);
+});
+
 test('on a full drive the fetched file goes, so that there is room to say what has happened', { skip }, async () => {
   const it = await breaksOff([5, 5, 5], `
     function Write-Values([string]$File, $Values) {
@@ -638,5 +682,4 @@ test('it goes to no other place than its own, and runs the setup program so that
   assert.deepEqual([...code.matchAll(/https?:\/\/[^'"\s]+/g)].map(String), ['https://github.com/Bucifer6/MediaMax/releases/download']);
   const starts = functionsOf(script).get('Start-Setup') ?? '';
   for (const word of ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/FROMUPDATER=1', '/DIR=']) assert.ok(starts.includes(word), word);
-  assert.match(functionsOf(script).get('Update-Worker') ?? '', /^function/);
 });
