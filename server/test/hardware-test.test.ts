@@ -1791,7 +1791,8 @@ if (process.platform === 'win32') {
     assert.deepEqual([await tryCards(), stored()], [[], null]);
   });
 
-  test('a card with two ways to it is named once, and works when one of them does', { skip: lacking('h264_vaapi', 'h264_qsv') }, async (t) => {
+  // (Only Linux has two.)
+  if (process.platform === 'linux') test('a card with two ways to it is named once, and works when one of them does', { skip: lacking('h264_vaapi', 'h264_qsv') }, async (t) => {
     const card: HwDevice = { kind: 'dri', path: '/dev/dri/renderD128', name: 'Intel iHD driver 25.2', driver: 'i915', vendor: 'intel', index: null, pci: '0000:00:02.0' };
     computer(t, { platform: 'linux', cards: [card], run: (what) => (what.endsWith('_vaapi') ? fails : fine) });
     assert.deepEqual(await tryCards(), [said(card)]);
