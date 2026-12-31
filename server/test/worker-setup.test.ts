@@ -290,6 +290,8 @@ const TASK = `
   function Enable-ScheduledTask { $script:state = 'Ready'; Write-Host 'enabled' }
   function Start-ScheduledTask { if ($script:state -eq 'Disabled') { throw 'is disabled' }; Write-Host 'started' }
   function Stop-ScheduledTask { }
+  # (Without one Windows would load its own of all of these, and they would take the place of those here.)
+  function Get-ScheduledTask { }
   function Set-SignIn { }
   function Get-AccountName($Sid) { $Sid }
   function Find-Account { $LocalServiceSid }
