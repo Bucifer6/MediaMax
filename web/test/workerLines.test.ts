@@ -79,9 +79,9 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'server: typed, blocked': [...NONE, '192.168.1.20:80 answers, but its page can\'t be reached. A firewall on that computer probably blocks port 80.'],
   'server: names another address': OTHER_ADDRESS,
 
-  'approval: asking': ['Asking Vibe at home…'],
+  'approval: asking': ['Asking Vibe at home… [Back]'],
   'approval: waiting': [
-    'Waiting for approval', 'On Vibe at home, an admin opens Admin → Overview and approves this computer. Both must show the same code.',
+    'Waiting for approval [Back]', 'On Vibe at home, an admin opens Admin → Overview and approves this computer. Both must show the same code.',
     'In a browser, or in the newest version of Vibe\'s phone app.',
   ],
   'approval: declined': [`Vibe at home said no. ${OVER}`],
@@ -197,6 +197,7 @@ test('what a button does goes with it', () => {
   assert.deepEqual(does('server: several'), [['connect', { key: 'srv1@192.168.1.20:8484' }], ['connect', { key: 'srv2@192.168.1.30:8484' }]]);
   assert.deepEqual(does('server: none for 10 s'), ['address']);
   assert.deepEqual(does('server: names another address'), ['stop', 'goOn']);
+  assert.deepEqual([does('approval: asking'), does('approval: waiting')], [['stop'], ['stop']]);
   assert.deepEqual(does('approval: declined'), ['askAgain', 'stop']);
   assert.deepEqual(does('approval: elsewhere'), ['address', 'stop']);
   assert.deepEqual(does('approval: proxied'), ['address', 'askAgain', 'stop']);

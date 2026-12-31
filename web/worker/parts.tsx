@@ -90,7 +90,7 @@ export function Lines({ lines, onAction, main, children }: LinesProps) {
   );
 }
 
-function LineButtons({ line: { does, error }, onAction, main }: { line: PageLine } & Pick<LinesProps, 'onAction' | 'main'>) {
+export function LineButtons({ line: { does, error }, onAction, main }: { line: PageLine } & Pick<LinesProps, 'onAction' | 'main'>) {
   const [why, setWhy] = useState(false);
   if (!does?.length) return null;
   return (

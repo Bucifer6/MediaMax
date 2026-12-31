@@ -125,8 +125,10 @@ export function approvalLines(p: WorkerPage): PageLine[] {
     const does = at.problem === 'elsewhere' ? [TYPE_ADDRESS, BACK] : ASKS_ADDRESS.includes(at.problem) ? [TYPE_ADDRESS, ASK_AGAIN, BACK] : undefined;
     return [...over(problemLine(at.problem, at, version), does), ...typedLines(full, version)];
   }
-  if (!pairing?.code) return headline([asking(server)]);
-  return headline([{ key: 'worker.approval.waiting' }, { key: 'worker.approval.how', vars: { server } }, { key: 'worker.approval.where' }]);
+  // (It can be the wrong server that is asked, and nothing else on the page ends that.)
+  const does = [BACK];
+  if (!pairing?.code) return headline([{ ...asking(server), does }]);
+  return headline([{ key: 'worker.approval.waiting', does }, { key: 'worker.approval.how', vars: { server } }, { key: 'worker.approval.where' }]);
 }
 
 /* ----------------------------- the hardware test ----------------------------- */

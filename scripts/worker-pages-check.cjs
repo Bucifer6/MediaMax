@@ -253,7 +253,16 @@ async function byKeyboard(browser) {
   await reads(page, 'Asking Vibe at home…');
   assert.deepEqual(last(), ['connect', { key: holiday.key }]);
 
-  await becomes(PAGES['server: searching'], 'Looking for your Vibe server…');
+  // Whoever has asked the wrong one gets back to the servers, before the code is there and after.
+  for (const [state, text] of [[PAGES['approval: asking'], 'Asking Vibe at home…'], [waiting, '482\u00a0913']]) {
+    await becomes(state, text);
+    const before = p.pressed.length;
+    await tabTo(page, 'Back');
+    await page.keyboard.press('Enter');
+    await reads(page, 'Looking for your Vibe server…');
+    assert.deepEqual(p.pressed.slice(before), [['stop', {}]]);
+    assert.equal(await focused(page), 'Looking for your Vibe server…');
+  }
   await tabTo(page, 'Search again');
   await page.keyboard.press('Enter');
   await until('Search again', () => last()[0] === 'search');

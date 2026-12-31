@@ -2,7 +2,7 @@ import { codeText } from '../src/admin/computerLines';
 import { Icon } from '../src/components/Icon';
 import { t } from './i18n';
 import { approvalLines, serverOf } from './lines';
-import { asksAddress, Lines, useAddress, type StepProps } from './parts';
+import { asksAddress, LineButtons, Lines, useAddress, Words, type StepProps } from './parts';
 
 export function Approval({ page, press }: StepProps) {
   const { full } = page;
@@ -18,11 +18,12 @@ export function Approval({ page, press }: StepProps) {
   const [headline, ...how] = lines;
   return (
     <>
-      <Lines lines={[headline!]} onAction={onAction} />
+      <Words line={headline!} />
       {/* (A browser that translates pages would take it for a number.) */}
       <p className="worker-code" translate="no">{codeText(code)}</p>
       <Lines lines={how} onAction={onAction} />
       <div className="form-actions">
+        <LineButtons line={headline!} onAction={onAction} />
         <a className="btn btn-primary" href={`${full.server.url}/admin`} target="_blank" rel="noreferrer">{t('worker.do.open', { server: serverOf(page) })} <Icon name="external" size={16} /></a>
       </div>
     </>
