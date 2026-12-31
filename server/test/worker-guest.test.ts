@@ -241,7 +241,8 @@ const NEEDS = { skip: !hasEncoder('libx264') && 'no libx264' };
 
 /** The real worker, let in at a computer without a card that has never been tested. `first`: how that computer is by then. It looks every second whether there is a speed to be measured. */
 async function firstDay(first: { watched?: WatchState; report?: SessionReport }, more: Parameters<typeof program>[0] = {}) {
-  const w = await program({ timing: { silenceMs: 60_000, ticketMs: 400 }, way: {}, cards: [], speeds: { watch: { lookMs: 1000 }, ...SPEED }, ...more });
+  // (This server says nothing more by itself. On a slow computer one of these tests takes longer than the 10 s after which the worker would leave it for that.)
+  const w = await program({ timing: { silenceMs: 180_000, quietMs: 180_000, ticketMs: 400 }, way: {}, cards: [], speeds: { watch: { lookMs: 1000 }, ...SPEED }, ...more });
   const [link] = w.links;
   await w.until('the hello', () => link.heard.some((m) => m.type === 'hello'));
   await w.until('the program', () => w.own.now !== null);
