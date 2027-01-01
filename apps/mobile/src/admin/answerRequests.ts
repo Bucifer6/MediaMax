@@ -10,11 +10,9 @@ import { ApiError } from '@/api/client';
 import type { ComputersAsking, JoinRequest } from '@/api/types';
 import { t as tr } from '@/i18n';
 import { askAgain, type AskAgain } from './askAgain';
+import { requestIsGone, requestIsOver, STILL_MS } from './askToHelp';
 import { oneAtATime } from './oneAtATime';
 import { computerErrorText } from './playback';
-
-/** So long after the cards have changed nothing on them can be pressed (start): longer than a double tap takes, or a finger that is already on its way. As on the web. */
-const STILL_MS = 1000;
 
 export type Answer = 'approve' | 'decline';
 
@@ -47,9 +45,9 @@ export interface AnswerRequests extends Pick<AskAgain<ComputersAsking>, 'again' 
 }
 
 /** The server has no such request any more. */
-const isGone = (e: unknown) => e instanceof ApiError && ['request_gone', 'request_unknown'].includes(e.code);
+const isGone = (e: unknown) => e instanceof ApiError && requestIsGone(e.code);
 /** Somebody else has answered it, or the computer has gone: it can't be answered any more. */
-const isOver = (e: unknown) => isGone(e) || (e instanceof ApiError && e.code === 'request_approved');
+const isOver = (e: unknown) => e instanceof ApiError && requestIsOver(e.code);
 /** (Nobody here knows whether it was approved, in another window, or by an answer that was lost. So it says where that is to be seen.) */
 const goneText = ({ name }: JoinRequest) => tr('admin.workers.asks.gone', { name });
 const idsOf = (requests: JoinRequest[]) => requests.map(({ id }) => id).join();

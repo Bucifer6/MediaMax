@@ -11,14 +11,12 @@ import { Icon, type IconName } from '../components/Icon';
 import { t as tr, type MessageKey } from '../i18n';
 import { asideSince, hwText } from '../utils/hwText';
 import { askAgain, type AskAgain } from './askAgain';
+import { RELEASES_URL } from './askToHelp';
 import { CardsAside } from './CardsAside';
 import { changedElsewhere } from './computerCards';
 import { ComputerRequests } from './ComputerRequests';
 import { canUpdate, computerLines, lineText, listDecides, twiceHere, updateLine, waitsFor, type Line } from './computerLines';
 import { oneAtATime } from './oneAtATime';
-
-/** Where Vibe Worker is, when the server doesn't know a download: it isn't allowed to look for one, or hasn't found one. */
-const RELEASES_URL = 'https://github.com/Bucifer6/MediaMax/releases';
 
 /** How often the server is asked for what changes by itself here, and again for what it hasn't answered. */
 const ASK_MS = 5000;

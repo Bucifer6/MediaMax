@@ -9,21 +9,19 @@ import { t as tr, type MessageKey } from '../i18n';
 import { useToast } from '../state/toast';
 import { relativeTime } from '../utils/format';
 import { askAgain, type AskAgain } from './askAgain';
+import { requestIsGone, requestIsOver, STILL_MS } from './askToHelp';
 import { codeText, requestLine } from './computerLines';
 import { oneAtATime } from './oneAtATime';
 
 type Answer = 'approve' | 'decline';
 
-/** So long after the cards have changed nothing on them can be pressed (start): longer than a double click takes, or a hand that is already on its way. */
-const STILL_MS = 1000;
-
 /** How long ago that was. (This computer's clock can be behind the server's: what has just been asked for isn't asked for "soon".) */
 const ago = (iso: string) => relativeTime(new Date(Math.min(Date.parse(iso), Date.now())).toISOString());
 
 /** The server has no such request any more. */
-const isGone = (e: unknown) => e instanceof ApiRequestError && ['request_gone', 'request_unknown'].includes(e.code);
+const isGone = (e: unknown) => e instanceof ApiRequestError && requestIsGone(e.code);
 /** Somebody else has answered it, or the computer has gone: it can't be answered any more. */
-const isOver = (e: unknown) => isGone(e) || (e instanceof ApiRequestError && e.code === 'request_approved');
+const isOver = (e: unknown) => e instanceof ApiRequestError && requestIsOver(e.code);
 /** (The page doesn't know whether it was approved, in another window, or here when the answer about that was lost. So it says where that is to be seen.) */
 const goneText = ({ name }: JoinRequest) => tr('admin.workers.asks.gone', { name });
 

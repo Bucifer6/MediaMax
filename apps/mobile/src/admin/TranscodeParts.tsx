@@ -38,7 +38,7 @@ import { T } from '@/components/Text';
 import { ComputerRequests, type AsksForNew } from './ComputerRequests';
 import { moveItem } from './form';
 import { oneAtATime } from './oneAtATime';
-import { aboutComputer, addingComputer, asideSince, balancingsFor, cardAsideText, computerErrorText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwReason, hwRecommended, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
+import { aboutComputer, addingComputer, asideSince, balancingsFor, cardAsideText, computerErrorText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwReason, hwRecommended, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, waysToAdd, workerCommand, type DeviceOption } from './playback';
 import { Actions, Badge, Badges, Card, confirmAction, errorText, Heading, MultiSelectField, Note, notify, NumberField, readFrom, SelectField, showError, SwitchField, TextField, type Choice } from './ui';
 import { useTheme } from '@/theme';
 import { t as tr, type MessageKey } from '@/i18n';
@@ -819,6 +819,7 @@ export function OtherComputersPanel({ transcoding, computers, failing, onCompute
     if (saidOfUpdates && answers) void askUpdates();
   }, [saidOfUpdates, answers, askUpdates]);
 
+  const { program, command } = waysToAdd(asking, askingFailed, server);
   const byCommand = (title?: string) => <PairByCommand title={title} created={created} onCreated={setCreated} reload={reload} />;
   return (
     <View style={{ gap: t.space.sm, marginBottom: t.space.lg }}>
@@ -848,17 +849,16 @@ export function OtherComputersPanel({ transcoding, computers, failing, onCompute
           />
         ))
       )}
-      {asking?.out ? (
+      {program ? (
         <AddComputer
-          asking={asking}
+          asking={program.asking}
           onAsking={(now) => asksNew.current?.newest(now)}
-          // (A server that updates itself has this switch on its Updates page.)
-          updatesAlone={server && !server.canSelfUpdate ? server.autoInstall : null}
+          updatesAlone={program.updatesAlone}
           onUpdatesAlone={(autoInstall) => updates.setData((now) => now && { ...now, autoInstall })}
           byCommand={byCommand()}
           openByCommand={!!created}
         />
-      ) : asking || askingFailed ? (
+      ) : command ? (
         byCommand(tr('admin.workers.add'))
       ) : null}
     </View>

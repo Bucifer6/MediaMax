@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
-import { aboutComputer, aboutRequest, addingComputer, computerErrorText, reportsOf } from '../src/admin/playback.ts';
+import { aboutComputer, aboutRequest, addingComputer, computerErrorText, reportsOf, waysToAdd } from '../src/admin/playback.ts';
 import { ApiError, MediaMaxClient, isNetworkError } from '../src/api/client.ts';
 import { syncLocale, t as tr } from '../src/i18n/index.ts';
 import { formatDate, formatTime } from '../src/utils/format.ts';
@@ -237,6 +237,23 @@ test('how another computer is added: an address to share, who hasn\'t pressed Co
   assert.deepEqual(addingComputer(ASKING), { download: { label: 'Download Vibe Worker', url: 'https://github.com/Bucifer6/MediaMax/releases' }, lines: [] }, 'the server knows no download');
 });
 
+test('"Update the other computers automatically" is only there once Vibe Worker is out, and where the server doesn\'t update itself: such a one has it on its Updates page', () => {
+  const ways = (out, server) => waysToAdd({ ...ASKING, out }, false, server);
+  for (const autoInstall of [true, false]) {
+    assert.deepEqual(ways(true, { canSelfUpdate: false, autoInstall }), { program: { asking: ASKING, updatesAlone: autoInstall }, command: false });
+    assert.equal(ways(true, { canSelfUpdate: true, autoInstall }).program.updatesAlone, null);
+    for (const canSelfUpdate of [true, false]) assert.deepEqual(ways(false, { canSelfUpdate, autoInstall }), { program: null, command: true }, 'not out yet: only the command');
+  }
+  assert.equal(ways(true, undefined).program.updatesAlone, null, 'the server hasn\'t said how it updates');
+});
+
+test('until something is heard of new computers there is nothing for adding one, and the command once a question has failed', () => {
+  const server = { canSelfUpdate: false, autoInstall: true };
+  assert.deepEqual(waysToAdd(null, false, server), { program: null, command: false });
+  assert.deepEqual(waysToAdd(null, true, server), { program: null, command: true });
+  assert.deepEqual(waysToAdd(ASKING, true, server).command, false, 'an answer that is there counts, whatever failed before');
+});
+
 test('the page asks for its settings again when a computer or its report is new, not when it only does something else', () => {
   const before = reportsOf([GARAGE]);
   assert.equal(reportsOf([{ ...GARAGE, state: 'converting', films: 2, lastSeenAt: 'later' }]), before);
@@ -444,10 +461,12 @@ test('wiring: a press on a card says whose it is and goes by the id of its reque
   assert.match(parts, /<Heading ref=\{heading\}>[^]*<ComputerRequests everyMs=\{everyMs\} heading=\{heading\}/);
 });
 
-test('wiring: until Vibe Worker is out, and while nothing is heard of new computers, one is paired by the command as before', () => {
+test('wiring: how a computer is added is what waysToAdd says', () => {
   const panel = parts.slice(parts.indexOf('export function OtherComputersPanel'));
   assert.match(panel, /asking\?\.out \? 'admin\.workers\.introApp' : 'admin\.workers\.intro'/);
-  assert.match(panel, /\{asking\?\.out \? \(\s*<AddComputer[^]*\) : asking \|\| askingFailed \? \(\s*byCommand\(tr\('admin\.workers\.add'\)\)/);
+  assert.match(panel, /const \{ program, command \} = waysToAdd\(asking, askingFailed, server\);/);
+  assert.match(panel, /\{program \? \(\s*<AddComputer\s+asking=\{program\.asking\}[^]*updatesAlone=\{program\.updatesAlone\}[^]*\) : command \? \(\s*byCommand\(tr\('admin\.workers\.add'\)\)/);
+  assert.match(between(parts, 'function AddComputer(', '\n}\n'), /\{updatesAlone === null \? null : \(\s*<SavedSwitch\s+on=\{updatesAlone\}/);
 });
 
 test('wiring: in Advanced mode the settings are asked for again when a computer or its report is new', () => {

@@ -19,11 +19,13 @@ import type {
   TranscodeTargetConditions,
   TranscodeVideoCodec,
   TranscodeWorkerInfo,
+  UpdateStatus,
   UseIt,
 } from '@/api/types';
 import { ApiError } from '@/api/client';
 import { t as tr, type MessageKey } from '@/i18n';
 import { formatDate, formatTime } from '@/utils/format';
+import { RELEASES_URL } from './askToHelp';
 import { canUpdate, codeText, computerLines, lineText, listDecides, requestLine, twiceHere, updateLine, waitsFor, type Line } from './computerLines';
 import { relativeTime } from './format';
 
@@ -258,8 +260,16 @@ export function aboutRequest(r: JoinRequest) {
   };
 }
 
-/** Where Vibe Worker is, when the server doesn't know a download: it isn't allowed to look for one, or hasn't found one. */
-const RELEASES_URL = 'https://github.com/Bucifer6/MediaMax/releases';
+/**
+ * What the page has for adding another computer. `asking`: what the server says of new computers, null: nothing yet; `askingFailed`: it hasn't answered a
+ * question about them. `server`: what it says of its own updates, undefined: nothing yet.
+ * `program`: Vibe Worker can be had, so this is how it is added, with `updatesAlone`, whether the others are updated by themselves: null where the page has no
+ * switch for it, for a server that updates itself has that one on its Updates page. `command`: there is only the command.
+ */
+export function waysToAdd(asking: ComputersAsking | null, askingFailed: boolean, server: Pick<UpdateStatus, 'canSelfUpdate' | 'autoInstall'> | undefined) {
+  if (asking?.out) return { program: { asking, updatesAlone: server && !server.canSelfUpdate ? server.autoInstall : null }, command: false };
+  return { program: null, command: !!asking || askingFailed };
+}
 
 /** How another computer is added, once Vibe Worker can be had. `download`: it is installed on that computer, so here is its address. `lines`: who hasn't pressed Connect there yet, and who met a limit. */
 export function addingComputer({ download, seen, limited }: ComputersAsking) {
