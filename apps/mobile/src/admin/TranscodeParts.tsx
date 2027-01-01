@@ -2,10 +2,11 @@
  * Pieces of Admin → Transcoding (mirrors web/src/admin/{HardwareDetect,TranscodeTargets,ToneMapSettings,OtherComputers}):
  * hardware detection with "use this", the Advanced-mode entry list, tone mapping and the other computers that convert films.
  */
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Share, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Share, TextInput, View, type HostInstance, type StyleProp, type ViewStyle } from 'react-native';
 import type {
   CardAsideInfo,
+  ComputersAsking,
   CreatedTranscodeWorker,
   EncoderProfile,
   HwDetectReport,
@@ -25,17 +26,20 @@ import type {
 } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
 import { ApiError, isNetworkError } from '@/api/client';
+import { useQuery } from '@/api/useQuery';
 import { Button } from '@/components/Button';
+import { Focusable } from '@/components/Focusable';
 import { Icon } from '@/components/Icon';
 import { Input } from '@/components/Input';
 import { SettingSection } from '@/components/SettingRow';
 import { Sheet } from '@/components/Sheet';
 import { ErrorState } from '@/components/States';
 import { T } from '@/components/Text';
+import { ComputerRequests, type AsksForNew } from './ComputerRequests';
 import { moveItem } from './form';
 import { oneAtATime } from './oneAtATime';
-import { aboutComputer, asideSince, balancingsFor, cardAsideText, computerErrorText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwReason, hwRecommended, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
-import { Actions, Badge, Badges, Card, confirmAction, errorText, Heading, MultiSelectField, Note, notify, NumberField, SelectField, showError, SwitchField, TextField, type Choice } from './ui';
+import { aboutComputer, addingComputer, asideSince, balancingsFor, cardAsideText, computerErrorText, conditionCount, deviceFromMethod, hwAside, hwBadge, hwLabel, hwReason, hwRecommended, hwText, hwToneMapping, hwWaits, isCurrentMethod, methodOptions, newTarget, optionKey, workerCommand, type DeviceOption } from './playback';
+import { Actions, Badge, Badges, Card, confirmAction, errorText, Heading, MultiSelectField, Note, notify, NumberField, readFrom, SelectField, showError, SwitchField, TextField, type Choice } from './ui';
 import { useTheme } from '@/theme';
 import { t as tr, type MessageKey } from '@/i18n';
 
@@ -495,22 +499,23 @@ const LOOPBACK = /^(localhost|127(\.\d+){3}|\[?::1\]?)$/i;
 
 /** What the server has been asked for about a computer. `use`: what was chosen. */
 interface Asked {
-  what: 'use' | 'pause' | 'rename' | 'test' | 'remove';
+  what: 'use' | 'pause' | 'rename' | 'test' | 'update' | 'remove';
   use?: UseIt;
 }
 
 /**
  * One computer. Everything here is a request of its own and saved at once; an error is about that request alone. While one is on its way, nothing else
- * can be pressed here, and what was chosen is shown. `onGone`: it isn't paired any more.
+ * can be pressed here, and what was chosen is shown. `all`: the computers in the list. `version`: of this server. `onGone`: it isn't paired any more.
  */
-function Computer({ c, transcoding, onChanged, onGone, reload }: { c: TranscodeWorkerInfo; transcoding: Transcoding; onChanged: (c: TranscodeWorkerInfo) => void; onGone: (id: string) => void; reload: () => void }) {
+function Computer({ c, all, version, transcoding, onChanged, onGone, reload }: { c: TranscodeWorkerInfo; all: TranscodeWorkerInfo[]; version?: string; transcoding: Transcoding; onChanged: (c: TranscodeWorkerInfo) => void; onGone: (id: string) => void; reload: () => void }) {
   const admin = useAdminApi();
   const t = useTheme();
   const [asked, setAsked] = useState<Asked | null>(null);
   const [one] = useState(() => oneAtATime<Asked>(setAsked));
   const [renaming, setRenaming] = useState(false);
   const [newName, setNewName] = useState('');
-  const { lines, hint, uses, pause } = aboutComputer(c, transcoding);
+  const nameText = useRef<HostInstance>(null);
+  const { lines, notes, hint, uses, pause, update, removeQuestion } = aboutComputer(c, transcoding, { version, all });
   const about = [c.host, c.platform && `${c.platform}/${c.arch}`, c.version && `Vibe ${c.version}`, c.ffmpegVersion?.replace(/^ffmpeg version (\S+).*/, 'ffmpeg $1')].filter(Boolean).join(' · ');
   const use = asked?.use ?? c.use ?? '';
 
@@ -548,8 +553,15 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: { c: TranscodeW
       notify(tr('admin.workers.detectStarted', { name: c.name }));
       reload();
     });
+  const bringUpToDate = () =>
+    ask({ what: 'update' }, () => admin.bringUpToDate(c.id), () => {
+      // (The button goes as soon as that computer has heard of it.)
+      readFrom(nameText);
+      notify(tr('admin.workers.update.started', { name: c.name }));
+      reload();
+    });
   const remove = async () => {
-    if (await confirmAction(tr('admin.workers.removeTitle', { name: c.name }), tr('admin.workers.removeMessage'), tr('admin.targets.remove'))) ask({ what: 'remove' }, () => admin.removeWorker(c.id), () => onGone(c.id));
+    if (await confirmAction(tr('admin.workers.removeTitle', { name: c.name }), removeQuestion, tr('admin.targets.remove'))) ask({ what: 'remove' }, () => admin.removeWorker(c.id), () => onGone(c.id));
   };
   /** (A screen reader says whose it is: these buttons are the same on every card.) */
   const button = (what: Asked['what'], possible = true) => ({
@@ -557,7 +569,7 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: { c: TranscodeW
   });
   return (
     <Card>
-      <T weight="700" numberOfLines={2}>
+      <T ref={nameText} weight="700" numberOfLines={2}>
         {c.name}
       </T>
       {c.detecting ? (
@@ -569,6 +581,9 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: { c: TranscodeW
         <Line key={i} {...line} />
       ))}
       <CardsAside cards={c.cardsAside} where="computer" />
+      {notes.map((note, i) => (
+        <Line key={i} {...note} />
+      ))}
       {about ? (
         <T variant="small" tone="muted">
           {about}
@@ -584,6 +599,7 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: { c: TranscodeW
         </T>
       ) : null}
       <Actions>
+        {update ? <Button icon="arrow-up-circle-outline" label={tr('admin.workers.update')} {...button('update')} onPress={bringUpToDate} /> : null}
         {pause ? <Button icon={c.paused ? 'play' : 'pause'} label={pause.label} {...button('pause', c.online)} onPress={() => ask({ what: 'pause' }, () => admin.updateWorker(c.id, pause.sends), onChanged)} /> : null}
         <Button icon="create-outline" label={tr('web.playlist.rename')} {...button('rename')} onPress={openRename} />
         <Button icon="flash-outline" label={tr('admin.workers.testAgain')} {...button('test', c.online && !c.detecting)} onPress={testAgain} />
@@ -600,22 +616,15 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: { c: TranscodeW
   );
 }
 
+const share = (text: string) => void Share.share({ message: text }).catch(() => undefined);
+
 /**
- * Which other computers convert films for this server, in both modes: what each is doing and what it manages, whether it is to help, and how another one is
- * paired. Nothing here waits for Save. `computers` null: there has been no answer yet. `failing`: the server hasn't answered the last questions for them, so many,
- * and why. `onComputers`: what a request has changed about them.
+ * A computer is paired by a command, which is made here and shown once. `title`: what stands above it. `created`: the computer that was paired last, until its
+ * command isn't needed any more.
  */
-export function OtherComputersPanel({ transcoding, computers, failing, onComputers, reload }: {
-  transcoding: Transcoding;
-  computers: TranscodeWorkerInfo[] | null;
-  failing: { times: number; error: unknown } | null;
-  onComputers: (change: (computers: TranscodeWorkerInfo[]) => TranscodeWorkerInfo[]) => void;
-  reload: () => void;
-}) {
+function PairByCommand({ title, created, onCreated, reload }: { title?: string; created: CreatedTranscodeWorker | null; onCreated: (now: CreatedTranscodeWorker | null) => void; reload: () => void }) {
   const admin = useAdminApi();
-  const t = useTheme();
   const [name, setName] = useState('');
-  const [created, setCreated] = useState<CreatedTranscodeWorker | null>(null);
   const [busy, setBusy] = useState(false);
   const [serverUrl, setServerUrl] = useState(admin.client.baseUrl);
   useEffect(() => {
@@ -641,7 +650,7 @@ export function OtherComputersPanel({ transcoding, computers, failing, onCompute
   const pair = async () => {
     setBusy(true);
     try {
-      setCreated(await admin.pairWorker(name.trim() || tr('admin.workers.defaultName')));
+      onCreated(await admin.pairWorker(name.trim() || tr('admin.workers.defaultName')));
       setName('');
       reload();
     } catch (e) {
@@ -650,32 +659,8 @@ export function OtherComputersPanel({ transcoding, computers, failing, onCompute
       setBusy(false);
     }
   };
-  const share = (text: string) => void Share.share({ message: text }).catch(() => undefined);
   return (
-    <View style={{ gap: t.space.sm, marginBottom: t.space.lg }}>
-      <Heading>{tr('admin.workers.title')}</Heading>
-      <Note>{tr('admin.workers.intro')}</Note>
-      {computers && failing && failing.times > 1 ? <Line text={tr('admin.workers.noAnswer')} tone="warn" style={{ paddingHorizontal: t.space.sm }} /> : null}
-      {computers === null ? (
-        failing ? (
-          <ErrorState error={isNetworkError(failing.error) ? tr('admin.workers.noAnswer') : errorText(failing.error)} onRetry={reload} />
-        ) : (
-          <ActivityIndicator color={t.colors.primary} />
-        )
-      ) : computers.length === 0 ? (
-        <Note>{tr('admin.workers.none')}</Note>
-      ) : (
-        computers.map((c) => (
-          <Computer
-            key={c.id}
-            c={c}
-            transcoding={transcoding}
-            onChanged={(now) => onComputers((all) => all.map((x) => (x.id === now.id ? now : x)))}
-            onGone={(id) => onComputers((all) => all.filter((x) => x.id !== id))}
-            reload={reload}
-          />
-        ))
-      )}
+    <>
       {created ? (
         <Card>
           <T weight="700">{tr('admin.workers.pairedTitle', { name: created.worker.name })}</T>
@@ -690,16 +675,192 @@ export function OtherComputersPanel({ transcoding, computers, failing, onCompute
           <Actions>
             <Button icon="share-outline" label={tr('admin.workers.copyCommand')} size="sm" variant="secondary" onPress={() => share(workerCommand(serverUrl, created.key))} />
             <Button icon="share-outline" label={tr('admin.workers.copyWindows')} size="sm" variant="secondary" onPress={() => share(workerCommand(serverUrl, created.key, true))} />
-            <Button label={tr('admin.workers.done')} size="sm" variant="ghost" onPress={() => setCreated(null)} />
+            <Button label={tr('admin.workers.done')} size="sm" variant="ghost" onPress={() => onCreated(null)} />
           </Actions>
         </Card>
       ) : null}
-      <SettingSection title={tr('admin.workers.add')}>
+      <SettingSection title={title}>
         <TextField label={tr('admin.workers.pairName')} placeholder={tr('admin.workers.defaultName')} value={name} onChange={setName} maxLength={60} autoCapitalize="words" />
       </SettingSection>
       <Actions>
-        <Button icon="add" label={tr('admin.workers.pair')} size="sm" loading={busy} onPress={() => void pair()} />
+        <Button icon="add" label={tr('admin.workers.pair')} size="sm" variant={title ? 'primary' : 'secondary'} loading={busy} onPress={() => void pair()} />
       </Actions>
+    </>
+  );
+}
+
+/** A switch that is saved at once. What was chosen last is shown meanwhile, and is what counts. */
+function SavedSwitch({ on, save, label, hint }: { on: boolean; save: (on: boolean) => Promise<void>; label: string; hint: string }) {
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const [one] = useState(() => oneAtATime<boolean>(setChosen, () => true));
+  return <SwitchField value={chosen ?? on} onChange={(now) => void one(now, () => save(now).catch((e: unknown) => showError(e)))} label={label} hint={hint} />;
+}
+
+/** One of the steps to another computer. */
+function Step({ number, text, children }: { number: number; text: string; children: React.ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', gap: t.space.sm }}>
+      <T weight="700" style={{ minWidth: t.s(18) }}>
+        {number}.
+      </T>
+      <View style={{ flex: 1, gap: t.space.sm }}>
+        <T>{text}</T>
+        {children}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * How another computer comes to help, once Vibe Worker can be had: two steps, and a command for those that it isn't made for (`byCommand`, folded unless
+ * `openByCommand`). `asking`: what the server says of new computers; `onAsking`: a newer answer. `updatesAlone`: whether the others are updated by themselves,
+ * null where that is a setting of this server's own updates.
+ */
+function AddComputer({ asking, onAsking, updatesAlone, onUpdatesAlone, byCommand, openByCommand }: {
+  asking: ComputersAsking; onAsking: (now: ComputersAsking) => void; updatesAlone: boolean | null; onUpdatesAlone: (on: boolean) => void; byCommand: React.ReactNode; openByCommand: boolean;
+}) {
+  const admin = useAdminApi();
+  const t = useTheme();
+  const [unfolded, setUnfolded] = useState(false);
+  const open = unfolded || openByCommand;
+  const { download, lines } = addingComputer(asking);
+  return (
+    <>
+      <Heading>{tr('admin.workers.add')}</Heading>
+      <Card style={{ gap: t.space.md }}>
+        <Step number={1} text={tr('admin.workers.join.install')}>
+          {/* (It is installed on another computer than this phone: its address is what helps here.) */}
+          <T variant="small" tone="muted">
+            {download.label}
+          </T>
+          <CommandBox text={download.url} />
+          <Button icon="share-outline" label={tr('app.admin.shareLink')} size="sm" variant="secondary" accessibilityHint={download.label} onPress={() => share(download.url)} />
+        </Step>
+        <Step number={2} text={tr('admin.workers.join.connect')}>
+          {lines.map((line, i) => (
+            <Line key={i} {...line} />
+          ))}
+        </Step>
+      </Card>
+      <Focusable
+        onPress={() => setUnfolded(!open)}
+        disabled={openByCommand}
+        accessibilityLabel={tr('admin.workers.join.byCommand')}
+        accessibilityState={{ expanded: open }}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: t.space.sm, minHeight: 44, paddingHorizontal: t.space.sm }}
+      >
+        <Icon name={open ? 'chevron-down' : 'chevron-forward'} size={18} color={t.colors.textMuted} />
+        <T weight="600" style={{ flex: 1 }}>
+          {tr('admin.workers.join.byCommand')}
+        </T>
+      </Focusable>
+      {open ? <View style={{ gap: t.space.sm, marginBottom: t.space.md }}>{byCommand}</View> : null}
+      <SettingSection>
+        <SavedSwitch on={asking.mayAsk} save={async (on) => onAsking(await admin.letComputersAsk(on))} label={tr('admin.workers.join.mayAsk')} hint={tr('admin.workers.join.mayAskHint')} />
+        {updatesAlone === null ? null : (
+          <SavedSwitch
+            on={updatesAlone}
+            save={async (on) => onUpdatesAlone((await admin.updateComputersAlone(on)).updates.autoInstall)}
+            label={tr('admin.workers.join.updates')}
+            hint={tr('admin.workers.join.updatesHint')}
+          />
+        )}
+      </SettingSection>
+    </>
+  );
+}
+
+/**
+ * Which other computers convert films for this server, in both modes: what each is doing and what it manages, whether it is to help, which new ones ask to, and
+ * how another one is added. Nothing here waits for Save. `computers` null: there has been no answer yet. `failing`: the server hasn't answered the last questions
+ * for them, so many, and why. `onComputers`: what a request has changed about them. `everyMs`: how often the server is asked for what changes by itself.
+ */
+export function OtherComputersPanel({ transcoding, computers, failing, onComputers, reload, everyMs }: {
+  transcoding: Transcoding;
+  computers: TranscodeWorkerInfo[] | null;
+  failing: { times: number; error: unknown } | null;
+  onComputers: (change: (computers: TranscodeWorkerInfo[]) => TranscodeWorkerInfo[]) => void;
+  reload: () => void;
+  everyMs: number;
+}) {
+  const admin = useAdminApi();
+  const t = useTheme();
+  /** What the server says of new computers; null: nothing yet. */
+  const [asking, setAsking] = useState<ComputersAsking | null>(null);
+  /** It hasn't answered a question about them. Until it has answered one, a computer can be paired by the command all the same. */
+  const [askingFailed, setAskingFailed] = useState(false);
+  const asksNew = useRef<AsksForNew | null>(null);
+  /** (Here, and not with the form: its command is shown only once, and what stands around the form can change.) */
+  const [created, setCreated] = useState<CreatedTranscodeWorker | null>(null);
+  const heading = useRef<HostInstance>(null);
+  useEffect(
+    () => () => {
+      // (Another server: nothing of this one counts there.)
+      setAsking(null);
+      setAskingFailed(false);
+      setCreated(null);
+    },
+    [admin],
+  );
+
+  const updates = useQuery('admin:updates', () => admin.updates(), { staleMs: 0 });
+  const { data: server, error: noUpdates, refresh: askUpdates } = updates;
+  useEffect(() => {
+    if (!noUpdates) return;
+    const timer = setTimeout(() => void askUpdates(), everyMs);
+    return () => clearTimeout(timer);
+  }, [noUpdates, askUpdates, everyMs]);
+  // What is said of an update names this server's version, and this page can be from before the server came to it. So it asks again when what is said changes,
+  // and when the server answers after it didn't: it can have come to another version meanwhile.
+  const saidOfUpdates = (computers ?? []).flatMap(({ id, update }) => (update ? `${id} ${update}` : [])).join();
+  const answers = !failing;
+  useEffect(() => {
+    if (saidOfUpdates && answers) void askUpdates();
+  }, [saidOfUpdates, answers, askUpdates]);
+
+  const byCommand = (title?: string) => <PairByCommand title={title} created={created} onCreated={setCreated} reload={reload} />;
+  return (
+    <View style={{ gap: t.space.sm, marginBottom: t.space.lg }}>
+      <Heading ref={heading}>{tr('admin.workers.title')}</Heading>
+      <Note>{tr(asking?.out ? 'admin.workers.introApp' : 'admin.workers.intro')}</Note>
+      <ComputerRequests everyMs={everyMs} heading={heading} onApproved={reload} onAnswer={setAsking} onNoAnswer={() => setAskingFailed(true)} asks={asksNew} />
+      {computers && failing && failing.times > 1 ? <Line text={tr('admin.workers.noAnswer')} tone="warn" style={{ paddingHorizontal: t.space.sm }} /> : null}
+      {computers === null ? (
+        failing ? (
+          <ErrorState error={isNetworkError(failing.error) ? tr('admin.workers.noAnswer') : errorText(failing.error)} onRetry={reload} />
+        ) : (
+          <ActivityIndicator color={t.colors.primary} />
+        )
+      ) : computers.length === 0 ? (
+        <Note>{tr('admin.workers.none')}</Note>
+      ) : (
+        computers.map((c) => (
+          <Computer
+            key={c.id}
+            c={c}
+            all={computers}
+            version={server?.currentVersion}
+            transcoding={transcoding}
+            onChanged={(now) => onComputers((all) => all.map((x) => (x.id === now.id ? now : x)))}
+            onGone={(id) => onComputers((all) => all.filter((x) => x.id !== id))}
+            reload={reload}
+          />
+        ))
+      )}
+      {asking?.out ? (
+        <AddComputer
+          asking={asking}
+          onAsking={(now) => asksNew.current?.newest(now)}
+          // (A server that updates itself has this switch on its Updates page.)
+          updatesAlone={server && !server.canSelfUpdate ? server.autoInstall : null}
+          onUpdatesAlone={(autoInstall) => updates.setData((now) => now && { ...now, autoInstall })}
+          byCommand={byCommand()}
+          openByCommand={!!created}
+        />
+      ) : asking || askingFailed ? (
+        byCommand(tr('admin.workers.add'))
+      ) : null}
     </View>
   );
 }

@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import React, { createContext, useContext, useMemo } from 'react';
-import { View, type StyleProp, type ViewStyle } from 'react-native';
+import { View, type HostInstance, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemeWidthInset, useTheme } from '@/theme';
 import { NO_BLEED, bleedFill, type Bleed } from '@/utils/bleed';
@@ -88,13 +88,14 @@ export function BackButton({ onPress, floating }: { onPress?: () => void; floati
   );
 }
 
-export function ScreenHeader({ title, subtitle, right, back = true, onBack }: { title: string; subtitle?: string; right?: React.ReactNode; back?: boolean; onBack?: () => void }) {
+/** `titleRef`: for a page that puts a screen reader on its title. */
+export function ScreenHeader({ title, titleRef, subtitle, right, back = true, onBack }: { title: string; titleRef?: React.Ref<HostInstance>; subtitle?: string; right?: React.ReactNode; back?: boolean; onBack?: () => void }) {
   const t = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: t.isTV ? t.space.gutter : t.space.sm, paddingVertical: t.space.sm, gap: t.space.sm, minHeight: 52 }}>
       {back ? <BackButton onPress={onBack} /> : <View style={{ width: t.isTV ? 0 : t.space.sm }} />}
       <View style={{ flex: 1 }}>
-        <T variant={t.isTV ? 'title' : 'heading'} numberOfLines={1} accessibilityRole="header">
+        <T ref={titleRef} variant={t.isTV ? 'title' : 'heading'} numberOfLines={1} accessibilityRole="header">
           {title}
         </T>
         {subtitle ? (

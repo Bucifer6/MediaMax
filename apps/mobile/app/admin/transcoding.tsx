@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import type { HwAccel, ServerSettings, StreamingSettings, TranscodeVideoCodec, TranscodeWorkerInfo } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
-import { useQuery } from '@/api/useQuery';
+import { invalidate, useQuery } from '@/api/useQuery';
 import { SettingSection } from '@/components/SettingRow';
 import { askAgain, withReport, type AskAgain } from '@/admin/askAgain';
-import { codecOrderValue } from '@/admin/playback';
+import { codecOrderValue, reportsOf } from '@/admin/playback';
 import { HardwareDetectPanel, OtherComputersPanel, TargetsEditor, ToneMapFields, type Detected } from '@/admin/TranscodeParts';
 import { AdminPage, NumberField, SaveBar, SelectField, SwitchField, TextField, type Choice } from '@/admin/ui';
 import { useSettingsForm } from '@/admin/useSettingsForm';
@@ -71,6 +71,13 @@ export default function AdminTranscoding() {
       showOthers(null);
     };
   }, [admin]);
+  // In Advanced mode the server puts the devices of a new computer on the list by itself. A page on which nothing has been changed takes them (useSettingsForm); on any
+  // other nothing is lost, for saving leaves them where they are.
+  const advanced = f.orig?.transcoding.mode === 'advanced';
+  const reports = computers && reportsOf(computers);
+  useEffect(() => {
+    if (advanced && reports !== null) invalidate('admin:settings');
+  }, [advanced, reports]);
 
   const s = f.draft;
   const tc = s?.transcoding;
@@ -168,7 +175,7 @@ export default function AdminTranscoding() {
             <NumberField label={tr('admin.serverSettings.stopIdleQualityLevels')} rules={{ min: 5, max: 300, integer: true }} value={st.renditionIdleSeconds} onChange={(v) => setSt({ renditionIdleSeconds: v ?? 20 })} />
           </SettingSection>
 
-          <OtherComputersPanel transcoding={tc} computers={computers} failing={failing} onComputers={(change) => latest.current && others.current?.newest(change(latest.current))} reload={() => others.current?.again()} />
+          <OtherComputersPanel transcoding={tc} computers={computers} failing={failing} onComputers={(change) => latest.current && others.current?.newest(change(latest.current))} reload={() => others.current?.again()} everyMs={ASK_MS} />
         </View>
       ) : null}
     </AdminPage>

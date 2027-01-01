@@ -5,7 +5,7 @@
  */
 import { useIsFocused, usePreventRemove } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, RefreshControl, TextInput, ToastAndroid, View, type KeyboardTypeOptions, type StyleProp, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Alert, Platform, RefreshControl, TextInput, ToastAndroid, View, type HostInstance, type KeyboardTypeOptions, type StyleProp, type ViewStyle } from 'react-native';
 import { showToast } from '@/components/Toast';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAware';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -48,8 +48,17 @@ export function showError(e: unknown, title = tr('web.subtitleSearch.somethingWe
 
 /** A short confirmation that something worked: a toast (Android's own; on iPhone and iPad src/components/Toast.tsx), an alert on Apple TV. */
 export function notify(message: string) {
-  if (Platform.OS === 'android') ToastAndroid.show(message, ToastAndroid.SHORT);
+  // (Two seconds are too short for more than a few words.)
+  if (Platform.OS === 'android') ToastAndroid.show(message, message.length > 50 ? ToastAndroid.LONG : ToastAndroid.SHORT);
   else if (Platform.isTV || !showToast(message)) Alert.alert(message);
+}
+
+/**
+ * Puts a screen reader on this text: what it was on has gone with an answer, and it would go on anywhere. Say what has happened after this, for what is being
+ * said stops. Whoever writes somewhere by now stays there.
+ */
+export function readFrom(text: React.RefObject<HostInstance | null>) {
+  if (text.current && !TextInput.State.currentlyFocusedInput()) AccessibilityInfo.sendAccessibilityEvent(text.current, 'focus');
 }
 
 export interface MenuAction {
@@ -156,6 +165,7 @@ export async function attempt<T>(fn: () => Promise<T>, setBusy?: (b: boolean) =>
 
 export function AdminPage({
   title,
+  titleRef,
   subtitle,
   right,
   children,
@@ -168,6 +178,8 @@ export function AdminPage({
   scroll = true,
 }: {
   title: string;
+  /** For a page that puts a screen reader on its title (readFrom). */
+  titleRef?: React.Ref<HostInstance>;
   subtitle?: string;
   right?: React.ReactNode;
   children?: React.ReactNode;
@@ -204,7 +216,7 @@ export function AdminPage({
   );
   return (
     <Screen>
-      <ScreenHeader title={title} subtitle={subtitle} right={right} />
+      <ScreenHeader title={title} titleRef={titleRef} subtitle={subtitle} right={right} />
       <View style={{ flex: 1 }}>{body}</View>
       {footer && !loading && !error ? <PinnedFooter style={{ paddingBottom: cover > 0 ? cover : insets.bottom, backgroundColor: t.colors.background }}>{footer}</PinnedFooter> : null}
     </Screen>
@@ -244,12 +256,12 @@ export function Body<T>({ q, empty, children }: { q: { data: T | undefined; load
   return <>{children(q.data)}</>;
 }
 
-/** Section heading inside a page (outside cards). */
-export function Heading({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
+/** Section heading inside a page (outside cards). `ref`: for a section that puts a screen reader on it (readFrom). */
+export function Heading({ children, right, ref }: { children: React.ReactNode; right?: React.ReactNode; ref?: React.Ref<HostInstance> }) {
   const t = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: t.space.md, gap: t.space.sm }}>
-      <T variant="caption" tone="muted" accessibilityRole="header" style={{ flex: 1, textTransform: 'uppercase', paddingHorizontal: t.space.sm }}>
+      <T ref={ref} variant="caption" tone="muted" accessibilityRole="header" style={{ flex: 1, textTransform: 'uppercase', paddingHorizontal: t.space.sm }}>
         {children}
       </T>
       {right}

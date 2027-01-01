@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, View, type HostInstance } from 'react-native';
 import type { ActiveSession, BandwidthReport } from '@/api/types';
 import { useAdminApi } from '@/api/admin';
 import { useQuery } from '@/api/useQuery';
@@ -10,6 +10,7 @@ import { Img } from '@/components/Img';
 import { ProgressBar } from '@/components/ProgressBar';
 import { Sheet } from '@/components/Sheet';
 import { T } from '@/components/Text';
+import { ComputerRequests, type AsksForNew } from '@/admin/ComputerRequests';
 import { formatBitrate, formatUptime } from '@/admin/form';
 import { platformLabel, relativeTime, videoNote } from '@/admin/format';
 import { AdminPage, Badge, Badges, Card, confirmAction, Heading, Note, notify, showError, TextField } from '@/admin/ui';
@@ -52,6 +53,9 @@ function Tile({ icon, label, value, sub, tone, onPress }: { icon: IconName; labe
     </Card>
   );
 }
+
+/** How often the page asks for what changes without an event of its own. */
+const ASK_MS = 15000;
 
 /** What a stream uses now: measured from the segments it pulls, else estimated from its bitrate. */
 function sessionRate(s: ActiveSession): number | null {
@@ -206,6 +210,8 @@ export default function AdminOverview() {
   const bandwidth = useQuery('admin:bandwidth', () => admin.bandwidth(), { staleMs: 0 });
   const [messageTo, setMessageTo] = useState<ActiveSession | null>(null);
   const sessions = sessionsQ.data;
+  const title = useRef<HostInstance>(null);
+  const computers = useRef<AsksForNew | null>(null);
 
   useEffect(() => {
     const id = setInterval(() => void stats.refresh(), 60000);
@@ -213,7 +219,7 @@ export default function AdminOverview() {
     const bw = setInterval(() => {
       void bandwidth.refresh();
       void sessionsQ.refresh();
-    }, 15000);
+    }, ASK_MS);
     return () => {
       clearInterval(id);
       clearInterval(bw);
@@ -231,7 +237,10 @@ export default function AdminOverview() {
     [socket],
   );
 
-  const refresh = () => Promise.all([stats.refresh(), tasks.refresh(), activity.refresh(), sessionsQ.refresh(), updates.refresh(), bandwidth.refresh()]).then(() => undefined);
+  const refresh = () => {
+    computers.current?.again();
+    return Promise.all([stats.refresh(), tasks.refresh(), activity.refresh(), sessionsQ.refresh(), updates.refresh(), bandwidth.refresh()]).then(() => undefined);
+  };
 
   const command = async (s: ActiveSession, action: 'pause' | 'play') => {
     try {
@@ -263,6 +272,7 @@ export default function AdminOverview() {
   return (
     <AdminPage
       title={tr('admin.overview.overview')}
+      titleRef={title}
       subtitle={st ? tr('admin.overview.vibeUp', { version: st.version, value: formatUptime(st.uptimeSeconds) }) : undefined}
       loading={!st && !stats.error}
       error={!st ? stats.error : null}
@@ -282,6 +292,7 @@ export default function AdminOverview() {
           <Icon name="chevron-forward" size={18} color={t.colors.textMuted} />
         </Card>
       ) : null}
+      <ComputerRequests everyMs={ASK_MS} heading={title} asks={computers} />
       {st ? (
         <>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.space.sm }}>
