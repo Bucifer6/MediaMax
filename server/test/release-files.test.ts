@@ -265,6 +265,7 @@ test('the app goes along once it is out, and in a trial run when that is chosen'
     assert.equal(status, 0, stdout + stderr);
     return /^app=(.*)$/m.exec(fs.readFileSync(path.join(root, 'output'), 'utf8'))?.[1];
   };
+  assert.equal(app(APP_IS_OUT, `refs/tags/v${number}`, {}), 'true', 'as it is now the next release has it');
   for (const out of [true, false]) {
     assert.equal(app(out, `refs/tags/v${number}`, {}), `${out}`, 'a release goes by the server');
     for (const chosen of [true, false]) {

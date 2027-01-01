@@ -217,6 +217,38 @@ test('the help calls the other computers that convert films, and what can be cho
   assert.deepEqual(said, said.map(({ code }) => ({ code, missing: [] })));
 });
 
+test('the article about Vibe Worker calls everything what Admin and the program itself call it, in every language', async () => {
+  const keys = [
+    'admin.workers.title', 'admin.workers.add', 'admin.workers.use', 'admin.workers.use.auto', 'admin.workers.use.busy', 'admin.workers.use.never',
+    'admin.workers.pause', 'admin.workers.goOn', 'admin.workers.update', 'admin.workers.testAgain', 'admin.targets.remove', 'web.playlist.rename',
+    'web.requests.approve', 'web.requests.decline', 'app.connect.connect', 'admin.workers.join.mayAsk', 'admin.workers.join.updates', 'admin.updates.installUpdatesAutomatically',
+    'worker.mode.background', 'worker.mode.tray', 'worker.hardware.onlyWhenUnused',
+    'worker.do.askAgain', 'worker.do.typeAddress', 'worker.do.isntThere', 'worker.do.changeServer', 'worker.do.searchAgain',
+  ] as const;
+  const missing = (await inEveryLanguage('admin-other-computers')).flatMap(({ code, body, t }) => keys.filter((key) => !body.includes(`**${t(key)}**`)).map((key) => `${code}: ${key}`));
+  assert.deepEqual(missing, []);
+});
+
+test('every state of another computer has a row in that article, as Admin writes it, in every language', async () => {
+  const missing = (await inEveryLanguage('admin-other-computers')).flatMap(({ code, body, t }) => {
+    const states = [
+      t('server.notif.computerAsks', { name: 'Garage PC' }), t('admin.workers.state.approved'), t('admin.workers.state.testing'), t('admin.workers.state.ready'),
+      t('admin.workers.state.converting', { count: 2 }), t('admin.workers.state.paused'), t('admin.workers.state.battery'), t('admin.workers.state.inUse'),
+      t('admin.workers.state.asleep', { time: '21:40' }), t('admin.workers.state.away', { time: '21:40' }), t('admin.workers.lostOften'), t('admin.workers.fullScreen'),
+      t('admin.workers.twice'), t('worker.status.removed'), t('worker.status.posing', { server: 'Vibe' }),
+    ];
+    return states.filter((state) => !body.split('\n').some((line) => line.startsWith(`| *${state}* | `))).map((state) => `${code}: ${state}`);
+  });
+  assert.deepEqual(missing, []);
+});
+
+test('whoever reads about other computers under transcoding finds the article about Vibe Worker, in every language', async () => {
+  for (const slug of ['admin-transcoding', 'buffering']) {
+    const without = (await inEveryLanguage(slug)).filter(({ body }) => !body.includes('(help:admin-other-computers)')).map(({ code }) => `${code}/${slug}`);
+    assert.deepEqual(without, []);
+  }
+});
+
 test('the help says of a computer that is lost often what it says of "Only when the server is busy", in every language: the rule treats both alike', async () => {
   const words: Record<string, string> = {
     en: 'only when nobody else does it comfortably', es: 'solo cuando nadie más la convierte con holgura', fr: 'que si personne d’autre ne le convertit à l’aise',

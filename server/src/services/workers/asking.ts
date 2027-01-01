@@ -34,8 +34,11 @@ const log = logger('workers');
 
 /* ------------------------------- whether they may ------------------------------- */
 
-/** Vibe Worker, the program that asks, can be had. As long as it can't nobody may ask, unless that was switched on over the API. */
-export const APP_IS_OUT: boolean = false;
+/**
+ * Vibe Worker, the program that asks, can be had: each release has it, and computers may ask unless that is switched off. With `false` the release leaves it out
+ * (scripts/app-is-out.mjs reads this line), Admin has no download, and nobody may ask unless that was switched on over the API.
+ */
+export const APP_IS_OUT: boolean = true;
 
 const KV = 'workerComputers';
 /** The row with what is chosen about the computers that help: whether new ones may ask, and when each is to help (helpers.ts). Nothing in it is checked. */

@@ -359,9 +359,16 @@ test('GitHub says nothing, or that it can\'t: the page of the computers that ask
   assert.deepEqual([lost, listAsked], [[], 1], 'after a failure it is left alone for a while');
 });
 
+test('as released Vibe Worker is out, and Admin has its download', async () => {
+  releases = [withWorker(config.version)];
+  assert.equal(computersAsking().out, true);
+  await until('the answer', () => computersAsking().download !== null);
+  assert.deepEqual(computersAsking().download, at(config.version));
+});
+
 test('as long as Vibe Worker isn\'t out nobody looks for it', async () => {
   releases = [withWorker(config.version)];
-  assert.deepEqual([computersAsking().out, computersAsking().download], [false, null]);
+  assert.deepEqual([computersAsking(false).out, computersAsking(false).download], [false, null]);
   await new Promise((done) => setTimeout(done, 100));
   assert.equal(listAsked, 0);
 });

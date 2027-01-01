@@ -12,6 +12,16 @@ Outside services a server uses (metadata, artwork, lyrics, song recognition) are
 and carry no personal data. Song recognition sends only song identities: sound fingerprints, MusicBrainz ids, artist and
 title, never history, likes or user ids (details in [METADATA.md](METADATA.md#privacy-and-network-use)).
 
+## Other computers that help convert films
+
+* **On the home network** a server answers computers that look for it by UDP on port 8484. Who asks from a home address hears the server's name, id, version and web
+  port, which is less than `/system/info` says to everybody who can open the web page. `VIBE_WORKER_SEARCH=0` switches it off. A computer that looks for a server says the
+  name of its PC to the network, and for some minutes Admin shows that it has Vibe Worker.
+* A helper gets the films that it converts, and neither their titles nor the names of viewers. It keeps no copy.
+* **Updates come from GitHub.** Each PC with Vibe Worker fetches the server's version there by itself, and GitHub sees its address as with any download. This follows the
+  server's own switch on Windows (**Admin → Updates → Install updates automatically**), and has one of its own on Docker and Linux (**Other computers → Update the other
+  computers automatically**). To offer the download, a server asks GitHub which release has the program when an admin opens that page or Overview. Nothing about the server, its users or its library is sent.
+
 ## Playlist import
 
 **Playlists → Import playlists** runs on the server, never in the apps, and only when a user starts it.

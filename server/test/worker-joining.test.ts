@@ -118,10 +118,15 @@ test('a server without an account lets nobody ask', async () => {
   assert.equal(await word(), 'not_set_up');
 });
 
-test('as released nobody may ask, wherever he comes from', async () => {
-  await createUser({ username: 'lets-computers-in', password: 'pw-123456', isAdmin: true });
+test('as released a computer may ask, and its request appears in Admin; switched off nobody may, wherever he comes from', async () => {
+  await people();
   const { setKv } = await import('../src/services/settings.ts');
   setKv('workerComputers', null);
+  const line = await waits();
+  const { out, mayAsk: may, requests } = await shown();
+  assert.deepEqual([out, may, requests.map(({ name, code }) => [name, code])], [true, true, [['Garage PC', line.code()]]]);
+
+  setMayAsk(false);
   for (const headers of EVERYBODY) assert.deepEqual(await refusal(port, PAIR, headers), { status: 403, error: 'pairing_off', retryAfter: null });
   setMayAsk(true); // for all tests from here on
   assert.equal(await word(), null);
@@ -520,7 +525,7 @@ test('only an administrator sees who asks and answers, and Approve needs one who
 
 test('Admin shows the request with the code that the computer shows, and where it comes from', async () => {
   forgetAsker(HOME, 'Laptop'); // (from a test before)
-  assert.deepEqual(await shown(), { out: false, mayAsk: true, requests: [], seen: [], limited: [], download: null });
+  assert.deepEqual(await shown(), { out: true, mayAsk: true, requests: [], seen: [], limited: [], download: null });
   const line = await waits();
   const second = await waits(OTHER, { name: 'Laptop', host: 'LAPTOP-1' });
   const { requests } = await shown();
@@ -883,13 +888,13 @@ test('whether new computers may ask is switched in Admin, and Activity says who 
   assert.deepEqual(activity('worker.asking'), [['Ana', 'Ana no longer lets new computers ask to join'], ['Ana', 'Ana lets new computers ask to join']]);
 });
 
-test('what is chosen is stored also when it is what counts anyway: it still counts when the program can be had', async (t) => {
+test('what is chosen is stored also when it is what counts anyway: it still counts should a later version do otherwise by itself', async (t) => {
   const { setKv } = await import('../src/services/settings.ts');
   t.after(() => setMayAsk(true));
   setKv('workerComputers', null);
-  assert.equal(mayAsk(), false);
-  await call((await people()).ana, 'PUT', '', { mayAsk: false });
-  assert.equal(getKv<{ mayAsk?: boolean }>('workerComputers', {}).mayAsk, false);
+  assert.equal(mayAsk(), true);
+  await call((await people()).ana, 'PUT', '', { mayAsk: true });
+  assert.equal(getKv<{ mayAsk?: boolean }>('workerComputers', {}).mayAsk, true);
 });
 
 /* ------------------------------ what an approved computer is told ------------------------------ */

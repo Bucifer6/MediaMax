@@ -170,11 +170,15 @@ async function otherComputers(page, url) {
     must(await section.getByText('Garage PC', { exact: true }).isVisible(), `${when}: the computer has another name`);
   };
   await open();
-  // (Vibe Worker can't be had yet: then there is only the command.)
-  for (const [what, its] of [['the switch for new computers', section.getByLabel('New computers may ask to join')], ['a download', section.getByRole('link')], ['the switch for updates', section.getByLabel('Update the other computers automatically')]]) {
-    must((await its.count()) === 0, `${what} is there before the program is`);
-  }
-  must(await section.getByText('Install Vibe there, pair it here and run the command it shows.').isVisible(), 'the section doesn\'t say how a computer is paired');
+  // As released, on a server that nobody has changed: Vibe Worker can be had, and computers may ask.
+  const mayAsk = section.getByLabel('New computers may ask to join');
+  await mayAsk.waitFor({ timeout: 5000 }).catch(() => must(false, 'there is no switch for new computers'));
+  must(await mayAsk.isChecked(), 'new computers may not ask to join');
+  // (Which version there is this server can't ask here. Then the link leads to the page with all downloads.)
+  await section.getByRole('link', { name: 'Download Vibe Worker' }).waitFor({ timeout: 5000 }).catch(() => must(false, 'there is no download'));
+  await section.getByLabel('Update the other computers automatically').waitFor({ timeout: 5000 }).catch(() => must(false, 'there is no switch for updates'));
+  must(await section.getByText('Install Vibe Worker there and approve it here.').isVisible(), 'the section doesn\'t say how a computer is added');
+  await section.getByText('Linux or Docker: pair with a command', { exact: true }).click();
   await section.getByLabel('Name of the computer').fill('Garage PC');
   await section.getByRole('button', { name: 'Pair', exact: true }).click();
   await section.getByText(/^vibe worker --server \S+ --key \S+$/).waitFor({ timeout: 5000 }).catch(() => must(false, 'the command for that computer is not shown'));
@@ -193,7 +197,7 @@ async function otherComputers(page, url) {
   await still('Only when the server is busy', 'after saving other settings');
 }
 
-/** What the server says of computers that ask while none does. */
+/** What a server without Vibe Worker says of computers that ask while none does. */
 const NOBODY_ASKS = { out: false, mayAsk: true, requests: [], seen: [], limited: [], download: null };
 
 /**
@@ -617,9 +621,8 @@ async function otherComputersWithoutAnswers(page, url) {
 }
 
 /**
- * The same section once Vibe Worker can be had: how another computer is added then, what is switched there, and a computer with an older version. What is
- * switched is saved at once, and "Save changes" has nothing to do with it. (That the program is out, its download and the computers are made up. The
- * switches are this server's own.)
+ * The same section in all it can say: how another computer is added, what is switched there, and a computer with an older version. What is switched is saved
+ * at once, and "Save changes" has nothing to do with it. (The download and the computers are made up. The switches are this server's own.)
  */
 async function anotherComputer(page, url, api) {
   const must = (ok, what) => {
@@ -633,7 +636,7 @@ async function anotherComputer(page, url, api) {
   let download = { version: '1.0.70', url: 'https://example.com/vibe-worker-1.0.70-setup.exe' };
   await page.route('**/api/v1/admin/workers/asking', async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), out: true, seen: [{ name: 'Study PC', address: '192.168.1.44', at }], limited: [{ address: '192.168.1.77', count: 2, at }], download } });
+    await route.fulfill({ response, json: { ...(await response.json()), seen: [{ name: 'Study PC', address: '192.168.1.44', at }], limited: [{ address: '192.168.1.77', count: 2, at }], download } });
   });
   const here = { online: true, state: 'ready', use: 'auto', paused: false, report: null, detecting: false, activeJobs: 0, createdAt: at, lastSeenAt: null };
   const garage = { ...here, id: 'command', name: 'Garage', host: 'GARAGE', platform: 'win32', paired: 'command', use: 'never' };
@@ -802,7 +805,7 @@ async function newComputersDevices(page, url, api) {
   makeMedia();
   const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/dist/index.js'], {
     cwd: root,
-    env: { ...process.env, MEDIAMAX_DATA: path.join(tmp, 'data'), MEDIAMAX_PORT: String(port), MEDIAMAX_HOST: '127.0.0.1', MEDIAMAX_NO_SCHEDULER: '1', VIBE_PAIR_THIS_COMPUTER: '1' },
+    env: { ...process.env, MEDIAMAX_DATA: path.join(tmp, 'data'), MEDIAMAX_PORT: String(port), MEDIAMAX_HOST: '127.0.0.1', MEDIAMAX_NO_SCHEDULER: '1', MEDIAMAX_UPDATE_API: 'http://127.0.0.1:9', VIBE_PAIR_THIS_COMPUTER: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let serverLog = '';

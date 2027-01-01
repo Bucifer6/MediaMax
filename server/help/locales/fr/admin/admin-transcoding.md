@@ -4,7 +4,7 @@ summary: Utilisez le GPU ou d’autres ordinateurs pour convertir la vidéo, tro
 section: admin
 audience: admin
 keywords: transcodage, transcoding, accélération matérielle, hardware acceleration, autres ordinateurs, autre pc, worker, répartition de charge, gpu, carte graphique, intel, quick sync, qsv, vaapi, amd, nvidia, nvenc, videotoolbox, raspberry pi, détecter le matériel, hevc, av1, tone mapping, hdr, transcodages simultanés, préréglage, preset, docker, /dev/dri
-related: hwaccel-problems, admin-adaptive-streaming, why-transcoding
+related: admin-other-computers, hwaccel-problems, admin-adaptive-streaming, why-transcoding
 order: 6
 ---
 
@@ -41,10 +41,14 @@ Les entrées mémorisent la carte par son adresse PCI ; elles continuent donc de
 
 ## Autres ordinateurs {#other-computers}
 
-D’autres ordinateurs Windows, Linux ou Mac peuvent convertir des films pour ce serveur, avec ou sans carte graphique, en mode Basique comme en mode Avancé. Vous les trouvez sous **Autres ordinateurs**, sur la page de transcodage :
+D’autres ordinateurs Windows, Linux ou Mac peuvent convertir des films pour ce serveur, avec ou sans carte graphique, en mode Basique comme en mode Avancé. Vous les trouvez sous **Autres ordinateurs**, sur la page de transcodage.
 
-1. Sous **Ajouter un autre ordinateur**, saisissez un nom, appuyez sur **Associer** et copiez la commande affichée (la clé n’est affichée qu’une seule fois).
-2. Sur l’autre ordinateur, installez {{product}} et exécutez cette commande : `vibe worker --server http://your-server:port --key …` (`vibe.exe` sous Windows). Laissez-la tourner, par exemple en tant que service.
+**Un PC Windows :** installez-y Vibe Worker et approuvez-le. [Laisser d’autres ordinateurs aider](help:admin-other-computers) montre chaque étape. Il aide ensuite *Automatiquement*, et en mode Avancé ses appareils s’ajoutent d’eux-mêmes à la fin de votre liste, les cartes graphiques d’abord.
+
+**Linux, un Mac ou Docker :** associez l’ordinateur avec une commande :
+
+1. Sous **Ajouter un autre ordinateur**, ouvrez **Linux ou Docker : associer avec une commande**, saisissez un nom, appuyez sur **Associer** et copiez la commande affichée (la clé n’est affichée qu’une seule fois).
+2. Sur l’autre ordinateur, installez {{product}} et exécutez cette commande : `vibe worker --server http://your-server:port --key …`. Laissez-la tourner, par exemple en tant que service.
 3. L’ordinateur se connecte et teste son matériel, ce qui prend environ une minute.
 4. Choisissez sous **L’utiliser** quand il doit aider. En mode Avancé, ajoutez aussi ses appareils à votre liste : ils figurent dans la liste **GPU / méthode** d’une entrée, sous le nom de l’ordinateur.
 
@@ -54,7 +58,7 @@ D’autres ordinateurs Windows, Linux ou Mac peuvent convertir des films pour ce
 | **Seulement si serveur occupé** | Il ne reçoit un film que si personne d’autre ne le convertit à l’aise. |
 | **Jamais** | Il ne reçoit aucun film, même en mode Avancé, quoi qu’il y ait dans la liste. |
 
-En mode Basique, un ordinateur ne reçoit aucun film tant que vous n’avez pas choisi l’une des deux premières options. En mode Avancé, ces deux options ne diffèrent que si **Répartition de charge** est sur *Automatique* : sinon, c’est votre liste qui décide.
+En mode Basique, un ordinateur associé avec une commande ne reçoit aucun film tant que vous n’avez pas choisi l’une des deux premières options. En mode Avancé, ces deux options ne diffèrent que si **Répartition de charge** est sur *Automatique* : sinon, c’est votre liste qui décide.
 
 - Pour chaque ordinateur, la page indique ce qu’il fait, combien de films chacun de ses appareils convertit à peu près à la fois et la vitesse du réseau jusqu’à ce serveur.
 - **Mettre en pause** laisse un ordinateur tranquille : il ne reçoit plus de nouveaux films jusqu’à ce que vous appuyiez sur **Continuer**. Les films qui peuvent changer d’ordinateur sans s’arrêter continuent ailleurs s’il y a de la place, les autres se terminent sur place. Si {{product}} est trop ancien pour cela sur cet ordinateur, mettez-le à jour là-bas.

@@ -203,8 +203,14 @@ test('only who asks for the first time, and says a name, is kept', () => {
   assert.deepEqual(names(), ['Garage PC']);
 });
 
-test('as released, new computers may not ask to join: no name is kept, but the question is answered', () => {
-  assert.equal(mayAsk(), false);
+test('as released new computers may ask to join, and those that look for a server are named', () => {
+  assert.equal(mayAsk(), true);
+  assert.ok(ask(1));
+  assert.deepEqual(names(), ['PC 1']);
+});
+
+test('while new computers may not ask to join no name is kept, but the question is answered', () => {
+  setMayAsk(false);
   assert.ok(ask(1));
   assert.deepEqual(askers(), []);
   setMayAsk(true);
@@ -225,12 +231,12 @@ test('as released, new computers may not ask to join: no name is kept, but the q
 test('whether new computers may ask lies beside what is chosen for each one, and neither touches the other', () => {
   const row = { format: 1, choices: { one: { use: 'busy' } }, later: 'kept' };
   setKv('workerComputers', row);
-  assert.equal(mayAsk(), false);
-  setMayAsk(true);
-  assert.deepEqual(getKv('workerComputers', null), { ...row, mayAsk: true });
   assert.equal(mayAsk(), true);
-  setKv('workerComputers', { ...row, mayAsk: 'yes' });
+  setMayAsk(false);
+  assert.deepEqual(getKv('workerComputers', null), { ...row, mayAsk: false });
   assert.equal(mayAsk(), false);
+  setKv('workerComputers', { ...row, mayAsk: 'no' });
+  assert.equal(mayAsk(), true, 'what is neither yes nor no counts as not chosen');
 });
 
 /* ----------------------------------- the socket ---------------------------------- */
