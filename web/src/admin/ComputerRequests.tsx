@@ -14,21 +14,25 @@ import { oneAtATime } from './oneAtATime';
 
 type Answer = 'approve' | 'decline';
 
+/** So long after the cards have changed nothing on them can be pressed (start): longer than a double click takes, or a hand that is already on its way. */
+const STILL_MS = 1000;
+
 /** How long ago that was. (This computer's clock can be behind the server's: what has just been asked for isn't asked for "soon".) */
 const ago = (iso: string) => relativeTime(new Date(Math.min(Date.parse(iso), Date.now())).toISOString());
 
 /** Somebody else has answered it, or the computer has gone: it can't be answered any more. */
 const isOver = (e: unknown) => e instanceof ApiRequestError && ['request_gone', 'request_unknown', 'request_approved'].includes(e.code);
 
-/** One computer that asks. While its answer is on its way nothing can be pressed here, which is said with aria-disabled: an element that is really disabled loses the focus. */
-function Request({ r, onAnswer }: { r: JoinRequest; onAnswer: (r: JoinRequest, answer: Answer) => Promise<void> }) {
-  const [asked, setAsked] = useState<Answer | null>(null);
-  const [one] = useState(() => oneAtATime<Answer>(setAsked));
+/**
+ * One computer that asks. `asked`: its answer that is on its way. `locked`: nothing can be pressed here just now, which is said with aria-disabled: an element
+ * that is really disabled loses the focus.
+ */
+function Request({ r, asked, locked, onAnswer }: { r: JoinRequest; asked: Answer | null; locked: boolean; onAnswer: (r: JoinRequest, answer: Answer) => void }) {
   const code = useId();
   const title = tr('server.notif.computerAsks', { name: r.name });
   const from = requestLine(r, { ago });
   const button = (answer: Answer) => ({
-    type: 'button' as const, 'aria-disabled': asked ? true : undefined, 'aria-describedby': code, onClick: () => void one(answer, () => onAnswer(r, answer)),
+    type: 'button' as const, 'aria-disabled': locked ? true : undefined, 'aria-describedby': code, onClick: () => locked || onAnswer(r, answer),
   });
   return (
     <div className="oc-card" role="group" aria-label={title}>
@@ -58,12 +62,20 @@ function Request({ r, onAnswer }: { r: JoinRequest; onAnswer: (r: JoinRequest, a
  * The computers that ask whether they may help convert films, the oldest first, each with the code that it shows as well. On Overview, and on top of
  * Other computers. Nothing is there while none asks.
  *
+ * Only somebody who has compared the code lets a computer in. But when a card goes, the next one moves up into its place, with its Approve under the pointer: so
+ * there is one answer at a time for all of them, and for a moment after a card has come or gone none can be pressed.
+ *
  * `everyMs`: how often the server is asked for them, and at once when a line about one comes into the bell. `heading`: of the page or the section, which gets
  * the focus when a card goes with it. `onApproved`: there is one computer more.
  */
 export function ComputerRequests({ everyMs, heading, onApproved }: { everyMs: number; heading: RefObject<HTMLElement | null>; onApproved?: () => void }) {
   const toast = useToast();
   const [requests, setRequests] = useState<JoinRequest[]>([]);
+  const [asked, setAsked] = useState<{ id: string; answer: Answer } | null>(null);
+  const [one] = useState(() => oneAtATime(setAsked));
+  /** The cards that have been where they are for a while: their ids, as in `cards`. Any others have just moved. */
+  const [still, setStill] = useState('');
+  const cards = requests.map(({ id }) => id).join();
   const asks = useRef<AskAgain<JoinRequest[]> | null>(null);
   const shown = useRef<JoinRequest[]>([]);
   /** Those that were answered here: that they go is no news. */
@@ -84,6 +96,11 @@ export function ComputerRequests({ everyMs, heading, onApproved }: { everyMs: nu
   useServerEvent((ev) => {
     if (ev.type === 'notification' && ev.notification.kind === 'computer') asks.current?.again();
   });
+  useEffect(() => {
+    setStill('');
+    const timer = setTimeout(() => setStill(cards), STILL_MS);
+    return () => clearTimeout(timer);
+  }, [cards]);
   useEffect(() => {
     if (!last.current || last.current.isConnected) return;
     last.current = null;
@@ -120,7 +137,10 @@ export function ComputerRequests({ everyMs, heading, onApproved }: { everyMs: nu
   };
   return (
     <div className="oc oc-asks" onFocus={note} onClick={note}>
-      {requests.map((r) => <Request key={r.id} r={r} onAnswer={answer} />)}
+      {requests.map((r) => (
+        <Request key={r.id} r={r} asked={asked?.id === r.id ? asked.answer : null} locked={!!asked || still !== cards}
+          onAnswer={(of, what) => void one({ id: of.id, answer: what }, () => answer(of, what))} />
+      ))}
     </div>
   );
 }

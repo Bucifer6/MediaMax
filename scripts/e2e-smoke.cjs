@@ -193,15 +193,15 @@ const NOBODY_ASKS = { out: false, mayAsk: true, requests: [], seen: [], limited:
 
 /**
  * A computer that asks this server whether it may help, as far as it takes until an administrator can see that. `code`: as a page shows it. `end`: the last
- * thing that it hears, once it does. `leaves`: it is switched off.
+ * thing that it hears, once it does. `leaves`: it is switched off. `localAddress`: from where (five may ask from one address within ten minutes).
  */
-async function computerAsks(name) {
+async function computerAsks(name, localAddress = '127.0.0.1') {
   const { addressOf, codeOf, newKeys, promiseOf } = await import('../server/dist/services/workers/proof.js');
   const bytes = (text) => Buffer.from(text, 'base64url');
   const text = (b) => b.toString('base64url');
   const key = bytes(newKeys().publicKey);
   const nonce = crypto.randomBytes(32);
-  const ws = new WebSocket(`${B.replace('http', 'ws')}/api/v1/workers/pair`);
+  const ws = new WebSocket(`${B.replace('http', 'ws')}/api/v1/workers/pair`, { localAddress });
   const say = (m) => ws.send(JSON.stringify(m));
   const [{ socket }] = await once(ws, 'upgrade');
   const [port, address] = [socket.localPort, addressOf(socket.remoteAddress, socket.remotePort)];
@@ -263,12 +263,51 @@ async function computersAsk(page, api) {
     }, { times: 1 });
     return go;
   };
+  /** Its buttons can be pressed, or its card has gone. (They can't within the first moment after the cards have changed.) */
+  const ready = (asker) => until(() => button(asker, 'Approve').evaluateAll((all) => all.every((b) => !b.hasAttribute('aria-disabled'))), 'the buttons of a card can\'t be pressed');
+  /**
+   * From now on somebody presses as soon as the card of `gone` has gone, in the place where its Approve was, or without `gone` on the first card as soon as it
+   * comes, and once more as late as the second press of a slow double click. Answers what tells whether that was Approve on the card that is the first one then,
+   * and whether it was within 8 s.
+   */
+  const pressesThen = async (gone) => {
+    if (gone) await button(gone, 'Approve').scrollIntoViewIfNeeded();
+    await page.evaluate((code) => {
+      const approve = (of) => [...document.querySelectorAll('.oc-asks .oc-card')].find((el) => !of || el.querySelector('.oc-code').textContent.replace(/\s/g, ' ') === of)?.querySelector('.btn-primary');
+      const box = code && approve(code).getBoundingClientRect();
+      window.pressed = new Promise((resolve) => {
+        const watch = new MutationObserver(() => {
+          const first = approve();
+          if (code ? approve(code) : !first) return;
+          watch.disconnect();
+          const press = () => {
+            const under = box ? document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') : first;
+            under?.click();
+            return !!under && under === first;
+          };
+          const atOnce = press();
+          setTimeout(() => resolve(press() && atOnce), 600);
+        });
+        watch.observe(document.body, { childList: true, subtree: true });
+        setTimeout(() => resolve(false), 8000);
+      });
+    }, gone?.code);
+    return () => page.evaluate(() => window.pressed);
+  };
+  let approvals = 0;
+  page.on('request', (r) => {
+    if (/\/asking\/[^/]+\/approve$/.test(r.url())) approvals++;
+  });
 
   await api('/admin/workers/asking', { method: 'PUT', body: JSON.stringify({ mayAsk: true }) });
   await page.goto(`${B}/admin`, { waitUntil: 'networkidle' });
   must((await cards.count()) === 0, 'a card is there before anybody asks');
+  const cameUnderThePointer = await pressesThen(null);
   const first = await computerAsks('Laptop');
   // (By itself Overview would ask only after 15 s: this comes with the line in the bell.)
+  must(await cameUnderThePointer(), 'Overview: no card to press Approve on');
+  await ready(first);
+  must(approvals === 0 && first.end === null, 'a press counts on a card that has just come under the pointer');
   await comes(first, 'Overview');
   await card(first).getByText('Approve only if that computer shows the same code. It can then read the films it converts.').waitFor({ timeout: 1000 });
   await button(first, 'Approve').focus();
@@ -293,6 +332,7 @@ async function computersAsk(page, api) {
   await button(third, 'Approve').click();
   await until(async () => (await button(third, 'Decline').getAttribute('aria-disabled')) === 'true', 'Decline looks as if it could be pressed while Approve is on its way');
   await button(third, 'Decline').click({ force: true });
+  must((await button(second, 'Approve').getAttribute('aria-disabled')) === 'true', 'another computer can be approved while an answer is on its way');
   second.leaves();
   await goes(second, 'the card of a computer that has gone stays');
   await says('That computer no longer asks to help.');
@@ -310,6 +350,29 @@ async function computersAsk(page, api) {
   await hears(fourth, 'declined');
   await goes(fourth, 'a request that was declined stays');
   await says('Laptop is declined.');
+
+  // The next card moves up under the pointer: whoever presses twice, or just then, hasn't compared its code.
+  const three = [];
+  for (let n = 0; n < 3; n++) three.push(await computerAsks('Laptop', '127.0.0.2'));
+  for (const asker of three) await comes(asker, 'Other computers');
+  await ready(three[0]);
+  const sent = approvals;
+  const afterAnswer = await pressesThen(three[0]);
+  await button(three[0], 'Approve').dblclick();
+  await hears(three[0], 'approved', 'Laptop (3)');
+  const movedUp = await afterAnswer();
+  await ready(three[1]);
+  must(approvals === sent + 1 && three[1].end === null, 'a double click on Approve approves the next computer too');
+  must(movedUp, 'the next card didn\'t move up under the pointer after an answer');
+  const afterLeaving = await pressesThen(three[1]);
+  three[1].leaves();
+  const movedUpToo = await afterLeaving();
+  await ready(three[2]);
+  must(approvals === sent + 1 && three[2].end === null, 'a press approves the computer whose card has just moved up');
+  must(movedUpToo, 'the next card didn\'t move up under the pointer when a computer had gone');
+  await button(three[2], 'Approve').click();
+  await hears(three[2], 'approved', 'Laptop (4)');
+  await goes(three[2], 'a request that was answered stays in Other computers');
 
   // It goes away, and the page only hears of that when somebody presses.
   const fifth = await computerAsks('Laptop');
