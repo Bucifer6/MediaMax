@@ -924,11 +924,14 @@ const { buildApp } = await its('src/app.ts');
 const { createUser } = await its('src/services/auth.ts');
 const { approve, setMayAsk, waiting } = await its('src/services/workers/asking.ts');
 const { listWorkers } = await its('src/services/workers/registry.ts');
+const { updateSettings } = await its('src/services/settings.ts');
 const { config } = await its('src/config.ts');
 const app = await buildApp();
 await app.listen({ port: 0, host: '127.0.0.1' });
 const admin = await createUser({ username: 'lets-computers-in', password: 'pw-123456', isAdmin: true });
 setMayAsk(true);
+// (Computers are told of an update only by what Tell-Server sends, or it would come twice, and too early.)
+updateSettings({ updates: { autoInstall: false } });
 
 const until = async (what, there) => {
   for (const begun = Date.now(); Date.now() - begun < 60_000; await new Promise((done) => setTimeout(done, 100))) {
