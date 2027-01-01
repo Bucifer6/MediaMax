@@ -45,7 +45,12 @@ function Get-SignInText([string]$Name) {
 function Get-TaskText([string]$Name) {
   $tasks = New-Object -ComObject 'Schedule.Service'
   $tasks.Connect()
-  $task = try { $tasks.GetFolder('\').GetTask($Name) } catch { return "${Name}: there is none" }
+  $folder = $tasks.GetFolder('\')
+  $task = try { $folder.GetTask($Name) } catch {
+    # (0x80070002: there is no such task. Whatever else Windows says doesn't mean that.)
+    if ($_.Exception.GetBaseException().HResult -ne -2147024894) { throw }
+    return "${Name}: there is none"
+  }
   return "${Name}: state $($task.State)`n$($task.GetSecurityDescriptor(7))`n$($task.Xml)"
 }
 function Get-Hash([string]$File) {
@@ -95,14 +100,39 @@ function Get-WorkerFacts {
     'what its server has seen of it' = (Get-ServerLines) -join "`n"
   }
 }
+# What a look at each has to find in the mode it is in, line by line. What isn't found is the same before and after, too: without this,
+# "nothing is different" would also be said of a task or a key that has another name by now.
+function Get-VibeSigns {
+  $tray = $vibeMode -eq 'tray'
+  return @(
+    $(if ($tray) { 'Vibe: there is none' } else { 'Vibe: state *' }), 'Vibe updater: state *', $vibeKey, $vibeUninstallKey,
+    'HKLM sign-in = ', $(if ($tray) { 'HKCU sign-in = *\VibeTray.exe*' } else { 'HKCU sign-in = ' })
+  )
+}
+# (In the background its icon starts for whoever signs in.)
+function Get-WorkerSigns {
+  $tray = $workerMode -eq 'tray'
+  $icon = '*\VibeWorkerTray.exe*'
+  return @(
+    $(if ($tray) { 'Vibe Worker: there is none' } else { 'Vibe Worker: state *' }), "${updaterTask}: state *", $registryKey, $uninstallKey,
+    "HKLM sign-in = $(if (-not $tray) { $icon })", "HKCU sign-in = $(if ($tray) { $icon })"
+  )
+}
+function Expect-Signs($Facts, [string[]]$Signs) {
+  $seen = "$($Facts['its tasks'])`n$($Facts['its registry'])" -split "`r?`n"
+  $missing = @($Signs | Where-Object { -not ($seen -like $_) })
+  if ($missing) { throw "of the other one this is not to be seen: $($missing -join '; ')`n--- what is`n$($seen -join "`n")" }
+  Write-Host "  ok: of the other one is to be seen what has to be: $($Signs -join '; ')"
+}
 function Get-Changed($Before, $After) { return @($Before.Keys | Where-Object { $Before[$_] -cne $After[$_] }) }
 
 # Does something with the one, and looks at the other before and after.
 function Beside([string]$What, [scriptblock]$Do) {
-  $facts = if ($What -like 'Vibe Worker *') { ${function:Get-VibeFacts} } else { ${function:Get-WorkerFacts} }
+  $facts, $signs = if ($What -like 'Vibe Worker *') { ${function:Get-VibeFacts}, (Get-VibeSigns) } else { ${function:Get-WorkerFacts}, (Get-WorkerSigns) }
   $clock = [Diagnostics.Stopwatch]::StartNew()
   Write-Host "`n--- $What (Vibe: $(if ($vibeMode) { $vibeMode } else { 'none' }), Vibe Worker: $(if ($workerMode) { $workerMode } else { 'none' }))"
   $before = & $facts
+  Expect-Signs $before $signs
   & $Do
   $after = & $facts
   foreach ($name in Get-Changed $before $after) {

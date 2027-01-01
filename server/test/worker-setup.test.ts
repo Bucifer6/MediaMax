@@ -933,6 +933,81 @@ test('the key of the page is a new one when the person at setup is another one, 
   assert.deepEqual(said.split('\n'), ['32 new True', '32 the same False', '32 new True', '32 the same False', '32']);
 });
 
+test('the trial of both products on one PC says that nothing is different only when it has found what it compares', { skip }, () => {
+  const trial = (file: string) => fs.readFileSync(new URL(`../../scripts/${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const beside = trial('worker-beside-server-test.ps1');
+  const lib = trial('lib/worker-trial.ps1');
+  // (The names as the trial has them. Those of folders are only there on Windows.)
+  const names = ['registryKey', 'uninstallKeys', 'uninstallKey', 'signIn', 'updaterTask', 'vibeKey', 'vibeUninstallKey', 'variablesKey', 'ports'].map((name) => {
+    const line = `${lib}\n${beside}`.split('\n').find((l) => l.startsWith(`$${name} = `));
+    assert.ok(line, name);
+    return line;
+  });
+  const said = inSetup('beside', [...names, functionsOf(lib).get('Expect'), ...functionsOf(beside).values(), `
+    # What Windows has, by name: tasks, keys and what starts at sign-in. A task can be closed to who asks.
+    function New-Object($ComObject) {
+      $tasks = [pscustomobject]@{} | Add-Member ScriptMethod Connect { } -PassThru
+      $tasks | Add-Member ScriptMethod GetFolder { $this } -PassThru | Add-Member ScriptMethod GetTask {
+        param($Name)
+        $is = $global:has[$Name]
+        if ($is -ne 'task') { throw (Microsoft.PowerShell.Utility\\New-Object Runtime.InteropServices.COMException "$is", $(if ($is) { -2147024891 } else { -2147024894 })) }
+        [pscustomobject]@{ State = 3; Xml = '<Task />' } | Add-Member ScriptMethod GetSecurityDescriptor { 'D:' } -PassThru
+      } -PassThru
+    }
+    function Test-Path($LiteralPath) { $LiteralPath -eq $variablesKey -or $global:has[$LiteralPath] }
+    function Get-Item($LiteralPath) { [pscustomobject]@{} | Add-Member ScriptMethod GetValueNames { 'Version' } -PassThru | Add-Member ScriptMethod GetValue { '9.9.9' } -PassThru }
+    function Get-ItemProperty { [CmdletBinding()] param($LiteralPath) [pscustomobject]@{ 'Vibe' = $global:has["$LiteralPath Vibe"]; 'Vibe Worker' = $global:has["$LiteralPath Vibe Worker"] } }
+    # Not what this is about.
+    function Invoke-RestMethod { [pscustomobject]@{ id = 'x'; version = '9.9.9' } }
+    foreach ($name in 'Get-Process', 'Get-FolderText', 'Get-RightsText', 'Get-Rules', 'Get-Worker', 'Get-Icon', 'Get-Content', 'Get-Hash', 'Get-Who', 'Get-ServerLines') { Set-Item "function:$name" { } }
+
+    function Try-It([string]$What, [hashtable]$Also = @{}, [string]$Without = '') {
+      $global:has = @{}
+      foreach ($name in $there.Keys) { if ($name -ne $Without) { $global:has[$name] = $there[$name] } }
+      foreach ($name in $Also.Keys) { $global:has[$name] = $Also[$name] }
+      $is = try { Beside "$other is updated" { } 6>$null; 'nothing is different' } catch { ($_.Exception.Message -split "\`n")[0] -replace '.*not to be seen', 'not seen' -replace '.*"denied"$', 'denied' }
+      "\${What}: $is"
+    }
+    $run = @{ HKLM = "HKLM:\\$signIn"; HKCU = "HKCU:\\$signIn" }
+    foreach ($one in @(
+      @('Vibe', 'Vibe Worker', 'service', 'Vibe', 'Vibe updater', $vibeKey, $vibeUninstallKey),
+      @('Vibe', 'Vibe Worker', 'tray', "$($run.HKCU) Vibe", 'Vibe updater', $vibeKey, $vibeUninstallKey),
+      @('Vibe Worker', 'Vibe', 'background', 'Vibe Worker', "$($run.HKLM) Vibe Worker", $updaterTask, $registryKey, $uninstallKey),
+      @('Vibe Worker', 'Vibe', 'tray', "$($run.HKCU) Vibe Worker", $updaterTask, $registryKey, $uninstallKey)
+    )) {
+      $its, $other, $mode, $parts = $one
+      $vibeMode = if ($its -eq 'Vibe') { $mode } else { '' }
+      $workerMode = if ($its -ne 'Vibe') { $mode } else { '' }
+      $there = @{}
+      foreach ($part in $parts) { $there[$part] = if ($part -like 'HK*Run *') { "\`"C:\\Program Files\\$its\\$($its -replace ' ')Tray.exe\`"" } elseif ($part -like 'HK*') { 'key' } else { 'task' } }
+      "- $its, $mode"
+      Try-It 'all there'
+      foreach ($part in $parts) { Try-It "without $($part -replace '^.*\\\\')" @{} $part }
+      # What belongs to the other mode, and a task that isn't shown: that doesn't mean that there is none.
+      if ($mode -eq 'tray') {
+        Try-It 'with a main task' @{ $its = 'task' }
+        Try-It 'the main task is not shown' @{ $its = 'denied' }
+      } else { Try-It 'with an entry of who is signed in' @{ "$($run.HKCU) $its" = 'x' } }
+    }
+  `].join('\n\n'));
+  const all = (name: string, id: string) => [
+    `without ${name} updater: not seen: ${name} updater: state *`,
+    `without ${name}: not seen: HKLM:\\SOFTWARE\\${name}`,
+    `without ${id}_is1: not seen: HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${id}_is1`,
+  ];
+  const vibe = all('Vibe', '{6F1C3B52-8E4A-4C1D-9B7E-2A5D0C9E4F17}');
+  const worker = all('Vibe Worker', '{97A58AA9-E590-41D4-A59E-E4702BF29EA4}');
+  const fine = 'all there: nothing is different';
+  const background = 'with an entry of who is signed in: not seen: HKCU sign-in = ';
+  const tray = (name: string) => [`with a main task: not seen: ${name}: there is none`, 'the main task is not shown: denied'];
+  assert.deepEqual(said.split('\n'), [
+    '- Vibe, service', fine, 'without Vibe: not seen: Vibe: state *', ...vibe, background,
+    '- Vibe, tray', fine, 'without Run Vibe: not seen: HKCU sign-in = *\\VibeTray.exe*', ...vibe, ...tray('Vibe'),
+    '- Vibe Worker, background', fine, 'without Vibe Worker: not seen: Vibe Worker: state *', 'without Run Vibe Worker: not seen: HKLM sign-in = *\\VibeWorkerTray.exe*', ...worker, background,
+    '- Vibe Worker, tray', fine, 'without Run Vibe Worker: not seen: HKCU sign-in = *\\VibeWorkerTray.exe*', ...worker, ...tray('Vibe Worker'),
+  ]);
+});
+
 test('PowerShell can read the scripts, and compares versions with them as the server does', { skip }, () => {
   fs.writeFileSync(path.join(folder, 'shared.ps1'), sharedPs1(read));
   fs.writeFileSync(path.join(folder, 'setup.ps1'), setup);
