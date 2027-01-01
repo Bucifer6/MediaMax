@@ -1010,6 +1010,13 @@ function Test-Update {
     Wait-Until { (Get-ScheduledTaskInfo -TaskName $updaterTask).LastRunTime -ne $before } 'the task runs' 30
   }
   function Wait-Updater([int]$Seconds = 60) { Wait-Until { (Get-UpdaterState) -eq 'Ready' } 'the task that updates is done' $Seconds }
+  # For the person an update is over only now: the icon comes back some seconds after the task has ended, as a new one. A setup that
+  # runs before that finds the icon's program in use, and breaks off. Gives its number.
+  function Wait-NewIcon([int]$Old) {
+    Wait-Until { $its = @(Get-Icon); $its.Count -eq 1 -and $its[0].ProcessId -ne $Old } 'the icon is back' 60
+    Write-Host '  ok: the icon is back'
+    return @(Get-Icon)[0].ProcessId
+  }
   function Ask([string]$Version, [string]$Step) { return (ConvertTo-Json ([ordered]@{ version = $Version; step = $Step }) -Compress) }
   # Every file of the program, and what is in it. (Not what only this PC has: the uninstaller's list, and what came of updates.)
   function Get-Files {
@@ -1132,8 +1139,7 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
     Expect-Same ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$keyDir\page.key"))) $key 'the page has the same key'
     Wait-Until { try { (Invoke-RestMethod "$(Get-Page)/local/state" -TimeoutSec 5).status.paused } catch { $false } } 'it is still paused' 20
     Write-Host '  ok: and it is still paused'
-    Wait-Until { @(Get-Icon).Count -eq 1 -and @(Get-Icon)[0].ProcessId -ne $icon } 'the icon is back' 60
-    Expect-Same (Get-ProcessSid @(Get-Icon)[0].ProcessId) $me 'a new icon, of the one who is signed in'
+    Expect-Same (Get-ProcessSid (Wait-NewIcon $icon)) $me 'a new icon, of the one who is signed in'
     $files = Get-Files
 
     # Setup breaks off each time after its first files, for something else has the next one open. The new program runs beside older
@@ -1165,6 +1171,7 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
       Write-Host '  ok: the icon has told the person'
     } finally { $held.Dispose() }
     Wait-Server 'here'
+    $icon = @(Get-Icon)[0].ProcessId
     $lines = @(Get-ServerLines).Count
     Tell-Server @{ tell = @{ type = 'update'; version = $new; install = $false; byHand = $true } }
     Wait-Until { (Get-Result) -eq "True $new install" } 'tried again by hand it is installed to its end' 180
@@ -1174,6 +1181,7 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
     Expect-Same "$(Get-Installed) $(Get-Fetched)" "$new result.json, setup.log" 'Windows lists the new version'
     Expect-Same (Get-Files) $files 'and every file is of that one'
     Wait-Until { try { $s = Invoke-RestMethod "$(Get-Page)/local/state" -TimeoutSec 5; $s.status -and -not $s.status.update } catch { $false } } 'the page says nothing more of it' 20
+    Wait-NewIcon $icon | Out-Null
     Stop-Process -Id $server.Id -Force
 
     # The PC goes off when the first file of the new version is there. At the next start of Windows that is finished. Just then
@@ -1181,6 +1189,7 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
     Install-Works $inProgramFiles
     Wait-Up 'background'
     Expect ((Get-Files) -ne $files -and (Get-Installed) -eq $old) 'the old version is here again'
+    $icon = @(Get-Icon)[0].ProcessId
     Start-Updater $LocalService (Ask $new 'fetch')
     Wait-Updater 180
     # (Setup's log says when that is. By its time the file can't be told from the old one: both versions can be built in the same second.)
@@ -1205,6 +1214,8 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
     Expect-Same (Get-Files) $files 'and every file is of that one'
     Wait-Up 'background'
     Expect-Same (Get-Mode) $inBackground 'in the background, as before'
+    # (None of those that ran before is left: with one of them setup couldn't have put the new program there.)
+    Wait-NewIcon $icon | Out-Null
 
     # As a tray app the worker's account is a person, and only that one may start the task.
     Setup-Works $inProgramFiles @('-Mode', 'tray', '-Person', $theirPerson.Sid)
