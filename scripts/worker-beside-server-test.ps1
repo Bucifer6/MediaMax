@@ -150,6 +150,8 @@ function Install-Vibe([string]$Mode) {
   Invoke-Setup $VibeSetup $(if ($Mode -eq 'tray') { '/TASKS="tray,tray\autostart"' } else { '/TASKS="service"', "/PORT=$($ports.service)" })
   $script:vibeMode = $Mode
   Wait-Vibe
+  $set = [regex]::Match((Get-VibeFacts)["the computer's variables"], '(?m)^VIBE_PORT = .*$').Value
+  Expect-Same $set $(if ($Mode -eq 'service') { "VIBE_PORT = $($ports.service)" }) "its port is a variable of the computer when it isn't the usual one ($set)"
 }
 # As the task that updates it does, with all its rules made anew.
 function Update-Vibe {
@@ -180,8 +182,11 @@ function Invoke-WorkerSetup([string]$Mode, [string[]]$More, [switch]$AsSystem) {
   if ($AsSystem) { Start-Process -FilePath "$inProgramFiles\VibeWorkerTray.exe" }
   Wait-Up $Mode
   Wait-Until { @(Get-Icon).Count -eq 1 } 'there is one icon' 20
-  if (-not $itsServer) { return }
-  Wait-Until { @(Get-ServerLines).Count -gt $lines } 'its server hears of it' 60
+  if ($itsServer) { Wait-Back $lines }
+}
+# Its server has it again, where its list had so many lines before.
+function Wait-Back([int]$Lines) {
+  Wait-Until { @(Get-ServerLines).Count -gt $Lines } 'its server hears of it'
   Wait-Server 'here'
 }
 function Install-Worker([string]$Mode) { Invoke-WorkerSetup $Mode $(if ($Mode -eq 'tray') { '/TASKS="tray,tray\autostart"' } else { '/TASKS="background"' }) }
@@ -223,10 +228,13 @@ function Test-OnlyAWorker {
     Expect ($before -match 'vibe\.db [0-9A-F-]{95}') "the server's database is there"
     foreach ($arguments in '', 'serve', '--vibe-child=beat-this', "worker --server http://127.0.0.1:1 --key vw_x --data `"$vibeData`"") {
       $more = if ($arguments) { @{ ArgumentList = $arguments } } else { @{} }
+      $lines = @(Get-ServerLines).Count
       # Like a double click: this asks Windows' shell to open it.
       $p = Start-Process -FilePath "$inProgramFiles\vibe-worker.exe" @more -PassThru
       Wait-Up 'background'
       Expect-Same "$(@(Get-Worker).Id)" "$($p.Id)" "started with $(if ($arguments) { $arguments } else { 'nothing, as by a double click,' }) it is a worker"
+      # With that it is through with starting, and still belongs to its own server.
+      Wait-Back $lines
       Expect (-not (Get-Listeners)) 'nobody listens at 8484'
       Expect-Same (Get-FolderText $vibeData) $before "and the server's data is as it was"
       Stop-Process -Id $p.Id -Force
