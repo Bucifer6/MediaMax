@@ -442,7 +442,7 @@ async function otherComputersWithoutAnswers(page, url) {
     for (const end = Date.now() + 3000; !(await is()); await page.waitForTimeout(25)) if (Date.now() > end) throw new Error(what);
   };
   const garage = { id: 'garage', name: 'Garage PC', online: true, state: 'ready', use: 'auto', paused: false, report: null, detecting: false, activeJobs: 0, createdAt: '2026-12-29T10:00:00.000Z', lastSeenAt: null };
-  let [computers, silent] = [[garage], true];
+  let [computers, silent, asksSilent, version] = [[{ ...garage, update: 'wanted' }], true, true, '1.0.70'];
   let asked = 0;
   /** The requests that wait for their answer. */
   const waiting = [];
@@ -456,7 +456,11 @@ async function otherComputersWithoutAnswers(page, url) {
     sent++;
     waiting.push(route);
   });
-  await page.route('**/api/v1/admin/workers/asking', (route) => route.fulfill({ json: NOBODY_ASKS }));
+  await page.route('**/api/v1/admin/workers/asking', (route) => (asksSilent ? route.abort() : route.fulfill({ json: NOBODY_ASKS })));
+  await page.route('**/api/v1/system/info', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), version } });
+  });
   const answer = async (json, status = 200) => {
     await until(() => waiting.length > 0, 'nothing was sent');
     await waiting.shift().fulfill({ status, json });
@@ -488,6 +492,16 @@ async function otherComputersWithoutAnswers(page, url) {
   await askNow();
   await card.waitFor({ timeout: 3000 }).catch(() => must(false, 'it no longer asks after an error'));
   must((await noAnswer.count()) === 0, 'the error stays when the answer is there');
+  const says = (text) => card.getByText(text, { exact: true }).waitFor({ timeout: 3000 }).catch(() => must(false, `nothing says "${text}"`));
+  await says('Vibe 1.0.70 is ready for it.');
+
+  // Nothing is heard of new computers yet: one can be paired by the command all the same, and what somebody has written there stays when the answer comes.
+  const pairName = section.locator('form').getByLabel('Name of the computer');
+  await pairName.fill('Attic', { timeout: 3000 }).catch(() => must(false, 'no computer can be paired while nothing is heard of new ones'));
+  asksSilent = false;
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith('/admin/workers/asking'), { timeout: 5000 }), askNow()]);
+  await page.waitForTimeout(100);
+  must((await pairName.inputValue()) === 'Attic', 'what was written for the command is gone');
 
   silent = true;
   await askNow();
@@ -496,9 +510,18 @@ async function otherComputersWithoutAnswers(page, url) {
   await askNow();
   await noAnswer.waitFor({ timeout: 3000 }).catch(() => must(false, 'the last states stand there as if they were those of now'));
   must(await card.isVisible(), 'the last known states are gone');
+  // (It comes back with another version, and so does what is said of the update.)
+  version = '1.0.71';
   silent = false;
   await askNow();
   await noAnswer.waitFor({ state: 'detached', timeout: 3000 }).catch(() => must(false, 'the server answers again, and the page says it doesn\'t'));
+  await says('Vibe 1.0.71 is ready for it.');
+  version = '1.0.72';
+  computers = [{ ...garage, update: 'running' }];
+  await askNow();
+  await says('It is updating to Vibe 1.0.72. It installs it once no film is being converted there.');
+  computers = [garage];
+  await askNow();
 
   // Pause, and more keys than one while it is on its way.
   await press(button('Pause'), 'Enter');
@@ -600,8 +623,11 @@ async function anotherComputer(page, url, api) {
   await page.route('**/api/v1/admin/workers', (route) =>
     route.fulfill({ json: route.request().method() === 'POST' ? { worker: { ...garage, id: 'nas', name: 'NAS' }, key: 'smoke-key' } : computers }));
   const updated = [];
-  await page.route('**/api/v1/admin/workers/*/update', (route) => {
+  /** An update is only answered once this has ended. */
+  let held;
+  await page.route('**/api/v1/admin/workers/*/update', async (route) => {
     updated.push(new URL(route.request().url()).pathname.split('/').at(-2));
+    await held;
     computers = computers.map((c) => (c.id === updated.at(-1) ? { ...c, update: 'running' } : c));
     return route.fulfill({ json: { ok: true } });
   });
@@ -617,8 +643,14 @@ async function anotherComputer(page, url, api) {
     await ask.waitFor({ timeout: 5000 }).catch(() => must(false, 'there is no switch for new computers'));
   };
 
+  let noUpdates = true;
+  await page.route('**/api/v1/admin/updates', (route) => (noUpdates ? route.abort() : route.continue()));
+
   await api('/admin/workers/asking', { method: 'PUT', body: JSON.stringify({ mayAsk: true }) });
   await open();
+  must((await follow.count()) === 0, 'there is a switch for updates before the server has said how it stands');
+  noUpdates = false;
+  await follow.waitFor({ timeout: 8000 }).catch(() => must(false, 'the switch for updates never comes when the server hasn\'t answered once'));
   await says(section, 'Press Connect there. Its request then appears here: press Approve if both show the same code.');
   must((await section.getByRole('link', { name: 'Download Vibe Worker 1.0.70' }).getAttribute('href', { timeout: 1000 })) === download.url, 'the download leads somewhere else');
   must(await section.getByText('Install Vibe Worker there and approve it here.').isVisible(), 'the section still says how it goes without the program');
@@ -660,6 +692,17 @@ async function anotherComputer(page, url, api) {
   must(updated.join() === 'app', `the update was asked of: ${updated}`);
   must((await card('Garage PC').getByRole('button', { name: 'Update' }).count()) === 0, 'Update can be pressed while it is on its way');
   must(await page.evaluate(() => document.activeElement !== document.body), 'after Update nothing has the focus');
+  // The answer can take a while: whoever writes something meanwhile goes on writing.
+  let answerNow;
+  held = new Promise((resolve) => (answerNow = resolve));
+  const field = card('Cellar PC').getByLabel('Name of the computer');
+  await card('Cellar PC').getByRole('button', { name: 'Rename' }).click();
+  await card('Cellar PC').getByRole('button', { name: 'Update' }).click();
+  await until(() => updated.length === 2, 'Update sends nothing');
+  await field.focus();
+  answerNow();
+  await says(card('Cellar PC'), `It is updating to Vibe ${version}. It installs it once no film is being converted there.`);
+  must(await field.evaluate((el) => el === document.activeElement), 'the answer to Update takes the focus out of the field where somebody writes');
   await says(card('Attic PC'), 'Approved, but not connected yet.');
   for (const [name, text] of [['Garage', /^Its key stops working at once/], ['Attic PC', 'It stops helping at once. To use it again, approve it again.']]) {
     await card(name).getByRole('button', { name: 'Remove' }).click();

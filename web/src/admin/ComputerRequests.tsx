@@ -71,10 +71,10 @@ function Request({ r, asked, locked, onAnswer }: { r: JoinRequest; asked: Answer
  *
  * `everyMs`: how often the server is asked for them, and at once when a line about one comes into the bell. `heading`: of the page or the section, which gets
  * the focus when a card goes with it. `onApproved`: there is one computer more. `onAnswer`: gets all that the server says of new computers, each time, and
- * `asks` is for a page that hears more of that in another way.
+ * `asks` is for a page that hears more of that in another way. `onNoAnswer`: a question has failed.
  */
-export function ComputerRequests({ everyMs, heading, onApproved, onAnswer, asks: given }: {
-  everyMs: number; heading: RefObject<HTMLElement | null>; onApproved?: () => void; onAnswer?: (now: ComputersAsking) => void; asks?: RefObject<AskAgain<ComputersAsking> | null>;
+export function ComputerRequests({ everyMs, heading, onApproved, onAnswer, onNoAnswer, asks: given }: {
+  everyMs: number; heading: RefObject<HTMLElement | null>; onApproved?: () => void; onAnswer?: (now: ComputersAsking) => void; onNoAnswer?: () => void; asks?: RefObject<AskAgain<ComputersAsking> | null>;
 }) {
   const toast = useToast();
   const [requests, setRequests] = useState<JoinRequest[]>([]);
@@ -98,7 +98,7 @@ export function ComputerRequests({ everyMs, heading, onApproved, onAnswer, asks:
     onAnswer?.(now);
   };
   useEffect(() => {
-    asks.current = askAgain(api.admin.computersAsking, show, everyMs);
+    asks.current = askAgain(api.admin.computersAsking, show, everyMs, () => onNoAnswer?.());
     return asks.current.stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -20,6 +20,9 @@ import { oneAtATime } from './oneAtATime';
 /** Where Vibe Worker is, when the server doesn't know a download: it isn't allowed to look for one, or hasn't found one. */
 const RELEASES_URL = 'https://github.com/Bucifer6/MediaMax/releases';
 
+/** How often the server is asked for what changes by itself here, and again for what it hasn't answered. */
+const ASK_MS = 5000;
+
 const LOOPBACK = /^(localhost|127(\.\d+){3}|\[?::1\]?)$/i;
 
 const USES: { value: UseIt; label: () => string }[] = [
@@ -70,6 +73,7 @@ function Computer({ c, twice, transcoding, onChanged, onGone, reload }: {
   const card = useRef<HTMLDivElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
+  const updateButton = useRef<HTMLButtonElement>(null);
 
   const waits = waitsFor(c, transcoding);
   const hint = waits ?? listDecides(c, transcoding);
@@ -112,8 +116,8 @@ function Computer({ c, twice, transcoding, onChanged, onGone, reload }: {
   const bringUpToDate = () => void ask({ what: 'update' }, async () => {
     await api.admin.bringUpToDate(c.id);
     toast.success(tr('admin.workers.update.started', { name: c.name }));
-    // (The button goes as soon as that computer has heard of it.)
-    card.current?.focus({ preventScroll: true });
+    // (The button goes as soon as that computer has heard of it. Whoever has gone on to something else meanwhile stays there.)
+    if (document.activeElement === document.body || document.activeElement === updateButton.current) card.current?.focus({ preventScroll: true });
     reload();
   });
   const remove = async () => {
@@ -160,7 +164,7 @@ function Computer({ c, twice, transcoding, onChanged, onGone, reload }: {
         </select>
       </Field>
       <div className="oc-actions">
-        {canUpdate(c) && <button type="button" className="btn" aria-disabled={waiting} onClick={bringUpToDate}>{icon('update', 'download')} {tr('admin.workers.update')}</button>}
+        {canUpdate(c) && <button ref={updateButton} type="button" className="btn" aria-disabled={waiting} onClick={bringUpToDate}>{icon('update', 'download')} {tr('admin.workers.update')}</button>}
         {c.paused !== undefined && (
           <button type="button" className="btn" disabled={!c.online} aria-disabled={waiting} onClick={() => change({ what: 'pause' }, { paused: !c.paused })}>
             {icon('pause', c.paused ? 'play' : 'pause')} {c.paused ? tr('admin.workers.goOn') : tr('admin.workers.pause')}
@@ -260,6 +264,12 @@ function SavedSwitch({ on, save, label, hint }: { on: boolean; save: (on: boolea
  */
 function AddComputer({ asking, onAsking, reload }: { asking: ComputersAsking; onAsking: (now: ComputersAsking) => void; reload: () => void }) {
   const updates = useAsync(() => api.admin.updates(), []);
+  const { error, reload: askUpdates } = updates;
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(askUpdates, ASK_MS);
+    return () => clearTimeout(timer);
+  }, [error, askUpdates]);
   const { download, seen, limited } = asking;
   return (
     <div className="oc-new">
@@ -308,6 +318,8 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
   const [failing, setFailing] = useState<{ times: number; error: unknown } | null>(null);
   /** What the server says of new computers; null: nothing yet. */
   const [asking, setAsking] = useState<ComputersAsking | null>(null);
+  /** It hasn't answered a question about them. Until it has answered one, a computer can be paired by the command all the same. */
+  const [askingFailed, setAskingFailed] = useState(false);
   const asksNew = useRef<AskAgain<ComputersAsking> | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const asks = useRef<AskAgain<TranscodeWorkerInfo[]> | null>(null);
@@ -321,7 +333,7 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
     if (changedElsewhere(before, now)) onComputers(now);
   };
   useEffect(() => {
-    asks.current = askAgain(api.admin.workers, show, 5000, (times, error) => setFailing({ times, error }));
+    asks.current = askAgain(api.admin.workers, show, ASK_MS, (times, error) => setFailing({ times, error }));
     return asks.current.stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -332,11 +344,13 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
     // (Or the next Tab would begin at the top of the page.)
     if (focusLost) heading.current?.focus({ preventScroll: true });
   };
-  // What is said of an update names this server's version, and this page can be from before the server came to it.
-  const due = !!computers?.some(({ update }) => update);
+  // What is said of an update names this server's version, and this page can be from before the server came to it. So it asks again when what is said changes,
+  // and when the server answers after it didn't: it can have come to another version meanwhile.
+  const updates = (computers ?? []).flatMap(({ id, update }) => (update ? `${id} ${update}` : [])).join();
+  const answers = !failing;
   useEffect(() => {
-    if (due) void refreshSystem();
-  }, [due, refreshSystem]);
+    if (updates && answers) void refreshSystem();
+  }, [updates, answers, refreshSystem]);
 
   return (
     <section className="oc">
@@ -344,13 +358,14 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
         <h3 ref={heading} tabIndex={-1} className="section-title">{tr('admin.workers.title')}</h3>
         <p className="muted oc-intro">{tr(asking?.out ? 'admin.workers.introApp' : 'admin.workers.intro')}</p>
       </div>
-      <ComputerRequests everyMs={5000} heading={heading} onApproved={reload} onAnswer={setAsking} asks={asksNew} />
+      <ComputerRequests everyMs={ASK_MS} heading={heading} onApproved={reload} onAnswer={setAsking} onNoAnswer={() => setAskingFailed(true)} asks={asksNew} />
       {computers !== null && failing && failing.times > 1 && (
         <p className="oc-line oc-warn" role="status"><Icon name="alert" size={14} /> <span>{tr('admin.workers.noAnswer')}</span></p>
       )}
       {computers === null ? (failing ? <ErrorState message={whyNot(failing.error)} /> : <Spinner size={18} />) : computers.length === 0 ? <p className="muted">{tr('admin.workers.none')}</p>
         : computers.map((c) => <Computer key={c.id} c={c} twice={twiceHere(c, computers)} transcoding={transcoding} onChanged={changed} onGone={gone} reload={reload} />)}
-      {asking && (asking.out ? <AddComputer asking={asking} onAsking={(now) => asksNew.current?.newest(now)} reload={reload} /> : <PairByCommand title={tr('admin.workers.add')} reload={reload} />)}
+      {asking?.out ? <AddComputer asking={asking} onAsking={(now) => asksNew.current?.newest(now)} reload={reload} />
+        : (asking || askingFailed) && <PairByCommand title={tr('admin.workers.add')} reload={reload} />}
     </section>
   );
 }
