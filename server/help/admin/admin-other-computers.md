@@ -53,7 +53,7 @@ Under **Other computers** each PC has the choice **Use it**:
 
 | **Use it** | What it means |
 |---|---|
-| **Automatically** | The PC gets a film whenever it does that best. A PC that you have just approved begins with this. |
+| **Automatically** | The PC gets a film whenever it does that best. A PC that you have just approved begins with this, unless **Only when the server is busy** was chosen for it before. |
 | **Only when the server is busy** | It gets a film only when nobody else does it comfortably. |
 | **Never** | It gets no films. |
 
@@ -64,7 +64,7 @@ In Advanced mode your own list counts too. The devices of an approved PC come to
 The PC also holds back by itself:
 
 - **While somebody uses it**, if you want that: switch on **Convert only when nobody uses this computer** on its page. Used means a key or the mouse in the last 5 minutes, a full-screen program, or other programs that keep the processor busy. Without the switch it goes on helping, but its own programs come first.
-- **During a game or another full-screen program** it helps only when nobody else can.
+- **During a game or another full-screen program** it gets a film only when nobody else does it comfortably. With the switch above on, it takes no new films then.
 - **On battery** a notebook takes no new films. Plug it in, also for the hardware test.
 - **Asleep** it can't help. While it converts a film it stays awake. To have it ready at any time, set a longer time in Windows' power settings.
 
@@ -81,10 +81,12 @@ The PC also holds back by itself:
 | *On battery* | Plug it in. |
 | *Waiting because somebody uses that computer* | Somebody has used a key or the mouse there, a full-screen program is running, or other programs keep the processor busy. It goes on by itself, about 5 minutes after that is over at the latest. If it still waits although nobody is there, open **Vibe Worker** from the Start menu on that PC: its icon may be closed. |
 | *Asleep since 21:40* | It went to sleep or was shut down. It comes back by itself when it is on. |
-| *Not reachable since 21:40* | It is switched off, it is just installing an update (that takes a minute or two), or its network broke. As a tray app it is also away while you are signed out there. It comes back by itself when that is over. |
+| *Not reachable since 21:40* | It is switched off, it is just installing an update (that takes a minute or two), or its network broke: it comes back by itself when that is over. As a tray app it is also away while you are signed out there. If somebody has pressed *Exit* at its icon, open **Vibe Worker** from the Start menu on that PC. |
 | *Helps only when the others are busy: it was lost three times within an hour.* | Its connection isn't steady. A network cable often helps. It gets films as before once it has held for an hour. |
 | *Helps only when the others are busy: a full-screen program is running there.* | That ends with the program. |
 | *This computer is in the list twice.* | It was paired by a command before, and now it has Vibe Worker. Press **Remove** at the older entry, and stop the command on that PC. |
+| *Update this server first.* | The PC can't get the version that your server has, because GitHub only offers a newer one. Update the server, then the PC can follow. |
+| *The update to Vibe 1.0.70 didn't work. Press Update to try it again.* | It goes on helping meanwhile. If you don't press **Update**, it tries again by itself a day later. |
 
 On the PC itself the page of Vibe Worker can also say this:
 
@@ -92,6 +94,8 @@ On the PC itself the page of Vibe Worker can also say this:
 |---|---|
 | *An admin has removed this computer.* | Press **Ask again** if it is to help again, and approve it. |
 | *Vibe was set up again, or another computer is posing as it.* | Did you set up the server anew, without a backup? Then press **Ask again** and approve the PC. If you didn't, don't press it: find out first which computer answers there. |
+| *Vibe doesn't recognise this computer any more.* | The server was probably restored from a backup that was made before you approved this PC. Press **Ask again** and approve it. |
+| *Another computer uses the same pairing. Was this disk copied?* | Two PCs say that they are the same one, mostly because the disk of one was copied to the other. Press **Pair this computer anew** on the PC that says this, and approve it. |
 
 ## In the background or beside the clock {#background}
 
@@ -108,9 +112,9 @@ Everybody at the PC can see the page and press **Pause**. Only the person who se
 
 Vibe Worker follows your server. After the server is updated, each PC fetches the same version from GitHub and installs it when it isn't converting a film. Windows asks nothing.
 
-- On a Windows server the switch for this is **Install updates automatically** on the page **Admin → Updates**.
+- On a Windows server installed with the setup program the switch for this is **Install updates automatically** on the page **Admin → Updates**. **Check for new versions automatically** has to be on there too.
 - On every other server it is **Update the other computers automatically**, under **Other computers**.
-- When it is off, press **Update** beside the PC.
+- When one of these is off, press **Update** beside the PC.
 
 On a very slow PC the icon can stay away after an update until somebody signs in again. Opening **Vibe Worker** from the Start menu brings it back at once.
 

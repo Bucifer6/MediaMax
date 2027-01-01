@@ -53,7 +53,7 @@ Sous **Autres ordinateurs**, chaque PC a le choix **L’utiliser** :
 
 | **L’utiliser** | Ce que cela signifie |
 |---|---|
-| **Automatiquement** | Le PC reçoit un film chaque fois qu’il est le mieux placé pour le convertir. Un PC que vous venez d’approuver commence ainsi. |
+| **Automatiquement** | Le PC reçoit un film chaque fois qu’il est le mieux placé pour le convertir. Un PC que vous venez d’approuver commence ainsi, sauf si **Seulement si serveur occupé** avait été choisi pour lui auparavant. |
 | **Seulement si serveur occupé** | Il ne reçoit un film que si personne d’autre ne le convertit à l’aise. |
 | **Jamais** | Il ne reçoit aucun film. |
 
@@ -64,7 +64,7 @@ En mode Avancé, votre propre liste compte aussi. Les appareils d’un PC approu
 Le PC se retient aussi de lui-même :
 
 - **Pendant que quelqu’un l’utilise**, si vous le souhaitez : activez **Convertir seulement quand personne n’utilise cet ordinateur** sur sa page. Utilisé veut dire : une touche ou la souris dans les 5 dernières minutes, un programme en plein écran, ou d’autres programmes qui occupent le processeur. Sans cette option, il continue d’aider, mais ses propres programmes passent d’abord.
-- **Pendant un jeu ou un autre programme en plein écran**, il n’aide que si personne d’autre ne le peut.
+- **Pendant un jeu ou un autre programme en plein écran**, il ne reçoit un film que si personne d’autre ne le convertit à l’aise. Si l’option ci-dessus est activée, il ne prend alors aucun nouveau film.
 - **Sur batterie**, un portable ne prend pas de nouveaux films. Branchez-le, aussi pour le test du matériel.
 - **En veille**, il ne peut pas aider. Tant qu’il convertit un film, il reste éveillé. Pour l’avoir toujours à disposition, choisissez un délai plus long dans les paramètres d’alimentation de Windows.
 
@@ -81,10 +81,12 @@ Le PC se retient aussi de lui-même :
 | *Sur batterie* | Branchez-le. |
 | *En attente : quelqu’un utilise cet ordinateur* | Quelqu’un y a utilisé une touche ou la souris, un programme y tourne en plein écran, ou d’autres programmes occupent le processeur. Il reprend de lui-même, au plus tard environ 5 minutes après la fin de tout cela. S’il attend toujours alors que personne n’est là, ouvrez **Vibe Worker** depuis le menu Démarrer sur ce PC : son icône est peut-être fermée. |
 | *En veille depuis 21:40* | Il s’est mis en veille ou a été éteint. Il revient de lui-même quand il est allumé. |
-| *Injoignable depuis 21:40* | Il est éteint, il installe une mise à jour (cela prend une minute ou deux), ou son réseau est interrompu. Comme application à côté de l’horloge, il est aussi injoignable tant que votre session n’y est pas ouverte. Il revient de lui-même quand c’est terminé. |
+| *Injoignable depuis 21:40* | Il est éteint, il installe une mise à jour (cela prend une minute ou deux), ou son réseau est interrompu : il revient de lui-même quand c’est terminé. Comme application à côté de l’horloge, il est aussi injoignable tant que votre session n’y est pas ouverte. Si quelqu’un a cliqué sur *Exit* dans le menu de son icône, ouvrez **Vibe Worker** depuis le menu Démarrer sur ce PC. |
 | *Aide seulement quand les autres sont occupés : la connexion avec lui a été perdue trois fois en une heure.* | Sa connexion n’est pas stable. Un câble réseau aide souvent. Il reçoit de nouveau des films comme avant une fois qu’il a tenu une heure. |
 | *Aide seulement quand les autres sont occupés : un programme y tourne en plein écran.* | Cela se termine avec le programme. |
 | *Cet ordinateur figure deux fois dans la liste.* | Il était associé par une commande, et il a maintenant Vibe Worker. Cliquez sur **Supprimer** pour l’ancienne entrée et arrêtez la commande sur ce PC. |
+| *Mettez d’abord ce serveur à jour.* | Le PC ne peut pas obtenir la version de votre serveur, car GitHub n’en propose qu’une plus récente. Mettez le serveur à jour, et le PC pourra suivre. |
+| *La mise à jour vers Vibe 1.0.70 n’a pas fonctionné. Cliquez sur Mettre à jour pour réessayer.* | Il continue d’aider entre-temps. Si vous ne cliquez pas sur **Mettre à jour**, il réessaie de lui-même un jour plus tard. |
 
 Sur le PC lui-même, la page de Vibe Worker peut aussi dire ceci :
 
@@ -92,6 +94,8 @@ Sur le PC lui-même, la page de Vibe Worker peut aussi dire ceci :
 |---|---|
 | *Un administrateur a supprimé cet ordinateur.* | Cliquez sur **Redemander** s’il doit aider de nouveau, et approuvez-le. |
 | *Vibe a été configuré à nouveau, ou un autre ordinateur se fait passer pour lui.* | Avez-vous configuré le serveur à neuf, sans sauvegarde ? Alors cliquez sur **Redemander** et approuvez le PC. Sinon, ne cliquez pas : cherchez d’abord quel ordinateur répond là. |
+| *Vibe ne reconnaît plus cet ordinateur.* | Le serveur a sans doute été restauré à partir d’une sauvegarde d’avant l’approbation de ce PC. Cliquez sur **Redemander** et approuvez-le. |
+| *Un autre ordinateur utilise la même association. Ce disque a-t-il été copié ?* | Deux PC disent être le même, le plus souvent parce que le disque de l’un a été copié sur l’autre. Cliquez sur **Associer à nouveau cet ordinateur** sur le PC qui le dit, et approuvez-le. |
 
 ## En arrière-plan ou à côté de l’horloge {#background}
 
@@ -108,9 +112,9 @@ Toute personne devant le PC peut voir la page et cliquer sur **Mettre en pause**
 
 Vibe Worker suit votre serveur. Une fois le serveur mis à jour, chaque PC télécharge la même version depuis GitHub et l’installe quand il ne convertit aucun film. Windows ne demande rien.
 
-- Sur un serveur Windows, l’option pour cela est **Installer automatiquement les mises à jour**, sur la page **Administration → Mises à jour**.
+- Sur un serveur installé avec le programme d’installation Windows, l’option pour cela est **Installer automatiquement les mises à jour**, sur la page **Administration → Mises à jour**. **Rechercher automatiquement les nouvelles versions** doit y être activée aussi.
 - Sur tous les autres serveurs, c’est **Mettre à jour automatiquement les autres ordinateurs**, sous **Autres ordinateurs**.
-- Si elle est désactivée, cliquez sur **Mettre à jour** à côté du PC.
+- Si l’une d’elles est désactivée, cliquez sur **Mettre à jour** à côté du PC.
 
 Sur un PC très lent, l’icône peut rester absente après une mise à jour, jusqu’à ce que quelqu’un ouvre de nouveau une session. Ouvrir **Vibe Worker** depuis le menu Démarrer la fait revenir aussitôt.
 

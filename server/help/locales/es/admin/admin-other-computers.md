@@ -53,7 +53,7 @@ En **Otros equipos**, cada PC tiene la opción **Usarlo**:
 
 | **Usarlo** | Qué significa |
 |---|---|
-| **Automáticamente** | El PC recibe una película siempre que sea el que mejor la convierte. Un PC que acabas de aprobar empieza así. |
+| **Automáticamente** | El PC recibe una película siempre que sea el que mejor la convierte. Un PC que acabas de aprobar empieza así, salvo que antes se hubiera elegido para él **Solo con el servidor ocupado**. |
 | **Solo con el servidor ocupado** | Recibe una película solo cuando nadie más la convierte con holgura. |
 | **Nunca** | No recibe películas. |
 
@@ -64,7 +64,7 @@ En el modo Avanzado cuenta también tu propia lista. Los dispositivos de un PC a
 El PC también se contiene por sí solo:
 
 - **Mientras alguien lo usa**, si así lo quieres: activa **Convertir solo cuando nadie use este equipo** en su página. Cuenta como uso una tecla o el ratón en los últimos 5 minutos, un programa a pantalla completa u otros programas que tengan ocupado el procesador. Sin esa opción sigue ayudando, pero sus propios programas van primero.
-- **Durante un juego u otro programa a pantalla completa** ayuda solo cuando nadie más puede.
+- **Durante un juego u otro programa a pantalla completa** recibe una película solo cuando nadie más la convierte con holgura. Con la opción anterior activada, no acepta entonces películas nuevas.
 - **Con batería**, un portátil no acepta películas nuevas. Enchúfalo, también para la prueba de hardware.
 - **En reposo** no puede ayudar. Mientras convierte una película sigue despierto. Para tenerlo siempre listo, pon un tiempo más largo en las opciones de energía de Windows.
 
@@ -81,10 +81,12 @@ El PC también se contiene por sí solo:
 | *Con batería* | Enchúfalo. |
 | *Espera porque alguien usa ese equipo* | Alguien ha usado allí una tecla o el ratón, hay un programa a pantalla completa en marcha u otros programas tienen ocupado el procesador. Sigue solo, como muy tarde unos 5 minutos después de que eso termine. Si sigue esperando aunque no haya nadie, abre **Vibe Worker** desde el menú Inicio en ese PC: puede que su icono esté cerrado. |
 | *En reposo, última conexión: 21:40* | Se ha puesto en reposo o se ha apagado. Vuelve solo cuando está encendido. |
-| *No responde, última conexión: 21:40* | Está apagado, está instalando una actualización (tarda uno o dos minutos) o se ha cortado su red. Como aplicación junto al reloj, tampoco responde mientras no tengas la sesión iniciada allí. Vuelve solo cuando eso termina. |
+| *No responde, última conexión: 21:40* | Está apagado, está instalando una actualización (tarda uno o dos minutos) o se ha cortado su red: vuelve solo cuando eso termina. Como aplicación junto al reloj, tampoco responde mientras no tengas la sesión iniciada allí. Si alguien ha pulsado *Exit* en su icono, abre **Vibe Worker** desde el menú Inicio en ese PC. |
 | *Ayuda solo cuando los demás están ocupados: se perdió la conexión con él tres veces en una hora.* | Su conexión no es estable. Un cable de red suele ayudar. Vuelve a recibir películas como antes cuando aguanta una hora sin cortes. |
 | *Ayuda solo cuando los demás están ocupados: allí hay un programa en marcha a pantalla completa.* | Termina cuando se cierra el programa. |
 | *Este equipo está dos veces en la lista.* | Antes estaba vinculado con un comando y ahora tiene Vibe Worker. Pulsa **Quitar** en la entrada antigua y detén el comando en ese PC. |
+| *Actualiza primero este servidor.* | El PC no puede obtener la versión que tiene tu servidor, porque GitHub solo ofrece una más nueva. Actualiza el servidor y el PC podrá seguirlo. |
+| *La actualización a Vibe 1.0.70 no ha funcionado. Pulsa Actualizar para volver a intentarlo.* | Mientras tanto sigue ayudando. Si no pulsas **Actualizar**, lo vuelve a intentar solo un día después. |
 
 En el propio PC, la página de Vibe Worker también puede decir esto:
 
@@ -92,6 +94,8 @@ En el propio PC, la página de Vibe Worker también puede decir esto:
 |---|---|
 | *Un administrador ha quitado este equipo.* | Pulsa **Pedirlo de nuevo** si debe volver a ayudar, y apruébalo. |
 | *Vibe se ha configurado de nuevo, u otro equipo se hace pasar por él.* | ¿Has configurado el servidor desde cero, sin una copia de seguridad? Entonces pulsa **Pedirlo de nuevo** y aprueba el PC. Si no, no lo pulses: averigua primero qué equipo responde ahí. |
+| *Vibe ya no reconoce este equipo.* | Probablemente el servidor se ha restaurado con una copia de seguridad de antes de que aprobaras este PC. Pulsa **Pedirlo de nuevo** y apruébalo. |
+| *Otro equipo usa la misma vinculación. ¿Se ha copiado este disco?* | Dos PC dicen ser el mismo, casi siempre porque el disco de uno se copió en el otro. Pulsa **Vincular este equipo de nuevo** en el PC que lo dice, y apruébalo. |
 
 ## En segundo plano o junto al reloj {#background}
 
@@ -108,9 +112,9 @@ Cualquiera que esté ante el PC puede ver la página y pulsar **Pausar**. Solo l
 
 Vibe Worker sigue a tu servidor. Cuando se actualiza el servidor, cada PC descarga la misma versión de GitHub y la instala cuando no está convirtiendo ninguna película. Windows no pregunta nada.
 
-- En un servidor con Windows, la opción para esto es **Instalar actualizaciones automáticamente**, en la página **Administración → Actualizaciones**.
+- En un servidor instalado con el programa de instalación de Windows, la opción para esto es **Instalar actualizaciones automáticamente**, en la página **Administración → Actualizaciones**. Allí también tiene que estar activada **Buscar nuevas versiones automáticamente**.
 - En cualquier otro servidor es **Actualizar los otros equipos automáticamente**, en **Otros equipos**.
-- Si está desactivada, pulsa **Actualizar** junto al PC.
+- Si alguna de ellas está desactivada, pulsa **Actualizar** junto al PC.
 
 En un PC muy lento, el icono puede faltar después de una actualización hasta que alguien vuelva a iniciar sesión. Si abres **Vibe Worker** desde el menú Inicio, vuelve enseguida.
 

@@ -18,9 +18,9 @@ title, never history, likes or user ids (details in [METADATA.md](METADATA.md#pr
   port, which is less than `/system/info` says to everybody who can open the web page. `VIBE_WORKER_SEARCH=0` switches it off. A computer that looks for a server says the
   name of its PC to the network, and for some minutes Admin shows that it has Vibe Worker.
 * A helper gets the films that it converts, and neither their titles nor the names of viewers. It keeps no copy.
-* **Updates come from GitHub.** Each PC with Vibe Worker fetches the server's version there by itself, and GitHub sees its address as with any download. This follows the
-  server's own switch on Windows (**Admin → Updates → Install updates automatically**), and has one of its own on Docker and Linux (**Other computers → Update the other
-  computers automatically**). To offer the download, a server asks GitHub which release has the program when an admin opens that page or Overview. Nothing about the server, its users or its library is sent.
+* **Updates come from GitHub.** Each PC with Vibe Worker fetches the server's version there by itself, and GitHub sees its address as with any download. On a
+  Windows server installed with the setup program this follows the server's own switch (**Admin → Updates → Install updates automatically**, with **Check for new versions
+  automatically** on too). On every other server it has one of its own (**Other computers → Update the other computers automatically**). To offer the download, a server asks GitHub which release has the program when an admin opens that page or Overview. Nothing about the server, its users or its library is sent.
 
 ## Playlist import
 

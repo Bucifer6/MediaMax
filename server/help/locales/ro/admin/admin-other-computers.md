@@ -53,7 +53,7 @@ La **Alte calculatoare**, fiecare PC are opțiunea **Folosește-l**:
 
 | **Folosește-l** | Ce înseamnă |
 |---|---|
-| **Automat** | PC-ul primește un film ori de câte ori el îl convertește cel mai bine. Un PC pe care tocmai l-ai aprobat începe așa. |
+| **Automat** | PC-ul primește un film ori de câte ori el îl convertește cel mai bine. Un PC pe care tocmai l-ai aprobat începe așa, în afară de cazul în care pentru el era ales dinainte **Doar când serverul e ocupat**. |
 | **Doar când serverul e ocupat** | Primește un film doar când nimeni altcineva nu îl convertește lejer. |
 | **Niciodată** | Nu primește filme. |
 
@@ -64,7 +64,7 @@ La **Alte calculatoare**, fiecare PC are opțiunea **Folosește-l**:
 PC-ul se abține și singur:
 
 - **Cât timp îl folosește cineva**, dacă vrei asta: activează **Convertește doar când nimeni nu folosește acest calculator** pe pagina lui. Folosit înseamnă: o tastă sau mouse-ul în ultimele 5 minute, un program pe tot ecranul sau alte programe care țin procesorul ocupat. Fără această opțiune ajută în continuare, dar programele lui au întâietate.
-- **În timpul unui joc sau al altui program pe tot ecranul** ajută doar când nu poate nimeni altcineva.
+- **În timpul unui joc sau al altui program pe tot ecranul** primește un film doar când nimeni altcineva nu îl convertește lejer. Dacă opțiunea de mai sus e activată, atunci nu preia filme noi.
 - **Pe baterie**, un laptop nu preia filme noi. Bagă-l în priză, și pentru testul hardware-ului.
 - **În repaus** nu poate ajuta. Cât timp convertește un film rămâne treaz. Ca să fie mereu pregătit, alege un timp mai lung în setările de alimentare din Windows.
 
@@ -81,10 +81,12 @@ PC-ul se abține și singur:
 | *Pe baterie* | Bagă-l în priză. |
 | *Așteaptă, fiindcă cineva folosește acel calculator* | Cineva a folosit acolo o tastă sau mouse-ul, rulează un program pe tot ecranul sau alte programe țin procesorul ocupat. Continuă singur, cel târziu la vreo 5 minute după ce s-a terminat. Dacă așteaptă în continuare deși nu e nimeni acolo, deschide **Vibe Worker** din meniul Start pe acel PC: poate că pictograma lui e închisă. |
 | *În repaus, ultima conexiune: 21:40* | A intrat în repaus sau a fost oprit. Revine singur când este pornit. |
-| *Nu răspunde, ultima conexiune: 21:40* | Este oprit, tocmai instalează o actualizare (durează un minut sau două) sau i s-a întrerupt rețeaua. Ca aplicație lângă ceas nu răspunde nici cât timp nu ești conectat acolo. Revine singur când s-a terminat. |
+| *Nu răspunde, ultima conexiune: 21:40* | Este oprit, tocmai instalează o actualizare (durează un minut sau două) sau i s-a întrerupt rețeaua: revine singur când s-a terminat. Ca aplicație lângă ceas nu răspunde nici cât timp nu ești conectat acolo. Dacă cineva a apăsat *Exit* la pictograma lui, deschide **Vibe Worker** din meniul Start pe acel PC. |
 | *Ajută doar când ceilalți sunt ocupați: legătura cu el s-a pierdut de trei ori într-o oră.* | Conexiunea lui nu e stabilă. Adesea ajută un cablu de rețea. Primește din nou filme ca înainte după ce a rezistat o oră. |
 | *Ajută doar când ceilalți sunt ocupați: acolo rulează un program pe tot ecranul.* | Se termină odată cu programul. |
 | *Acest calculator apare de două ori în listă.* | Înainte era asociat printr-o comandă, iar acum are Vibe Worker. Apasă **Elimină** la intrarea mai veche și oprește comanda pe acel PC. |
+| *Actualizează mai întâi acest server.* | PC-ul nu poate obține versiunea serverului tău, fiindcă GitHub oferă doar una mai nouă. Actualizează serverul, apoi PC-ul îl poate urma. |
+| *Actualizarea la Vibe 1.0.70 nu a reușit. Apasă Actualizează ca să încerci din nou.* | Între timp ajută în continuare. Dacă nu apeși **Actualizează**, încearcă din nou singur peste o zi. |
 
 Pe PC, pagina Vibe Worker mai poate spune și asta:
 
@@ -92,6 +94,8 @@ Pe PC, pagina Vibe Worker mai poate spune și asta:
 |---|---|
 | *Un administrator a eliminat acest calculator.* | Apasă **Cere din nou** dacă trebuie să ajute iar și aprobă-l. |
 | *Vibe a fost configurat din nou sau alt calculator se dă drept el.* | Ai configurat serverul de la zero, fără copie de rezervă? Atunci apasă **Cere din nou** și aprobă PC-ul. Dacă nu, nu apăsa: află mai întâi ce calculator răspunde acolo. |
+| *Vibe nu mai recunoaște acest calculator.* | Probabil că serverul a fost restaurat dintr-o copie de rezervă făcută înainte să aprobi acest PC. Apasă **Cere din nou** și aprobă-l. |
+| *Alt calculator folosește aceeași asociere. A fost copiat acest disc?* | Două PC-uri spun că sunt unul și același, de obicei fiindcă discul unuia a fost copiat pe celălalt. Apasă **Asociază din nou acest calculator** pe PC-ul care spune asta și aprobă-l. |
 
 ## În fundal sau lângă ceas {#background}
 
@@ -108,9 +112,9 @@ Oricine se află la PC poate vedea pagina și poate apăsa **Pune în pauză**. 
 
 Vibe Worker ține pasul cu serverul tău. După ce serverul e actualizat, fiecare PC descarcă aceeași versiune de pe GitHub și o instalează când nu convertește niciun film. Windows nu întreabă nimic.
 
-- Pe un server cu Windows, opțiunea pentru asta este **Instalează automat actualizările**, pe pagina **Administrare → Actualizări**.
+- Pe un server instalat cu programul de instalare pentru Windows, opțiunea pentru asta este **Instalează automat actualizările**, pe pagina **Administrare → Actualizări**. Acolo trebuie să fie activată și **Caută automat versiuni noi**.
 - Pe orice alt server este **Actualizează automat celelalte calculatoare**, la **Alte calculatoare**.
-- Când e dezactivată, apasă **Actualizează** lângă PC.
+- Când una dintre ele e dezactivată, apasă **Actualizează** lângă PC.
 
 Pe un PC foarte lent, pictograma poate lipsi după o actualizare până când cineva se conectează din nou. Dacă deschizi **Vibe Worker** din meniul Start, revine imediat.
 
