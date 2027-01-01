@@ -34,7 +34,7 @@ import { sleep } from './screenshots/lib/server.mjs';
 const { values: options } = parseArgs({ options: { setups: { type: 'string' }, next: { type: 'string' }, out: { type: 'string', default: 'build/whole-way' } } });
 const out = path.resolve(options.out);
 
-/** The address at which the computer gets to know its server, and which goes away in the middle of a film. No home network that GitHub's machines are in has it. */
+/** The address at which the computer gets to know its server, and which goes away in the middle of a film. GitHub's machines are in no network that has it. */
 const FIRST_ADDRESS = '192.168.77.1';
 const ACCOUNT = { username: 'admin', password: 'whole-way-1' };
 const SERVER_NAME = 'Living Room';
@@ -229,7 +229,7 @@ function setupsIn(folder) {
     must(found.length === 2, `${folder} has to have one ${pattern.source}, and has ${names.join(', ')}`);
     return { file: path.resolve(folder, found[0]), version: found[1] };
   };
-  const [vibe, worker] = [one(/^vibe-(\d[^-]*)-windows-x64-setup\.exe$/), one(/^vibe-worker-(\d[^-]*)-windows-x64-setup\.exe$/)];
+  const [vibe, worker] = [one(/^vibe-(\d.*)-windows-x64-setup\.exe$/), one(/^vibe-worker-(\d.*)-windows-x64-setup\.exe$/)];
   must(vibe.version === worker.version, `${folder} has two versions`);
   return { version: vibe.version, vibe: vibe.file, worker: worker.file };
 }
@@ -272,7 +272,7 @@ let browser = null;
 /** The page of Vibe Worker, and the one of its server. */
 const pages = {};
 
-/** Opens Admin at this address, and signs in there as a person does. */
+/** Signs in at the server's page, as a person does. */
 async function signIn(page) {
   const [profile, password] = [page.locator('.profile').first(), page.getByLabel('Password')];
   await comes(async () => (await profile.isVisible()) || password.isVisible(), 30, 'the page to sign in');
@@ -298,6 +298,9 @@ async function typeAddress(address) {
 
 /* -------------------------------- all of it -------------------------------- */
 
+/** Something of this PC is changed. (Not where the script refuses to begin.) */
+let begun = false;
+
 async function wholeWay() {
   const [now, next] = [setupsIn(options.setups), setupsIn(options.next)];
   /** What Vibe Worker fetches its update from, in place of GitHub. */
@@ -315,6 +318,7 @@ async function wholeWay() {
 
   await step('this PC has a second address, and lets itself help its own server', async () => {
     await pc.neverHadAny();
+    begun = true;
     await pc.letThisComputerPair();
     return pc.addAddress(FIRST_ADDRESS);
   });
@@ -525,4 +529,6 @@ await runScript(async () => {
   } finally {
     await browser?.close();
   }
-}, () => pc.putBack(FIRST_ADDRESS));
+}, () => {
+  if (begun) pc.putBack(FIRST_ADDRESS);
+});
