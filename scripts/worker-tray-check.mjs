@@ -1285,9 +1285,11 @@ async function main() {
     const person = Number(powershell('[Diagnostics.Process]::GetCurrentProcess().SessionId'));
     tell('INFO', 'signed in', `session ${person}`);
 
+    // (Its first sign-in takes Windows many seconds. Now they pass beside what doesn't need it yet.)
+    const account = newAccount('vibetray');
+    startAs(account, 'cmd.exe', '/c exit');
     await tryWatch('person', startHere, folder, { session: person, person, sleepAfterS: 1800 });
     await tryWatch('service', (...a) => startAs(LOCAL_SERVICE, ...a), folder, { session: 0, person, sleepAfterS: 0 });
-    const account = newAccount('vibetray');
     await tryQuit(folder, elsewhere, account);
     await tryIcon(folder, own, person, account);
     await tryLocked(folder, person);

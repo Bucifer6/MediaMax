@@ -12,8 +12,9 @@
  *   --fast                       packs less well in less time, to try it
  *   --out <dir>                  where that folder is and the setup program goes, in place of release/
  *
- * Output: release/vibe-worker-<version>-windows-x64-setup.exe and its .sha256, and build/VibeWorkerTray.exe. The setup program is
- * packaging/windows-worker/vibe-worker.iss, the icon VibeWorkerTray.cs next to it.
+ * Output: release/vibe-worker-<version>-windows-x64-setup.exe and its .sha256, and build/VibeWorkerTray.exe. With --out all three are in
+ * that folder, so that two versions can be built at the same time. The setup program is packaging/windows-worker/vibe-worker.iss, the icon
+ * VibeWorkerTray.cs next to it.
  */
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -33,7 +34,8 @@ function main() {
   const app = path.join(out, '.worker-app-windows-x64');
   checkVersion(app, version);
   const iscc = findIscc();
-  const tray = path.join(root, 'build', 'VibeWorkerTray.exe');
+  // (Not into release/: what lies there can be taken for something to publish.)
+  const tray = path.join(out === path.join(root, 'release') ? path.join(root, 'build') : out, 'VibeWorkerTray.exe');
   compileTray(path.join(own, 'VibeWorkerTray.cs'), tray, [`/win32icon:${path.join(own, 'vibe-worker.ico')}`, '/r:System.Drawing.dll', '/r:System.Web.Extensions.dll']);
 
   const name = `vibe-worker-${version}-windows-x64-setup`;

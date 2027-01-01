@@ -61,20 +61,23 @@ jobs:
       # (The program's page. The packer stops without it.)
       - run: npm run build:worker -w web
       - run: node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg
-      - run: node scripts/package-worker.mjs --target windows-x64 --version $env:VERSION --ffmpeg-dir build/ffmpeg
       # (The version of Inno Setup is release.yml's.)
+      - run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version=6.7.1 -y --no-progress }
+      # And the version after it, to try an update: not in release/, for it is none that anybody gets. Both at the same time.
       - name: Build the setup program
+        # (In bash the first command that fails ends the step, and "wait" fails as the one that it waits for.)
+        shell: bash
         run: |
-          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version=6.7.1 -y --no-progress }
-          node scripts/build-worker-installer.mjs --version $env:VERSION
-      # The version after it, to try an update: not in release/, for it is none that anybody gets.
-      - name: Build the next version
-        run: |
-          $numbers = ($env:VERSION -replace '^v|[-+].*$').Split('.')
-          $next = "$($numbers[0]).$($numbers[1]).$([int]$numbers[2] + 1)"
-          node scripts/package-worker.mjs --target windows-x64 --version $next --ffmpeg-dir build/ffmpeg --out build/next
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node scripts/build-worker-installer.mjs --version $next --out build/next --fast
+          build() {
+            node scripts/package-worker.mjs --target windows-x64 --version "$1" --ffmpeg-dir build/ffmpeg --out "$2" &&
+              node scripts/build-worker-installer.mjs --version "$1" --out "$2" "${@:3}"
+          }
+          numbers="${VERSION#v}"
+          numbers="${numbers%%[-+]*}"
+          build "${numbers%.*}.$((${numbers##*.} + 1))" build/next --fast &
+          next=$!
+          build "$VERSION" release
+          wait "$next"
       # In Windows PowerShell 5.1, which every Windows has. Not in bash: what is started from there opens files that are closed to it.
       - name: Try the setup
         shell: powershell

@@ -137,7 +137,7 @@ test('it looks at the folder before it stops anything, and its program is the fi
   assert.match(body('PrepareToInstall'), /^  Result := CheckFolder\([^]*?;\n  if Result = '' then\n  begin\n    Result := SetupScript\([^\n]*'-Stop /m);
   // In Program Files a folder is only taken again with that file in it: one that was begun and broke off, too.
   const installed = section('Files').filter((l) => !/Flags: dontcopy$/.test(l)).map((l) => /^Source: "([^"]+)"/.exec(l)?.[1]);
-  assert.deepEqual(installed, ['{#SourceDir}\\vibe-worker.exe', '{#SourceDir}\\pages\\*', '{#SourceDir}\\*', '{#TrayExe}']);
+  assert.deepEqual(installed, ['{#SourceDir}\\vibe-worker.exe', '{#SourceDir}\\pages\\*', '{#SourceDir}\\*', '{#SourceDir}\\shared.ps1', '{#SourceDir}\\vibe-worker-setup.ps1', '{#TrayExe}']);
   // Folders, account and task come once all files are there.
   assert.match(section('Files').at(-1)!, /AfterInstall: StartWorker$/);
   assert.match(body('StartWorker'), /'-Mode '/);
@@ -152,9 +152,38 @@ test('when the copying breaks off, the program that runs then has its page: with
   // once the programs have been ended.
   assert.match(files.find((l) => l.includes('\\pages\\*'))!, /Flags: [^;]*\buninsneveruninstall\b/);
   assert.match(body('CurUninstallStepChanged'), /Why := SetupScript\(App, Args\);\n    DelTree\(App \+ '\\pages', True, True, True\);/);
-  assert.ok(files.some((l) => l.includes('Excludes: "\\vibe-worker.exe,\\pages\\*"')));
+  assert.match(files.find((l) => l.startsWith('Source: "{#SourceDir}\\*"'))!, /Excludes: "\\vibe-worker\.exe,\\pages\\\*,/);
   // (It is called for each of the files.)
   assert.match(body('RemoveOldPage'), /if OldPageRemoved then exit;\n  OldPageRemoved := True;\n  DelTree\(ExpandConstant\('\{app\}\\pages'\), True, True, True\);/);
+});
+
+test('the large files are unpacked once: what lies before them in the setup program is installed after all of them', () => {
+  // All of it is packed as one piece, each file once and in the order of these lines. To get at one that lies further back setup begins again at the front.
+  assert.ok(section('Setup').includes('SolidCompression=yes'));
+  const its: Record<string, number> = { 'ffmpeg.exe': 100, 'LICENSE.txt': 1, 'pages\\index.html': 1, 'shared.ps1': 1, 'update-vibe-worker.ps1': 1, 'vibe-worker-setup.ps1': 1, 'vibe-worker.exe': 90 };
+  const lines = section('Files').map((l) => {
+    const source = /^Source: "([^"]+)"/.exec(l)![1]!;
+    const not = (/Excludes: "([^"]+)"/.exec(l)?.[1] ?? '').split(',').filter(Boolean);
+    const fits = (pattern: string, name: string) => (pattern.endsWith('*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern);
+    const from = source.replace('{#SourceDir}\\', '');
+    return {
+      installed: !/Flags: dontcopy$/.test(l),
+      files: source === '{#TrayExe}' ? [source] : Object.keys(its).filter((name) => fits(from, name) && !not.some((pattern) => fits(pattern.slice(1), name))),
+    };
+  });
+  const packed = [...new Set(lines.flatMap((l) => l.files))];
+  const installed = lines.filter((l) => l.installed).flatMap((l) => l.files);
+  assert.deepEqual([...installed].sort(), [...Object.keys(its), '{#TrayExe}'].sort(), 'each file is installed, and once');
+  const size = (name: string) => its[name] ?? 1;
+  let [unpacked, at] = [0, 0];
+  for (const name of installed) {
+    const place = packed.indexOf(name);
+    if (place < at) at = 0;
+    unpacked += packed.slice(at, place + 1).reduce((sum, one) => sum + size(one), 0);
+    at = place + 1;
+  }
+  const once = packed.reduce((sum, name) => sum + size(name), 0);
+  assert.ok(unpacked < once + 10, `${unpacked} unpacked, and all files together are ${once}`);
 });
 
 test('what an installation that broke off has left goes, so that the folder does not stay behind and is refused the next time', () => {
