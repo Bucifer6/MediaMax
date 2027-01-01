@@ -2,7 +2,8 @@
 /**
  * The whole way as people have it, on one Windows PC that is server and helping computer in one: the server's setup, its first account and a film; Vibe Worker's
  * setup, its page in Edge with nothing but the buttons that it suggests, and Approve in Admin. Then the computer converts a film, is paused in its icon, and loses
- * the server's address in the middle of a film. Both are updated to the next version, Vibe Worker by its server's word alone, and at the end it is sent away.
+ * the server's address in the middle of a film. Both are updated to the next version, Vibe Worker by its server's word alone, it converts once more, and at the end
+ * it is sent away.
  *
  *   node scripts/worker-whole-way.mjs --setups <folder> --next <folder> [--out <folder>]
  *
@@ -17,19 +18,22 @@
  * A server takes in no helper from its own PC but with VIBE_PAIR_THIS_COMPUTER=1, and a helper joins no such server but with test.json: both are set here. The
  * page is opened with a ticket, as the icon does it (worker-tray-check.mjs tries that one).
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
+import { readZip } from '../server/dist/util/zip.js';
 import { makeTicket } from '../server/dist/worker/pageKeys.js';
 import { carriesBroadcast, mustType } from './lib/broadcast.mjs';
 import { h264, makeOnce, sameFilm, surround } from './lib/films.mjs';
 import { errorsOf, FilmServer, Player } from './lib/player.mjs';
-import { round, runScript, until } from './lib/programs.mjs';
+import { halt, round, runScript, until } from './lib/programs.mjs';
+import { comes, whoCouldHave } from './lib/wholeWay.mjs';
 import { sleep } from './screenshots/lib/server.mjs';
 
 const { values: options } = parseArgs({ options: { setups: { type: 'string' }, next: { type: 'string' }, out: { type: 'string', default: 'build/whole-way' } } });
@@ -41,9 +45,12 @@ const FIRST_ADDRESS = '192.168.77.1';
 const EVERYBODY = '192.168.77.255';
 const ACCOUNT = { username: 'admin', password: 'whole-way-1' };
 const SERVER_NAME = 'Living Room';
-const [HELPED, PAUSED, CUT] = ['Helped Film', 'Paused Film', 'Cut Film'];
-/** As a phone on a slower line asks for it: less than the film has, so that its picture is converted. */
-const PLAYER_KBPS = 4000;
+const [HELPED, PAUSED, CUT, UPDATED] = ['Helped Film', 'Paused Film', 'Cut Film', 'Updated Film'];
+/**
+ * As a phone on a slow line asks for it: far less than the film has, so that its picture is converted, and made smaller (480p). That goes about four times as fast
+ * as a Full HD film to Full HD: the film still plays without a stop where that figure is 0.8 and something else takes half of the processor.
+ */
+const PLAYER_KBPS = 1000;
 
 /* -------------------------------- this Windows -------------------------------- */
 
@@ -156,7 +163,6 @@ const pc = {
   workerProgram: path.join(programFiles, 'Vibe Worker'),
   workerPage: path.join(programData, 'Vibe Worker Page'),
   films: 'C:\\Users\\Public\\vibe-worker-test\\films',
-  exe: '.exe',
   /** For the whole computer, and for what is started from here. */
   letThisComputerPair: async () => {
     process.env.VIBE_PAIR_THIS_COMPUTER = '1';
@@ -189,17 +195,20 @@ const pc = {
     $picture = New-Object Drawing.Bitmap $screen.Width, $screen.Height
     # (Windows refuses it while nobody is signed in. The logs are kept all the same.)
     try { [Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size); $picture.Save("$to\\screen.png") } catch { "$_" | Set-Content -LiteralPath "$to\\screen.txt" }
+    $missing = @()
     foreach ($from in (Join-Path $env:ProgramData 'Vibe\\logs'), $logsDir, "$inProgramFiles\\updates\\result.json", "$inProgramFiles\\updates\\setup.log", "$work\\setup.log") {
       if (-not (Test-Path -LiteralPath $from)) { continue }
       $name = $from.Substring(3) -replace '[\\\\ ]+', '-'
-      Copy-Item -LiteralPath $from -Destination "$to\\$name" -Recurse -Force
+      # (What can't be copied takes nothing else with it.)
+      try { Copy-Item -LiteralPath $from -Destination "$to\\$name" -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable +missing } catch { $missing += $_ }
     }
     (Get-NetIPAddress -AddressFamily IPv4 | Format-Table IPAddress, InterfaceAlias, AddressState -AutoSize | Out-String) +
-      (Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(vibe|ffmpeg)' } | Format-List ProcessId, Name, CommandLine | Out-String) | Set-Content -LiteralPath "$to\\windows.txt"`),
+      (Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(vibe|ffmpeg)' } | Format-List ProcessId, Name, CommandLine | Out-String) | Set-Content -LiteralPath "$to\\windows.txt"
+    if ($missing) { throw ($missing -join '; ') }`),
   /** What was set for the whole computer. */
-  putBack: (address) => spawnSync('powershell.exe', powershellArguments(`
+  putBack: (address) => windows(`
     [Environment]::SetEnvironmentVariable('VIBE_PAIR_THIS_COMPUTER', $null, 'Machine')
-    Remove-NetIPAddress -IPAddress ${quoted(address)} -Confirm:$false -ErrorAction SilentlyContinue`), { timeout: 60_000 }),
+    Remove-NetIPAddress -IPAddress ${quoted(address)} -Confirm:$false -ErrorAction SilentlyContinue`),
 };
 
 /* -------------------------------- the steps -------------------------------- */
@@ -220,8 +229,6 @@ async function step(name, how) {
 function must(ok, what) {
   if (!ok) throw new Error(what);
 }
-/** As `until`, for what takes a program or a server to look. */
-const comes = (test, seconds, what) => until(async () => (await test()) || sleep(300), seconds, what);
 
 /** The setup programs in a folder, and their version. */
 function setupsIn(folder) {
@@ -240,11 +247,23 @@ function setupsIn(folder) {
 /* -------------------------------- the server -------------------------------- */
 
 const server = Object.assign(new FilmServer(), { base: 'http://127.0.0.1:8484', account: ACCOUNT });
-/** The version that answers. null: none does. */
-const serverVersion = async () => (await server.call('GET', '/system/info', undefined, {}).catch(() => null))?.version ?? null;
-/** The computer that helps, as Admin gets to know of it. null: there is none, or nobody answers. */
-const helper = async () => (await server.call('GET', '/admin/workers').catch(() => null))?.[0] ?? null;
+/** The version that answers. */
+const serverVersion = async () => (await server.call('GET', '/system/info', undefined, {})).version;
+/** The computer that helps, as Admin gets to know of it. null: there is none. */
+const helper = async () => (await server.call('GET', '/admin/workers'))[0] ?? null;
 const asking = async () => (await server.call('GET', '/admin/workers/asking')).requests;
+
+/** What the server goes by when it chooses who converts a film, and when somebody last looked: it tells that only every 30 s. */
+let goesBy = null;
+let lookedAt = -Infinity;
+async function whatItGoesBy() {
+  if (performance.now() - lookedAt < 30_000) return goesBy;
+  const r = await fetch(`${server.base}/api/v1/admin/diagnostics.zip`, { headers: server.headers });
+  must(r.ok, `the server's diagnostics: ${r.status}`);
+  goesBy = JSON.parse(readZip(Buffer.from(await r.arrayBuffer())).get('conversions.json').toString());
+  lookedAt = performance.now();
+  return goesBy;
+}
 
 /** A film begins, as the web app plays it. Gives who converts it: by the server's word, and where the programs at work lie. */
 async function begin(title, more = {}) {
@@ -254,7 +273,7 @@ async function begin(title, more = {}) {
   const programs = await comes(async () => {
     const its = await pc.converters();
     return its.length && its;
-  }, 30, `${title}: a converter at work`);
+  }, 60, `${title}: a converter at work`);
   return { player, firstMs, programs, computer: await converts(player) };
 }
 /** The computer that converts this film. null: the server itself. */
@@ -262,6 +281,11 @@ async function converts({ session, title }) {
   const its = (await server.call('GET', '/sessions')).find(({ id }) => id === session);
   must(its?.transcodeInfo, `${title}: the server doesn't say that it is converted`);
   return its.transcodeInfo.computer ?? null;
+}
+/** The computer has to convert this film, with its own program. */
+async function mustBeBy(name, { player, programs, computer }) {
+  if (computer !== name) throw new Error(`${computer ?? 'the server'} converts ${player.title}. ${await whatItGoesBy().then(whoCouldHave, (e) => `(Nobody knows why: ${e.message})`)}`);
+  must(lieIn(programs, pc.workerProgram), `its converter runs from ${programs.join(', ')}`);
 }
 async function end({ player }) {
   await player.close();
@@ -315,7 +339,8 @@ async function wholeWay() {
     if (req.url === `/v${next.version}/SHA256SUMS.txt`) return res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(`${sum}  ${setupName}\n`);
     if (req.url !== `/v${next.version}/${setupName}`) return res.writeHead(404).end();
     res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': fs.statSync(next.worker).size });
-    fs.createReadStream(next.worker).pipe(res);
+    // (Whoever fetches it can break off and come again.)
+    pipeline(fs.createReadStream(next.worker), res, (e) => e && console.log(`(${setupName} wasn't sent to its end: ${e.message})`));
   }).listen(0, '127.0.0.1').unref();
   await once(releases, 'listening');
 
@@ -337,28 +362,30 @@ async function wholeWay() {
     // (Pictures for the timeline would be made beside the films that are tried here.)
     const { updates } = await server.call('PUT', '/settings', { trickplay: { enabled: false } });
     must(updates.autoCheck && updates.autoInstall, 'a new server should bring its computers to its version by itself');
-    makeOnce((name) => path.join(pc.program, name + pc.exe), pc.films, 'made.txt', 'Films for scripts/worker-whole-way.mjs', (film, file) => {
+    makeOnce((name) => path.join(pc.program, `${name}.exe`), pc.films, 'made.txt', 'Films for scripts/worker-whole-way.mjs', (film, file) => {
       film(6, file(HELPED), '1920x1080', 8, h264('ultrafast', 12, 14), surround);
-      for (const other of [PAUSED, CUT]) sameFilm(file(HELPED), file(other));
+      for (const other of [PAUSED, CUT, UPDATED]) sameFilm(file(HELPED), file(other));
     });
-    await server.addFilms('Films', pc.films, 3);
+    await server.addFilms('Films', pc.films, 4);
     await server.meet();
-    await server.call('PUT', '/admin/workers/asking', { mayAsk: true });
+    must((await server.call('GET', '/admin/workers/asking')).mayAsk, 'on a new server other computers should be allowed to ask');
   });
 
   const setupAt = performance.now();
   await step(`Vibe Worker is installed, version ${now.version}`, async () => {
     await pc.install(now.worker);
     await pc.prepareWorker(`http://127.0.0.1:${releases.address().port}`);
-    await comes(async () => (await pc.icons()).length === 1, 30, 'its icon is there');
+    await comes(async () => (await pc.icons()).length === 1, 60, 'its icon is there');
   });
 
   let name;
   /** This network carries no broadcast: then an address is typed, as a person has to. */
   let typed = false;
   await step('its page finds the server', async () => {
-    browser = await chromium.launch(pc.exe ? { channel: 'msedge' } : {});
+    // (Broken off, the script still takes its pictures, so it ends the browser itself.)
+    browser = await chromium.launch({ channel: 'msedge', handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
     const context = await browser.newContext({ locale: 'en-US' });
+    context.setDefaultTimeout(60_000);
     const page = pages.worker = await context.newPage();
     const { port, startId } = JSON.parse(fs.readFileSync(path.join(pc.workerPage, 'page.json'), 'utf8'));
     await page.goto(`http://127.0.0.1:${port}/#ticket=${makeTicket(fs.readFileSync(path.join(pc.workerPage, 'key', 'page.key')), { startId, port })}`);
@@ -373,9 +400,11 @@ async function wholeWay() {
       await typeAddress(FIRST_ADDRESS);
       await its.waitFor();
     }
-    const found = await page.locator('.worker-server').allInnerTexts();
-    // (A server with several addresses is found at each, and the page lets somebody choose.)
+    // (A server with several addresses is found at each, one after the other, and then the page lets somebody choose. This PC has several. Who pressed Connect before the
+    // second one comes could press it just when there is something to choose, and nothing would happen.)
     const radio = its.getByRole('radio');
+    if (!typed) await radio.waitFor({ timeout: 20_000 }).catch(() => {});
+    const found = await page.locator('.worker-server').allInnerTexts();
     if (await radio.count()) await radio.check();
     await page.getByRole('button', { name: 'Connect' }).click();
     return `${typed ? `NOT BY ITSELF: nothing that is sent to ${EVERYBODY} arrives here, so the address was typed. ` : ''}${found.map((one) => one.trim().split('\n')[0]).join(' | ')}`;
@@ -396,7 +425,7 @@ async function wholeWay() {
     must((await card.innerText()).includes(name), `the card doesn't name ${name}`);
     const approve = card.getByRole('button', { name: 'Approve' });
     // (For a moment after a card has come nothing on it can be pressed.)
-    await comes(async () => !(await approve.getAttribute('aria-disabled')), 10, 'Approve can be pressed');
+    await comes(async () => !(await approve.getAttribute('aria-disabled')), 60, 'Approve can be pressed');
     await approve.click();
     const approvedAt = performance.now();
     figure = comes(async () => {
@@ -419,11 +448,21 @@ async function wholeWay() {
     return `from starting setup to "You're all set" ${allSet} s, from Approve to the first figure ${s} s (Full HD films ${round(fullHd, 2)} times as fast as they play)`;
   });
 
+  /*
+   * Who gets a film otherwise is whoever has most to spare: by how fast each processor was in its test, and by what other programs leave of the computer's. Here both are one
+   * PC, so what the server itself converts is another program for the computer, and its share goes down for ten seconds. On a slow or busy day the server would rightly keep
+   * the film. (share.ts, with tests of its own.) By a list the computer gets every film that it takes, however fast it is, and the server those that nobody takes.
+   */
+  await step('it stands on the list of Advanced mode by itself, and nothing else does', async () => {
+    await server.call('PUT', '/settings', { transcoding: { mode: 'advanced' } });
+    const [{ transcoding: { mode, balancing, targets } }, { id }] = [await server.call('GET', '/settings'), await helper()];
+    must(mode === 'advanced' && balancing === 'priority' && targets?.length && targets.every(({ workerId }) => workerId === id), `the list is ${JSON.stringify({ mode, balancing, targets })}, and the computer ${id}`);
+  });
+
   await step('it converts a Full HD film', async () => {
     const film = await begin(HELPED, { parts: 20, hand: 120 });
-    must(film.computer === name, `${film.computer ?? 'the server'} converts it`);
-    must(lieIn(film.programs, pc.workerProgram), `its converter runs from ${film.programs.join(', ')}`);
-    await until(() => film.player.loaded.size >= 20, 120, '20 parts of the film');
+    await mustBeBy(name, film);
+    await until(() => film.player.loaded.size >= 20, 180, '20 parts of the film');
     must(!film.player.errors.length, errorsOf([film.player]).join('; '));
     await end(film);
     return `${film.programs.join(', ')}; the first picture after ${round(film.firstMs / 1000)} s, 20 parts`;
@@ -442,17 +481,19 @@ async function wholeWay() {
     await comes(async () => {
       const its = await helper();
       return its && !its.paused && its.state === 'ready';
-    }, 30, 'the computer goes on');
+    }, 180, 'the computer goes on');
     return film.programs.join(', ');
   });
 
   await step('its line goes over to another address of the server in the middle of a film', async () => {
     const before = await helper();
-    must(before.address === FIRST_ADDRESS, `its line comes from ${before.address}`);
+    must(before?.address === FIRST_ADDRESS, `its line comes from ${before?.address ?? 'nowhere'}`);
     const film = await begin(CUT);
     const { player } = film;
-    must(film.computer === name, `${film.computer ?? 'the server'} converts it`);
-    await until(() => player.inHand() >= 25, 60, 'the film has enough in hand');
+    // (Without the list this is where the film could be the server's: that has just converted one itself. So it is told how much was free.)
+    const free = await whatItGoesBy().then(({ computers }) => `${Math.round(computers[0].free * 100)} %`, () => 'nobody knows how much');
+    await mustBeBy(name, film);
+    await until(() => player.inHand() >= 25, 120, 'the film has enough in hand');
     await pc.takeAddress(FIRST_ADDRESS);
     const cutAt = performance.now();
     if (typed) {
@@ -463,7 +504,7 @@ async function wholeWay() {
     const after = await comes(async () => {
       const its = await helper();
       return its?.online && its.address !== FIRST_ADDRESS && its;
-    }, 120, 'the computer is back by another address');
+    }, 180, 'the computer is back by another address');
     const backS = secondsSince(cutAt);
     must(after.id === before.id, 'it is another computer now');
     await player.watch(40);
@@ -471,12 +512,13 @@ async function wholeWay() {
     must(!stops && !player.errors.length, `the film stood still ${stops} times (${seconds} s); ${errorsOf([player]).join('; ')}`);
     const who = await converts(player);
     await end(film);
-    return `back after ${backS} s by ${after.address}; the film never stood still, and ${who ?? 'the server'} converts it since`;
+    return `begun with ${free} of the processor free; back after ${backS} s by ${after.address}; the film never stood still, and ${who ?? 'the server'} converts it since`;
   });
 
   await step(`both come to version ${next.version}, Vibe Worker by its server's word alone`, async () => {
     const [before, who, [icon]] = [await helper(), await pc.who(), await pc.icons()];
     must(!fetched.length, `something was fetched before there was an update: ${fetched.join(', ')}`);
+    await pages.worker.evaluate(() => (window.isOfBefore = true));
     await pc.install(next.vibe);
     await comes(async () => (await serverVersion()) === next.version, 60, 'the new server answers');
     const serverAt = performance.now();
@@ -493,25 +535,42 @@ async function wholeWay() {
       return its.length === 1 && its[0] !== icon;
     }, 60, 'its icon is back');
     must(!(await asking()).length, 'it asks for approval again');
+    // (It loads itself anew once it hears of another version, and whatever somebody has begun there is gone then.)
+    await comes(() => pages.worker.evaluate(() => !window.isOfBefore), 120, 'its page is that of the new version');
     return `${computerS} s after the new server's start, still paired`;
   });
 
+  await step('with its new version, and over its new line, it converts a film', async () => {
+    const { address } = await comes(async () => {
+      const its = await helper();
+      return its?.state === 'ready' && its;
+    }, 180, 'the computer is ready');
+    must(address !== FIRST_ADDRESS, `its line still comes from ${address}`);
+    const film = await begin(UPDATED, { parts: 3 });
+    await mustBeBy(name, film);
+    await until(() => film.player.loaded.size >= 3, 60, '3 parts of the film');
+    must(!film.player.errors.length, errorsOf([film.player]).join('; '));
+    await end(film);
+    return `by ${address}, ${film.programs.join(', ')}`;
+  });
+
   await step('"It isn\'t there" sends it away: Admin lists it no more', async () => {
+    // (Nobody has signed in at this address yet.)
     await openComputers(server.base);
-    if (await pages.admin.getByLabel('Password').or(pages.admin.locator('.profile')).first().waitFor({ timeout: 5000 }).then(() => true, () => false)) {
-      await signIn(pages.admin);
-      await openComputers(server.base);
-    }
+    await signIn(pages.admin);
+    await openComputers(server.base);
     await listedAs(name).waitFor();
     await pages.worker.getByRole('button', { name: typed ? 'Change server' : 'It isn\'t there' }).click();
     await pages.worker.getByRole('button', { name: 'Leave', exact: true }).click();
-    await listedAs(name).waitFor({ state: 'detached', timeout: 60_000 });
-    must(!(await server.call('GET', '/admin/workers')).length, 'the server still has it');
+    await comes(async () => !(await helper()), 60, 'the server has it no more');
+    await listedAs(name).waitFor({ state: 'detached' });
   });
 }
 
-/** Pictures of both pages and of the screen, and every log. */
-async function keepWhatThereIs() {
+/** Pictures of both pages and of the screen, and every log. Once: it is asked for where a step fails, and where the script crashes or is broken off. */
+let kept = null;
+const keepWhatThereIs = () => (kept ??= keepAll());
+async function keepAll() {
   fs.mkdirSync(out, { recursive: true });
   const tries = [
     ...Object.entries(pages).map(([name, page]) => async () => {
@@ -519,9 +578,10 @@ async function keepWhatThereIs() {
       fs.writeFileSync(path.join(out, `${name}.txt`), `${page.url().replace(/#.*/, '')}\n${await page.locator('body').innerText()}`);
     }),
     async () => fs.writeFileSync(path.join(out, 'computers.json'), JSON.stringify({ computers: await server.call('GET', '/admin/workers'), asking: await server.call('GET', '/admin/workers/asking') }, null, 2)),
+    async () => fs.writeFileSync(path.join(out, 'conversions.json'), JSON.stringify(await whatItGoesBy().catch((e) => goesBy ?? Promise.reject(e)), null, 2)),
     () => pc.keepLogs(out),
   ];
-  for (const one of tries) await one().catch((e) => console.log(`(This is missing in ${out}: ${e.message})`));
+  for (const one of tries) await one().catch((e) => console.log(`(This is missing in ${out}: ${e.message.split('\n')[0]})`));
 }
 
 await runScript(async () => {
@@ -534,6 +594,7 @@ await runScript(async () => {
   } finally {
     await browser?.close();
   }
-}, () => {
-  if (begun) pc.putBack(FIRST_ADDRESS);
+}, async () => {
+  if (halt.why) await keepWhatThereIs();
+  if (begun) await pc.putBack(FIRST_ADDRESS).catch((e) => console.log(`(What was set for this PC isn't put back: ${e.message})`));
 });

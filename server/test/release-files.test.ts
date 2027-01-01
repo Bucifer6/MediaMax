@@ -351,7 +351,7 @@ test('the whole way from both setup programs to an update is tried wherever both
 
   // What it leaves behind when something is wrong gets a name under which nothing is published.
   const kept = steps.find((step) => step.includes('actions/upload-artifact@'))!;
-  assert.match(kept, /^if: failure\(\)\n/);
+  assert.match(kept, /^if: failure\(\) \|\| cancelled\(\)\n/, 'also of a job that has reached its time limit');
   assert.doesNotMatch(/\n {10}name: (.+)/.exec(kept)![1]!, /^vibe-/);
 });
 

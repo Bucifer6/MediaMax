@@ -16,6 +16,7 @@ on:
       - 'scripts/lib/broadcast.mjs'
       - 'scripts/lib/sea.mjs'
       - 'scripts/lib/shared-ps1.mjs'
+      - 'scripts/lib/wholeWay.mjs'
       - 'scripts/lib/windows-setup.mjs'
       - 'scripts/lib/worker-trial.ps1'
       - '.github/workflows/worker-app.yml'
@@ -216,7 +217,8 @@ jobs:
       - name: The whole way
         shell: powershell
         run: node scripts\worker-whole-way.mjs --setups $env:SETUPS --next build\next --out build\whole-way
-      - if: failure()
+      # (A job that reaches its time limit is cancelled, and hasn't failed.)
+      - if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: worker-whole-way
