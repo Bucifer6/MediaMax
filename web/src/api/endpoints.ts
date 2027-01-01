@@ -454,6 +454,10 @@ export const api = {
     updateWorker: (id: string, body: { name?: string; use?: UseIt; paused?: boolean }) => requestWithin<TranscodeWorkerInfo>(COMPUTERS_MS, 'PATCH', `/admin/workers/${enc(id)}`, body),
     detectWorker: (id: string) => requestWithin<Ok>(COMPUTERS_MS, 'POST', `/admin/workers/${enc(id)}/detect`, {}),
     removeWorker: (id: string) => requestWithin<Ok>(COMPUTERS_MS, 'DELETE', `/admin/workers/${enc(id)}`),
+    /** It is asked to come to this server's version. */
+    bringUpToDate: (id: string) => requestWithin<Ok>(COMPUTERS_MS, 'POST', `/admin/workers/${enc(id)}/update`, {}),
+    /** The same setting as "Install updates automatically": this alone is sent, and the server keeps the others beside it. */
+    updateComputersAlone: (on: boolean) => requestWithin<ServerSettings>(COMPUTERS_MS, 'PUT', '/settings', { updates: { autoInstall: on } }),
     computersAsking: () => requestWithin<ComputersAsking>(COMPUTERS_MS, 'GET', '/admin/workers/asking'),
     letComputersAsk: (on: boolean) => requestWithin<ComputersAsking>(COMPUTERS_MS, 'PUT', '/admin/workers/asking', { mayAsk: on }),
     /** `id`, here and below: of the request (JoinRequest). */

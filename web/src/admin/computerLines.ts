@@ -26,6 +26,16 @@ export interface ComputerFacts {
   /** UseIt: what somebody has chosen for it. */
   use?: string | null;
   last?: 'lostOften' | 'fullScreen' | null;
+  /** What it calls itself, and its system. */
+  host?: string | null;
+  platform?: string | null;
+  /** How it came to help: 'approved', or by the 'command'. */
+  paired?: string;
+  /** How its update to this server's version stands. Missing: there is none for it. */
+  update?: string;
+  updateReason?: string;
+  /** That version. A page adds it: it isn't in what the server says of a computer. */
+  serverVersion?: string;
 }
 
 export interface Line {
@@ -71,7 +81,9 @@ function manages(fullHd: number | null): Pick<Line, 'key' | 'vars'>[] {
   return [{ key: fullHd >= 1 ? 'admin.workers.filmWhenBusy' : 'admin.workers.smallerFilms' }];
 }
 
-function stateLine({ online, state, since, films, processor, cards = [] }: ComputerFacts, time: (iso: string) => string): Line {
+function stateLine({ online, state, since, films, processor, cards = [], paired }: ComputerFacts, time: (iso: string) => string): Line {
+  // (Its first test begins once it is there, and then it is no longer new: see `state` in the server's answer.)
+  if (paired === 'approved' && !online && state === 'testing') return { key: 'admin.workers.state.approved' };
   // (Where nothing can convert, the lines below say why: a green tick above them would say that all is well.)
   if (state === 'ready') return { key: 'admin.workers.state.ready', ...(processor?.works === false && !cards.some((card) => card.works) ? {} : { tone: 'ok' }) };
   if (state === 'converting' && films) return { key: 'admin.workers.state.converting', vars: { count: films }, tone: 'ok' };
@@ -118,6 +130,29 @@ export function waitsFor({ id, use }: { id: string; use?: string | null }, { mod
  */
 export const listDecides = ({ use }: { use?: string | null }, { mode, balancing }: { mode?: string; balancing?: string }): string | null =>
   (mode === 'advanced' && balancing !== 'automatic' && use === 'busy' ? 'admin.workers.listDecides' : null);
+
+/**
+ * What is said of a computer with an older version than this server's, or one that is only half updated. It goes on converting meanwhile, so this is no state.
+ * null: there is nothing to say.
+ */
+export function updateLine({ update, updateReason, serverVersion = '' }: ComputerFacts): Line | null {
+  const vars = { version: serverVersion };
+  if (update === 'wanted' || update === 'running') return { key: `admin.workers.update.${update}`, vars };
+  if (update === 'notYet') return { key: 'admin.workers.update.notYet', vars, ...(updateReason ? { error: updateReason } : {}) };
+  if (update === 'serverFirst') return { key: 'admin.workers.update.serverFirst', tone: 'warn' };
+  if (update === 'failed') return { key: 'admin.workers.update.failed', vars, tone: 'warn' };
+  return null;
+}
+
+/** Whether somebody can press Update for it. Else there is nothing to update, or it goes on by itself, or this server has to come first. */
+export const canUpdate = ({ update }: ComputerFacts): boolean => update === 'wanted' || update === 'failed';
+
+/**
+ * Whether the same computer is in the list a second time, and both are there: it was approved, and its worker by command still runs.
+ * (Two that were approved are two computers, whatever they are called.)
+ */
+export const twiceHere = (c: ComputerFacts, all: ComputerFacts[]): boolean =>
+  c.online && !!c.host && all.some((x) => x.online && x.host === c.host && x.platform === c.platform && [c.paired, x.paired].sort().join() === 'approved,command');
 
 /**
  * What is said of a computer: its state first, then what it converts with, then its network, then what holds it back. `time`: how the page writes a time.

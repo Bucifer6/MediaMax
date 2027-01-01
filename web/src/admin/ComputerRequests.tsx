@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
-import type { JoinRequest } from '@mediamax/shared';
+import type { ComputersAsking, JoinRequest } from '@mediamax/shared';
 import { ApiRequestError } from '../api/client';
 import { api } from '../api/endpoints';
 import { Spinner } from '../components/ui';
@@ -66,9 +66,12 @@ function Request({ r, asked, locked, onAnswer }: { r: JoinRequest; asked: Answer
  * there is one answer at a time for all of them, and for a moment after a card has come or gone none can be pressed.
  *
  * `everyMs`: how often the server is asked for them, and at once when a line about one comes into the bell. `heading`: of the page or the section, which gets
- * the focus when a card goes with it. `onApproved`: there is one computer more.
+ * the focus when a card goes with it. `onApproved`: there is one computer more. `onAnswer`: gets all that the server says of new computers, each time, and
+ * `asks` is for a page that hears more of that in another way.
  */
-export function ComputerRequests({ everyMs, heading, onApproved }: { everyMs: number; heading: RefObject<HTMLElement | null>; onApproved?: () => void }) {
+export function ComputerRequests({ everyMs, heading, onApproved, onAnswer, asks: given }: {
+  everyMs: number; heading: RefObject<HTMLElement | null>; onApproved?: () => void; onAnswer?: (now: ComputersAsking) => void; asks?: RefObject<AskAgain<ComputersAsking> | null>;
+}) {
   const toast = useToast();
   const [requests, setRequests] = useState<JoinRequest[]>([]);
   const [asked, setAsked] = useState<{ id: string; answer: Answer } | null>(null);
@@ -76,20 +79,22 @@ export function ComputerRequests({ everyMs, heading, onApproved }: { everyMs: nu
   /** The cards that have been where they are for a while: their ids, as in `cards`. Any others have just moved. */
   const [still, setStill] = useState('');
   const cards = requests.map(({ id }) => id).join();
-  const asks = useRef<AskAgain<JoinRequest[]> | null>(null);
-  const shown = useRef<JoinRequest[]>([]);
+  const own = useRef<AskAgain<ComputersAsking> | null>(null);
+  const asks = given ?? own;
+  const shown = useRef<ComputersAsking | null>(null);
   /** Those that were answered here: that they go is no news. */
   const answered = useRef(new Set<string>());
   /** What was pressed here last, or has the focus. (In Safari a button that is clicked doesn't get it.) */
   const last = useRef<Element | null>(null);
 
-  const show = (now: JoinRequest[]) => {
-    if (shown.current.some(({ id }) => !answered.current.has(id) && !now.some((r) => r.id === id))) toast.show(tr('admin.workers.asks.gone'));
+  const show = (now: ComputersAsking) => {
+    if (shown.current?.requests.some(({ id }) => !answered.current.has(id) && !now.requests.some((r) => r.id === id))) toast.show(tr('admin.workers.asks.gone'));
     shown.current = now;
-    setRequests(now);
+    setRequests(now.requests);
+    onAnswer?.(now);
   };
   useEffect(() => {
-    asks.current = askAgain(async () => (await api.admin.computersAsking()).requests, show, everyMs);
+    asks.current = askAgain(api.admin.computersAsking, show, everyMs);
     return asks.current.stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -128,7 +133,8 @@ export function ComputerRequests({ everyMs, heading, onApproved }: { everyMs: nu
         return;
       }
     }
-    asks.current?.newest(shown.current.filter(({ id }) => id !== r.id));
+    const now = shown.current!;
+    asks.current?.newest({ ...now, requests: now.requests.filter(({ id }) => id !== r.id) });
   };
 
   if (!requests.length) return null;

@@ -616,6 +616,14 @@ a.session-art:hover { transform: scale(1.04); }
 .oc .hwd-aside { gap: var(--s-2); font-size: inherit; line-height: 1.5; }
 .oc-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
 .oc-add { margin: 0; font-size: var(--t-md); }
+.oc-new { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+.oc-steps { margin: 0; padding-left: var(--s-5); display: grid; gap: var(--s-4); max-width: 70ch; }
+.oc-steps p { margin: 0; line-height: 1.5; }
+.oc-steps > li > * + * { margin-top: var(--s-2); }
+.oc-fold > summary { cursor: pointer; font-weight: 600; min-height: 44px; padding: 10px 0; line-height: 24px; }
+.oc-fold > .oc-form { margin-top: var(--s-2); }
+.oc-fold > .oc-created { margin-top: var(--s-4); }
+.oc-card:focus-visible { outline-offset: 2px; }
 .oc .field { max-width: 420px; }
 .oc .field-hint { font-size: var(--t-sm); color: var(--text-2); }
 .oc-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }

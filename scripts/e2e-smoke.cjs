@@ -170,6 +170,11 @@ async function otherComputers(page, url) {
     must(await section.getByText('Garage PC', { exact: true }).isVisible(), `${when}: the computer has another name`);
   };
   await open();
+  // (Vibe Worker can't be had yet: then there is only the command.)
+  for (const [what, its] of [['the switch for new computers', section.getByLabel('New computers may ask to join')], ['a download', section.getByRole('link')], ['the switch for updates', section.getByLabel('Update the other computers automatically')]]) {
+    must((await its.count()) === 0, `${what} is there before the program is`);
+  }
+  must(await section.getByText('Install Vibe there, pair it here and run the command it shows.').isVisible(), 'the section doesn\'t say how a computer is paired');
   await section.getByLabel('Name of the computer').fill('Garage PC');
   await section.getByRole('button', { name: 'Pair', exact: true }).click();
   await section.getByText(/^vibe worker --server \S+ --key \S+$/).waitFor({ timeout: 5000 }).catch(() => must(false, 'the command for that computer is not shown'));
@@ -544,6 +549,168 @@ async function otherComputersWithoutAnswers(page, url) {
   must(await focused(section.getByRole('heading', { name: 'Other computers', exact: true })), 'after Remove nothing has the focus');
 }
 
+/**
+ * The same section once Vibe Worker can be had: how another computer is added then, what is switched there, and a computer with an older version. What is
+ * switched is saved at once, and "Save changes" has nothing to do with it. (That the program is out, its download and the computers are made up. The
+ * switches are this server's own.)
+ */
+async function anotherComputer(page, url, api) {
+  const must = (ok, what) => {
+    if (!ok) throw new Error(what);
+  };
+  const until = async (is, what) => {
+    for (const end = Date.now() + 5000; !(await is()); await page.waitForTimeout(25)) if (Date.now() > end) throw new Error(what);
+  };
+  const { version } = await (await fetch(`${B}/api/v1/system/info`)).json();
+  const at = new Date().toISOString();
+  let download = { version: '1.0.70', url: 'https://example.com/vibe-worker-1.0.70-setup.exe' };
+  await page.route('**/api/v1/admin/workers/asking', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), out: true, seen: [{ name: 'Study PC', address: '192.168.1.44', at }], limited: [{ address: '192.168.1.77', count: 2, at }], download } });
+  });
+  const here = { online: true, state: 'ready', use: 'auto', paused: false, report: null, detecting: false, activeJobs: 0, createdAt: at, lastSeenAt: null };
+  const garage = { ...here, id: 'command', name: 'Garage', host: 'GARAGE', platform: 'win32', paired: 'command', use: 'never' };
+  const app = { ...garage, id: 'app', name: 'Garage PC', paired: 'approved', use: 'auto', update: 'wanted' };
+  const attic = { ...here, id: 'attic', name: 'Attic PC', paired: 'approved', online: false, state: 'testing' };
+  const cellar = { ...here, id: 'cellar', name: 'Cellar PC', paired: 'approved', update: 'failed' };
+  let computers = [garage, app, attic, cellar];
+  await page.route('**/api/v1/admin/workers', (route) =>
+    route.fulfill({ json: route.request().method() === 'POST' ? { worker: { ...garage, id: 'nas', name: 'NAS' }, key: 'smoke-key' } : computers }));
+  const updated = [];
+  await page.route('**/api/v1/admin/workers/*/update', (route) => {
+    updated.push(new URL(route.request().url()).pathname.split('/').at(-2));
+    computers = computers.map((c) => (c.id === updated.at(-1) ? { ...c, update: 'running' } : c));
+    return route.fulfill({ json: { ok: true } });
+  });
+
+  const section = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Other computers', exact: true }) });
+  const card = (name) => section.getByRole('group', { name, exact: true });
+  const says = (where, text) => where.getByText(text, { exact: true }).waitFor({ timeout: 5000 }).catch(() => must(false, `nothing says "${text}"`));
+  const saveChanges = page.getByRole('button', { name: 'Save changes', exact: true });
+  const ask = section.getByLabel('New computers may ask to join');
+  const follow = section.getByLabel('Update the other computers automatically');
+  const open = async () => {
+    await page.goto(url, { waitUntil: 'networkidle' });
+    await ask.waitFor({ timeout: 5000 }).catch(() => must(false, 'there is no switch for new computers'));
+  };
+
+  await api('/admin/workers/asking', { method: 'PUT', body: JSON.stringify({ mayAsk: true }) });
+  await open();
+  await says(section, 'Press Connect there. Its request then appears here: press Approve if both show the same code.');
+  must((await section.getByRole('link', { name: 'Download Vibe Worker 1.0.70' }).getAttribute('href', { timeout: 1000 })) === download.url, 'the download leads somewhere else');
+  must(await section.getByText('Install Vibe Worker there and approve it here.').isVisible(), 'the section still says how it goes without the program');
+  await says(section, 'Study PC has Vibe Worker, but nobody has pressed Connect there yet.');
+  await says(section, 'A computer at 192.168.1.77 couldn\'t ask, because there were too many requests. It can try again in 10 minutes at the latest.');
+
+  // The command is for the others: it is folded.
+  const pair = section.getByRole('button', { name: 'Pair', exact: true });
+  must(!(await pair.isVisible()), 'the form for the command is open');
+  await section.getByText('Linux or Docker: pair with a command', { exact: true }).click();
+  await pair.click({ timeout: 1000 });
+  await section.getByText(/^vibe worker --server \S+ --key smoke-key$/).waitFor({ timeout: 5000 }).catch(() => must(false, 'the command isn\'t shown where it is asked for'));
+
+  // Both switches, one after the other, and as they are after a reload.
+  const switched = async (name, toggle, stored) => {
+    must(await toggle.isChecked(), `"${name}" is off before anybody has switched it off`);
+    await toggle.click();
+    await until(async () => (await stored()) === false, `"${name}" isn't saved at once`);
+    // (As it was chosen it is shown until the answer is there, and then as the server has it.)
+    await page.waitForTimeout(300);
+    must(!(await toggle.isChecked()), `"${name}" jumps back`);
+    must(await saveChanges.isDisabled(), `"${name}" waits for "Save changes"`);
+    await open();
+    await until(async () => !(await toggle.isChecked()), `"${name}" is on again after a reload`);
+    await toggle.click();
+    await until(stored, `"${name}" can't be switched on again`);
+  };
+  await switched('New computers may ask to join', ask, async () => (await api('/admin/workers/asking')).mayAsk);
+  await switched('Update the other computers automatically', follow, async () => (await api('/settings')).updates.autoInstall);
+
+  // Update, and what is said of computers that came in another way.
+  await says(card('Garage PC'), `Vibe ${version} is ready for it.`);
+  for (const name of ['Garage', 'Garage PC']) await says(card(name), 'This computer is in the list twice.');
+  for (const name of ['Garage', 'Attic PC']) must((await card(name).getByRole('button', { name: 'Update' }).count()) === 0, `${name} can be updated`);
+  must(await card('Cellar PC').getByRole('button', { name: 'Update' }).isEnabled(), 'an update that went wrong can\'t be tried again');
+  await card('Garage PC').getByRole('button', { name: 'Update' }).focus();
+  await page.keyboard.press('Enter');
+  await says(card('Garage PC'), `It is updating to Vibe ${version}. It installs it once no film is being converted there.`);
+  must(updated.join() === 'app', `the update was asked of: ${updated}`);
+  must((await card('Garage PC').getByRole('button', { name: 'Update' }).count()) === 0, 'Update can be pressed while it is on its way');
+  must(await page.evaluate(() => document.activeElement !== document.body), 'after Update nothing has the focus');
+  await says(card('Attic PC'), 'Approved, but not connected yet.');
+  for (const [name, text] of [['Garage', /^Its key stops working at once/], ['Attic PC', 'It stops helping at once. To use it again, approve it again.']]) {
+    await card(name).getByRole('button', { name: 'Remove' }).click();
+    await page.getByRole('dialog').getByText(text).waitFor({ timeout: 3000 }).catch(() => must(false, `Remove doesn't say what becomes of ${name}`));
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  }
+
+  // Nobody knows where the program is, and this server updates itself: that has its switch on another page.
+  download = null;
+  await page.route('**/api/v1/admin/updates', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), canSelfUpdate: true } });
+  });
+  await open();
+  must((await section.getByRole('link', { name: 'Download Vibe Worker' }).getAttribute('href', { timeout: 1000 })) === 'https://github.com/Bucifer6/MediaMax/releases', 'without a download there is no way to the releases');
+  must((await follow.count()) === 0, 'a server that updates itself has the switch for updates twice');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+}
+
+/**
+ * Advanced mode: the server puts a new computer's devices on the list while the page is open. They come into it at its end, whatever is changed there
+ * meanwhile, and are no change themselves. (The settings and the computer are made up.)
+ */
+async function newComputersDevices(page, url, api) {
+  const must = (ok, what) => {
+    if (!ok) throw new Error(what);
+  };
+  const entry = (id, name, more) => ({ id, name, enabled: true, hwAccel: 'none', ...more });
+  const garage = { id: 'garage', name: 'Garage PC', online: true, state: 'testing', use: 'auto', paused: false, report: null, detecting: false, activeJobs: 0, createdAt: '2026-12-29T10:00:00.000Z', lastSeenAt: null };
+  let computers = [garage];
+  const settings = await api('/settings');
+  Object.assign(settings.transcoding, { mode: 'advanced', targets: [entry('first', 'First'), entry('second', 'Second')], targetsRev: 3 });
+  const reported = (id, name) => {
+    settings.transcoding.targetsRev++;
+    settings.transcoding.targets = [...settings.transcoding.targets, entry(id, name, { workerId: 'garage', added: settings.transcoding.targetsRev, addedFor: 'garage' })];
+    computers = [{ ...garage, state: 'ready', report: { ranAt: new Date().toISOString(), ffmpeg: null, methods: [], devices: [] } }];
+  };
+  let saved = null;
+  await page.route('**/api/v1/settings', (route) => {
+    if (route.request().method() === 'PUT') saved = route.request().postDataJSON();
+    return route.fulfill({ json: settings });
+  });
+  await page.route('**/api/v1/admin/workers', (route) => route.fulfill({ json: computers }));
+  const saveChanges = page.getByRole('button', { name: 'Save changes', exact: true });
+  const save = async () => {
+    saved = null;
+    await saveChanges.click({ timeout: 3000 });
+    for (const end = Date.now() + 3000; !saved; await page.waitForTimeout(25)) must(Date.now() < end, 'nothing is saved');
+  };
+  const names = () => page.locator('.tt-name').evaluateAll((all) => all.map((el) => el.value).join(', '));
+  /** (The section asks every 5 s.) */
+  const shows = async (what, when) => {
+    for (const end = Date.now() + 8000; (await names()) !== what; await page.waitForTimeout(50)) if (Date.now() > end) must(false, `${when}: the list is "${await names()}", not "${what}"`);
+  };
+
+  await page.goto(url, { waitUntil: 'networkidle' });
+  await shows('First, Second', 'before the computer has reported');
+  reported('card', 'Garage card');
+  await shows('First, Second, Garage card', 'nothing is changed on the page');
+  must(await saveChanges.isDisabled(), 'an entry that the server has added wakes "Save changes"');
+  await page.getByLabel('Max concurrent transcodes').fill('9');
+  await save();
+  must(JSON.stringify(saved) === '{"transcoding":{"maxConcurrent":9}}', `an entry that the server has added is saved as a change of the page: ${JSON.stringify(saved)}`);
+
+  await page.getByLabel('Move up').nth(1).click();
+  await page.locator('.tt-name').nth(1).fill('Mine');
+  reported('processor', 'Garage processor');
+  await shows('Second, Mine, Garage card, Garage processor', 'with a change that isn\'t saved');
+  await save();
+  const { targets, targetsRev } = saved.transcoding;
+  must(targets.map((t) => t.id).join() === 'second,first,card,processor' && targetsRev === 5, `what is saved: ${JSON.stringify(saved.transcoding)}`);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+}
+
 (async () => {
   makeMedia();
   const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/dist/index.js'], {
@@ -636,6 +803,13 @@ async function otherComputersWithoutAnswers(page, url) {
     asking.on('pageerror', (e) => failures.push(`Computers that ask: page error: ${e.message}`));
     await computersAsk(asking, api).catch((e) => failures.push(`Computers that ask: ${e.message.split('\n')[0]}`));
     await asking.close();
+    for (const [what, test] of [['Another computer', anotherComputer], ['A new computer\'s devices', newComputersDevices]]) {
+      const its = await page.context().newPage();
+      its.on('pageerror', (e) => failures.push(`${what}: page error: ${e.message}`));
+      await test(its, `${B}/admin/settings?tab=transcoding`, api).catch((e) => failures.push(`${what}: ${e.message.split('\n')[0]}`));
+      await its.close();
+    }
+    // (The last one of these: its clock stands still from then on for every page of this browser, and the others wait for what is asked every 5 s.)
     const withoutAnswers = await page.context().newPage();
     withoutAnswers.on('pageerror', (e) => failures.push(`Other computers without answers: page error: ${e.message}`));
     await otherComputersWithoutAnswers(withoutAnswers, `${B}/admin/settings?tab=transcoding`).catch((e) => failures.push(`Other computers without answers: ${e.message.split('\n')[0]}`));

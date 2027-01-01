@@ -2,7 +2,7 @@
 // what holds it back, in every language. And of one that asks to help.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computerLines, filmsAtOnce, lineText, listDecides, requestLine, waitsFor, type ComputerFacts, type Line } from '../src/admin/computerLines.ts';
+import { canUpdate, computerLines, filmsAtOnce, lineText, listDecides, requestLine, twiceHere, updateLine, waitsFor, type ComputerFacts, type Line } from '../src/admin/computerLines.ts';
 import { createTranslator, type Catalog } from '../src/i18n/core.ts';
 import { en } from '../src/i18n/locales/en.ts';
 import { es } from '../src/i18n/locales/es.ts';
@@ -30,6 +30,7 @@ const withCard = (more: Partial<typeof CARD> | { fullHd: null } | { fourKHdr: nu
 /** One computer for each state, what is said of it, and in which tone. */
 const STATES: [ComputerFacts, string, Line['tone']][] = [
   [{ online: false, state: 'new' }, 'Not connected yet. Run the command on that computer. If you no longer have it, remove this computer and pair it again.', undefined],
+  [{ online: false, state: 'testing', paired: 'approved' }, 'Approved, but not connected yet.', undefined],
   [{ online: false, state: 'asleep', since: AT }, 'Asleep since 22:10', undefined],
   [{ online: false, state: 'away', since: AT }, 'Not reachable since 22:10', 'warn'],
   [{ online: true, state: 'paused' }, 'Paused', undefined],
@@ -58,6 +59,14 @@ const LINES: [ComputerFacts, string][] = [
 
 test('what a computer is doing comes first, one line for each state', () => {
   for (const [c, text, tone] of STATES) assert.deepEqual([reads(c), linesOf(c)[0].tone], [[text], tone], c.state);
+});
+
+test('a computer that was approved is never told to run a command, and its first test is one only once it is there', () => {
+  const said = (c: Partial<ComputerFacts>) => reads({ online: false, paired: 'approved', ...c });
+  assert.deepEqual(said({ state: 'testing' }), ['Approved, but not connected yet.']);
+  assert.deepEqual(said({ state: 'testing', online: true }), ['It is testing its hardware for the first time.']);
+  assert.deepEqual(said({ state: 'away', since: AT }), ['Not reachable since 22:10']);
+  assert.match(said({ state: 'new', paired: 'command' })[0], /^Not connected yet\. Run the command on that computer\./);
 });
 
 test('films that are still being converted at a computer that takes no new ones: how many stands behind why it takes none', () => {
@@ -193,7 +202,7 @@ test('every text of these lines is in every catalogue, and says all that it is g
   const computers = [...STATES.map(([c]) => c), ...LINES.map(([c]) => c), { online: true }, { online: false }];
   const lines = computers.flatMap((c) => linesOf(c));
   const keys = [...new Set(lines.flatMap((line) => [line, ...(line.more ?? [])]).map(({ key }) => key))];
-  assert.equal(keys.length, 22);
+  assert.equal(keys.length, 23);
   for (const [language, texts] of Object.entries(CATALOGUES)) {
     assert.deepEqual(keys.filter((key) => !(key in texts)), [], `${language}: texts missing`);
     for (const c of computers) for (const text of reads(c, language as Language)) assert.doesNotMatch(text, /[{}]/, `${language}: ${text}`);
@@ -228,6 +237,58 @@ test('a computer without a card is never made to look like less: no "only", "no"
     assert.match(reads({ ...READY, last: 'fullScreen' }, language)[1], said, `${language}: these are the words`);
     for (const fullHd of [0.8, 1.2, 3, null]) assert.doesNotMatch(reads(withProcessor({ fullHd }), language).join(' '), said, language);
   }
+});
+
+/** What is said of its update, by each of the words that the server has for that. `serverVersion`: the page adds it. */
+const update = (word: string | undefined, more: Partial<ComputerFacts> = {}): ComputerFacts => ({ ...READY, update: word, serverVersion: '1.0.70', ...more });
+const updateSays = (c: ComputerFacts, language: Language = 'en') => {
+  const line = updateLine(c);
+  return line && lineText(line, createTranslator(language, CATALOGUES[language], en), String);
+};
+const UPDATES: [string, string, Line['tone'], boolean][] = [
+  ['wanted', 'Vibe 1.0.70 is ready for it.', undefined, true],
+  ['running', 'It is updating to Vibe 1.0.70. It installs it once no film is being converted there.', undefined, false],
+  ['notYet', 'It can\'t get Vibe 1.0.70 yet. It tries again by itself.', undefined, false],
+  ['serverFirst', 'Update this server first.', 'warn', false],
+  ['failed', 'The update to Vibe 1.0.70 didn\'t work. Press Update to try it again.', 'warn', true],
+];
+
+test('a computer with an older version: what is to be done about that, and where Update can be pressed', () => {
+  for (const [word, text, tone, pressed] of UPDATES) assert.deepEqual([updateSays(update(word)), updateLine(update(word))!.tone, canUpdate(update(word))], [text, tone, pressed], word);
+  // It has this version, or the server is an older or a newer one than this page.
+  for (const word of [undefined, 'dreaming', 'constructor']) assert.deepEqual([updateLine(update(word)), canUpdate(update(word))], [null, false], word);
+});
+
+test('a computer that can\'t reach the place of its update says why, as far as that is known', () => {
+  assert.equal(updateSays(update('notYet', { updateReason: 'getaddrinfo ENOTFOUND github.com' })), 'It can\'t get Vibe 1.0.70 yet. It tries again by itself. getaddrinfo ENOTFOUND github.com');
+  assert.ok(!('error' in updateLine(update('notYet'))!));
+});
+
+test('what is said of an update, in every language', () => {
+  for (const [language, texts] of Object.entries(CATALOGUES)) {
+    for (const [word] of UPDATES) {
+      const { key } = updateLine(update(word))!;
+      assert.ok(key in texts, `${language}: ${key}`);
+      const said = updateSays(update(word), language as Language)!;
+      assert.doesNotMatch(said, /[{}]/, `${language}: ${said}`);
+      assert.equal(said.includes('1.0.70'), word !== 'serverFirst', `${language}: ${said}`);
+    }
+  }
+});
+
+test('a computer is in the list twice when the one that was approved and the one by command are the same, and both are there', () => {
+  const app = { ...READY, host: 'GARAGE', platform: 'win32', paired: 'approved' };
+  const command = { ...app, paired: 'command' };
+  const twice = (a: ComputerFacts, b: ComputerFacts) => [twiceHere(a, [a, b]), twiceHere(b, [a, b])];
+  assert.deepEqual(twice(app, command), [true, true]);
+  // Another computer, or another system on it; one of the two isn't there; or nobody knows what it is called.
+  for (const other of [{ host: 'ATTIC' }, { platform: 'linux' }, { online: false }, { host: null }]) assert.deepEqual(twice(app, { ...command, ...other }), [false, false], JSON.stringify(other));
+  assert.deepEqual(twice({ ...app, host: null }, { ...command, host: null }), [false, false]);
+  // Only one Vibe Worker runs on a computer: two that were approved and are both there are two computers with one name.
+  assert.deepEqual([twice(app, { ...app }), twice(command, { ...command })], [[false, false], [false, false]]);
+  // An older server doesn't say how a computer came.
+  assert.deepEqual(twice({ ...app, paired: undefined }, command), [false, false]);
+  assert.equal(twiceHere(app, [app]), false);
 });
 
 /** A computer that asks, and what is said of where it comes from, in every language. `ago`: as the page words a time. */

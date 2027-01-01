@@ -5,10 +5,10 @@ import { HardwareDetect } from './HardwareDetect';
 import { OtherComputers } from './OtherComputers';
 import { ToneMapSettings } from './ToneMapSettings';
 import { TranscodeTargets } from './TranscodeTargets';
-import { saveChanges } from './settingsPatch';
+import { saveChanges, withAdded } from './settingsPatch';
 import { MetadataSettingsPanel } from './MetadataSettings';
 import { SubtitleSettingsPanel } from './SubtitleSettings';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { HwAccel, HwDetectReport, ServerSettings, StreamingSettings, TranscodeVideoCodec, TranscodeWorkerInfo, User, Webhook, WebhookEvent } from '@mediamax/shared';
 import { ArrSettingsPanel } from './ArrSettings';
@@ -93,6 +93,8 @@ export function ServerSettingsAdmin() {
   // The other computers that convert films, as the list there last had them: the entry list offers their devices too.
   const [computers, setComputers] = useState<TranscodeWorkerInfo[]>([]);
   const [dirty, setDirty] = useState(false);
+  const newest = useRef({ loaded, s });
+  newest.current = { loaded, s };
   const [testing, setTesting] = useState<string | null>(null);
   const [runningTp, setRunningTp] = useState(false);
   const needUsers = tab === 'dlna' || tab === 'requests';
@@ -105,6 +107,21 @@ export function ServerSettingsAdmin() {
     api.admin.settings().then(show).catch((e) => setError((e as Error).message));
   };
   useEffect(load, []);
+  /**
+   * In Advanced mode the server puts the devices of a new computer on the list by itself: they come into the one that is edited here, and "Save changes" stays as it is.
+   * (When this fails nothing is lost: saving leaves them where they are.) Nothing in here is from one drawing of the page, for the list of computers keeps the first one.
+   */
+  const computersChanged = (now: TranscodeWorkerInfo[]) => {
+    setComputers(now);
+    if (newest.current.loaded?.transcoding.mode !== 'advanced') return;
+    api.admin.settings().then((answer) => {
+      const page = newest.current;
+      if (!page.loaded || !page.s) return;
+      const taken = withAdded(page.loaded, page.s, answer);
+      setLoaded(taken.loaded);
+      setS(taken.draft);
+    }, () => {});
+  };
 
   if (error) return <div><AdminHeader title={tr('admin.serverSettings.serverSettings')} /><ErrorState message={error} onRetry={load} /></div>;
   if (!s || !loaded) return <div><AdminHeader title={tr('admin.serverSettings.serverSettings')} /><Skeleton h={400} /></div>;
@@ -263,7 +280,7 @@ export function ServerSettingsAdmin() {
             </div>
             )}
             <HardwareDetect value={s.transcoding} onUse={setT} onReport={setHwReport} />
-            <OtherComputers transcoding={s.transcoding} onComputers={setComputers} />
+            <OtherComputers transcoding={s.transcoding} onComputers={computersChanged} />
             <div className="form-row">
               <Field label={tr('admin.serverSettings.preferredOutputCodecs')} hint={tr('admin.serverSettings.hevcAv1AreOnly')}>
                 <select className="select" value={codecOrderValue(s.transcoding.preferredCodecs)} onChange={(e) => setT({ preferredCodecs: e.target.value.split(',') as TranscodeVideoCodec[] })}>
