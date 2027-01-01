@@ -90,57 +90,63 @@ Wait-Until { (Get-NetIPAddress -IPAddress $address -ErrorAction SilentlyContinue
 
 /**
  * Opens the icon's menu and presses something in it. What Windows sends to the icon's window for a click with the right button is sent here, for the icon itself can
- * lie behind the small arrow. From there on it is the menu that people see.
+ * lie behind the small arrow. From there on it is the menu that people see: it is asked for its items as a screen reader asks. (UI Automation gives PowerShell the
+ * menu's window without any of them.)
  */
 const PRESS_IN_ICON = String.raw`
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-Add-Type @'
+Add-Type -ReferencedAssemblies Accessibility @'
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-public static class ItsWindows {
+using Accessibility;
+public static class IconMenu {
   delegate bool Each(IntPtr window, IntPtr more);
   [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr more);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
-  public static IntPtr[] All(uint process, bool shown) {
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr window, uint part, ref Guid kind, [MarshalAs(UnmanagedType.Interface)] out object its);
+  static List<IntPtr> WindowsOf(uint process) {
     List<IntPtr> all = new List<IntPtr>();
     EnumWindows(delegate(IntPtr window, IntPtr more) {
       uint its;
       GetWindowThreadProcessId(window, out its);
-      if (its == process && (!shown || IsWindowVisible(window))) all.Add(window);
+      if (its == process) all.Add(window);
       return true;
     }, IntPtr.Zero);
-    return all.ToArray();
+    return all;
   }
-  public static void RightClick(uint process) {
+  public static void Open(uint process) {
     // (The message that Windows Forms has chosen for its icons, and WM_RBUTTONUP. Its other windows do nothing with that.)
-    foreach (IntPtr window in All(process, false)) PostMessage(window, 0x800, IntPtr.Zero, (IntPtr)0x205);
+    foreach (IntPtr window in WindowsOf(process)) PostMessage(window, 0x800, IntPtr.Zero, (IntPtr)0x205);
+  }
+  // null: it is pressed. Else what there is instead.
+  public static string Press(uint process, string item) {
+    List<string> seen = new List<string>();
+    foreach (IntPtr window in WindowsOf(process)) {
+      if (!IsWindowVisible(window)) continue;
+      Guid kind = typeof(IAccessible).GUID;
+      object its;
+      // (OBJID_CLIENT: what is in the window.)
+      if (AccessibleObjectFromWindow(window, 0xFFFFFFFC, ref kind, out its) != 0) { seen.Add("a window that says nothing"); continue; }
+      IAccessible menu = (IAccessible)its;
+      for (int i = 1; i <= menu.accChildCount; i++) {
+        string name = menu.get_accName(i);
+        // (STATE_SYSTEM_UNAVAILABLE)
+        bool can = (Convert.ToInt32(menu.get_accState(i)) & 1) == 0;
+        if (name == item && can) { menu.accDoDefaultAction(i); return null; }
+        seen.Add(can ? name : "(" + name + ")");
+      }
+    }
+    return seen.Count == 0 ? "nothing" : string.Join(", ", seen.ToArray());
   }
 }
 '@
-$its = [Windows.Automation.AutomationElement]
 $id = [int]@(Get-Icon)[0].ProcessId
-$named = New-Object Windows.Automation.PropertyCondition $its::NameProperty, $item
-[ItsWindows]::RightClick($id)
-$script:found = $null
-# (By its window: the menu belongs to a hidden one, and so it isn't among the children of the desktop.)
-function Find-Item {
-  foreach ($window in [ItsWindows]::All($id, $true)) {
-    $script:found = $its::FromHandle($window).FindFirst('Descendants', $named)
-    if ($script:found -and $script:found.Current.IsEnabled) { return $true }
-  }
-  return $false
-}
-try { Wait-Until { Find-Item } "the icon's menu has $item" 15 } catch {
-  $shown = @([ItsWindows]::All($id, $true) | ForEach-Object {
-    $one = $its::FromHandle($_)
-    "$($one.Current.ClassName): $(@($one.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join ', ')"
-  })
-  throw "$($_.Exception.Message). Of its $([ItsWindows]::All($id, $false).Count) windows these can be seen: $($shown -join ' | ')"
-}
-$script:found.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()`;
+[IconMenu]::Open($id)
+$script:seen = ''
+try { Wait-Until { $script:seen = [IconMenu]::Press($id, $item); $null -eq $script:seen } "$item in the icon's menu can be pressed" 15 }
+catch { throw "$($_.Exception.Message). It has: $script:seen" }`;
 
 const pc = {
   program: path.join(programFiles, 'Vibe'),
