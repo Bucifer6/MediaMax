@@ -5,7 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { appIsOut } from '../../scripts/app-is-out.mjs';
 import { filesOf, missingFiles } from '../../scripts/release-files.mjs';
+import { APP_IS_OUT } from '../src/services/workers/asking.ts';
 
 /* What a release must have before it is published: each file by its exact name, with something in it, and with its line
    in SHA256SUMS.txt, by which the updater and people at home compare what they have fetched. */
@@ -99,9 +101,9 @@ test("a release without the app: nobody asks for the worker's setup program", (t
 
 /* ---- the command, as the release runs it ---- */
 
+const scripts = fileURLToPath(new URL('../../scripts/', import.meta.url));
 function command(...args: string[]) {
-  const script = fileURLToPath(new URL('../../scripts/release-files.mjs', import.meta.url));
-  const { status, stdout, stderr } = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+  const { status, stdout, stderr } = spawnSync(process.execPath, [path.join(scripts, 'release-files.mjs'), ...args], { encoding: 'utf8' });
   return { code: status, said: stdout + stderr };
 }
 
@@ -129,12 +131,179 @@ test('a command that is not written right is no yes', (t) => {
   }
 });
 
+/* ---- whether the worker app goes along ---- */
+
+test('whether the app is out is read from the server, and nothing else is taken for it', () => {
+  const { status, stdout } = spawnSync(process.execPath, [path.join(scripts, 'app-is-out.mjs')], { encoding: 'utf8' });
+  assert.deepEqual([status, stdout], [0, `${APP_IS_OUT}\n`]);
+
+  const line = (value: string) => `const a = 1;\nexport const APP_IS_OUT: boolean = ${value};\nconst b = 2;\n`;
+  assert.deepEqual([appIsOut(line('true')), appIsOut(line('false'))], [true, false]);
+  for (const text of ['', line("process.env.X === '1'"), line('true') + line('false'), line('true').replace('export', '// export')]) assert.throws(() => appIsOut(text), /APP_IS_OUT/, text);
+});
+
+/* ---- the workflows, read as text ---- */
+
+const workflow = (name: string) => fs.readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8');
+const releaseYml = workflow('release.yml');
+const appYml = workflow('worker-app.yml');
+/** The lines of one job, to the next one. */
+function jobOf(yml: string, name: string) {
+  const job = new RegExp(`\\n {2}${name}:\\n([^]*?)(?=\\n {2}[a-z-]+:\\n|$)`).exec(yml)?.[1];
+  assert.ok(job, `there is a job ${name}`);
+  return job;
+}
+const needsOf = (job: string) => (/^ {4}needs: (.+)$/m.exec(job)?.[1] ?? '').replace(/[[\]\s]/g, '').split(',').filter(Boolean);
+const conditionOf = (job: string) => /^ {4}if: (.+)$/m.exec(job)?.[1] ?? null;
+
+interface Known { results?: Record<string, string>; app?: boolean; publish?: boolean; inputs?: Record<string, unknown>; event?: string; labels?: string[]; cancelled?: boolean }
+/** What GitHub makes of an expression. Its words for and, or, equal and not mean the same in JavaScript; a name that isn't known is an error here. */
+function work(expression: string, { results = {}, app = false, publish = true, inputs = {}, event = 'push', labels = [], cancelled = false }: Known): unknown {
+  const version: Record<string, string> = { version: V, prerelease: 'false', publish: `${publish}`, app: `${app}` };
+  const js = expression.replace(/^\$\{\{|\}\}$/g, '')
+    .replace(/github\.event\.pull_request\.labels\.\*\.name/g, () => JSON.stringify(labels))
+    .replace(/needs\.version\.outputs\.(\w+)/g, (_, name: string) => JSON.stringify(version[name]))
+    .replace(/needs\.([\w-]+)\.result/g, (_, name: string) => JSON.stringify(results[name]))
+    .replace(/inputs\.(\w+)/g, (_, name: string) => JSON.stringify(inputs[name] ?? ''));
+  const known = {
+    github: { event_name: event, repository: 'somebody/vibe', repository_owner: 'somebody', sha: 'abc' },
+    cancelled: () => cancelled,
+    contains: (list: string[], what: string) => list.includes(what),
+    startsWith: (text: string, begins: string) => text.startsWith(begins),
+    format: (text: string, ...given: string[]) => text.replace(/\{(\d)\}/g, (_, n: string) => given[Number(n)]!),
+  };
+  return new Function(...Object.keys(known), `return (${js});`)(...Object.values(known));
+}
+/** A text with what GitHub puts into it. */
+const filled = (text: string, known: Known) => text.replace(/\$\{\{[^]*?\}\}/g, (expression) => String(work(expression, known)));
+
 test('the release asks for its files before anything is published', () => {
-  const yml = fs.readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
-  const job = /\n {2}github-release:\n([^]*?)\n {2}[a-z-]+:\n/.exec(yml)?.[1] ?? '';
-  const steps = ['uses: actions/checkout@', 'uses: actions/download-artifact@', 'run: node scripts/release-files.mjs release "$VERSION"', 'uses: actions/attest@', 'uses: softprops/action-gh-release@'];
-  // The checkout comes first: it empties the folder into which the files are fetched.
-  const found = [...job.matchAll(/uses: \S+@|run: node .*/g)].map((m) => m[0]);
-  assert.deepEqual(found, steps);
+  const job = jobOf(releaseYml, 'github-release');
+  const steps = (ending: string) => ['uses: actions/checkout@', 'uses: actions/download-artifact@', `run: node scripts/release-files.mjs release "$VERSION"${ending}`, 'uses: actions/attest@', 'uses: softprops/action-gh-release@'];
+  // The checkout comes first: it empties the folder into which the files are fetched. And Vibe Worker's is asked for when it goes along.
+  for (const [app, ending] of [[true, ' --with-app'], [false, '']] as const) {
+    const found = [...job.matchAll(/uses: \S+@|run: node .*/g)].map((m) => filled(m[0], { app }).trimEnd());
+    assert.deepEqual(found, steps(ending));
+  }
   assert.match(job, /\n {10}VERSION: \$\{\{ needs\.version\.outputs\.version \}\}\n {8}run: node scripts\/release-files\.mjs /);
+});
+
+test('with the app neither image nor release goes out before both of its jobs are green, and without it nobody waits for them', () => {
+  for (const name of ['docker', 'github-release']) {
+    const job = jobOf(releaseYml, name);
+    for (const needed of ['version', 'binaries', 'worker-app', 'worker-beside']) assert.ok(needsOf(job).includes(needed), `${name} waits for ${needed}`);
+    const condition = conditionOf(job)!;
+    for (const app of [true, false]) {
+      for (const made of ['success', 'failure', 'skipped']) {
+        for (const beside of ['success', 'failure', 'skipped']) {
+          const known = { app, results: { version: 'success', binaries: 'success', docker: 'success', 'worker-app': made, 'worker-beside': beside } };
+          const what = `${name}, app ${app}, made ${made}, beside ${beside}`;
+          assert.equal(work(condition, known), !app || (made === 'success' && beside === 'success'), what);
+          assert.equal(work(condition, { ...known, results: { ...known.results, binaries: 'failure' } }), false, `${what}, without the server's`);
+          assert.equal(work(condition, { ...known, cancelled: true }), false, `${what}, cancelled`);
+        }
+      }
+    }
+  }
+});
+
+test('which jobs of a release run, with the app and without it', () => {
+  /** What becomes of each job. `bad`: those that fail when they run. */
+  const outcome = (app: boolean, ...bad: string[]) => {
+    const results: Record<string, string> = {};
+    const before: Record<string, Set<string>> = {};
+    for (const name of ['version', 'binaries', 'worker-app', 'worker-beside', 'docker', 'android-apps', 'webos', 'github-release', 'prune-releases']) {
+      const job = jobOf(releaseYml, name);
+      const needs = needsOf(job);
+      for (const needed of needs) assert.ok(results[needed], `${name} comes after ${needed}`);
+      before[name] = new Set(needs.flatMap((needed) => [needed, ...before[needed]!]));
+      const condition = conditionOf(job);
+      // GitHub leaves a job out when any one before it wasn't green, also far before, unless its condition asks for that itself.
+      const may = /cancelled\(\)/.test(condition ?? '') || [...before[name]].every((one) => results[one] === 'success');
+      const runs = may && (!condition || work(condition, { app, results }));
+      results[name] = !runs ? 'skipped' : bad.includes(name) ? 'failure' : 'success';
+    }
+    const its = (of: string) => Object.keys(results).filter((name) => results[name] === of).join(' ');
+    return { failed: its('failure'), skipped: its('skipped') };
+  };
+  assert.deepEqual(outcome(true), { failed: '', skipped: '' });
+  assert.deepEqual(outcome(false), { failed: '', skipped: 'worker-app worker-beside' });
+  assert.deepEqual(outcome(true, 'worker-app'), { failed: 'worker-app', skipped: 'worker-beside docker github-release prune-releases' });
+  assert.deepEqual(outcome(true, 'worker-beside'), { failed: 'worker-beside', skipped: 'docker github-release prune-releases' });
+  for (const app of [true, false]) assert.match(outcome(app, 'binaries').skipped, /docker github-release/);
+  assert.deepEqual(outcome(false, 'android-apps'), { failed: 'android-apps', skipped: 'worker-app worker-beside' });
+});
+
+test('the app goes along once it is out, and in a trial run when that is chosen', (t) => {
+  const step = /\n {6}- id: v\n {8}shell: bash\n {8}run: \|\n((?: {10}.*\n|\n)+)/.exec(jobOf(releaseYml, 'version'))![1]!.replace(/^ {10}/gm, '');
+  assert.match(jobOf(releaseYml, 'version'), /\n {6}app: \$\{\{ steps\.v\.outputs\.app \}\}\n/);
+  const [, number] = /version: '(.+)',/.exec(fs.readFileSync(new URL('../src/config.ts', import.meta.url), 'utf8'))!;
+
+  // Of the repository only what the step reads, so that the server can say both.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-version-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const file of ['package.json', 'scripts/app-is-out.mjs', 'server/src/config.ts', 'server/src/services/workers/asking.ts']) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.copyFileSync(new URL(`../../${file}`, import.meta.url), path.join(root, file));
+  }
+  // No tag is there yet.
+  fs.mkdirSync(path.join(root, 'bin'));
+  fs.writeFileSync(path.join(root, 'bin/git'), '#!/bin/sh\n', { mode: 0o755 });
+
+  const asking = path.join(root, 'server/src/services/workers/asking.ts');
+  const app = (out: boolean, ref: string, inputs: Record<string, unknown>) => {
+    fs.writeFileSync(asking, fs.readFileSync(asking, 'utf8').replace(/(APP_IS_OUT: boolean = )\w+/, `$1${out}`));
+    fs.rmSync(path.join(root, 'output'), { force: true });
+    const { status, stdout, stderr } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', filled(step, { inputs })], {
+      cwd: root, encoding: 'utf8',
+      env: { PATH: [path.join(root, 'bin'), path.dirname(process.execPath), process.env.PATH].join(':'), GITHUB_REF: ref, GITHUB_REF_NAME: ref.replace(/^refs\/\w+\//, ''), GITHUB_SHA: 'abc', GITHUB_OUTPUT: path.join(root, 'output') },
+    });
+    assert.equal(status, 0, stdout + stderr);
+    return /^app=(.*)$/m.exec(fs.readFileSync(path.join(root, 'output'), 'utf8'))?.[1];
+  };
+  for (const out of [true, false]) {
+    assert.equal(app(out, `refs/tags/v${number}`, {}), `${out}`, 'a release goes by the server');
+    for (const chosen of [true, false]) {
+      assert.equal(app(out, 'refs/heads/main', { publish: true, with_app: chosen }), `${out}`, 'one that is published by hand as well, whatever is chosen');
+      assert.equal(app(out, 'refs/heads/main', { publish: false, with_app: chosen }), `${chosen}`, 'a trial run by what is chosen');
+    }
+  }
+  assert.match(releaseYml, /\n {6}with_app:\n(?: {8}.+\n)*? {8}default: true\n/, 'which is on at first');
+});
+
+test('the table of downloads says which setup program is for which computer, once there are two', () => {
+  const table = (app: boolean) => /\| Platform \| File \|\n[^]*?\n\s*\n/.exec(filled(jobOf(releaseYml, 'github-release'), { app, results: {} }))![0].trimEnd().split('\n').map((line) => line.trim()).filter(Boolean);
+  const [withApp, without] = [table(true), table(false)];
+  assert.equal(withApp.at(-1), `| Vibe Worker: lets **another** Windows PC help convert films | \`${WORKER}\` |`);
+  const server = (rows: string[]) => rows.filter((row) => row.includes(SERVER[0]!));
+  assert.match(server(withApp).join('\n'), /^\| Windows [^|\n]*the computer with your films[^|\n]*\|[^|\n]*\|$/);
+  assert.equal(server(without).length, 1);
+  assert.ok(!without.join('\n').match(/worker|the computer with your films/i), without.join('\n'));
+  assert.equal(without.length, withApp.length - 1);
+});
+
+test("Vibe Worker's own workflow: both parts, each where it belongs", () => {
+  const runs = (known: Known) => ['app', 'beside'].filter((name) => work(conditionOf(jobOf(appYml, name))!, known)).join(' ');
+  assert.equal(runs({ event: 'pull_request' }), 'app');
+  assert.equal(runs({ event: 'pull_request', labels: ['another'] }), 'app');
+  assert.equal(runs({ event: 'pull_request', labels: ['another', 'beside'] }), 'app beside');
+  // The release calls it twice. Both programs are made by then, and each is tried as people get it.
+  for (const [name, part, needed] of [['worker-app', 'app', ['version']], ['worker-beside', 'beside', ['version', 'binaries', 'worker-app']]] as const) {
+    const job = jobOf(releaseYml, name);
+    assert.match(job, /\n {4}uses: \.\/\.github\/workflows\/worker-app\.yml\n/);
+    assert.match(job, /\n {6}version: \$\{\{ needs\.version\.outputs\.version \}\}/);
+    assert.deepEqual([needsOf(job), /\n {6}part: (\w+)/.exec(job)?.[1]], [needed, part]);
+    assert.equal(runs({ event: 'workflow_dispatch', inputs: { part } }), part);
+  }
+});
+
+test("of Vibe Worker's files the release gets the setup program and its checksum, by their names", () => {
+  // github-release takes all that lies in artifacts with such a name, each time into one folder.
+  const named = [...appYml.matchAll(/uses: actions\/upload-artifact@.*\n {8}with:\n {10}name: (.+)\n {10}path: \|\n((?: {12}.+\n)+)/g)].filter(([, name]) => name!.startsWith('vibe-'));
+  assert.equal(named.length, 1);
+  const files = named[0]![2]!.replaceAll('${{ env.VERSION }}', V).split('\n').map((line) => line.trim()).filter(Boolean);
+  assert.deepEqual(files, [`release/${WORKER}`, `release/${WORKER}.sha256`]);
+  // The test beside a server takes both programs from there, and lays them where nothing is published from.
+  const taken = [...jobOf(appYml, 'beside').matchAll(/uses: actions\/download-artifact@.*\n {8}with:\n {10}name: (.+)\n {10}path: (.+)\n/g)].map(([, name, to]) => [name, to]);
+  assert.deepEqual(taken, [['vibe-windows-x64', 'build/setups'], [named[0]![1], 'build/setups']]);
 });

@@ -4,6 +4,8 @@ name: Release
 # smoke-tested on their own OS, attached to a GitHub Release; and a multi-arch Docker image on GHCR.
 # The releases page keeps the five latest releases and 1.0.56 (Mac downloads): the last job removes the other older ones.
 # Manual runs build and test everything; they publish only when "publish" is ticked.
+# Vibe Worker, the program for another Windows PC, goes along once it is out (APP_IS_OUT, scripts/app-is-out.mjs). Its two jobs are
+# worker-app.yml, called twice; then neither the image nor the release goes out before both are green.
 on:
   push:
     tags: ['v*']
@@ -13,6 +15,10 @@ on:
         description: Publish the GitHub Release and push the Docker image
         type: boolean
         default: false
+      with_app:
+        description: With the app (Vibe Worker). Only for a run that doesn't publish; one that does goes by whether the app is out
+        type: boolean
+        default: true
 
 concurrency:
   group: release-${{ github.ref }}
@@ -29,6 +35,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
       publish: ${{ steps.v.outputs.publish }}
+      app: ${{ steps.v.outputs.app }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - id: v
@@ -64,10 +71,13 @@ jobs:
             fi
           fi
           [[ "$version" == *-* ]] && prerelease=true || prerelease=false
+          app=$(node scripts/app-is-out.mjs)
+          if [[ "$publish" != true ]]; then app="${{ inputs.with_app && 'true' || 'false' }}"; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
-          echo "Version $version (prerelease: $prerelease, publish: $publish)"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "Version $version (prerelease: $prerelease, publish: $publish, with the app: $app)"
 
   binaries:
     name: Binary (${{ matrix.target }})
@@ -794,6 +804,26 @@ jobs:
           path: release/vibe-*
           if-no-files-found: error
 
+  # Vibe Worker's setup program, beside the server's.
+  worker-app:
+    name: Vibe Worker
+    needs: version
+    if: needs.version.outputs.app == 'true'
+    uses: ./.github/workflows/worker-app.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      part: app
+
+  # Then both setup programs on one PC, the very files that people get.
+  worker-beside:
+    name: Vibe Worker and server
+    needs: [version, binaries, worker-app]
+    if: needs.version.outputs.app == 'true'
+    uses: ./.github/workflows/worker-app.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      part: beside
+
   # Android phone and TV apps for sideloading (Fire TV, Android TV boxes) and in-app updates. Only with a stable
   # signing key (repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
   # ANDROID_KEY_PASSWORD): an APK signed with CI's throwaway debug key could never update an installed app.
@@ -917,9 +947,10 @@ jobs:
 
   github-release:
     name: GitHub Release
-    needs: [version, binaries, docker, android-apps, webos]
-    # The apps are optional (no signing key → none attached): only the server builds must have succeeded.
-    if: ${{ !cancelled() && needs.version.outputs.publish == 'true' && needs.binaries.result == 'success' && needs.docker.result == 'success' }}
+    needs: [version, binaries, worker-app, worker-beside, docker, android-apps, webos]
+    # The apps for phones and TVs are optional (no signing key → none attached): only the server builds must have succeeded, and Vibe
+    # Worker's two jobs when it goes along.
+    if: ${{ !cancelled() && needs.version.outputs.publish == 'true' && needs.binaries.result == 'success' && needs.docker.result == 'success' && (needs.version.outputs.app != 'true' || (needs.worker-app.result == 'success' && needs.worker-beside.result == 'success')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -940,11 +971,11 @@ jobs:
           cat *.sha256 > SHA256SUMS.txt
           cat SHA256SUMS.txt
       # Before publishing: fail_on_unmatched_files is off (the apps are optional), so this is what stops a release
-      # going out without one of the server builds. It asks for each by its exact name.
+      # going out without one of the server builds, or without Vibe Worker when it goes along. It asks for each by its exact name.
       - name: The server builds are all there
         env:
           VERSION: ${{ needs.version.outputs.version }}
-        run: node scripts/release-files.mjs release "$VERSION"
+        run: node scripts/release-files.mjs release "$VERSION" ${{ needs.version.outputs.app == 'true' && '--with-app' || '' }}
       # Signed SLSA build provenance for every file attached below: `gh attestation verify <file> -R <this repo>`
       # proves it was built by this workflow from this commit. Before publishing, so a failure stops the release.
       - name: Attest build provenance
@@ -977,7 +1008,7 @@ jobs:
             ## Downloads
             | Platform | File |
             |---|---|
-            | Windows 10/11, Server 2019+ (x64): **installer** (recommended) | `vibe-${{ needs.version.outputs.version }}-windows-x64-setup.exe` |
+            | Windows 10/11, Server 2019+ (x64)${{ needs.version.outputs.app == 'true' && ', the computer with your films' || '' }}: **installer** (recommended) | `vibe-${{ needs.version.outputs.version }}-windows-x64-setup.exe` |
             | Windows 10/11, Server 2019+ (x64): portable zip | `vibe-${{ needs.version.outputs.version }}-windows-x64.zip` |
             | Linux x64 (glibc 2.28+) | `vibe-${{ needs.version.outputs.version }}-linux-x64.tar.gz` |
             | Linux arm64 (Raspberry Pi 4/5 64-bit, ARM servers) | `vibe-${{ needs.version.outputs.version }}-linux-arm64.tar.gz` |
@@ -986,6 +1017,7 @@ jobs:
             | Android TV / Google TV / Fire TV (sideload; updates itself) | `vibe-android-tv-${{ needs.version.outputs.version }}.apk` (when attached) |
             | LG webOS (developer mode / Homebrew Channel) | `vibe-webos-${{ needs.version.outputs.version }}.ipk`, repository manifest `vibe-webos.manifest.json` |
             | Docker / NAS (amd64, arm64) | `docker pull ghcr.io/${{ github.repository_owner }}/vibe:${{ needs.version.outputs.version }}` (lower-case the owner; `…/kinora` is still published too) |
+            ${{ needs.version.outputs.app == 'true' && format('| Vibe Worker: lets **another** Windows PC help convert films | `vibe-worker-{0}-windows-x64-setup.exe` |', needs.version.outputs.version) || '' }}
 
             The Windows and Linux downloads include FFmpeg. The Windows installer runs Vibe as a tray app (starts when you sign in) or as a
             background service (starts with Windows), and adds Start menu shortcuts and an uninstaller. Install guides for Windows, Linux, Docker, Synology, QNAP, Unraid, TrueNAS SCALE
@@ -1026,8 +1058,10 @@ jobs:
   docker:
     name: Docker image (amd64 + arm64)
     # After the binaries: the image (and "latest") is pushed only for a release whose downloads were built and tested,
-    # a few minutes before the GitHub Release itself.
-    needs: [version, binaries]
+    # a few minutes before the GitHub Release itself. Without the app Vibe Worker's two jobs are skipped, and GitHub would leave out
+    # what needs them: so this says itself what must have succeeded.
+    needs: [version, binaries, worker-app, worker-beside]
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.binaries.result == 'success' && (needs.version.outputs.app != 'true' || (needs.worker-app.result == 'success' && needs.worker-beside.result == 'success')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
