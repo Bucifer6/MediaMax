@@ -1183,9 +1183,10 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
     Expect ((Get-Files) -ne $files -and (Get-Installed) -eq $old) 'the old version is here again'
     Start-Updater $LocalService (Ask $new 'fetch')
     Wait-Updater 180
-    $first = (Get-Item -LiteralPath "$inProgramFiles\vibe-worker.exe").LastWriteTimeUtc
+    # (Setup's log says when that is. By its time the file can't be told from the old one: both versions can be built in the same second.)
+    Remove-Item -LiteralPath "$updates\setup.log" -ErrorAction SilentlyContinue
     Start-Updater $LocalService (Ask $new 'install')
-    Wait-Until { (Get-Item -LiteralPath "$inProgramFiles\vibe-worker.exe" -ErrorAction SilentlyContinue).LastWriteTimeUtc -notin $null, $first } 'the first file is exchanged' 90
+    Wait-Until { (Get-LogText "$updates\setup.log") -match 'Dest filename: [^\r\n]*\\vibe-worker\.exe\r?\n(?:(?!Dest filename: )[\s\S])*Successfully installed the file\.' } 'the first file is exchanged' 90
     Stop-ScheduledTask -TaskName $updaterTask
     Stop-Setup
     Wait-Until { (Get-UpdaterState) -eq 'Ready' -and -not (Get-Process | Where-Object { $_.ProcessName -like 'vibe-worker-*-setup*' }) } 'all of it is ended' 20
