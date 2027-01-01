@@ -2153,12 +2153,13 @@ export interface TranscodeWorkerInfo {
   address?: string | null;
   /**
    * It has an older version than this server and can come to this one by itself. `wanted`: it hasn't begun yet, or has fetched it and waits for an administrator.
-   * `running`: it fetches it, waits until no film is there, or installs it. `notYet`: this server's version can't be had yet, or that computer can't reach the place where it is;
-   * it tries again by itself. `serverFirst`: it can't be had any more, and there is a newer one for this server. `failed`: it has gone wrong,
-   * also when it has this version by now, but not all of it. Missing: it has this version, isn't there, or can't be updated from here.
+   * `running`: it fetches it, waits until no film is there, or installs it. `notYet`: this server's version can't be had yet, or that computer couldn't
+   * fetch it: it can't reach the place where it is, or its own task that updates didn't start or said nothing. It tries again by itself.
+   * `serverFirst`: it can't be had any more, and there is a newer one for this server. `failed`: it has gone wrong, also when it has this version by now, but
+   * not all of it. Missing: it has this version, isn't there, or can't be updated from here.
    */
   update?: 'wanted' | 'running' | 'notYet' | 'serverFirst' | 'failed';
-  /** With `notYet`: why, in the words of that computer, when it can't reach the place where the versions are. Missing: it isn't that, or it gives no reason. (Older servers don't say.) */
+  /** With `notYet`: why that computer couldn't fetch it, in its own words, for only they tell whether it is its way there or its own task. Missing: it isn't that, or it gives no reason. (Older servers don't say.) */
   updateReason?: string;
   /**
    * Its processor. `cores`: real ones, not threads. `fullHd`, here and below: how many times as fast as it plays a Full HD film is converted there, by which

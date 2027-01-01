@@ -140,8 +140,9 @@ export type WorkerToServer =
    */
   | { type: 'goodbye'; why?: 'sleep' | 'shutdown' | 'update' | 'stop' }
   /**
-   * How far it is with the version that `update` has asked for. `offline`: it can't reach the place of the release, and tries again by itself (older servers don't take that word,
-   * and show it as still at it). `message`: what went wrong, for the log, and with `offline` for Admin.
+   * How far it is with the version that `update` has asked for. `offline`: it couldn't fetch it, and tries again by itself: it can't reach the
+   * place of the release, or the task on that computer that updates didn't start or said nothing. (Older servers don't take that word, and show it as still at it.)
+   * `message`: what went wrong, for the log, and with `offline` for Admin: it tells which of these it was.
    */
   | { type: 'update.state'; state: UpdateState; message?: string }
   /** An approved computer leaves for good: the server forgets it, as if an administrator had removed it. */

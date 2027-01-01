@@ -132,7 +132,7 @@ export function updateOf(id: string): TranscodeWorkerInfo['update'] {
   if (said === 'failed') return 'failed';
   // (That a trial version can't be had is no reason to give it up for a newer one, so nothing is said to be done.)
   if (said === 'gone') return updateStatus().updateAvailable && !config.version.includes('-') ? 'serverFirst' : 'notYet';
-  // (It is that computer's way there which is cut. It goes on trying, so nobody has to do anything.)
+  // (That computer couldn't fetch it: its way there is cut, or its task that updates doesn't do its work. updateReason tells which. It goes on trying by itself.)
   if (said === 'offline') return 'notYet';
   if (!said || (said === 'fetched' && !isWanted(id))) return 'wanted';
   return 'running';
