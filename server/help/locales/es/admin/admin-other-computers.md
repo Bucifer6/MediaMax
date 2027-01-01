@@ -79,9 +79,9 @@ El PC también se contiene por sí solo:
 | *Convirtiendo 2 películas* | Está trabajando. |
 | *En pausa* | Alguien ha pulsado **Pausar**. Pulsa **Continuar** cuando pueda volver a ayudar. |
 | *Con batería* | Enchúfalo. |
-| *Espera porque alguien usa ese equipo* | Sigue 5 minutos después de la última tecla o del último movimiento del ratón. |
+| *Espera porque alguien usa ese equipo* | Alguien ha usado allí una tecla o el ratón, hay un programa a pantalla completa en marcha u otros programas tienen ocupado el procesador. Sigue solo, como muy tarde unos 5 minutos después de que eso termine. Si sigue esperando aunque no haya nadie, abre **Vibe Worker** desde el menú Inicio en ese PC: puede que su icono esté cerrado. |
 | *En reposo, última conexión: 21:40* | Se ha puesto en reposo o se ha apagado. Vuelve solo cuando está encendido. |
-| *No responde, última conexión: 21:40* | Se ha ido sin avisar: se ha cortado la corriente o la red. |
+| *No responde, última conexión: 21:40* | Está apagado, está instalando una actualización (tarda uno o dos minutos) o se ha cortado su red. Como aplicación junto al reloj, tampoco responde mientras no tengas la sesión iniciada allí. Vuelve solo cuando eso termina. |
 | *Ayuda solo cuando los demás están ocupados: se perdió la conexión con él tres veces en una hora.* | Su conexión no es estable. Un cable de red suele ayudar. Vuelve a recibir películas como antes cuando aguanta una hora sin cortes. |
 | *Ayuda solo cuando los demás están ocupados: allí hay un programa en marcha a pantalla completa.* | Termina cuando se cierra el programa. |
 | *Este equipo está dos veces en la lista.* | Antes estaba vinculado con un comando y ahora tiene Vibe Worker. Pulsa **Quitar** en la entrada antigua y detén el comando en ese PC. |

@@ -79,9 +79,9 @@ Il PC si trattiene anche da solo:
 | *Converte 2 film* | È al lavoro. |
 | *In pausa* | Qualcuno ha premuto **Metti in pausa**. Premi **Continua** quando può aiutare di nuovo. |
 | *A batteria* | Collegalo alla corrente. |
-| *In attesa perché qualcuno usa quel computer* | Riprende 5 minuti dopo l'ultimo tasto o l'ultimo movimento del mouse. |
+| *In attesa perché qualcuno usa quel computer* | Qualcuno ha usato lì un tasto o il mouse, è in esecuzione un programma a schermo intero, o altri programmi tengono occupato il processore. Riprende da solo, al più tardi circa 5 minuti dopo che è finito. Se aspetta ancora anche se non c'è nessuno, apri **Vibe Worker** dal menu Start su quel PC: forse la sua icona è chiusa. |
 | *In standby, ultima connessione: 21:40* | È andato in standby o è stato spento. Torna da solo quando è acceso. |
-| *Non raggiungibile, ultima connessione: 21:40* | Se n'è andato senza avvisare: corrente staccata o rete interrotta. |
+| *Non raggiungibile, ultima connessione: 21:40* | È spento, sta installando un aggiornamento (ci vogliono uno o due minuti), o la sua rete si è interrotta. Come app accanto all'orologio non è raggiungibile nemmeno finché non hai effettuato l'accesso lì. Torna da solo quando è finito. |
 | *Aiuta solo quando gli altri sono occupati: la connessione con lui si è interrotta tre volte in un'ora.* | La sua connessione non è stabile. Spesso aiuta un cavo di rete. Riceve di nuovo film come prima quando ha resistito un'ora. |
 | *Aiuta solo quando gli altri sono occupati: lì è in esecuzione un programma a schermo intero.* | Finisce quando si chiude il programma. |
 | *Questo computer è due volte nell'elenco.* | Prima era abbinato con un comando e ora ha Vibe Worker. Premi **Rimuovi** nella voce più vecchia e ferma il comando su quel PC. |

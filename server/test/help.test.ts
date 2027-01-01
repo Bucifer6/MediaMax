@@ -242,6 +242,25 @@ test('every state of another computer has a row in that article, as Admin writes
   assert.deepEqual(missing, []);
 });
 
+test('that article names each cause of "waiting" and "not reachable", and what helps when a closed icon is the cause, in every language', async () => {
+  // `both`: words that the program's own texts have too.
+  const words: Record<string, { both: [fullScreen: string, startMenu: string]; off: string; update: string }> = {
+    en: { both: ['full-screen program', 'from the Start menu'], off: 'switched off', update: 'installing an update' },
+    es: { both: ['a pantalla completa', 'desde el menú Inicio'], off: 'apagado', update: 'instalando una actualización' },
+    fr: { both: ['en plein écran', 'depuis le menu Démarrer'], off: 'éteint', update: 'installe une mise à jour' },
+    it: { both: ['a schermo intero', 'dal menu Start'], off: 'spento', update: 'installando un aggiornamento' },
+    ro: { both: ['pe tot ecranul', 'din meniul Start'], off: 'oprit', update: 'instalează o actualizare' },
+  };
+  const missing = (await inEveryLanguage('admin-other-computers')).flatMap(({ code, body, t }) => {
+    const row = (state: string) => body.split('\n').find((line) => line.startsWith(`| *${state}* | `)) ?? '';
+    const { both: [fullScreen, startMenu], off, update } = words[code];
+    const [inUse, away] = [row(t('admin.workers.state.inUse')), row(t('admin.workers.state.away', { time: '21:40' }))];
+    const said: [string, string][] = [[t('admin.workers.fullScreen'), fullScreen], [t('worker.status.noIcon'), startMenu], [inUse, fullScreen], [inUse, startMenu], [away, off], [away, update]];
+    return said.filter(([text, word]) => !text.includes(word)).map(([text, word]) => `${code}: no "${word}" in "${text}"`);
+  });
+  assert.deepEqual(missing, []);
+});
+
 test('whoever reads about other computers under transcoding finds the article about Vibe Worker, in every language', async () => {
   for (const slug of ['admin-transcoding', 'buffering']) {
     const without = (await inEveryLanguage(slug)).filter(({ body }) => !body.includes('(help:admin-other-computers)')).map(({ code }) => `${code}/${slug}`);

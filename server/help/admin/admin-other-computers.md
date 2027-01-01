@@ -79,9 +79,9 @@ The PC also holds back by itself:
 | *Converting 2 films* | It is at work. |
 | *Paused* | Somebody pressed **Pause**. Press **Go on** when it may help again. |
 | *On battery* | Plug it in. |
-| *Waiting because somebody uses that computer* | It goes on 5 minutes after the last key or mouse movement. |
+| *Waiting because somebody uses that computer* | Somebody has used a key or the mouse there, a full-screen program is running, or other programs keep the processor busy. It goes on by itself, about 5 minutes after that is over at the latest. If it still waits although nobody is there, open **Vibe Worker** from the Start menu on that PC: its icon may be closed. |
 | *Asleep since 21:40* | It went to sleep or was shut down. It comes back by itself when it is on. |
-| *Not reachable since 21:40* | It went without a word: switched off at the wall, or the network broke. |
+| *Not reachable since 21:40* | It is switched off, it is just installing an update (that takes a minute or two), or its network broke. As a tray app it is also away while you are signed out there. It comes back by itself when that is over. |
 | *Helps only when the others are busy: it was lost three times within an hour.* | Its connection isn't steady. A network cable often helps. It gets films as before once it has held for an hour. |
 | *Helps only when the others are busy: a full-screen program is running there.* | That ends with the program. |
 | *This computer is in the list twice.* | It was paired by a command before, and now it has Vibe Worker. Press **Remove** at the older entry, and stop the command on that PC. |

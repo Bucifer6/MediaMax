@@ -79,9 +79,9 @@ PC-ul se abține și singur:
 | *Convertește 2 filme* | Lucrează. |
 | *În pauză* | Cineva a apăsat **Pune în pauză**. Apasă **Continuă** când poate ajuta din nou. |
 | *Pe baterie* | Bagă-l în priză. |
-| *Așteaptă, fiindcă cineva folosește acel calculator* | Continuă la 5 minute după ultima tastă sau ultima mișcare a mouse-ului. |
+| *Așteaptă, fiindcă cineva folosește acel calculator* | Cineva a folosit acolo o tastă sau mouse-ul, rulează un program pe tot ecranul sau alte programe țin procesorul ocupat. Continuă singur, cel târziu la vreo 5 minute după ce s-a terminat. Dacă așteaptă în continuare deși nu e nimeni acolo, deschide **Vibe Worker** din meniul Start pe acel PC: poate că pictograma lui e închisă. |
 | *În repaus, ultima conexiune: 21:40* | A intrat în repaus sau a fost oprit. Revine singur când este pornit. |
-| *Nu răspunde, ultima conexiune: 21:40* | A plecat fără să anunțe: s-a oprit curentul sau s-a întrerupt rețeaua. |
+| *Nu răspunde, ultima conexiune: 21:40* | Este oprit, tocmai instalează o actualizare (durează un minut sau două) sau i s-a întrerupt rețeaua. Ca aplicație lângă ceas nu răspunde nici cât timp nu ești conectat acolo. Revine singur când s-a terminat. |
 | *Ajută doar când ceilalți sunt ocupați: legătura cu el s-a pierdut de trei ori într-o oră.* | Conexiunea lui nu e stabilă. Adesea ajută un cablu de rețea. Primește din nou filme ca înainte după ce a rezistat o oră. |
 | *Ajută doar când ceilalți sunt ocupați: acolo rulează un program pe tot ecranul.* | Se termină odată cu programul. |
 | *Acest calculator apare de două ori în listă.* | Înainte era asociat printr-o comandă, iar acum are Vibe Worker. Apasă **Elimină** la intrarea mai veche și oprește comanda pe acel PC. |

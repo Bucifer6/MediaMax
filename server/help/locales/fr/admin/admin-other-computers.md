@@ -79,9 +79,9 @@ Le PC se retient aussi de lui-même :
 | *Convertit 2 films* | Il est au travail. |
 | *En pause* | Quelqu’un a cliqué sur **Mettre en pause**. Cliquez sur **Continuer** quand il peut de nouveau aider. |
 | *Sur batterie* | Branchez-le. |
-| *En attente : quelqu’un utilise cet ordinateur* | Il reprend 5 minutes après la dernière touche ou le dernier mouvement de souris. |
+| *En attente : quelqu’un utilise cet ordinateur* | Quelqu’un y a utilisé une touche ou la souris, un programme y tourne en plein écran, ou d’autres programmes occupent le processeur. Il reprend de lui-même, au plus tard environ 5 minutes après la fin de tout cela. S’il attend toujours alors que personne n’est là, ouvrez **Vibe Worker** depuis le menu Démarrer sur ce PC : son icône est peut-être fermée. |
 | *En veille depuis 21:40* | Il s’est mis en veille ou a été éteint. Il revient de lui-même quand il est allumé. |
-| *Injoignable depuis 21:40* | Il est parti sans prévenir : courant coupé ou réseau interrompu. |
+| *Injoignable depuis 21:40* | Il est éteint, il installe une mise à jour (cela prend une minute ou deux), ou son réseau est interrompu. Comme application à côté de l’horloge, il est aussi injoignable tant que votre session n’y est pas ouverte. Il revient de lui-même quand c’est terminé. |
 | *Aide seulement quand les autres sont occupés : la connexion avec lui a été perdue trois fois en une heure.* | Sa connexion n’est pas stable. Un câble réseau aide souvent. Il reçoit de nouveau des films comme avant une fois qu’il a tenu une heure. |
 | *Aide seulement quand les autres sont occupés : un programme y tourne en plein écran.* | Cela se termine avec le programme. |
 | *Cet ordinateur figure deux fois dans la liste.* | Il était associé par une commande, et il a maintenant Vibe Worker. Cliquez sur **Supprimer** pour l’ancienne entrée et arrêtez la commande sur ce PC. |
