@@ -11,6 +11,7 @@ import { asideSince, hwText } from '../utils/hwText';
 import { askAgain, type AskAgain } from './askAgain';
 import { CardsAside } from './CardsAside';
 import { changedElsewhere } from './computerCards';
+import { ComputerRequests } from './ComputerRequests';
 import { computerLines, lineText, listDecides, waitsFor, type Line } from './computerLines';
 import { oneAtATime } from './oneAtATime';
 
@@ -160,7 +161,7 @@ const whyNot = (error: unknown) => (error instanceof ApiRequestError && error.co
 
 /**
  * Server settings → Transcoding → Other computers, in both modes: which other computers convert films for this server, what each is doing
- * and what it manages, whether it is to help, and how another one is paired. Nothing here waits for "Save changes".
+ * and what it manages, whether it is to help, which new ones ask to, and how another one is paired. Nothing here waits for "Save changes".
  * `transcoding`: as it is set on the page. `onComputers`: what the rest of the page shows of them has changed.
  */
 export function OtherComputers({ transcoding, onComputers }: { transcoding: ServerSettings['transcoding']; onComputers: (computers: TranscodeWorkerInfo[]) => void }) {
@@ -235,6 +236,7 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
         <h3 ref={heading} tabIndex={-1} className="section-title">{tr('admin.workers.title')}</h3>
         <p className="muted oc-intro">{tr('admin.workers.intro')}</p>
       </div>
+      <ComputerRequests everyMs={5000} heading={heading} onApproved={reload} />
       {computers !== null && failing && failing.times > 1 && (
         <p className="oc-line oc-warn" role="status"><Icon name="alert" size={14} /> <span>{tr('admin.workers.noAnswer')}</span></p>
       )}

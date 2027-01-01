@@ -1,8 +1,8 @@
 // What Admin says of a computer that helps convert films (shared/src/computerLines.ts): what it is doing, what it manages, its network and
-// what holds it back, in every language.
+// what holds it back, in every language. And of one that asks to help.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computerLines, filmsAtOnce, lineText, listDecides, waitsFor, type ComputerFacts, type Line } from '../src/admin/computerLines.ts';
+import { computerLines, filmsAtOnce, lineText, listDecides, requestLine, waitsFor, type ComputerFacts, type Line } from '../src/admin/computerLines.ts';
 import { createTranslator, type Catalog } from '../src/i18n/core.ts';
 import { en } from '../src/i18n/locales/en.ts';
 import { es } from '../src/i18n/locales/es.ts';
@@ -228,4 +228,30 @@ test('a computer without a card is never made to look like less: no "only", "no"
     assert.match(reads({ ...READY, last: 'fullScreen' }, language)[1], said, `${language}: these are the words`);
     for (const fullHd of [0.8, 1.2, 3, null]) assert.doesNotMatch(reads(withProcessor({ fullHd }), language).join(' '), said, language);
   }
+});
+
+/** A computer that asks, and what is said of where it comes from, in every language. `ago`: as the page words a time. */
+const ASKS = { platform: 'win32', address: '192.168.1.31', via: null as string | null, place: 'home', askedAt: AT };
+const asks = (more: Partial<typeof ASKS>, language: Language = 'en') =>
+  lineText(requestLine({ ...ASKS, ...more }, { ago: (iso) => (iso === AT ? 'just now' : iso) }), createTranslator(language, CATALOGUES[language], en), String);
+
+test('a computer that asks: its system, its address, whether that is at home, and since when', () => {
+  assert.equal(asks({}), 'Windows · 192.168.1.31 · asked from your home network · just now');
+  // In a container nobody knows that for sure.
+  assert.equal(asks({ place: 'unknown' }), 'Windows · 192.168.1.31 · just now');
+  // What a proxy says isn't seen here, so nothing is promised about home.
+  for (const place of ['home', 'unknown']) assert.equal(asks({ place, via: '192.168.1.5' }), 'Windows · 192.168.1.31, passed on by 192.168.1.5 · just now');
+  // (Any other word is shown as that computer says it.)
+  assert.deepEqual(['linux', 'darwin', 'plan9', 'constructor'].map((platform) => asks({ platform, place: 'unknown' }).split(' · ')[0]), ['Linux', 'macOS', 'plan9', 'constructor']);
+});
+
+test('a computer that asks, in every language', () => {
+  const said = Object.fromEntries((Object.keys(CATALOGUES) as Language[]).map((language) => [language, [asks({}, language), asks({ place: 'unknown' }, language), asks({ via: '192.168.1.5' }, language)]]));
+  assert.deepEqual(said, {
+    en: ['Windows · 192.168.1.31 · asked from your home network · just now', 'Windows · 192.168.1.31 · just now', 'Windows · 192.168.1.31, passed on by 192.168.1.5 · just now'],
+    es: ['Windows · 192.168.1.31 · lo pide desde tu red doméstica · just now', 'Windows · 192.168.1.31 · just now', 'Windows · 192.168.1.31, reenviado por 192.168.1.5 · just now'],
+    fr: ['Windows · 192.168.1.31 · demande faite depuis votre réseau domestique · just now', 'Windows · 192.168.1.31 · just now', 'Windows · 192.168.1.31, relayé par 192.168.1.5 · just now'],
+    it: ['Windows · 192.168.1.31 · lo chiede dalla tua rete domestica · just now', 'Windows · 192.168.1.31 · just now', 'Windows · 192.168.1.31, inoltrato da 192.168.1.5 · just now'],
+    ro: ['Windows · 192.168.1.31 · cere din rețeaua ta de acasă · just now', 'Windows · 192.168.1.31 · just now', 'Windows · 192.168.1.31, transmis mai departe de 192.168.1.5 · just now'],
+  });
 });

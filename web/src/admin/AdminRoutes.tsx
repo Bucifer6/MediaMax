@@ -95,11 +95,11 @@ export default function AdminRoutes() {
   );
 }
 
-export function AdminHeader({ title, subtitle, actions, help }: { title: string; subtitle?: string; actions?: React.ReactNode; /** Help Centre article slug for the "?" button. */ help?: string }) {
+export function AdminHeader({ title, subtitle, actions, help, heading }: { title: string; subtitle?: string; actions?: React.ReactNode; /** Help Centre article slug for the "?" button. */ help?: string; /** The heading itself, for a page that gives it the focus. */ heading?: React.Ref<HTMLHeadingElement> }) {
   return (
     <header className="admin-head">
       <div>
-        <h1>{title}{help && <HelpLink slug={help} label={title} />}</h1>
+        <h1 ref={heading} tabIndex={heading ? -1 : undefined}>{title}{help && <HelpLink slug={help} label={title} />}</h1>
         {subtitle && <p className="muted">{subtitle}</p>}
       </div>
       {actions && <div className="row-gap">{actions}</div>}

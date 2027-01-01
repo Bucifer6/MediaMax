@@ -14,6 +14,7 @@ import { t as tr } from '../i18n';
 import { reasonLabel } from '../utils/helpLinks';
 import { sessionText } from '../utils/serverText';
 import { BandwidthChart, rate } from './Bandwidth';
+import { ComputerRequests } from './ComputerRequests';
 
 function Health({ icon, label, value, sub, tone, to }: { icon: IconName; label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: 'ok' | 'warn' | 'err'; to?: string }) {
   const body = (
@@ -251,6 +252,7 @@ export function Overview() {
   const tasks = useAsync(() => api.admin.tasks(), []);
   const bandwidth = useAsync(() => api.system.bandwidth(), []);
   const bwTimer = useRef(0);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     api.playback.sessions().then(setSessions).catch(() => setSessions([]));
@@ -298,8 +300,9 @@ export function Overview() {
   const st = stats.data;
   return (
     <div>
-      <AdminHeader help="admin-setup" title={tr('admin.overview.overview')} subtitle={st ? tr('admin.overview.vibeUp', { version: st.version, value: formatUptime(st.uptimeSeconds) }) : undefined} />
+      <AdminHeader heading={heading} help="admin-setup" title={tr('admin.overview.overview')} subtitle={st ? tr('admin.overview.vibeUp', { version: st.version, value: formatUptime(st.uptimeSeconds) }) : undefined} />
       <UpdateBanner />
+      <ComputerRequests everyMs={15_000} heading={heading} />
       <h2 className="sr-only">{tr('admin.overview.serverHealth')}</h2>
       <div className="health-grid">
         {!st ? Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} h={112} />) : (() => {

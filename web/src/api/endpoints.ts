@@ -13,7 +13,7 @@ import type { JellyfinAdminState, JellyfinDevice, JellyfinWebState, ActivitySumm
 } from '@mediamax/shared';
 import type { BeatModelStatus, MusicVideosResponse, TrackMusicVideoResponse } from '@mediamax/shared';
 import type { SourceBrowseRow, SourceCatalogRow, SourcePlay, SourceSearchKind, SourceSearchResponse, SourceStartRequest, SourceStartResponse, SourceStreamsResponse } from '@mediamax/shared';
-import type { CreatedTranscodeWorker, TranscodeWorkerInfo, UseIt } from '@mediamax/shared';
+import type { ComputersAsking, CreatedTranscodeWorker, TranscodeWorkerInfo, UseIt } from '@mediamax/shared';
 import type { JfQuickConnectPreview, LinkCodeResponse, LinkPollResponse, LinkPreview } from '@mediamax/shared';
 import type { EpisodeRatings, SimklPin, SimklStatus, TraktComment, TrackingSyncResult } from '@mediamax/shared';
 import type { SelfImportInfo, SelfImportJob, SelfImportPlexPin, SelfImportPlexPinState, SelfImportRequest } from '@mediamax/shared';
@@ -454,6 +454,11 @@ export const api = {
     updateWorker: (id: string, body: { name?: string; use?: UseIt; paused?: boolean }) => requestWithin<TranscodeWorkerInfo>(COMPUTERS_MS, 'PATCH', `/admin/workers/${enc(id)}`, body),
     detectWorker: (id: string) => requestWithin<Ok>(COMPUTERS_MS, 'POST', `/admin/workers/${enc(id)}/detect`, {}),
     removeWorker: (id: string) => requestWithin<Ok>(COMPUTERS_MS, 'DELETE', `/admin/workers/${enc(id)}`),
+    computersAsking: () => requestWithin<ComputersAsking>(COMPUTERS_MS, 'GET', '/admin/workers/asking'),
+    letComputersAsk: (on: boolean) => requestWithin<ComputersAsking>(COMPUTERS_MS, 'PUT', '/admin/workers/asking', { mayAsk: on }),
+    /** `id`, here and below: of the request (JoinRequest). */
+    approveComputer: (id: string) => requestWithin<TranscodeWorkerInfo>(COMPUTERS_MS, 'POST', `/admin/workers/asking/${enc(id)}/approve`, {}),
+    declineComputer: (id: string) => requestWithin<Ok>(COMPUTERS_MS, 'POST', `/admin/workers/asking/${enc(id)}/decline`, {}),
   },
 
   /** Built-in metadata providers (Server settings → Metadata) and Fix match. */

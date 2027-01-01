@@ -1,0 +1,126 @@
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import type { JoinRequest } from '@mediamax/shared';
+import { ApiRequestError } from '../api/client';
+import { api } from '../api/endpoints';
+import { Spinner } from '../components/ui';
+import { Icon } from '../components/Icon';
+import { useServerEvent } from '../hooks';
+import { t as tr, type MessageKey } from '../i18n';
+import { useToast } from '../state/toast';
+import { relativeTime } from '../utils/format';
+import { askAgain, type AskAgain } from './askAgain';
+import { codeText, requestLine } from './computerLines';
+import { oneAtATime } from './oneAtATime';
+
+type Answer = 'approve' | 'decline';
+
+/** How long ago that was. (This computer's clock can be behind the server's: what has just been asked for isn't asked for "soon".) */
+const ago = (iso: string) => relativeTime(new Date(Math.min(Date.parse(iso), Date.now())).toISOString());
+
+/** Somebody else has answered it, or the computer has gone: it can't be answered any more. */
+const isOver = (e: unknown) => e instanceof ApiRequestError && ['request_gone', 'request_unknown', 'request_approved'].includes(e.code);
+
+/** One computer that asks. While its answer is on its way nothing can be pressed here, which is said with aria-disabled: an element that is really disabled loses the focus. */
+function Request({ r, onAnswer }: { r: JoinRequest; onAnswer: (r: JoinRequest, answer: Answer) => Promise<void> }) {
+  const [asked, setAsked] = useState<Answer | null>(null);
+  const [one] = useState(() => oneAtATime<Answer>(setAsked));
+  const code = useId();
+  const title = tr('server.notif.computerAsks', { name: r.name });
+  const from = requestLine(r, { ago });
+  const button = (answer: Answer) => ({
+    type: 'button' as const, 'aria-disabled': asked ? true : undefined, 'aria-describedby': code, onClick: () => void one(answer, () => onAnswer(r, answer)),
+  });
+  return (
+    <div className="oc-card" role="group" aria-label={title}>
+      <div className="oc-lines">
+        <strong className="oc-name">{title}</strong>
+        <p className="oc-line muted">{tr(from.key as MessageKey, from.vars)}</p>
+      </div>
+      <div className="oc-lines">
+        {r.before && <p className="oc-line">{tr('admin.workers.asks.before', { name: r.before })}</p>}
+        {r.helpsAlready && <p className="oc-line">{tr('admin.workers.asks.helpsAlready', { name: r.helpsAlready })}</p>}
+        {r.namesake && <p className="oc-line">{tr('admin.workers.asks.namesake')}</p>}
+        <p className="oc-line">{tr('admin.workers.asks.sameCode')}</p>
+      </div>
+      <div className="oc-answer">
+        {/* (A browser that translates pages would take it for a number.) */}
+        <p id={code} className="oc-line oc-compare"><span className="muted">{tr('admin.workers.asks.code')}</span> <span className="oc-code" translate="no">{codeText(r.code)}</span></p>
+        <div className="oc-actions">
+          <button {...button('decline')} className="btn">{asked === 'decline' ? <Spinner size={16} /> : <Icon name="x" size={16} />} {tr('web.requests.decline')}</button>
+          <button {...button('approve')} className="btn btn-primary">{asked === 'approve' ? <Spinner size={16} /> : <Icon name="check" size={16} />} {tr('web.requests.approve')}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The computers that ask whether they may help convert films, the oldest first, each with the code that it shows as well. On Overview, and on top of
+ * Other computers. Nothing is there while none asks.
+ *
+ * `everyMs`: how often the server is asked for them, and at once when a line about one comes into the bell. `heading`: of the page or the section, which gets
+ * the focus when a card goes with it. `onApproved`: there is one computer more.
+ */
+export function ComputerRequests({ everyMs, heading, onApproved }: { everyMs: number; heading: RefObject<HTMLElement | null>; onApproved?: () => void }) {
+  const toast = useToast();
+  const [requests, setRequests] = useState<JoinRequest[]>([]);
+  const asks = useRef<AskAgain<JoinRequest[]> | null>(null);
+  const shown = useRef<JoinRequest[]>([]);
+  /** Those that were answered here: that they go is no news. */
+  const answered = useRef(new Set<string>());
+  /** What was pressed here last, or has the focus. (In Safari a button that is clicked doesn't get it.) */
+  const last = useRef<Element | null>(null);
+
+  const show = (now: JoinRequest[]) => {
+    if (shown.current.some(({ id }) => !answered.current.has(id) && !now.some((r) => r.id === id))) toast.show(tr('admin.workers.asks.gone'));
+    shown.current = now;
+    setRequests(now);
+  };
+  useEffect(() => {
+    asks.current = askAgain(async () => (await api.admin.computersAsking()).requests, show, everyMs);
+    return asks.current.stop;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useServerEvent((ev) => {
+    if (ev.type === 'notification' && ev.notification.kind === 'computer') asks.current?.again();
+  });
+  useEffect(() => {
+    if (!last.current || last.current.isConnected) return;
+    last.current = null;
+    // (Or the next Tab would begin at the top of the page.)
+    if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
+  }, [requests, heading]);
+
+  const answer = async (r: JoinRequest, what: Answer) => {
+    answered.current.add(r.id);
+    try {
+      if (what === 'approve') {
+        // (It can have got another name: two with the same one can't be told apart.)
+        const { name } = await api.admin.approveComputer(r.id);
+        toast.success(tr('admin.workers.asks.approved', { name }));
+        onApproved?.();
+      } else {
+        await api.admin.declineComputer(r.id);
+        toast.success(tr('admin.workers.asks.declined', { name: r.name }));
+      }
+    } catch (e) {
+      toast.error(e);
+      if (!isOver(e)) {
+        answered.current.delete(r.id);
+        asks.current?.again();
+        return;
+      }
+    }
+    asks.current?.newest(shown.current.filter(({ id }) => id !== r.id));
+  };
+
+  if (!requests.length) return null;
+  const note = (e: { target: EventTarget }) => {
+    last.current = e.target as Element;
+  };
+  return (
+    <div className="oc oc-asks" onFocus={note} onClick={note}>
+      {requests.map((r) => <Request key={r.id} r={r} onAnswer={answer} />)}
+    </div>
+  );
+}

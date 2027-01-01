@@ -9,10 +9,13 @@
  * Requires: ffmpeg, and the `playwright` package with Chromium available.
  */
 const { spawn, execFileSync } = require('node:child_process');
+const crypto = require('node:crypto');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { WebSocket } = require('ws');
 
 const root = path.resolve(__dirname, '..');
 const port = 18000 + Math.floor(Math.random() * 1000);
@@ -185,6 +188,155 @@ async function otherComputers(page, url) {
   await still('Only when the server is busy', 'after saving other settings');
 }
 
+/** What the server says of computers that ask while none does. */
+const NOBODY_ASKS = { out: false, mayAsk: true, requests: [], seen: [], limited: [], download: null };
+
+/**
+ * A computer that asks this server whether it may help, as far as it takes until an administrator can see that. `code`: as a page shows it. `end`: the last
+ * thing that it hears, once it does. `leaves`: it is switched off.
+ */
+async function computerAsks(name) {
+  const { addressOf, codeOf, newKeys, promiseOf } = await import('../server/dist/services/workers/proof.js');
+  const bytes = (text) => Buffer.from(text, 'base64url');
+  const text = (b) => b.toString('base64url');
+  const key = bytes(newKeys().publicKey);
+  const nonce = crypto.randomBytes(32);
+  const ws = new WebSocket(`${B.replace('http', 'ws')}/api/v1/workers/pair`);
+  const say = (m) => ws.send(JSON.stringify(m));
+  const [{ socket }] = await once(ws, 'upgrade');
+  const [port, address] = [socket.localPort, addressOf(socket.remoteAddress, socket.remotePort)];
+  if (ws.readyState !== WebSocket.OPEN) await once(ws, 'open');
+  const asker = { code: '', end: null, leaves: () => ws.terminate() };
+  let waits;
+  const waiting = new Promise((resolve) => (waits = resolve));
+  ws.on('message', (raw) => {
+    const m = JSON.parse(String(raw));
+    if (m.type === 'ping') return say({ type: 'pong' });
+    if (m.type === 'offer') {
+      const code = codeOf({ serverId: m.id, server: bytes(m.key), worker: key, workerNonce: nonce, serverNonce: bytes(m.nonce), address });
+      asker.code = `${code.slice(0, 3)} ${code.slice(3)}`;
+      return say({ type: 'open', nonce: text(nonce) });
+    }
+    if (m.type !== 'waiting') asker.end = m;
+    waits();
+  });
+  say({ type: 'ask', v: 1, name, host: name, version: '1.0.69', platform: 'win32', arch: 'x64', key: text(key), promise: text(promiseOf(key, nonce)), port });
+  await waiting;
+  if (asker.end) throw new Error(`${name} may not ask: ${JSON.stringify(asker.end)}`);
+  return asker;
+}
+
+/**
+ * Computers that ask to help, on Overview and in Other computers: the one whose code is on the card is the one that gets in or not, whatever the others do
+ * meanwhile, and the page says what has become of it. (Nothing here looks at the words about the home network: in a container a server doesn't know that.)
+ */
+async function computersAsk(page, api) {
+  const must = (ok, what) => {
+    if (!ok) throw new Error(what);
+  };
+  const until = async (is, what) => {
+    for (const end = Date.now() + 5000; !(await is()); await page.waitForTimeout(25)) if (Date.now() > end) throw new Error(what);
+  };
+  const cards = page.getByRole('group', { name: 'Laptop wants to help convert films' });
+  const card = (asker) => cards.filter({ hasText: asker.code });
+  const button = (asker, name) => card(asker).getByRole('button', { name });
+  // (The section asks every 5 s.)
+  const comes = (asker, where) => card(asker).waitFor({ timeout: 8000 }).catch(() => must(false, `${where}: no card with the code ${asker.code}`));
+  const goes = (asker, what) => card(asker).waitFor({ state: 'detached', timeout: 8000 }).catch(() => must(false, what));
+  const hears = (asker, type, name) => until(() => asker.end?.type === type && asker.end.name === name, `a computer should hear "${type}" ${name ?? ''}`).catch((e) => must(false, `${e.message}, not ${JSON.stringify(asker.end)}`));
+  const focused = (locator) => locator.evaluate((el) => el === document.activeElement);
+  const says = (text) => page.getByText(text, { exact: true }).waitFor({ timeout: 8000 }).catch(() => must(false, `nothing says "${text}"`));
+  const section = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Other computers', exact: true }) });
+  /** It stands in the list, and helps. */
+  const helps = async (name) => {
+    const use = section.getByRole('group', { name, exact: true }).getByLabel('Use it');
+    await use.waitFor({ timeout: 8000 }).catch(() => must(false, `${name} isn't in the list`));
+    must((await use.locator('option:checked').textContent()) === 'Automatically', `${name} doesn't help automatically`);
+  };
+  /** The next Approve only gets to the server when this is called. */
+  const holdApprove = async () => {
+    let go;
+    const gone = new Promise((resolve) => (go = resolve));
+    await page.route('**/api/v1/admin/workers/asking/*/approve', async (route) => {
+      await gone;
+      await route.continue();
+    }, { times: 1 });
+    return go;
+  };
+
+  await api('/admin/workers/asking', { method: 'PUT', body: JSON.stringify({ mayAsk: true }) });
+  await page.goto(`${B}/admin`, { waitUntil: 'networkidle' });
+  must((await cards.count()) === 0, 'a card is there before anybody asks');
+  const first = await computerAsks('Laptop');
+  // (By itself Overview would ask only after 15 s: this comes with the line in the bell.)
+  await comes(first, 'Overview');
+  await card(first).getByText('Approve only if that computer shows the same code. It can then read the films it converts.').waitFor({ timeout: 1000 });
+  await button(first, 'Approve').focus();
+  await page.keyboard.press('Enter');
+  await hears(first, 'approved', 'Laptop');
+  await goes(first, 'a request that was answered stays on Overview');
+  await says('Laptop is approved. It is now listed under Other computers.');
+  must((await page.getByText('That computer no longer asks to help.').count()) === 0, 'what was answered here is said to have gone');
+  must(await focused(page.getByRole('heading', { level: 1 })), 'after Approve on Overview nothing has the focus');
+
+  await page.goto(`${B}/admin/settings?tab=transcoding`, { waitUntil: 'networkidle' });
+  must((await page.getByRole('radiogroup', { name: 'Configuration mode' }).locator('[aria-checked="true"]').textContent({ timeout: 3000 })) === 'Basic', 'the page is not in Basic mode');
+  await helps('Laptop');
+
+  // Two with one name: the later one is approved, and the other one goes away before the server hears of that.
+  const [second, third] = [await computerAsks('Laptop'), await computerAsks('Laptop')];
+  await comes(second, 'Other computers');
+  await comes(third, 'Other computers');
+  const codes = await cards.locator('.oc-code').allTextContents();
+  must(codes.map((code) => code.replace(/\s/g, ' ')).join() === [second.code, third.code].join(), `not the oldest first: ${codes}`);
+  const go = await holdApprove();
+  await button(third, 'Approve').click();
+  await until(async () => (await button(third, 'Decline').getAttribute('aria-disabled')) === 'true', 'Decline looks as if it could be pressed while Approve is on its way');
+  await button(third, 'Decline').click({ force: true });
+  second.leaves();
+  await goes(second, 'the card of a computer that has gone stays');
+  await says('That computer no longer asks to help.');
+  go();
+  await hears(third, 'approved', 'Laptop (2)');
+  await goes(third, 'a request that was answered stays in Other computers');
+  await helps('Laptop (2)');
+  must(second.end === null, 'the computer that was not pressed has heard something');
+  must((await section.getByRole('group', { name: /^Laptop/ }).count()) === 2, 'there aren\'t two laptops in the list');
+  must(await focused(section.getByRole('heading', { name: 'Other computers', exact: true })), 'after Approve in Other computers nothing has the focus');
+
+  const fourth = await computerAsks('Laptop');
+  await comes(fourth, 'Other computers');
+  await button(fourth, 'Decline').click();
+  await hears(fourth, 'declined');
+  await goes(fourth, 'a request that was declined stays');
+  await says('Laptop is declined.');
+
+  // It goes away, and the page only hears of that when somebody presses.
+  const fifth = await computerAsks('Laptop');
+  await comes(fifth, 'Other computers');
+  await page.locator('.toast').first().waitFor({ state: 'detached', timeout: 8000 });
+  await page.route('**/api/v1/admin/workers/asking', (route) => route.abort());
+  fifth.leaves();
+  await until(async () => (await api('/admin/workers/asking')).requests.length === 0, 'the server keeps the request of a computer that has gone');
+  await button(fifth, 'Approve').click();
+  await says('That computer no longer asks to help.');
+  await goes(fifth, 'a request that is gone stays after Approve');
+
+  // What the server knows of a computer already. (Made up: here it knows none of them.)
+  const request = { name: 'Laptop', host: 'laptop', platform: 'win32', arch: 'x64', version: '1.0.69', address: '192.168.1.31', via: null, place: 'home', askedAt: new Date().toISOString(), expiresAt: '', before: null, helpsAlready: null, namesake: false };
+  await page.route('**/api/v1/admin/workers/asking', (route) => route.fulfill({ json: { ...NOBODY_ASKS, requests: [
+    { ...request, id: 'a', code: '111111', helpsAlready: 'Study' }, { ...request, id: 'b', code: '222222', namesake: true }, { ...request, id: 'c', code: '333333', before: 'Old laptop' },
+  ] } }));
+  for (const [code, text] of [
+    ['111 111', 'Study already helps, started by command. After Approve only this one gets films.'],
+    ['222 222', 'Another computer with this name helps already. If it is this same PC, set the other entry to Never after Approve.'],
+    ['333 333', 'It was approved before as Old laptop.'],
+  ]) {
+    await comes({ code }, 'Other computers');
+    must(await card({ code }).getByText(text).isVisible(), `the card doesn't say "${text}"`);
+  }
+}
+
 /**
  * The same section when the server is slow or silent. One request at a time for a computer: what is pressed meanwhile does nothing, but of several choices
  * the last is sent once the first is answered, what was chosen stays to be seen, and when nobody answers the card can be used again. The keyboard keeps its place. And the page says that it gets no answer, only until it
@@ -213,6 +365,7 @@ async function otherComputersWithoutAnswers(page, url) {
     sent++;
     waiting.push(route);
   });
+  await page.route('**/api/v1/admin/workers/asking', (route) => route.fulfill({ json: NOBODY_ASKS }));
   const answer = async (json, status = 200) => {
     await until(() => waiting.length > 0, 'nothing was sent');
     await waiting.shift().fulfill({ status, json });
@@ -332,7 +485,7 @@ async function otherComputersWithoutAnswers(page, url) {
   makeMedia();
   const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/dist/index.js'], {
     cwd: root,
-    env: { ...process.env, MEDIAMAX_DATA: path.join(tmp, 'data'), MEDIAMAX_PORT: String(port), MEDIAMAX_HOST: '127.0.0.1', MEDIAMAX_NO_SCHEDULER: '1' },
+    env: { ...process.env, MEDIAMAX_DATA: path.join(tmp, 'data'), MEDIAMAX_PORT: String(port), MEDIAMAX_HOST: '127.0.0.1', MEDIAMAX_NO_SCHEDULER: '1', VIBE_PAIR_THIS_COMPUTER: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let serverLog = '';
@@ -415,7 +568,11 @@ async function otherComputersWithoutAnswers(page, url) {
     await page.goto(`${B}/?tv=0`);
     current = 'Other computers';
     await otherComputers(page, `${B}/admin/settings?tab=transcoding`).catch((e) => failures.push(`Other computers: ${e.message.split('\n')[0]}`));
-    // (A page of its own: requests that fail are no mistake there.)
+    // (Pages of their own: requests that fail are no mistake there.)
+    const asking = await page.context().newPage();
+    asking.on('pageerror', (e) => failures.push(`Computers that ask: page error: ${e.message}`));
+    await computersAsk(asking, api).catch((e) => failures.push(`Computers that ask: ${e.message.split('\n')[0]}`));
+    await asking.close();
     const withoutAnswers = await page.context().newPage();
     withoutAnswers.on('pageerror', (e) => failures.push(`Other computers without answers: page error: ${e.message}`));
     await otherComputersWithoutAnswers(withoutAnswers, `${B}/admin/settings?tab=transcoding`).catch((e) => failures.push(`Other computers without answers: ${e.message.split('\n')[0]}`));

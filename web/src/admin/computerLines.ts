@@ -1,7 +1,7 @@
 /**
  * What Admin says of another computer that helps convert films, line by line, the same on the web and in the phone app: what it is doing
- * just now, what it converts with and how much of that it manages, its network, and what holds it back. The words are in the catalogues; a page
- * reads a line with `lineText`.
+ * just now, what it converts with and how much of that it manages, its network, and what holds it back. And where one that asks to help comes from. The words
+ * are in the catalogues; a page reads a line with `lineText`.
  *
  * A computer without a graphics card helps as well as any other: nothing here says "only" or "no" about its processor.
  * (Tests: web/test/computerLines.test.ts.)
@@ -44,6 +44,18 @@ export const lineText = (line: Line, say: (key: string, vars?: Line['vars']) => 
 
 /** The code that two people compare, in two halves that stay on one line: 482 913. */
 export const codeText = (code: string): string => `${code.slice(0, 3)}\u00a0${code.slice(3)}`;
+
+const SYSTEMS = new Map([['win32', 'Windows'], ['darwin', 'macOS'], ['linux', 'Linux']]);
+
+/**
+ * Where a computer that asks to help comes from, and when it asked (JoinRequest). That it is at home is only said where the server has seen that itself: not in a
+ * container, and not of one that a proxy has passed on (`via`). `ago`: how the page says how long ago a time is.
+ */
+export function requestLine(r: { platform: string; address: string; via: string | null; place: string; askedAt: string }, page: { ago: (iso: string) => string }): Line {
+  const vars = { system: SYSTEMS.get(r.platform) ?? r.platform, address: r.address, ago: page.ago(r.askedAt) };
+  if (r.via) return { key: 'admin.workers.asks.passedOn', vars: { ...vars, via: r.via } };
+  return { key: r.place === 'home' ? 'admin.workers.asks.home' : 'admin.workers.asks.somewhere', vars };
+}
 
 /** With so much a device converts a film comfortably: as share.ts of the server has it (shareLimits). */
 const COMFORTABLE = 1.5;
