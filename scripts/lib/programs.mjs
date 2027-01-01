@@ -1,5 +1,5 @@
 /**
- * What conversion-rig.mjs, worker-drops.mjs and sharing-evening.mjs share: starting Vibe from a checkout or a release, talking to its
+ * What conversion-rig.mjs, worker-drops.mjs, sharing-evening.mjs and worker-whole-way.mjs share: starting Vibe from a checkout or a release, talking to its
  * server, and ending everything again, however the script itself ends.
  */
 import { spawn } from 'node:child_process';

@@ -312,6 +312,48 @@ test("Vibe Worker's own workflow: both parts, each where it belongs", () => {
   }
 });
 
+test('the whole way from both setup programs to an update is tried wherever both are tried on one PC, and in no other job', () => {
+  const [way, beside] = [jobOf(appYml, 'whole-way'), jobOf(appYml, 'beside')];
+  assert.equal(conditionOf(way), conditionOf(beside));
+  const names = ['app', 'beside', 'whole-way'].map((name) => /^ {4}name: (.+)$/m.exec(jobOf(appYml, name))![1]);
+  assert.equal(new Set(names).size, 3, 'it has a name of its own');
+  const script = 'worker-whole-way.mjs';
+  assert.deepEqual(['app', 'beside', 'whole-way'].filter((name) => jobOf(appYml, name).includes(script)), ['whole-way']);
+
+  // A release tries the setup programs that people get. Only the version after it is made here, in both cases, and nowhere where something is published from.
+  const taken = (job: string) => [...job.matchAll(/^ {6}- if: (.+)\n {8}uses: actions\/download-artifact@.*\n {8}with:\n {10}name: (.+)\n {10}path: (.+)$/gm)].map((m) => m.slice(1));
+  assert.deepEqual(taken(way), taken(beside));
+  assert.equal(taken(way).length, 2);
+  const steps = way.split(/\n {6}- /);
+  const builds = steps.find((step) => step.includes('scripts/build-worker-installer.mjs'))!;
+  assert.doesNotMatch(builds, /^ {8}if: /m, 'the next version is always made');
+  const made = (event: string) => {
+    const run = /\n {8}run: \|\n((?: {10}.*\n?|\n)+)/.exec(builds)![1]!.replace(/^ {10}/gm, '');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-whole-way-'));
+    try {
+      // (In place of node and npm something that only says what it was asked for.)
+      for (const name of ['node', 'npm']) fs.writeFileSync(path.join(root, name), `#!/bin/sh\necho "${name} $*" >> "${root}/asked"\n`, { mode: 0o755 });
+      const { status, stderr } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', run], { cwd: root, encoding: 'utf8', env: { PATH: `${root}:${process.env.PATH}`, VERSION: '9.9.9', GITHUB_EVENT_NAME: event } });
+      assert.equal(status, 0, stderr);
+      const asked = fs.readFileSync(path.join(root, 'asked'), 'utf8').split('\n');
+      return asked.flatMap((line) => {
+        const [, what, version] = /scripts\/build-(installer|worker-installer)\.mjs --version (\S+)/.exec(line) ?? [];
+        return what ? [`${what} ${version} ${/--out (\S+)/.exec(line)?.[1] ?? 'release'}`] : [];
+      }).sort();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const next = ['installer 9.9.10 build/next', 'worker-installer 9.9.10 build/next'];
+  assert.deepEqual(made('push'), next);
+  assert.deepEqual(made('pull_request'), ['installer 9.9.10 build/next', 'installer 9.9.9 release', ...next.slice(1), 'worker-installer 9.9.9 release']);
+
+  // What it leaves behind when something is wrong gets a name under which nothing is published.
+  const kept = steps.find((step) => step.includes('actions/upload-artifact@'))!;
+  assert.match(kept, /^if: failure\(\)\n/);
+  assert.doesNotMatch(/\n {10}name: (.+)/.exec(kept)![1]!, /^vibe-/);
+});
+
 test("of Vibe Worker's files the release gets the setup program and its checksum, by their names", () => {
   // github-release takes all that lies in artifacts with such a name, each time into one folder.
   const named = [...appYml.matchAll(/uses: actions\/upload-artifact@.*\n {8}with:\n {10}name: (.+)\n {10}path: \|\n((?: {12}.+\n)+)/g)].filter(([, name]) => name!.startsWith('vibe-'));

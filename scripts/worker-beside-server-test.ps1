@@ -144,21 +144,6 @@ function Beside([string]$What, [scriptblock]$Do) {
 
 # ------------------------------ setup, of both ------------------------------
 
-# A setup program or an uninstaller, without its questions.
-function Invoke-Setup([string]$File, [string[]]$More = @(), [switch]$AsSystem) {
-  Remove-Item -LiteralPath "$work\setup.log" -Force -ErrorAction SilentlyContinue
-  $arguments = (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$work\setup.log`"") + $More) -join ' '
-  if ($AsSystem) {
-    $code = [int](Invoke-As $System "`$p = Start-Process -FilePath '$File' -ArgumentList '$arguments' -PassThru; `$null = `$p.Handle; `$p.WaitForExit(); `$p.ExitCode" 240)
-  } else {
-    $p = Start-Process -FilePath $File -ArgumentList $arguments -PassThru
-    # (Without having asked for it now there is no exit code later. Not -Wait: that would also wait for the icon that setup starts.)
-    $null = $p.Handle
-    if (-not $p.WaitForExit(240000)) { throw "$File isn't done after 4 minutes" }
-    $code = $p.ExitCode
-  }
-  if ($code) { throw "$File $More ended with $code" }
-}
 # By what Windows itself would start. (It runs from a copy of itself, which goes on for a moment.)
 function Invoke-Uninstaller([string]$Key, [string]$App) {
   $file = [regex]::Match((Get-ItemProperty -LiteralPath $Key).UninstallString, '^"([^"]+)"').Groups[1].Value
@@ -300,13 +285,7 @@ try {
   Write-Host '--- Vibe Worker is installed first, and gets a server'
   Expect (-not (Test-Path -LiteralPath $vibeData) -and -not (Test-Path -LiteralPath $vibeUninstallKey)) 'there has never been a server on this PC'
   Install-Worker 'background'
-  Stop-ScheduledTask -TaskName 'Vibe Worker'
-  Wait-Until { -not (Get-Worker) } 'the worker is stopped'
-  # It may join a server on this same PC.
-  [IO.File]::WriteAllText("$settingsDir\test.json", '{ "thisComputer": true }')
-  Remove-Item -LiteralPath "$pageDir\page.json"
-  Start-ScheduledTask -TaskName 'Vibe Worker'
-  Test-Page
+  Restart-ForThisComputer
   $itsServer = Start-Server
   Wait-Server 'here'
 

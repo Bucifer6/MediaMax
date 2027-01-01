@@ -1,5 +1,5 @@
 /**
- * Films played as Vibe's web app does, for conversion-rig.mjs and sharing-evening.mjs, and what its server says of them in its log.
+ * Films played as Vibe's web app does, for conversion-rig.mjs, sharing-evening.mjs and worker-whole-way.mjs, and what its server says of them in its log.
  */
 import fs from 'node:fs';
 import path from 'node:path';

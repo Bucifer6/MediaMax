@@ -816,13 +816,7 @@ function Test-Icon {
   Expect-Same (Invoke-Icon) '0' 'a second one ends at once'
   Expect-Same "$(@(Get-Icon).ProcessId)" "$icon" 'and there is still the one that setup has started'
 
-  # It may join a server on this same PC.
-  Stop-ScheduledTask -TaskName 'Vibe Worker'
-  Wait-Until { -not (Get-Worker) } 'the worker is stopped'
-  [IO.File]::WriteAllText("$settingsDir\test.json", '{ "thisComputer": true }')
-  Remove-Item -LiteralPath "$pageDir\page.json"
-  Start-ScheduledTask -TaskName 'Vibe Worker'
-  Test-Page
+  Restart-ForThisComputer
   $server = Start-Server
   try {
     Wait-Server 'here'
@@ -1099,12 +1093,7 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
     Expect-Same "$(Get-Fetched) $(Get-Installed) $(@(Get-Worker).Id)" "result.json $old $running" 'it is gone, and the worker has gone on all the time'
 
     # All of it, by the word of its server: paused here, as it stays.
-    Stop-ScheduledTask -TaskName 'Vibe Worker'
-    Wait-Until { -not (Get-Worker) } 'the worker is stopped'
-    [IO.File]::WriteAllText("$settingsDir\test.json", '{ "thisComputer": true }')
-    Remove-Item -LiteralPath "$pageDir\page.json"
-    Start-ScheduledTask -TaskName 'Vibe Worker'
-    Test-Page
+    Restart-ForThisComputer
     function Get-Page { return "http://127.0.0.1:$((Get-Content -Raw -LiteralPath "$pageDir\page.json" | ConvertFrom-Json).port)" }
     $page = Get-Page
     $server = Start-Server

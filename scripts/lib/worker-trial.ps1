@@ -1,9 +1,10 @@
 <#
   What the trials of Vibe Worker's setup on a real Windows have in common: where its things lie, looking and waiting, doing something
-  as another account, the worker and the icon that run, its page, and a Vibe server to which it belongs. For
-  scripts\worker-setup-test.ps1 and scripts\worker-beside-server-test.ps1, which read it in with a dot. In Windows PowerShell 5.1.
+  as another account, the worker and the icon that run, its page, setup without its questions, and a Vibe server to which it
+  belongs. For scripts\worker-setup-test.ps1, scripts\worker-beside-server-test.ps1 and scripts\worker-whole-way.mjs, which read it
+  in with a dot. In Windows PowerShell 5.1.
 
-  They need `npm ci` and `npm run build -w shared` for that server: it runs out of this folder's own code.
+  That server (Start-Server) needs `npm ci` and `npm run build -w shared`: it runs out of this folder's own code.
 #>
 $settingsDir = Join-Path $env:ProgramData 'Vibe Worker'
 $pageDir = Join-Path $env:ProgramData 'Vibe Worker Page'
@@ -109,6 +110,34 @@ function Test-Page {
   $proof = [Convert]::ToBase64String($hmac.ComputeHash([Text.Encoding]::UTF8.GetBytes("hello`n$($said.port)`n$challenge"))).TrimEnd('=').Replace('+', '-').Replace('/', '_')
   Expect-Same (Invoke-RestMethod "$at/local/hello?c=$challenge" -TimeoutSec 5).proof $proof 'and has the key'
   Expect ((Invoke-RestMethod "$at/local/state" -TimeoutSec 5).access -eq 'view') 'and says how it is'
+}
+
+# In the background: from now on it may join a server on this same PC.
+function Restart-ForThisComputer {
+  Stop-ScheduledTask -TaskName 'Vibe Worker'
+  Wait-Until { -not (Get-Worker) } 'the worker is stopped'
+  [IO.File]::WriteAllText("$settingsDir\test.json", '{ "thisComputer": true }')
+  Remove-Item -LiteralPath "$pageDir\page.json"
+  Start-ScheduledTask -TaskName 'Vibe Worker'
+  Test-Page
+}
+
+# ------------------------------ a setup program ------------------------------
+
+# A setup program or an uninstaller, without its questions.
+function Invoke-Setup([string]$File, [string[]]$More = @(), [switch]$AsSystem) {
+  Remove-Item -LiteralPath "$work\setup.log" -Force -ErrorAction SilentlyContinue
+  $arguments = (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$work\setup.log`"") + $More) -join ' '
+  if ($AsSystem) {
+    $code = [int](Invoke-As $System "`$p = Start-Process -FilePath '$File' -ArgumentList '$arguments' -PassThru; `$null = `$p.Handle; `$p.WaitForExit(); `$p.ExitCode" 240)
+  } else {
+    $p = Start-Process -FilePath $File -ArgumentList $arguments -PassThru
+    # (Without having asked for it now there is no exit code later. Not -Wait: that would also wait for the icon that setup starts.)
+    $null = $p.Handle
+    if (-not $p.WaitForExit(240000)) { throw "$File isn't done after 4 minutes" }
+    $code = $p.ExitCode
+  }
+  if ($code) { throw "$File $More ended with $code" }
 }
 
 # ------------------------------ a server for it ------------------------------
