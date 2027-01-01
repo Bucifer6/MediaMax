@@ -281,9 +281,9 @@ async function wholeWay() {
   const fetched = [];
   const releases = http.createServer((req, res) => {
     fetched.push(req.url);
-    if (req.url === `/v${next.version}/SHA256SUMS.txt`) return res.end(`${sum}  ${setupName}\n`);
+    if (req.url === `/v${next.version}/SHA256SUMS.txt`) return res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(`${sum}  ${setupName}\n`);
     if (req.url !== `/v${next.version}/${setupName}`) return res.writeHead(404).end();
-    res.writeHead(200, { 'content-length': fs.statSync(next.worker).size });
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': fs.statSync(next.worker).size });
     fs.createReadStream(next.worker).pipe(res);
   }).listen(0, '127.0.0.1').unref();
   await once(releases, 'listening');
