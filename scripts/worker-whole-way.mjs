@@ -8,7 +8,7 @@
  *
  *   --setups  has vibe-<version>-windows-x64-setup.exe and vibe-worker-<version>-windows-x64-setup.exe
  *   --next    has the same two of the next version
- *   --out     gets, when something is wrong, pictures of the pages and every log (default: build/whole-way)
+ *   --out     gets, when something is wrong, pictures of the pages and of the screen, and every log (default: build/whole-way)
  *
  * Each step says PASS or FAIL and how long it took. The first FAIL ends it. For GitHub's Windows machine (.github/workflows/worker-app.yml), or one that nobody
  * needs: it installs both and leaves them there. As administrator, in a signed-in session, with what scripts/lib/worker-trial.ps1 needs, `npm run build`, and the
@@ -96,36 +96,50 @@ const PRESS_IN_ICON = String.raw`
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type @'
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 public static class ItsWindows {
   delegate bool Each(IntPtr window, IntPtr more);
   [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr more);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
-  public static void RightClick(uint process) {
+  public static IntPtr[] All(uint process, bool shown) {
+    List<IntPtr> all = new List<IntPtr>();
     EnumWindows(delegate(IntPtr window, IntPtr more) {
       uint its;
       GetWindowThreadProcessId(window, out its);
-      // (The message that Windows Forms has chosen for its icons, and WM_RBUTTONUP. Its other windows do nothing with that.)
-      if (its == process) PostMessage(window, 0x800, IntPtr.Zero, (IntPtr)0x205);
+      if (its == process && (!shown || IsWindowVisible(window))) all.Add(window);
       return true;
     }, IntPtr.Zero);
+    return all.ToArray();
+  }
+  public static void RightClick(uint process) {
+    // (The message that Windows Forms has chosen for its icons, and WM_RBUTTONUP. Its other windows do nothing with that.)
+    foreach (IntPtr window in All(process, false)) PostMessage(window, 0x800, IntPtr.Zero, (IntPtr)0x205);
   }
 }
 '@
 $its = [Windows.Automation.AutomationElement]
 $id = [int]@(Get-Icon)[0].ProcessId
-$ofIcon = New-Object Windows.Automation.PropertyCondition $its::ProcessIdProperty, $id
 $named = New-Object Windows.Automation.PropertyCondition $its::NameProperty, $item
 [ItsWindows]::RightClick($id)
 $script:found = $null
-Wait-Until {
-  foreach ($window in $its::RootElement.FindAll('Children', $ofIcon)) {
-    $script:found = $window.FindFirst('Descendants', $named)
+# (By its window: the menu belongs to a hidden one, and so it isn't among the children of the desktop.)
+function Find-Item {
+  foreach ($window in [ItsWindows]::All($id, $true)) {
+    $script:found = $its::FromHandle($window).FindFirst('Descendants', $named)
     if ($script:found -and $script:found.Current.IsEnabled) { return $true }
   }
   return $false
-} "the icon's menu has $item" 15
+}
+try { Wait-Until { Find-Item } "the icon's menu has $item" 15 } catch {
+  $shown = @([ItsWindows]::All($id, $true) | ForEach-Object {
+    $one = $its::FromHandle($_)
+    "$($one.Current.ClassName): $(@($one.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join ', ')"
+  })
+  throw "$($_.Exception.Message). Of its $([ItsWindows]::All($id, $false).Count) windows these can be seen: $($shown -join ' | ')"
+}
 $script:found.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()`;
 
 const pc = {
@@ -161,6 +175,11 @@ const pc = {
   installedWorker: () => windows('[string](Get-ItemProperty -LiteralPath $uninstallKey).DisplayVersion'),
   keepLogs: (folder) => windows(`
     $to = ${quoted(folder)}
+    Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+    $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $picture = New-Object Drawing.Bitmap $screen.Width, $screen.Height
+    # (Windows refuses it while nobody is signed in. The logs are kept all the same.)
+    try { [Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size); $picture.Save("$to\\screen.png") } catch { "$_" | Set-Content -LiteralPath "$to\\screen.txt" }
     foreach ($from in (Join-Path $env:ProgramData 'Vibe\\logs'), $logsDir, "$inProgramFiles\\updates\\result.json", "$inProgramFiles\\updates\\setup.log", "$work\\setup.log") {
       if (-not (Test-Path -LiteralPath $from)) { continue }
       $name = $from.Substring(3) -replace '[\\\\ ]+', '-'
@@ -476,7 +495,7 @@ async function wholeWay() {
   });
 }
 
-/** Pictures of both pages, and every log. */
+/** Pictures of both pages and of the screen, and every log. */
 async function keepWhatThereIs() {
   fs.mkdirSync(out, { recursive: true });
   const tries = [
