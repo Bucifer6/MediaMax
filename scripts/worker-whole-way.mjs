@@ -26,6 +26,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { makeTicket } from '../server/dist/worker/pageKeys.js';
+import { carriesBroadcast, mustType } from './lib/broadcast.mjs';
 import { h264, makeOnce, sameFilm, surround } from './lib/films.mjs';
 import { errorsOf, FilmServer, Player } from './lib/player.mjs';
 import { round, runScript, until } from './lib/programs.mjs';
@@ -36,6 +37,8 @@ const out = path.resolve(options.out);
 
 /** The address at which the computer gets to know its server, and which goes away in the middle of a film. GitHub's machines are in no network that has it. */
 const FIRST_ADDRESS = '192.168.77.1';
+/** Everybody in its network (ADD_ADDRESS). */
+const EVERYBODY = '192.168.77.255';
 const ACCOUNT = { username: 'admin', password: 'whole-way-1' };
 const SERVER_NAME = 'Living Room';
 const [HELPED, PAUSED, CUT] = ['Helped Film', 'Paused Film', 'Cut Film'];
@@ -363,7 +366,9 @@ async function wholeWay() {
     must(name, 'the page suggests no name');
     await page.getByRole('button', { name: 'Get started' }).click();
     const its = page.locator('.worker-server', { hasText: FIRST_ADDRESS });
-    typed = !(await its.waitFor({ timeout: 20_000 }).then(() => true, () => false));
+    const byItself = await its.waitFor({ timeout: 20_000 }).then(() => true, () => false);
+    const shown = (await page.locator('body').innerText()).replace(/\s+/g, ' ').trim();
+    typed = mustType({ found: byItself, carried: await carriesBroadcast(FIRST_ADDRESS, EVERYBODY), to: EVERYBODY, shown });
     if (typed) {
       await typeAddress(FIRST_ADDRESS);
       await its.waitFor();
@@ -373,7 +378,7 @@ async function wholeWay() {
     const radio = its.getByRole('radio');
     if (await radio.count()) await radio.check();
     await page.getByRole('button', { name: 'Connect' }).click();
-    return `${typed ? 'NOT BY ITSELF: this network carries no broadcast, so the address was typed. ' : ''}${found.map((one) => one.trim().split('\n')[0]).join(' | ')}`;
+    return `${typed ? `NOT BY ITSELF: nothing that is sent to ${EVERYBODY} arrives here, so the address was typed. ` : ''}${found.map((one) => one.trim().split('\n')[0]).join(' | ')}`;
   });
 
   let figure;

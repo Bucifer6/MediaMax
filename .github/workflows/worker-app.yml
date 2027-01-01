@@ -13,6 +13,7 @@ on:
       - 'web/worker/**'
       - 'web/vite.worker.config.ts'
       - 'scripts/*worker*'
+      - 'scripts/lib/broadcast.mjs'
       - 'scripts/lib/sea.mjs'
       - 'scripts/lib/shared-ps1.mjs'
       - 'scripts/lib/windows-setup.mjs'
