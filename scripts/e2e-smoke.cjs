@@ -442,7 +442,7 @@ async function otherComputersWithoutAnswers(page, url) {
     for (const end = Date.now() + 3000; !(await is()); await page.waitForTimeout(25)) if (Date.now() > end) throw new Error(what);
   };
   const garage = { id: 'garage', name: 'Garage PC', online: true, state: 'ready', use: 'auto', paused: false, report: null, detecting: false, activeJobs: 0, createdAt: '2026-12-29T10:00:00.000Z', lastSeenAt: null };
-  let [computers, silent, asksSilent, version] = [[{ ...garage, update: 'wanted' }], true, true, '1.0.70'];
+  let [computers, silent, asksSilent, out, version] = [[{ ...garage, update: 'wanted' }], true, true, false, '1.0.70'];
   let asked = 0;
   /** The requests that wait for their answer. */
   const waiting = [];
@@ -456,7 +456,7 @@ async function otherComputersWithoutAnswers(page, url) {
     sent++;
     waiting.push(route);
   });
-  await page.route('**/api/v1/admin/workers/asking', (route) => (asksSilent ? route.abort() : route.fulfill({ json: NOBODY_ASKS })));
+  await page.route('**/api/v1/admin/workers/asking', (route) => (asksSilent ? route.abort() : route.fulfill({ json: { ...NOBODY_ASKS, out } })));
   await page.route('**/api/v1/system/info', async (route) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...(await response.json()), version } });
@@ -499,9 +499,30 @@ async function otherComputersWithoutAnswers(page, url) {
   const pairName = section.locator('form').getByLabel('Name of the computer');
   await pairName.fill('Attic', { timeout: 3000 }).catch(() => must(false, 'no computer can be paired while nothing is heard of new ones'));
   asksSilent = false;
-  await Promise.all([page.waitForResponse((r) => r.url().endsWith('/admin/workers/asking'), { timeout: 5000 }), askNow()]);
-  await page.waitForTimeout(100);
+  const program = section.getByRole('link', { name: 'Download Vibe Worker' });
+  const nowItSays = async (isOut) => {
+    out = isOut;
+    await Promise.all([page.waitForResponse((r) => r.url().endsWith('/admin/workers/asking'), { timeout: 5000 }), askNow()]);
+    await page.waitForTimeout(100);
+    must((await program.isVisible()) === isOut, `the program is ${isOut ? 'out, and there is no download' : 'not out, and there is a download'}`);
+  };
+  await nowItSays(false);
   must((await pairName.inputValue()) === 'Attic', 'what was written for the command is gone');
+  // And the program is out after all, so that the form stands in another place: whoever is at it goes on there, and the command, which is shown only once, stays.
+  await nowItSays(true);
+  must((await pairName.isVisible()) && (await pairName.inputValue()) === 'Attic', 'what was written for the command is gone once the program is out');
+  must(await focused(pairName), 'whoever writes the name can\'t go on once the program is out');
+  await page.keyboard.type(' PC');
+  must((await pairName.inputValue()) === 'Attic PC', `the name is "${await pairName.inputValue()}" when somebody goes on writing`);
+  await page.keyboard.press('Enter');
+  const command = section.getByText(/^vibe worker --server \S+ --key smoke-key$/);
+  await command.waitFor({ timeout: 3000 }).catch(() => must(false, 'the command isn\'t shown'));
+  for (const isOut of [false, true]) {
+    await nowItSays(isOut);
+    must(await command.isVisible(), `the command that was just made is gone once the program is ${isOut ? 'out' : 'not out'}`);
+  }
+  await section.getByRole('button', { name: 'Done' }).click();
+  await nowItSays(false);
 
   silent = true;
   await askNow();

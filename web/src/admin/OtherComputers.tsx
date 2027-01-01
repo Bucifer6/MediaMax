@@ -181,18 +181,17 @@ function Computer({ c, twice, transcoding, onChanged, onGone, reload }: {
 /** Why there is no list of the computers: nobody answers, or what the server says. */
 const whyNot = (error: unknown) => (error instanceof ApiRequestError && error.code === 'network' ? tr('admin.workers.noAnswer') : errorMessage(error));
 
-/** A computer is paired by a command, which is made here and shown once. `title`: what stands above it. */
-function PairByCommand({ title, reload }: { title?: string; reload: () => void }) {
+/**
+ * What belongs to pairing by a command, which is made here and shown once. It stays with the section, and not with the form: that gets another place
+ * when the server says that Vibe Worker is out, also while somebody is at it. `focused`: whether something in the form has the focus.
+ */
+function usePairing(reload: () => void) {
   const toast = useToast();
   const [name, setName] = useState('');
   const [created, setCreated] = useState<CreatedTranscodeWorker | null>(null);
   const [busy, setBusy] = useState(false);
-  const nameField = useRef<HTMLInputElement>(null);
+  const focused = useRef(false);
 
-  const done = () => {
-    setCreated(null);
-    nameField.current?.focus();
-  };
   const pair = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -206,10 +205,6 @@ function PairByCommand({ title, reload }: { title?: string; reload: () => void }
       setBusy(false);
     }
   };
-  // copyText falls back to a hidden textarea where the clipboard API is missing (plain http on the LAN).
-  const copy = (text: string) => {
-    void copyText(text).then((ok) => (ok ? toast.success(tr('admin.workers.copied')) : toast.show(tr('settings.security.copyFailedSelectThe'), 'error')));
-  };
   // The command runs on another computer: a dashboard opened as localhost (the Windows tray app, the installer) must not
   // put "localhost" in it. Use this server's LAN address instead.
   const [serverUrl, setServerUrl] = useState(window.location.origin);
@@ -221,10 +216,33 @@ function PairByCommand({ title, reload }: { title?: string; reload: () => void }
     }, () => {});
     return () => { alive = false; };
   }, []);
+  return { name, setName, created, setCreated, busy, focused, pair, serverUrl };
+}
+type Pairing = ReturnType<typeof usePairing>;
+
+/** A computer is paired by a command. `title`: what stands above it. */
+function PairByCommand({ title, pairing }: { title?: string; pairing: Pairing }) {
+  const toast = useToast();
+  const { name, setName, created, setCreated, busy, focused, pair, serverUrl } = pairing;
+  const nameField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // (The form has got another place while somebody was at it. What goes from the page tells nobody that it has lost the focus.)
+    if (focused.current) nameField.current?.focus();
+  }, [focused]);
+
+  const done = () => {
+    setCreated(null);
+    nameField.current?.focus();
+  };
+  // copyText falls back to a hidden textarea where the clipboard API is missing (plain http on the LAN).
+  const copy = (text: string) => {
+    void copyText(text).then((ok) => (ok ? toast.success(tr('admin.workers.copied')) : toast.show(tr('settings.security.copyFailedSelectThe'), 'error')));
+  };
+  const note = { onFocus: () => { focused.current = true; }, onBlur: () => { focused.current = false; } };
 
   return (
     <>
-      <form className="oc-form" onSubmit={(e) => void pair(e)}>
+      <form className="oc-form" onSubmit={(e) => void pair(e)} {...note}>
         {title && <h4 className="oc-add">{title}</h4>}
         <Field label={tr('admin.workers.pairName')}>
           <input ref={nameField} className="input" value={name} placeholder={tr('admin.workers.defaultName')} onChange={(e) => setName(e.target.value)} maxLength={60} />
@@ -234,7 +252,7 @@ function PairByCommand({ title, reload }: { title?: string; reload: () => void }
         </div>
       </form>
       {created && (
-        <div className="oc-card oc-created">
+        <div className="oc-card oc-created" {...note}>
           <p><strong>{tr('admin.workers.pairedTitle', { name: created.worker.name })}</strong> {tr('admin.workers.pairedHint')}</p>
           <pre className="mono oc-command">{workerCommand(serverUrl, created.key)}</pre>
           <p className="muted">{tr('admin.workers.onWindows')}</p>
@@ -260,9 +278,10 @@ function SavedSwitch({ on, save, label, hint }: { on: boolean; save: (on: boolea
 
 /**
  * How another computer comes to help, once Vibe Worker can be had: two steps, and a command for those that it isn't made for. `asking`: what the server says of new
- * computers; `onAsking`: a newer answer.
+ * computers; `onAsking`: a newer answer. `pairing`: that command, which begins open when somebody is at it already.
  */
-function AddComputer({ asking, onAsking, reload }: { asking: ComputersAsking; onAsking: (now: ComputersAsking) => void; reload: () => void }) {
+function AddComputer({ asking, onAsking, pairing }: { asking: ComputersAsking; onAsking: (now: ComputersAsking) => void; pairing: Pairing }) {
+  const [openAtFirst] = useState(() => !!(pairing.name || pairing.busy || pairing.created || pairing.focused.current));
   const updates = useAsync(() => api.admin.updates(), []);
   const { error, reload: askUpdates } = updates;
   useEffect(() => {
@@ -287,9 +306,9 @@ function AddComputer({ asking, onAsking, reload }: { asking: ComputersAsking; on
           {limited.map(({ address }) => <LineOf key={address} line={{ key: 'admin.workers.join.limited', vars: { address }, tone: 'warn' }} />)}
         </li>
       </ol>
-      <details className="oc-fold">
+      <details className="oc-fold" open={openAtFirst}>
         <summary>{tr('admin.workers.join.byCommand')}</summary>
-        <PairByCommand reload={reload} />
+        <PairByCommand pairing={pairing} />
       </details>
       <div>
         <SavedSwitch on={asking.mayAsk} save={async (on) => onAsking(await api.admin.letComputersAsk(on))} label={tr('admin.workers.join.mayAsk')} hint={tr('admin.workers.join.mayAskHint')} />
@@ -338,6 +357,7 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const reload = () => asks.current?.again();
+  const pairing = usePairing(reload);
   const changed = (c: TranscodeWorkerInfo) => asks.current?.newest((shown.current ?? []).map((x) => (x.id === c.id ? c : x)));
   const gone = (id: string, focusLost: boolean) => {
     asks.current?.newest((shown.current ?? []).filter((x) => x.id !== id));
@@ -364,8 +384,8 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
       )}
       {computers === null ? (failing ? <ErrorState message={whyNot(failing.error)} /> : <Spinner size={18} />) : computers.length === 0 ? <p className="muted">{tr('admin.workers.none')}</p>
         : computers.map((c) => <Computer key={c.id} c={c} twice={twiceHere(c, computers)} transcoding={transcoding} onChanged={changed} onGone={gone} reload={reload} />)}
-      {asking?.out ? <AddComputer asking={asking} onAsking={(now) => asksNew.current?.newest(now)} reload={reload} />
-        : (asking || askingFailed) && <PairByCommand title={tr('admin.workers.add')} reload={reload} />}
+      {asking?.out ? <AddComputer asking={asking} onAsking={(now) => asksNew.current?.newest(now)} pairing={pairing} />
+        : (asking || askingFailed) && <PairByCommand title={tr('admin.workers.add')} pairing={pairing} />}
     </section>
   );
 }
