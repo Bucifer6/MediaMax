@@ -1247,8 +1247,6 @@ $other = New-Account 'vibeother'
 $theirPerson = New-Account 'vibeperson'
 $second = New-Account 'vibesecond'
 try {
-  # An account's first sign-in takes Windows many seconds. Now they pass beside what doesn't need it yet.
-  foreach ($one in $other, $theirPerson, $second) { Start-As $one "Vibe Worker test sign-in $($one.Sid)" 'cmd.exe' '/c exit' }
   if ($Part -contains 'Fresh') {
     if (-not $Short) { Test-Fresh $inProgramFiles 'background' '' }
     Test-Fresh $inProgramFiles 'tray' $theirPerson.Sid
@@ -1271,7 +1269,6 @@ try {
   exit 1
 } finally {
   Remove-Test
-  Get-ScheduledTask -TaskName 'Vibe Worker test sign-in *' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false
   foreach ($name in 'vibeother', 'vibeperson', 'vibesecond') { net.exe user $name /delete | Out-Null }
   Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
