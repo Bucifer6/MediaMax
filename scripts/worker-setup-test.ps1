@@ -1003,6 +1003,8 @@ function Test-Update {
   # Starts the task as an account, with or without a request, and waits until it is over.
   function Start-Updater($Who, [string]$Request) {
     $before = (Get-ScheduledTaskInfo -TaskName $updaterTask).LastRunTime
+    # (Windows knows that time by the second only: a second run within the same one would look as if there was none.)
+    Wait-Until { -not $before -or (Get-Date) -ge $before.AddSeconds(1) } 'the second of the last run is over' 5
     $write = if ($Request) { "[IO.File]::WriteAllText('$settingsDir\update-request.json', '$Request')" }
     Expect-Same (Invoke-As $Who "$write`nAttempt 'start the task that updates' { schtasks.exe /Run /TN '$updaterTask'; if (`$LASTEXITCODE) { throw } }") 'yes start the task that updates' "asked for $(if ($Request) { $Request } else { 'nothing' })"
     Wait-Until { (Get-ScheduledTaskInfo -TaskName $updaterTask).LastRunTime -ne $before } 'the task runs' 30
