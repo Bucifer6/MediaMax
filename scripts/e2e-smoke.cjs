@@ -251,6 +251,7 @@ async function computersAsk(page, api) {
   const hears = (asker, type, name) => until(() => asker.end?.type === type && asker.end.name === name, `a computer should hear "${type}" ${name ?? ''}`).catch((e) => must(false, `${e.message}, not ${JSON.stringify(asker.end)}`));
   const focused = (locator) => locator.evaluate((el) => el === document.activeElement);
   const says = (text) => page.getByText(text, { exact: true }).waitFor({ timeout: 8000 }).catch(() => must(false, `nothing says "${text}"`));
+  const noLongerAsks = 'Laptop no longer asks to help. If it has been approved, it is listed under Other computers.';
   const section = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Other computers', exact: true }) });
   /** It stands in the list, and helps. */
   const helps = async (name) => {
@@ -320,7 +321,7 @@ async function computersAsk(page, api) {
   await hears(first, 'approved', 'Laptop');
   await goes(first, 'a request that was answered stays on Overview');
   await says('Laptop is approved. It is now listed under Other computers.');
-  must((await page.getByText('That computer no longer asks to help.').count()) === 0, 'what was answered here is said to have gone');
+  must((await page.getByText(noLongerAsks).count()) === 0, 'what was answered here is said to have gone');
   must(await focused(page.getByRole('heading', { level: 1 })), 'after Approve on Overview nothing has the focus');
 
   await page.goto(`${B}/admin/settings?tab=transcoding`, { waitUntil: 'networkidle' });
@@ -340,7 +341,7 @@ async function computersAsk(page, api) {
   must((await button(second, 'Approve').getAttribute('aria-disabled')) === 'true', 'another computer can be approved while an answer is on its way');
   second.leaves();
   await goes(second, 'the card of a computer that has gone stays');
-  await says('That computer no longer asks to help.');
+  await says(noLongerAsks);
   go();
   await hears(third, 'approved', 'Laptop (2)');
   await goes(third, 'a request that was answered stays in Other computers');
@@ -375,9 +376,31 @@ async function computersAsk(page, api) {
   await ready(three[2]);
   must(approvals === sent + 1 && three[2].end === null, 'a press approves the computer whose card has just moved up');
   must(movedUpToo, 'the next card didn\'t move up under the pointer when a computer had gone');
-  await button(three[2], 'Approve').click();
+  // (Pressed on its icon, which the wheel replaces, and the page hears once more of those that ask before the answer is there.)
+  const letGo = await holdApprove();
+  await button(three[2], 'Approve').locator('svg').click();
+  await page.waitForResponse((r) => r.url().endsWith('/admin/workers/asking'), { timeout: 8000 });
+  await page.waitForTimeout(200);
+  letGo();
   await hears(three[2], 'approved', 'Laptop (4)');
   await goes(three[2], 'a request that was answered stays in Other computers');
+  must(await focused(section.getByRole('heading', { name: 'Other computers', exact: true })), 'after Approve pressed on its icon nothing has the focus');
+
+  // It is approved, but the answer about that never gets here: its card goes, and nobody is told that it came to nothing.
+  const lost = await computerAsks('Laptop', '127.0.0.2');
+  await comes(lost, 'Other computers');
+  await ready(lost);
+  await page.locator('.toast').first().waitFor({ state: 'detached', timeout: 8000 });
+  await page.route('**/api/v1/admin/workers/asking/*/approve', async (route) => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  await button(lost, 'Approve').click();
+  await hears(lost, 'approved', 'Laptop (5)');
+  await says('Cannot reach the server');
+  await goes(lost, 'a request that was answered stays when the answer about that is lost');
+  await says(noLongerAsks);
+  await helps('Laptop (5)');
 
   // It goes away, and the page only hears of that when somebody presses.
   const fifth = await computerAsks('Laptop');
@@ -387,7 +410,7 @@ async function computersAsk(page, api) {
   fifth.leaves();
   await until(async () => (await api('/admin/workers/asking')).requests.length === 0, 'the server keeps the request of a computer that has gone');
   await button(fifth, 'Approve').click();
-  await says('That computer no longer asks to help.');
+  await says(noLongerAsks);
   await goes(fifth, 'a request that is gone stays after Approve');
 
   // What the server knows of a computer already. (Made up: here it knows none of them.)

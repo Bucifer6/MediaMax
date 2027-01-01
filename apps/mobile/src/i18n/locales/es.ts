@@ -1370,7 +1370,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.workers.asks.code': 'Código',
   'admin.workers.asks.approved': '{name} está aprobado. Ahora aparece en Otros equipos.',
   'admin.workers.asks.declined': '{name} se ha rechazado.',
-  'admin.workers.asks.gone': 'Ese equipo ya no pide ayudar.',
+  'admin.workers.asks.gone': '{name} ya no pide ayudar. Si se ha aprobado, aparece en Otros equipos.',
   'admin.workers.asks.approvedAlready': 'Ese equipo ya se ha aprobado.',
   // The page of Vibe Worker, on the computer that helps.
   'worker.step.server': 'Servidor',

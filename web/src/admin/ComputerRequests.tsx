@@ -20,8 +20,12 @@ const STILL_MS = 1000;
 /** How long ago that was. (This computer's clock can be behind the server's: what has just been asked for isn't asked for "soon".) */
 const ago = (iso: string) => relativeTime(new Date(Math.min(Date.parse(iso), Date.now())).toISOString());
 
+/** The server has no such request any more. */
+const isGone = (e: unknown) => e instanceof ApiRequestError && ['request_gone', 'request_unknown'].includes(e.code);
 /** Somebody else has answered it, or the computer has gone: it can't be answered any more. */
-const isOver = (e: unknown) => e instanceof ApiRequestError && ['request_gone', 'request_unknown', 'request_approved'].includes(e.code);
+const isOver = (e: unknown) => isGone(e) || (e instanceof ApiRequestError && e.code === 'request_approved');
+/** (The page doesn't know whether it was approved, in another window, or here when the answer about that was lost. So it says where that is to be seen.) */
+const goneText = ({ name }: JoinRequest) => tr('admin.workers.asks.gone', { name });
 
 /**
  * One computer that asks. `asked`: its answer that is on its way. `locked`: nothing can be pressed here just now, which is said with aria-disabled: an element
@@ -84,11 +88,11 @@ export function ComputerRequests({ everyMs, heading, onApproved, onAnswer, asks:
   const shown = useRef<ComputersAsking | null>(null);
   /** Those that were answered here: that they go is no news. */
   const answered = useRef(new Set<string>());
-  /** What was pressed here last, or has the focus. (In Safari a button that is clicked doesn't get it.) */
+  /** The card on which something was pressed last, or has the focus. (In Safari a button that is clicked doesn't get it.) Not what was pressed: that can be an icon, which goes before the card does. */
   const last = useRef<Element | null>(null);
 
   const show = (now: ComputersAsking) => {
-    if (shown.current?.requests.some(({ id }) => !answered.current.has(id) && !now.requests.some((r) => r.id === id))) toast.show(tr('admin.workers.asks.gone'));
+    for (const r of shown.current?.requests ?? []) if (!answered.current.has(r.id) && !now.requests.some(({ id }) => id === r.id)) toast.show(goneText(r));
     shown.current = now;
     setRequests(now.requests);
     onAnswer?.(now);
@@ -126,7 +130,8 @@ export function ComputerRequests({ everyMs, heading, onApproved, onAnswer, asks:
         toast.success(tr('admin.workers.asks.declined', { name: r.name }));
       }
     } catch (e) {
-      toast.error(e);
+      if (isGone(e)) toast.show(goneText(r), 'error');
+      else toast.error(e);
       if (!isOver(e)) {
         answered.current.delete(r.id);
         asks.current?.again();
@@ -139,7 +144,7 @@ export function ComputerRequests({ everyMs, heading, onApproved, onAnswer, asks:
 
   if (!requests.length) return null;
   const note = (e: { target: EventTarget }) => {
-    last.current = e.target as Element;
+    last.current = (e.target as Element).closest('.oc-card');
   };
   return (
     <div className="oc oc-asks" onFocus={note} onClick={note}>

@@ -1419,7 +1419,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.workers.asks.code': 'Cod',
   'admin.workers.asks.approved': '{name} este aprobat. Acum apare în Alte calculatoare.',
   'admin.workers.asks.declined': '{name} a fost refuzat.',
-  'admin.workers.asks.gone': 'Acel calculator nu mai cere să ajute.',
+  'admin.workers.asks.gone': '{name} nu mai cere să ajute. Dacă a fost aprobat, apare în Alte calculatoare.',
   'admin.workers.asks.approvedAlready': 'Acel calculator a fost deja aprobat.',
   // The page of Vibe Worker, on the computer that helps.
   'worker.step.server': 'Server',

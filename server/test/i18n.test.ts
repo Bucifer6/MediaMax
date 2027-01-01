@@ -130,7 +130,7 @@ test('where the list decides, the hint under a computer\'s choice names the sett
 });
 
 test('what is said of a computer that asks names the button, the choice and the section by the names that these have in each language', () => {
-  const names = { sameCode: ['web.requests.approve'], helpsAlready: ['web.requests.approve'], namesake: ['web.requests.approve', 'admin.workers.use.never'], approved: ['admin.workers.title'] };
+  const names = { sameCode: ['web.requests.approve'], helpsAlready: ['web.requests.approve'], namesake: ['web.requests.approve', 'admin.workers.use.never'], approved: ['admin.workers.title'], gone: ['admin.workers.title'] };
   for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
     for (const [text, keys] of Object.entries(names)) {
       const said = cat[`admin.workers.asks.${text}`] as string;

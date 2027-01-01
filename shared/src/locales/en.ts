@@ -1430,7 +1430,7 @@ export const en = {
   'admin.workers.asks.code': 'Code',
   'admin.workers.asks.approved': '{name} is approved. It is now listed under Other computers.',
   'admin.workers.asks.declined': '{name} is declined.',
-  'admin.workers.asks.gone': 'That computer no longer asks to help.',
+  'admin.workers.asks.gone': '{name} no longer asks to help. If it has been approved, it is listed under Other computers.',
   'admin.workers.asks.approvedAlready': 'That computer has been approved already.',
   // The page of Vibe Worker, on the computer that helps.
   'worker.step.server': 'Server',
