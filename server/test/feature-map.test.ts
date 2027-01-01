@@ -118,7 +118,16 @@ test('sound vectors load into the map and survive a swap-remove', () => {
   same('fm-s3', 3);
 });
 
-test('scale: 60k tracks build in under 5 s', () => {
+/**
+ * What the thread of this test has worked since `from`, in ms. Under load other programs have their turns in between, and the threads that collect garbage take longer, which
+ * says nothing of what is done here; and how fast a computer is differs, too. So a time is only ever held against another one of the same run.
+ */
+const workedMs = (from?: NodeJS.CpuUsage) => {
+  const { user, system } = process.threadCpuUsage(from);
+  return (user + system) / 1000;
+};
+
+test('scale: 60k tracks are built in a few times what it takes to read them one by one', () => {
   db.tx(() => {
     for (let i = 0; i < 60000; i++) {
       const t = `fm-big-${i}`;
@@ -129,18 +138,25 @@ test('scale: 60k tracks build in under 5 s', () => {
       db.run('INSERT INTO track_sound (item_id, media_mtime, version, vector, analyzed_at) VALUES (?, 1, 1, ?, ?)', t, new Uint8Array(Float32Array.from({ length: 58 }, (_, k) => ((i + k) % 17) / 3).buffer), now);
     }
   });
+  const ids = Array.from({ length: 60000 }, (_, i) => `fm-big-${i}`);
+  const beforeRead = process.threadCpuUsage();
+  for (const id of ids) {
+    const { genres, timbre } = db.get<{ genres: string; timbre: string }>('SELECT i.genres, a.timbre FROM items i JOIN track_analysis a ON a.item_id = i.id WHERE i.id = ?', id)!;
+    JSON.parse(genres);
+    JSON.parse(timbre);
+  }
+  const read = workedMs(beforeRead);
   global.gc?.();
   const heap0 = process.memoryUsage().heapUsed + process.memoryUsage().arrayBuffers;
-  const t0 = performance.now();
-  const ids = Array.from({ length: 60000 }, (_, i) => `fm-big-${i}`);
+  const beforeBuild = process.threadCpuUsage();
   invalidate(ids);
   const m = getFeatureMap();
-  const ms = performance.now() - t0;
+  const ms = workedMs(beforeBuild);
   if (global.gc) global.gc();
   const mb = (process.memoryUsage().heapUsed + process.memoryUsage().arrayBuffers - heap0) / 1048576;
-  console.log(`feature map 60k: ${Math.round(ms)} ms, ~${mb.toFixed(1)} MB`);
+  console.log(`feature map 60k: ${Math.round(ms)} ms (read one by one: ${Math.round(read)} ms), ~${mb.toFixed(1)} MB`);
   assert.ok(m.size >= 60000);
-  assert.ok(ms < 5000, `${ms} ms`);
+  assert.ok(ms < 7 * read, `${ms.toFixed(0)} ms, and ${read.toFixed(0)} ms to read them`);
   assert.equal(m.byId('fm-big-1')!.hasTimbre, true);
   assert.equal(m.byId('fm-big-1')!.hasSound, true);
   assert.ok(Math.abs(Math.hypot(...m.timbre(m.byId('fm-big-7')!.idx)!) - 1) < 1e-5);
@@ -535,34 +551,36 @@ test('a background build has the same tracks and features as a synchronous one',
 
 test('background mode: the previous map serves while a rebuild runs, without holding the thread; then the new one has the edit', async () => {
   rebuildMode.background = true;
+  // What is done between two ticks, however long this process has to wait for its turn.
   let gap = 0;
-  let last = performance.now();
+  let last = process.threadCpuUsage();
   const tick = setInterval(() => {
-    const now = performance.now();
-    gap = Math.max(gap, now - last);
-    last = now;
+    gap = Math.max(gap, workedMs(last));
+    last = process.threadCpuUsage();
   }, 5);
   try {
     const m0 = getFeatureMap();
     const v0 = m0.version;
     db.run('UPDATE items SET genres = ? WHERE id = ?', '["Soul"]', 'fm-album');
     refreshFeatureMap();
-    const t0 = performance.now();
+    const before = process.threadCpuUsage();
     assert.ok(getFeatureMap() === m0, 'the same map while the new one is built');
-    const ms = performance.now() - t0;
-    assert.ok(ms < 300, `getFeatureMap on a stale map took ${ms.toFixed(0)} ms`);
+    const ms = workedMs(before);
     assert.deepEqual(names(m0, 'fm-fill-1'), ['blues'], 'still the old album genre');
-    last = performance.now();
+    last = process.threadCpuUsage();
     gap = 0;
+    const beforeBuild = process.threadCpuUsage();
     await whenFeatureMapBuilt();
+    const whole = workedMs(beforeBuild);
     await new Promise((r) => setTimeout(r, 20)); // a tick after the last slice, so the gap counts it
     const m1 = getFeatureMap();
     assert.ok(m1 !== m0);
     assert.equal(m1.version, v0 + 1);
     assert.deepEqual(names(m1, 'fm-fill-1'), ['soul']);
     assert.ok(m1.size >= 60000);
-    console.log(`background rebuild of ${m1.size} tracks: longest event-loop gap ${gap.toFixed(0)} ms`);
-    assert.ok(gap < 300, `the event loop was held ${gap.toFixed(0)} ms`);
+    console.log(`background rebuild of ${m1.size} tracks: ${whole.toFixed(0)} ms, of these ${gap.toFixed(0)} ms at a stretch, ${ms.toFixed(1)} ms before the previous map was there`);
+    assert.ok(gap < whole / 6, `the event loop was held for ${gap.toFixed(0)} of ${whole.toFixed(0)} ms`);
+    assert.ok(ms < whole / 6, `getFeatureMap on a stale map took ${ms.toFixed(0)} ms, and the build ${whole.toFixed(0)}`);
     assert.ok(getFeatureMap() === m1, 'not stale any more: no further build');
     assert.equal(await Promise.race([whenFeatureMapBuilt().then(() => 'idle'), new Promise((r) => setTimeout(() => r('busy'), 50))]), 'idle');
   } finally {
