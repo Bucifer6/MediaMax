@@ -4,7 +4,7 @@ name: Vibe Worker app
 # requests that change something of it, and for release.yml, which calls it with a version, once for each part.
 on:
   pull_request:
-    # (labeled: the part beside a server runs only while the pull request has the label "beside".)
+    # (labeled: the part beside a server runs only while the pull request has the label "beside". Any other label begins nothing, by the jobs' conditions.)
     types: [opened, synchronize, reopened, labeled]
     paths:
       - 'packaging/windows*/**'
@@ -32,16 +32,17 @@ on:
 permissions:
   contents: read
 
-# In a pull request a newer push ends the run before it. A call has a group of its own: the same workflow can call this one for each part.
+# In a pull request a newer push ends the run before it, and so does the label "beside". Any other label has a group of its own, or it would end
+# a run for nothing. So has a call: the same workflow can call this one for each part.
 concurrency:
-  group: worker-app-${{ github.event_name == 'pull_request' && github.ref || format('{0}-{1}', github.run_id, inputs.part) }}
+  group: worker-app-${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'beside') && github.ref || format('{0}-{1}', github.run_id, inputs.part) }}
   cancel-in-progress: true
 
 jobs:
   # The token is for the GitHub API's rate limit (fetch-ffmpeg.mjs).
   app:
     name: Vibe Worker (Windows)
-    if: github.event_name == 'pull_request' || inputs.part == 'app'
+    if: (github.event.action != 'labeled' || github.event.label.name == 'beside') && (github.event_name == 'pull_request' || inputs.part == 'app')
     runs-on: windows-latest
     # A pull request tries each thing in one way (--short), and a call for a release also in the others, for which a pull request has no time.
     timeout-minutes: ${{ github.event_name == 'pull_request' && 25 || 40 }}
@@ -99,7 +100,7 @@ jobs:
   # both setup programs are made here; a release tries the ones that people get.
   beside:
     name: Vibe Worker beside a server
-    if: inputs.part == 'beside' || contains(github.event.pull_request.labels.*.name, 'beside')
+    if: (github.event.action != 'labeled' || github.event.label.name == 'beside') && (inputs.part == 'beside' || contains(github.event.pull_request.labels.*.name, 'beside'))
     runs-on: windows-latest
     timeout-minutes: 30
     env:

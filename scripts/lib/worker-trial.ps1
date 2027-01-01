@@ -41,7 +41,7 @@ function Wait-Until([scriptblock]$There, [string]$What, [int]$Seconds = 60) {
 
 # ------------------------------ as another account ------------------------------
 
-# Starts a program as another account: one of New-Account, or the number of SYSTEM or LOCAL SERVICE.
+# Starts a program as another account: one that New-Account in scripts\worker-setup-test.ps1 made, or the number of SYSTEM or LOCAL SERVICE.
 function Start-As($Who, [string]$Task, [string]$Program, [string]$Arguments) {
   $action = New-ScheduledTaskAction -Execute $Program -Argument $Arguments -WorkingDirectory $work
   if ($Who -is [string]) {
@@ -155,7 +155,7 @@ const app = await buildApp();
 await app.listen({ port: 0, host: '127.0.0.1' });
 const admin = await createUser({ username: 'lets-computers-in', password: 'pw-123456', isAdmin: true });
 setMayAsk(true);
-// (Computers are told of an update only by what Tell-Server sends, or it would come twice, and too early.)
+// (Computers are told of an update only by what Tell-Server in scripts/worker-setup-test.ps1 sends, or it would come twice, and too early.)
 updateSettings({ updates: { autoInstall: false } });
 
 const until = async (what, there) => {

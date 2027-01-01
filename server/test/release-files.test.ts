@@ -156,9 +156,9 @@ function jobOf(yml: string, name: string) {
 const needsOf = (job: string) => (/^ {4}needs: (.+)$/m.exec(job)?.[1] ?? '').replace(/[[\]\s]/g, '').split(',').filter(Boolean);
 const conditionOf = (job: string) => /^ {4}if: (.+)$/m.exec(job)?.[1] ?? null;
 
-interface Known { results?: Record<string, string>; app?: boolean; publish?: boolean; inputs?: Record<string, unknown>; event?: string; labels?: string[]; cancelled?: boolean }
+interface Known { results?: Record<string, string>; app?: boolean; publish?: boolean; inputs?: Record<string, unknown>; event?: string; action?: string; label?: string; labels?: string[]; cancelled?: boolean }
 /** What GitHub makes of an expression. Its words for and, or, equal and not mean the same in JavaScript; a name that isn't known is an error here. */
-function work(expression: string, { results = {}, app = false, publish = true, inputs = {}, event = 'push', labels = [], cancelled = false }: Known): unknown {
+function work(expression: string, { results = {}, app = false, publish = true, inputs = {}, event = 'push', action, label, labels = [], cancelled = false }: Known): unknown {
   const version: Record<string, string> = { version: V, prerelease: 'false', publish: `${publish}`, app: `${app}` };
   const js = expression.replace(/^\$\{\{|\}\}$/g, '')
     .replace(/github\.event\.pull_request\.labels\.\*\.name/g, () => JSON.stringify(labels))
@@ -166,7 +166,7 @@ function work(expression: string, { results = {}, app = false, publish = true, i
     .replace(/needs\.([\w-]+)\.result/g, (_, name: string) => JSON.stringify(results[name]))
     .replace(/inputs\.(\w+)/g, (_, name: string) => JSON.stringify(inputs[name] ?? ''));
   const known = {
-    github: { event_name: event, repository: 'somebody/vibe', repository_owner: 'somebody', sha: 'abc' },
+    github: { event_name: event, event: { action, label: { name: label } }, ref: 'refs/pull/7/merge', run_id: 4711, repository: 'somebody/vibe', repository_owner: 'somebody', sha: 'abc' },
     cancelled: () => cancelled,
     contains: (list: string[], what: string) => list.includes(what),
     startsWith: (text: string, begins: string) => text.startsWith(begins),
@@ -201,6 +201,7 @@ test('with the app neither image nor release goes out before both of its jobs ar
           assert.equal(work(condition, known), !app || (made === 'success' && beside === 'success'), what);
           assert.equal(work(condition, { ...known, results: { ...known.results, binaries: 'failure' } }), false, `${what}, without the server's`);
           assert.equal(work(condition, { ...known, cancelled: true }), false, `${what}, cancelled`);
+          if (name === 'github-release') assert.equal(work(condition, { ...known, publish: false }), false, `${what}, a trial run`);
         }
       }
     }
@@ -208,8 +209,8 @@ test('with the app neither image nor release goes out before both of its jobs ar
 });
 
 test('which jobs of a release run, with the app and without it', () => {
-  /** What becomes of each job. `bad`: those that fail when they run. */
-  const outcome = (app: boolean, ...bad: string[]) => {
+  /** What becomes of each job. `publish` false: a trial run. `bad`: those that fail when they run. */
+  const outcome = ({ app, publish = true }: { app: boolean; publish?: boolean }, ...bad: string[]) => {
     const results: Record<string, string> = {};
     const before: Record<string, Set<string>> = {};
     for (const name of ['version', 'binaries', 'worker-app', 'worker-beside', 'docker', 'android-apps', 'webos', 'github-release', 'prune-releases']) {
@@ -220,18 +221,21 @@ test('which jobs of a release run, with the app and without it', () => {
       const condition = conditionOf(job);
       // GitHub leaves a job out when any one before it wasn't green, also far before, unless its condition asks for that itself.
       const may = /cancelled\(\)/.test(condition ?? '') || [...before[name]].every((one) => results[one] === 'success');
-      const runs = may && (!condition || work(condition, { app, results }));
+      const runs = may && (!condition || work(condition, { app, publish, results }));
       results[name] = !runs ? 'skipped' : bad.includes(name) ? 'failure' : 'success';
     }
     const its = (of: string) => Object.keys(results).filter((name) => results[name] === of).join(' ');
     return { failed: its('failure'), skipped: its('skipped') };
   };
-  assert.deepEqual(outcome(true), { failed: '', skipped: '' });
-  assert.deepEqual(outcome(false), { failed: '', skipped: 'worker-app worker-beside' });
-  assert.deepEqual(outcome(true, 'worker-app'), { failed: 'worker-app', skipped: 'worker-beside docker github-release prune-releases' });
-  assert.deepEqual(outcome(true, 'worker-beside'), { failed: 'worker-beside', skipped: 'docker github-release prune-releases' });
-  for (const app of [true, false]) assert.match(outcome(app, 'binaries').skipped, /docker github-release/);
-  assert.deepEqual(outcome(false, 'android-apps'), { failed: 'android-apps', skipped: 'worker-app worker-beside' });
+  assert.deepEqual(outcome({ app: true }), { failed: '', skipped: '' });
+  assert.deepEqual(outcome({ app: false }), { failed: '', skipped: 'worker-app worker-beside' });
+  assert.deepEqual(outcome({ app: true }, 'worker-app'), { failed: 'worker-app', skipped: 'worker-beside docker github-release prune-releases' });
+  assert.deepEqual(outcome({ app: true }, 'worker-beside'), { failed: 'worker-beside', skipped: 'docker github-release prune-releases' });
+  for (const app of [true, false]) assert.match(outcome({ app }, 'binaries').skipped, /docker github-release/);
+  assert.deepEqual(outcome({ app: false }, 'android-apps'), { failed: 'android-apps', skipped: 'worker-app worker-beside' });
+  // A trial run tries all of it, the image too, and publishes nothing.
+  assert.deepEqual(outcome({ app: true, publish: false }), { failed: '', skipped: 'github-release prune-releases' });
+  assert.deepEqual(outcome({ app: false, publish: false }), { failed: '', skipped: 'worker-app worker-beside github-release prune-releases' });
 });
 
 test('the app goes along once it is out, and in a trial run when that is chosen', (t) => {
@@ -287,6 +291,17 @@ test("Vibe Worker's own workflow: both parts, each where it belongs", () => {
   assert.equal(runs({ event: 'pull_request' }), 'app');
   assert.equal(runs({ event: 'pull_request', labels: ['another'] }), 'app');
   assert.equal(runs({ event: 'pull_request', labels: ['another', 'beside'] }), 'app beside');
+  // Only the label that asks for the second part begins anything. Any other leaves the run that is going on alone: it is in a group of its own.
+  const group = (known: Known) => filled(/^ {2}group: (.+)$/m.exec(appYml)![1]!, known);
+  const push: Known = { event: 'pull_request', action: 'synchronize' };
+  const labeled = (label: string, labels = [label]): Known => ({ event: 'pull_request', action: 'labeled', label, labels });
+  assert.equal(runs(labeled('beside')), 'app beside');
+  assert.equal(group(labeled('beside')), group(push));
+  for (const labels of [['another'], ['another', 'beside']]) {
+    assert.equal(runs(labeled('another', labels)), '');
+    assert.notEqual(group(labeled('another', labels)), group(push));
+  }
+  assert.notEqual(group({ event: 'workflow_dispatch', inputs: { part: 'app' } }), group({ event: 'workflow_dispatch', inputs: { part: 'beside' } }));
   // The release calls it twice. Both programs are made by then, and each is tried as people get it.
   for (const [name, part, needed] of [['worker-app', 'app', ['version']], ['worker-beside', 'beside', ['version', 'binaries', 'worker-app']]] as const) {
     const job = jobOf(releaseYml, name);
