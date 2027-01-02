@@ -26,7 +26,7 @@ import { computerWithKey, serverKeys } from './computers.js';
 import { offerDevices } from './entries.js';
 import type { Caller } from './fromHome.js';
 import { refusedLine } from './gate.js';
-import { codeOf, isKey, JOIN_PROTOCOL, promiseOf, type Talk } from './proof.js';
+import { codeOf, isKey, JOIN_PROTOCOL, openSays, promiseOf, proves, type Talk } from './proof.js';
 import { approveComputer, listWorkers } from './registry.js';
 import { askers, forgetAsker } from './searchAnswer.js';
 
@@ -213,7 +213,7 @@ function readAsk(ask: Record<string, unknown>) {
  *
  * It counts as begun whatever comes of it, and there may be less room than when it was let in: others can have asked meanwhile.
  */
-export function begin(ask: unknown, caller: Caller, address: string, { isOpen, say, end }: AskLine, passedOn = false): { open(nonce: unknown): void; gone(): void } {
+export function begin(ask: unknown, caller: Caller, address: string, { isOpen, say, end }: AskLine, passedOn = false): { open(nonce: unknown, proof: unknown): void; gone(): void } {
   let over = false;
   let expires: NodeJS.Timeout | undefined;
   const p: Pairing = {
@@ -273,16 +273,19 @@ export function begin(ask: unknown, caller: Caller, address: string, { isOpen, s
   offer();
 
   return {
-    open: (nonce) => {
+    open: (nonce, proof) => {
       if (over) return;
       if (p.request) return notUnderstood('it said its random number twice');
       if (!isKey(nonce) || !crypto.timingSafeEqual(promiseOf(talk.worker, bytes(nonce)), said.promise)) return notUnderstood('it did not say the random number that it had promised');
+      const all = { ...talk, workerNonce: bytes(nonce) };
+      // (An administrator is told by what name this key is known here, and Approve is for the computer that has it.)
+      if (!proves(openSays(all), talk.worker, proof)) return notUnderstood('it did not show that the key it names is its own');
       // (Others from there can have come this far since it asked.)
       const noRoom = noRoomToWait(caller);
       if (noRoom) return full(noRoom);
       const at = Date.now();
       p.request = {
-        id: newId(), ...said.about, code: codeOf({ ...talk, workerNonce: bytes(nonce) }), caller, askedAt: new Date(at).toISOString(), expiresAt: new Date(at + joinLimits.waitingMs).toISOString(),
+        id: newId(), ...said.about, code: codeOf(all), caller, askedAt: new Date(at).toISOString(), expiresAt: new Date(at + joinLimits.waitingMs).toISOString(),
       };
       p.since = performance.now();
       expires = setTimeout(() => p.finish({ type: 'expired' }), joinLimits.waitingMs).unref();

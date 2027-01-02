@@ -26,7 +26,8 @@ setup program. What happens underneath:
   switches that off. An address can also be typed: without a port 8484 is tried, then 80. The server's `/system/info` is read then, which
   shows that it can be reached. Only addresses at home are ever dialled.
 - **Asking** (`/api/v1/workers/pair`). Each side has a pair of keys of its own (Ed25519), and no secret goes over the line. The PC
-  says who it is and promises a random number, the server says who it is and its own number, then the PC keeps its promise. From
+  says who it is and promises a random number, the server says who it is and its own number, then the PC keeps its promise and
+  signs all of that, which shows that its key is its own. From
   both keys, both numbers and the server's address as the PC has reached it, both work out six digits. An administrator who is signed in
   on a device compares them and presses *Approve*. Only then the server stores the PC's public key.
 - **Who may ask**: another computer on the home network that comes by itself or through a proxy that the server trusts, as long as

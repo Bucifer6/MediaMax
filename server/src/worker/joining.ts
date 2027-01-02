@@ -10,7 +10,7 @@ import type { ClientRequest } from 'node:http';
 import os from 'node:os';
 import { WebSocket } from 'ws';
 import { config } from '../config.js';
-import { addressOf, codeOf, isKey, JOIN_PROTOCOL, promiseOf, type Talk } from '../services/workers/proof.js';
+import { addressOf, codeOf, isKey, JOIN_PROTOCOL, openSays, promiseOf, signed, type Talk } from '../services/workers/proof.js';
 import { trimBase, WORKER_API } from '../services/workers/protocol.js';
 import { logger } from '../util/log.js';
 import { isObject } from '../util/misc.js';
@@ -178,7 +178,7 @@ export function join({ at, name, serverId }: { at: ServerAddress; name: string; 
     asked = server;
     talk = { serverId: offer.id, server: bytes(offer.key), worker: bytes(identity().publicKey), workerNonce: nonce, serverNonce: bytes(offer.nonce), address: offer.address };
     codes.push(Date.now());
-    tell({ type: 'open', nonce: nonce.toString('base64url') });
+    tell({ type: 'open', nonce: nonce.toString('base64url'), proof: signed(openSays(talk), identity().privateKey) });
   };
   const hearWord = (m: Record<string, unknown>) => {
     switch (m.type) {

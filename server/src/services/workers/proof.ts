@@ -3,8 +3,9 @@
  * what the two have said on this very line, and gives its private half to nobody.
  *
  * While a computer asks to join, it first promises its random number (promiseOf) and says it only when it has the server's. So neither side can choose its
- * number to suit the code of six digits that both then show (codeOf), and which people compare. At every later line both prove themselves (serverSays,
- * workerSays) with new random numbers, so that nothing said on one line is good on another one.
+ * number to suit the code of six digits that both then show (codeOf), and which people compare. With its number the computer signs all of that (openSays), for
+ * only its private half shows that the key is its own. At every later line both prove themselves (serverSays, workerSays) with new random numbers, so that
+ * nothing said on one line is good on another one.
  *
  * Every byte of this is fixed: programs of different versions have to work out the same ones. Keys, random numbers, promises and proofs travel as base64url
  * without "=".
@@ -56,6 +57,9 @@ export function codeOf(t: Talk): string {
   const bytes = hash(pack('vibe worker pairing 1: code', t.worker, t.server, t.workerNonce, t.serverNonce, t.address));
   return String(bytes.readUIntBE(0, 6) % 1_000_000).padStart(6, '0');
 }
+
+/** What a worker signs when it says its random number. */
+export const openSays = (t: Talk): Buffer => pack('vibe worker pairing 1: open', t.serverId, t.server, t.worker, t.workerNonce, t.serverNonce, t.address);
 
 const lineOf = (who: 'server' | 'worker', t: Talk, last: string): Buffer =>
   pack(`vibe worker line 1: ${who}`, t.serverId, t.server, t.worker, t.workerNonce, t.serverNonce, t.address, last);

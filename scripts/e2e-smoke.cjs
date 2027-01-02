@@ -205,10 +205,11 @@ const NOBODY_ASKS = { out: false, mayAsk: true, requests: [], seen: [], limited:
  * thing that it hears, once it does. `leaves`: it is switched off. `localAddress`: from where (five may ask from one address within ten minutes).
  */
 async function computerAsks(name, localAddress = '127.0.0.1') {
-  const { addressOf, codeOf, newKeys, promiseOf } = await import('../server/dist/services/workers/proof.js');
+  const { addressOf, codeOf, newKeys, openSays, promiseOf, signed } = await import('../server/dist/services/workers/proof.js');
   const bytes = (text) => Buffer.from(text, 'base64url');
   const text = (b) => b.toString('base64url');
-  const key = bytes(newKeys().publicKey);
+  const { publicKey, privateKey } = newKeys();
+  const key = bytes(publicKey);
   const nonce = crypto.randomBytes(32);
   const ws = new WebSocket(`${B.replace('http', 'ws')}/api/v1/workers/pair`, { localAddress });
   const say = (m) => ws.send(JSON.stringify(m));
@@ -222,9 +223,10 @@ async function computerAsks(name, localAddress = '127.0.0.1') {
     const m = JSON.parse(String(raw));
     if (m.type === 'ping') return say({ type: 'pong' });
     if (m.type === 'offer') {
-      const code = codeOf({ serverId: m.id, server: bytes(m.key), worker: key, workerNonce: nonce, serverNonce: bytes(m.nonce), address });
+      const talk = { serverId: m.id, server: bytes(m.key), worker: key, workerNonce: nonce, serverNonce: bytes(m.nonce), address };
+      const code = codeOf(talk);
       asker.code = `${code.slice(0, 3)} ${code.slice(3)}`;
-      return say({ type: 'open', nonce: text(nonce) });
+      return say({ type: 'open', nonce: text(nonce), proof: signed(openSays(talk), privateKey) });
     }
     if (m.type !== 'waiting') asker.end = m;
     waits();

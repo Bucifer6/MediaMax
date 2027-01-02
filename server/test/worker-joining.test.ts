@@ -21,7 +21,7 @@ const { approve, joinLimits, mayAsk, onWaitingChange, setMayAsk, waiting } = awa
 const { approvedComputers, serverKeys, standing } = await import('../src/services/workers/computers.ts');
 const { aboutOf } = await import('../src/services/workers/about.ts');
 const { setUse, useOf } = await import('../src/services/workers/helpers.ts');
-const { codeOf, newKeys, promiseOf } = await import('../src/services/workers/proof.ts');
+const { codeOf, newKeys, openSays, promiseOf, signed, workerSays } = await import('../src/services/workers/proof.ts');
 const { answerTo, askers, forgetAsker } = await import('../src/services/workers/searchAnswer.ts');
 const { questionBytes } = await import('../src/services/workers/searchFormat.ts');
 const reg = await import('../src/services/workers/registry.ts');
@@ -83,10 +83,11 @@ async function offered(address: string | null = HOME, o: object = {}, at = port)
   await until('the offer', () => line.heard.length > 0);
   const [offer] = line.heard.splice(0);
   assert.equal(offer.type, 'offer', JSON.stringify(offer));
-  const open = () => line.say({ type: 'open', nonce: text(pc.nonce) });
+  const talk = { serverId: offer.id, server: Buffer.from(offer.key, 'base64url'), worker: pc.worker, workerNonce: pc.nonce, serverNonce: Buffer.from(offer.nonce, 'base64url'), address: offer.address };
+  const open = (more: object = {}) => line.say({ type: 'open', nonce: text(pc.nonce), proof: signed(openSays(talk), pc.keys.privateKey), ...more });
   /** The six digits that it shows. */
-  const code = () => codeOf({ serverId: offer.id, server: Buffer.from(offer.key, 'base64url'), worker: pc.worker, workerNonce: pc.nonce, serverNonce: Buffer.from(offer.nonce, 'base64url'), address: offer.address });
-  return Object.assign(line, { pc, offer, open, code });
+  const code = () => codeOf(talk);
+  return Object.assign(line, { pc, offer, talk, open, code });
 }
 /** It has said its random number as well, and waits for an administrator. */
 async function waits(address?: string | null, o?: object) {
@@ -225,8 +226,8 @@ test('what isn\'t understood, or comes in the wrong order, ends the line, and no
   for (const [what, says] of [
     ['a second ask', (line) => line.say(line.pc.ask(line.own))],
     ['a word that nobody has asked for', (line) => line.say({ type: 'pong' })],
-    ['another random number', (line) => line.say({ type: 'open', nonce: text(crypto.randomBytes(32)) })],
-    ['none', (line) => line.say({ type: 'open' })],
+    ['another random number', (line) => line.open({ nonce: text(crypto.randomBytes(32)) })],
+    ['none', (line) => line.open({ nonce: undefined })],
   ] as [string, (line: Awaited<ReturnType<typeof offered>>) => void][]) {
     const line = await offered();
     says(line);
@@ -633,6 +634,28 @@ test('Activity can\'t say that a computer was approved: it is in all the same, w
 });
 
 /* ------------------------------ one that is known already ------------------------------ */
+
+test('a request comes about only when the computer has signed what was said on this line with the private half of its key', async (t) => {
+  const line = await waits();
+  const pc = await approves(t, line);
+  setUse(pc.id, 'never');
+  const { publicKey, keys } = line.pc;
+  const others = newKeys();
+  for (const [what, proof] of [
+    ['nothing', () => undefined],
+    ['no signature', () => 'x'.repeat(86)],
+    ['that of another key', ({ talk }) => signed(openSays(talk), others.privateKey)],
+    ['what was said on another line', () => signed(openSays(line.talk), keys.privateKey)],
+    ['for another server', ({ talk }) => signed(openSays({ ...talk, serverId: 'another' }), keys.privateKey)],
+    ['the proof of a line on which it helps', ({ talk }) => signed(workerSays(talk, ''), keys.privateKey)],
+  ] as [string, (line: Awaited<ReturnType<typeof offered>>) => string | undefined][]) {
+    const asks = await offered(HOME, { keys: { publicKey, privateKey: others.privateKey }, name: 'Workshop PC' });
+    asks.open({ proof: proof(asks) });
+    assert.deepEqual([(await asks.closed())[0], asks.heard, waiting()], [4000, [], []], what);
+    ahead += 10 * MINUTE;
+  }
+  assert.deepEqual(reg.listWorkers().map(({ id, name, use }) => [id, name, use]), [[pc.id, 'Garage PC', 'never']]);
+});
 
 test('a computer that was approved before stays the same one, with what is chosen for it, and the request says by which name it is known', async (t) => {
   const line = await waits();

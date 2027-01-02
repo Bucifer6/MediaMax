@@ -18,7 +18,7 @@ const MOST_BYTES = 4096;
 /** Looks at a line from one ping to the next. */
 const LOOKS_PER_PING = 3;
 
-function read(raw: Buffer): { type?: unknown; port?: unknown; nonce?: unknown } | null {
+function read(raw: Buffer): { type?: unknown; port?: unknown; nonce?: unknown; proof?: unknown } | null {
   if (raw.length > MOST_BYTES) return null;
   try {
     const m: unknown = JSON.parse(String(raw));
@@ -86,7 +86,7 @@ export default async function workerJoiningRoutes(app: FastifyInstance) {
       if (!pairing && (m?.type === 'ask' || raw.length > MOST_BYTES)) {
         pairing = begin(m, caller, address, { isOpen, say, end: (code, why) => socket.close(code, why) }, throughSomebody(req, m?.port));
       } else if (m?.type === 'open' && pairing) {
-        pairing.open(m.nonce);
+        pairing.open(m.nonce, m.proof);
         if (!isOpen()) return;
         waits = true;
         free();

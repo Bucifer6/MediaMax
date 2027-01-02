@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { addressOf, codeOf, isKey, newKeys, promiseOf, proves, serverSays, signed, workerSays, type Talk } from '../src/services/workers/proof.ts';
+import { addressOf, codeOf, isKey, newKeys, openSays, promiseOf, proves, serverSays, signed, workerSays, type Talk } from '../src/services/workers/proof.ts';
 
 const all = (byte: number, bytes = 32) => Buffer.alloc(bytes, byte);
 const TALK: Talk = { serverId: 'c2VydmVyLWlk', server: all(2), worker: all(1), workerNonce: all(3), serverNonce: all(4), address: '192.168.1.20:8096' };
@@ -13,6 +13,8 @@ const publicKey = (keys: { publicKey: string }) => Buffer.from(keys.publicKey, '
 test('the bytes that both programs work out are always the same ones', () => {
   assert.equal(promiseOf(TALK.worker, TALK.workerNonce).toString('hex'), 'f640c982bcb15fea014acb30c16903e554a9d265f00b3fb5858069076c523a44');
   assert.equal(codeOf(TALK), '712984');
+  assert.equal(openSays(TALK).length, 212);
+  assert.equal(sha256(openSays(TALK)), 'ced2077aa396b08a0b3c2234c3e6569fec2b57aa410f32645664a413c1103f77');
   assert.equal(serverSays(TALK, 'known').length, 220);
   assert.equal(sha256(serverSays(TALK, 'known')), 'c47883e2936c26afcc95bc1b6503fdb7b8f782388ddaf5bc1c0b7dd930de3d5f');
   assert.equal(sha256(workerSays(TALK, 'one')), 'dfe83c1d53532445c447cda3e820e9eb99363b0d86f62eb8a2512cf9950b1975');
@@ -40,6 +42,7 @@ test('a proof is good for this talk only: not with one bit of it changed, in the
   const proofs = [
     { says: serverSays as (t: Talk, last: string) => Buffer, by: server, last: 'known', others: ['unknown', 'removed', ''] },
     { says: workerSays, by: worker, last: 'known', others: ['known2', ''] },
+    { says: openSays as (t: Talk, last: string) => Buffer, by: worker, last: '', others: [] },
   ];
   for (const { says, by, last, others } of proofs) {
     const signature = signed(says(talk, last), by.privateKey);
@@ -64,6 +67,7 @@ test('a proof is good for this talk only: not with one bit of it changed, in the
   // What the one has signed is no word of the other one, whatever is the same in both.
   assert.equal(proves(workerSays(talk, 'known'), publicKey(server), signed(serverSays(talk, 'known'), server.privateKey)), false);
   assert.equal(proves(serverSays(talk, 'known'), publicKey(worker), signed(workerSays(talk, 'known'), worker.privateKey)), false);
+  assert.equal(proves(workerSays(talk, ''), publicKey(worker), signed(openSays(talk), worker.privateKey)), false, 'nor is what it says to ask that of a line on which it helps');
 });
 
 test('what is no signature or no key proves nothing, and nothing throws', () => {

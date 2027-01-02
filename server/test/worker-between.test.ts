@@ -11,7 +11,7 @@ const { softwareTarget } = await import('../src/services/gpuSelect.ts');
 const { serverId } = await import('../src/services/settings.ts');
 const { approve, joinLimits, setMayAsk, waiting } = await import('../src/services/workers/asking.ts');
 const { computerWithKey, serverKeys } = await import('../src/services/workers/computers.ts');
-const { newKeys, promiseOf } = await import('../src/services/workers/proof.ts');
+const { newKeys, openSays, promiseOf, signed } = await import('../src/services/workers/proof.ts');
 const { until } = await import('./film-fake.ts');
 const { ask, filmJob, inLibrary, sourceFile } = await import('./film-jobs.ts');
 const { goBetween, lineTo, runsIn } = await import('./worker-callers.ts');
@@ -116,7 +116,9 @@ test('somebody with keys of his own: the two codes differ, and later the compute
   const line = await lineTo(port, '/api/v1/workers/pair');
   line.say({ type: 'ask', v: 1, name: 'Garage PC', host: 'garage', version: '1.0.69', platform: 'linux', arch: 'x64', port: line.own, key: keys.publicKey, promise: promiseOf(Buffer.from(keys.publicKey, 'base64url'), nonce).toString('base64url') });
   await until('the offer', () => line.heard.length === 1);
-  line.say({ type: 'open', nonce: nonce.toString('base64url') });
+  const [offer] = line.heard;
+  const talk = { serverId: offer.id, server: Buffer.from(offer.key, 'base64url'), worker: Buffer.from(keys.publicKey, 'base64url'), workerNonce: nonce, serverNonce: Buffer.from(offer.nonce, 'base64url'), address: offer.address };
+  line.say({ type: 'open', nonce: nonce.toString('base64url'), proof: signed(openSays(talk), keys.privateKey) });
   await until('the request', () => waiting().length === 1);
 
   const pc = await computer();
