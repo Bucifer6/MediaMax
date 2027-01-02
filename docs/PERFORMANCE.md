@@ -389,6 +389,10 @@ much as before. Three runs in a row on 2026-12-30, on the same kind of machine:
   five seconds. So it took about 20 s until it went down at all, and 40 to 55 s until it was right.
 - Afterwards no converter, no file and no connection was left.
 
+What Vibe Worker's side costs a home without a second computer, beside 1.0.68 on 2027-01-02: the server holds about 3 MB more (133.8 instead
+of 131.0 MB, the middle of 20 starts each). Its start, its processor at rest and beside a film, the start of a film and Admin's pages came out the
+same within what this machine varies by.
+
 ### Web client (`web/src/`)
 
 - **Smaller first load**: the title page, library, search, login, setup and device-link pages are now route chunks;
