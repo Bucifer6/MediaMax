@@ -188,7 +188,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   /** Setup leaves another word here each time that somebody has chosen there how this runs; an update leaves it as it is (vibe-worker-setup.ps1 Write-Chosen). null: there is none, or it can't be read now. */
   const chosenInSetup = () => {
     try {
-      return fs.readFileSync(path.join(folders.key, 'chosen.txt'), 'utf8').trim() || null;
+      return fs.readFileSync(path.join(folders.program, 'chosen.txt'), 'utf8').trim() || null;
     } catch {
       return null;
     }

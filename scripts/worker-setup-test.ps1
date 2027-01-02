@@ -339,7 +339,8 @@ Attempt 'write into the settings' { [IO.File]::WriteAllText('$settingsDir\x', 'x
 Attempt 'read the key of the page' { [IO.File]::ReadAllBytes('$keyDir\page.key') }
 Attempt 'change the key of the page' { [IO.File]::Open('$keyDir\page.key', 'Open', 'Write', 'ReadWrite, Delete').Close() }
 Attempt 'change the program' { [IO.File]::WriteAllText('$App\x.dll', 'x') }
-"@) "yes say where the page is`nyes write into the settings`nyes read the key of the page`nno change the key of the page`nno change the program" 'the account it runs as can do what it needs, and no more'
+Attempt 'read that somebody has chosen' { if ([IO.File]::ReadAllText('$App\chosen.txt').Length -ne 32) { throw } }
+"@) "yes say where the page is`nyes write into the settings`nyes read the key of the page`nno change the key of the page`nno change the program`nyes read that somebody has chosen" 'the account it runs as can do what it needs, and no more'
   $files = @(Get-ChildItem -LiteralPath $App -Recurse -File | ForEach-Object { "no change $($_.Name)"; "no exchange $($_.Name)" })
   Expect-Same (Get-OthersAttempts $App) (($othersWanted + $files) -join "`n") 'a second account can read where the page is and start the program, and nothing else'
   if ($person -eq $theirPerson.Sid -and $Mode -eq 'background') {
@@ -371,9 +372,9 @@ Attempt 'change the log' { [IO.File]::Open('$logsDir\vibe.log', 'Open', 'Write',
 
   # Over itself, as an update does it: for the same account and person nothing in its folders is looked at.
   $its = Get-List "$settingsDir\worker.db"
-  $word = [IO.File]::ReadAllText("$keyDir\chosen.txt")
+  $word = [IO.File]::ReadAllText("$App\chosen.txt")
   Setup-Works $App @('-Mode', $Mode, '-Person', $person, '-Update')
-  Expect-Same ([IO.File]::ReadAllText("$keyDir\chosen.txt")) $word 'an update leaves no new word that somebody has chosen how it runs'
+  Expect-Same ([IO.File]::ReadAllText("$App\chosen.txt")) $word 'an update leaves no new word that somebody has chosen how it runs'
   Expect-Same ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$keyDir\page.key"))) ([Convert]::ToBase64String($key)) 'the key of the page is still the same'
   Expect-Same (Get-List $settingsDir) (New-Wanted @{ $account = 'M' }) 'and so is the list of the settings'
   Expect-Same (Get-List "$settingsDir\worker.db") $its 'nor is what the worker has made in it touched'
@@ -382,7 +383,7 @@ Attempt 'change the log' { [IO.File]::Open('$logsDir\vibe.log', 'Open', 'Write',
     # Another person sets it up.
     Setup-Works $App @('-Mode', $Mode, '-Person', $other.Sid)
     Expect ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$keyDir\page.key")) -ne [Convert]::ToBase64String($key)) 'for another person the page has another key'
-    Expect ([IO.File]::ReadAllText("$keyDir\chosen.txt") -ne $word -and (Get-List "$keyDir\chosen.txt") -match "Allow $account $($rights.R)") 'and there is a new word, which the worker can read'
+    Expect ([IO.File]::ReadAllText("$App\chosen.txt") -ne $word) 'and there is a new word that somebody has chosen how it runs'
     Expect-Same (Get-List $keyDir) (New-Wanted @{ $account = 'R'; $other.Sid = 'R' }) 'which only that one can read'
     Expect-Same (Get-List "$keyDir\page.key") (New-Wanted @{ $account = 'R'; $other.Sid = 'R' } -FromAbove) 'the file, too'
     Expect-Same (Get-List "$settingsDir\worker.db") (New-Wanted @{ $account = 'M' } -FromAbove) 'and what the worker has made belongs to administrators now, with the list that comes from above'
@@ -1051,9 +1052,10 @@ function Test-Update {
     return @(Get-Icon)[0].ProcessId
   }
   function Ask([string]$Version, [string]$Step) { return (ConvertTo-Json ([ordered]@{ version = $Version; step = $Step; id = [guid]::NewGuid().ToString('N') }) -Compress) }
-  # Every file of the program, and what is in it. (Not what only this PC has: the uninstaller's list, and what came of updates.)
+  # Every file of the program, and what is in it. (Not what only this PC has: the uninstaller's list, what came of updates, and that
+  # somebody has chosen how it runs.)
   function Get-Files {
-    return (@(Get-ChildItem -LiteralPath $inProgramFiles -Recurse -File -Force | Where-Object { $_.Name -notlike 'unins*' -and $_.DirectoryName -ne $updates } |
+    return (@(Get-ChildItem -LiteralPath $inProgramFiles -Recurse -File -Force | Where-Object { $_.Name -notlike 'unins*' -and $_.Name -ne 'chosen.txt' -and $_.DirectoryName -ne $updates } |
       ForEach-Object { "$($_.FullName.Substring($inProgramFiles.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)" } | Sort-Object) -join "`n")
   }
   # Who may start the task, and that everybody may see how it is: by that the icon knows when it can come back.

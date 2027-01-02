@@ -119,6 +119,8 @@ Type: files; Name: "{app}\is-*.tmp"
 Type: files; Name: "{app}\unins*.*"
 ; What came of the last update, and what was fetched for the next one (update-vibe-worker.ps1).
 Type: filesandordirs; Name: "{app}\updates"
+; That somebody has chosen how it runs (vibe-worker-setup.ps1 Write-Chosen).
+Type: files; Name: "{app}\chosen.txt"
 
 [Files]
 ; Run from setup's temp folder only (ExtractTemporaryFile). The first ones here: all that comes before them would have to be

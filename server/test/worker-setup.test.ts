@@ -201,7 +201,7 @@ test('the large files are unpacked once: what lies before them in the setup prog
 
 test('what an installation that broke off has left goes, so that the folder does not stay behind and is refused the next time', () => {
   assert.ok(section('InstallDelete').includes('Type: files; Name: "{app}\\is-*.tmp"'));
-  assert.deepEqual(section('UninstallDelete'), ['Type: files; Name: "{app}\\unins*.*"', 'Type: filesandordirs; Name: "{app}\\updates"']);
+  assert.deepEqual(section('UninstallDelete'), ['Type: files; Name: "{app}\\unins*.*"', 'Type: filesandordirs; Name: "{app}\\updates"', 'Type: files; Name: "{app}\\chosen.txt"']);
 });
 
 test('when the copying breaks off, the task that was switched off before it is switched on again, unless the program is the empty file', () => {
@@ -532,8 +532,8 @@ test('setup leaves a new word for the worker each time that somebody has chosen 
   const said = inSetup('chosen', `
     ${TASK}
     ${functionsOf(setup).get('Write-Chosen') ?? ''}
-    $KeyDir = Join-Path $PSScriptRoot 'key of chosen'
-    New-Item -ItemType Directory $KeyDir | Out-Null
+    $Program = Join-Path $PSScriptRoot 'program of chosen'
+    New-Item -ItemType Directory $Program | Out-Null
     function Assert-Usable { }
     function Find-Person { 'S-1-5-21-1-1001' }
     function Protect-ProgramFolder { if ($broken) { throw 'still open' } }
@@ -541,13 +541,13 @@ test('setup leaves a new word for the worker each time that somebody has chosen 
     function Register-Worker { $script:state = 'Ready' }
     function Unregister-ScheduledTask { }
     function Remove-SignIn { }
-    function Get-Word { $file = Join-Path $KeyDir 'chosen.txt'; if (Test-Path -LiteralPath $file) { [IO.File]::ReadAllText($file) } }
+    function Get-Word { $file = Join-Path $Program 'chosen.txt'; if (Test-Path -LiteralPath $file) { [IO.File]::ReadAllText($file) } }
     # (Before the worker starts.)
     function Start-ScheduledTask { $script:atStart = Get-Word }
     function Write-Host { }
     function Try-It($What, $To, [bool]$IsUpdate) {
       $script:Mode = $To; $script:Update = $IsUpdate; $script:atStart = ''; $before = Get-Word
-      try { Set-Mode 'its folder' } catch { }
+      try { Set-Mode $Program } catch { }
       $now = Get-Word
       "\${What}: $(if ($now -ceq $before) { 'the same' } elseif ($now -match '^[0-9a-f]{32}\\z') { 'another' } else { $now })$(if ($atStart -and $atStart -cne $now) { ', too late' })"
     }

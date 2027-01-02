@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { admin, another, approves, asks, at, clock, code, computer, finds, helper, home, icon, itsId, MINUTE, quiet, ready, tab, theRequest, write } from './worker-app-page.ts';
-import { newHome } from './worker-app.ts';
+import { newHome, program } from './worker-app.ts';
 import { sleep, until } from './film-fake.ts';
 import { ask, filmJob, inLibrary, realFilm } from './film-jobs.ts';
 type Computer = import('./worker-app-page.ts').Computer;
@@ -66,11 +66,13 @@ test('from the first start to "Ready", by what the page itself can press, with t
   assert.equal((await (await next.again()).page.state()).full!.modeWaits, undefined);
 });
 
-test('another way to run that waits is taken back by a choice in setup, and not by an update', async () => {
+test('another way to run that waits is taken back by a choice in setup, and not by an update', async (t) => {
   const pc = await computer();
   const waits = async (its: Computer) => [(await its.page.state()).full!.modeWaits, (await icon(its, quiet)).switchTo];
   /** As setup does it when somebody has chosen there (vibe-worker-setup.ps1). */
-  const inSetup = () => fs.writeFileSync(path.join(pc.its.key, 'chosen.txt'), crypto.randomUUID());
+  const word = path.join(program, 'chosen.txt');
+  const inSetup = () => fs.writeFileSync(word, crypto.randomUUID());
+  t.after(() => fs.rmSync(word, { force: true }));
   // The first time, before anybody has seen the page.
   inSetup();
   await pc.page.press('mode', { mode: 'tray' });
