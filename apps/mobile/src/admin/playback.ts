@@ -26,7 +26,7 @@ import { ApiError } from '@/api/client';
 import { t as tr, type MessageKey } from '@/i18n';
 import { formatDate, formatTime } from '@/utils/format';
 import { RELEASES_URL } from './askToHelp';
-import { canUpdate, codeText, computerLines, lineText, listDecides, requestLine, twiceHere, updateLine, waitsFor, type Line } from './computerLines';
+import { canUpdate, codeText, computerLines, lineText, listDecides, removeLines, requestLine, twiceHere, updateLine, waitsFor, type Line } from './computerLines';
 import { relativeTime } from './format';
 
 type Transcoding = ServerSettings['transcoding'];
@@ -237,7 +237,7 @@ export function aboutComputer(c: TranscodeWorkerInfo, transcoding: Pick<Transcod
     hint: hint && k(hint),
     uses: c.use === undefined ? [] : USES.map((use) => ({ value: use, label: k(`admin.workers.use.${use}`), sends: { use } })),
     pause: c.paused === undefined ? null : { label: tr(c.paused ? 'admin.workers.goOn' : 'admin.workers.pause'), sends: { paused: !c.paused } },
-    removeQuestion: tr(c.paired === 'approved' ? 'admin.workers.removeApproved' : 'admin.workers.removeMessage'),
+    removeQuestion: removeLines(c, page.all ?? []).map((line) => said(line).text).join(' '),
   };
 }
 

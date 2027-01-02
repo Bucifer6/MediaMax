@@ -1373,6 +1373,7 @@ export const en = {
   'admin.workers.removeTitle': 'Remove {name}?',
   'admin.workers.removeMessage': 'Its key stops working at once, and it gets no more films. Pair it again to use it later.',
   'admin.workers.removeApproved': 'It stops helping at once. To use it again, approve it again.',
+  'admin.workers.removeCommand': '{name} is in the list as the same computer, started by command and set to Never. If it is to help that way again, choose Automatically there under Use it.',
   'admin.workers.copied': 'Copied',
   'admin.workers.pairedTitle': '{name} is paired.',
   'admin.workers.pairedHint': 'Run this on that computer (Vibe installed, ffmpeg included). The key is shown only now.',

@@ -2,7 +2,7 @@
 // what holds it back, in every language. And of one that asks to help.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canUpdate, computerLines, filmsAtOnce, lineText, listDecides, requestLine, twiceHere, updateLine, waitsFor, type ComputerFacts, type Line } from '../src/admin/computerLines.ts';
+import { canUpdate, computerLines, filmsAtOnce, lineText, listDecides, removeLines, requestLine, twiceHere, updateLine, waitsFor, type ComputerFacts, type Line } from '../src/admin/computerLines.ts';
 import { createTranslator, type Catalog } from '../src/i18n/core.ts';
 import { en } from '../src/i18n/locales/en.ts';
 import { es } from '../src/i18n/locales/es.ts';
@@ -289,6 +289,22 @@ test('a computer is in the list twice when the one that was approved and the one
   // An older server doesn't say how a computer came.
   assert.deepEqual(twice({ ...app, paired: undefined }, command), [false, false]);
   assert.equal(twiceHere(app, [app]), false);
+});
+
+test('before an approved computer is removed: that its worker by command is there too, and stays on Never', () => {
+  const app = { ...READY, name: 'Garage PC', host: 'GARAGE', platform: 'win32', paired: 'approved', use: 'auto' };
+  const command = { ...app, name: 'Garage', paired: 'command', use: 'never', online: false };
+  const asked = (language: Language, c: typeof app, ...others: (typeof app)[]) => removeLines(c, [c, ...others]).map((line) => lineText(line, createTranslator(language, CATALOGUES[language], en), String));
+  const ENDS = 'It stops helping at once. To use it again, approve it again.';
+  assert.deepEqual(asked('en', app, command), [ENDS, 'Garage is in the list as the same computer, started by command and set to Never. If it is to help that way again, choose Automatically there under Use it.']);
+  // One that is chosen helps by itself, and every other is another computer.
+  for (const more of [{ use: 'auto' }, { use: 'busy' }, { use: null }, { host: 'ATTIC' }, { platform: 'linux' }, { paired: 'approved' }]) assert.deepEqual(asked('en', app, { ...command, ...more } as typeof app), [ENDS], JSON.stringify(more));
+  assert.deepEqual(asked('en', { ...app, host: null as unknown as string }, { ...command, host: null as unknown as string }), [ENDS]);
+  assert.deepEqual(asked('en', command, app), ['Its key stops working at once, and it gets no more films. Pair it again to use it later.']);
+  for (const language of Object.keys(CATALOGUES) as Language[]) {
+    const [, said] = asked(language, app, command);
+    for (const key of ['admin.workers.use', 'admin.workers.use.never', 'admin.workers.use.auto']) assert.ok(said.includes(String(CATALOGUES[language][key as keyof Catalog])), `${language}: as the page calls it: ${key}`);
+  }
 });
 
 /** A computer that asks, and what is said of where it comes from, in every language. `ago`: as the page words a time. */

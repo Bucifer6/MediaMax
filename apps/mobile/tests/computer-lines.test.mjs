@@ -217,6 +217,8 @@ test('an approved computer isn\'t told to run the command, and is approved again
   assert.deepEqual(said({ paired: 'approved', online: false, state: 'testing' }), ['Approved, but not connected yet.']);
   assert.equal(about({ paired: 'approved' }).removeQuestion, 'It stops helping at once. To use it again, approve it again.');
   assert.equal(about({ paired: 'command' }).removeQuestion, 'Its key stops working at once, and it gets no more films. Pair it again to use it later.');
+  const both = [{ ...GARAGE, paired: 'approved' }, { ...GARAGE, id: 'old', name: 'Garage', paired: 'command', use: 'never' }];
+  assert.match(aboutComputer(both[0], BASIC, { all: both }).removeQuestion, /approve it again\. Garage is in the list as the same computer, started by command and set to Never\./);
 });
 
 test('a server of 1.0.67 says nothing of an update or of how a computer came: nothing of it is shown, and there is no Update', () => {

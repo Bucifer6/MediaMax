@@ -1290,6 +1290,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   'admin.workers.removeTitle': 'Supprimer {name} ?',
   'admin.workers.removeMessage': 'Sa clé cesse immédiatement de fonctionner et il ne reçoit plus de films. Associez-le à nouveau pour l’utiliser plus tard.',
   'admin.workers.removeApproved': 'Il cesse immédiatement d’aider. Pour l’utiliser à nouveau, approuvez-le de nouveau.',
+  'admin.workers.removeCommand': '{name} figure dans la liste comme le même ordinateur, lancé avec la commande et réglé sur Jamais. S’il doit de nouveau aider ainsi, choisissez-y Automatiquement sous L’utiliser.',
   'admin.workers.copied': 'Copié',
   'admin.workers.pairedTitle': '{name} est associé.',
   'admin.workers.pairedHint': 'Exécutez ceci sur cet ordinateur (Vibe installé, ffmpeg inclus). La clé n’est affichée que maintenant.',

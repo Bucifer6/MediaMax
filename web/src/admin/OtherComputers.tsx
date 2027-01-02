@@ -15,7 +15,7 @@ import { RELEASES_URL } from './askToHelp';
 import { CardsAside } from './CardsAside';
 import { changedElsewhere } from './computerCards';
 import { ComputerRequests } from './ComputerRequests';
-import { canUpdate, computerLines, lineText, listDecides, twiceHere, updateLine, waitsFor, type Line } from './computerLines';
+import { canUpdate, computerLines, lineText, listDecides, removeLines, twiceHere, updateLine, waitsFor, type Line } from './computerLines';
 import { oneAtATime } from './oneAtATime';
 
 /** How often the server is asked for what changes by itself here, and again for what it hasn't answered. */
@@ -34,11 +34,12 @@ function workerCommand(serverUrl: string, key: string, windows = false): string 
   return `${windows ? 'vibe.exe' : 'vibe'} worker --server ${serverUrl} --key ${key}`;
 }
 
+const wordsOf = (line: Line) => lineText(line, (key, vars) => tr(key as MessageKey, vars), hwText);
 function LineOf({ line }: { line: Line }) {
   return (
     <p className={`oc-line${line.tone ? ` oc-${line.tone}` : ''}`}>
       {line.tone && <Icon name={line.tone === 'ok' ? 'check' : 'alert'} size={14} />}
-      <span>{lineText(line, (key, vars) => tr(key as MessageKey, vars), hwText)}</span>
+      <span>{wordsOf(line)}</span>
     </p>
   );
 }
@@ -58,8 +59,8 @@ const lastChoice = (now: Asked, onItsWay: Asked) => now.what === 'use' && onItsW
  * `twice`: it is in the list a second time. `onGone`: it isn't paired any more. `focusLost`: with its card the focus goes, or it is nowhere already, as after
  * the question whether to remove it.
  */
-function Computer({ c, twice, transcoding, onChanged, onGone, reload }: {
-  c: TranscodeWorkerInfo; twice: boolean; transcoding: ServerSettings['transcoding']; onChanged: (c: TranscodeWorkerInfo) => void; onGone: (id: string, focusLost: boolean) => void; reload: () => void;
+function Computer({ c, twice, removeQuestion, transcoding, onChanged, onGone, reload }: {
+  c: TranscodeWorkerInfo; twice: boolean; removeQuestion: string; transcoding: ServerSettings['transcoding']; onChanged: (c: TranscodeWorkerInfo) => void; onGone: (id: string, focusLost: boolean) => void; reload: () => void;
 }) {
   const toast = useToast();
   const confirm = useConfirm();
@@ -119,7 +120,7 @@ function Computer({ c, twice, transcoding, onChanged, onGone, reload }: {
     reload();
   });
   const remove = async () => {
-    if (asked || !(await confirm({ title: tr('admin.workers.removeTitle', { name: c.name }), message: tr(c.paired === 'approved' ? 'admin.workers.removeApproved' : 'admin.workers.removeMessage'), confirmLabel: tr('admin.targets.remove'), danger: true }))) return;
+    if (asked || !(await confirm({ title: tr('admin.workers.removeTitle', { name: c.name }), message: removeQuestion, confirmLabel: tr('admin.targets.remove'), danger: true }))) return;
     void ask({ what: 'remove' }, async () => {
       await api.admin.removeWorker(c.id);
       gone();
@@ -381,7 +382,7 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
         <p className="oc-line oc-warn" role="status"><Icon name="alert" size={14} /> <span>{tr('admin.workers.noAnswer')}</span></p>
       )}
       {computers === null ? (failing ? <ErrorState message={whyNot(failing.error)} /> : <Spinner size={18} />) : computers.length === 0 ? <p className="muted">{tr('admin.workers.none')}</p>
-        : computers.map((c) => <Computer key={c.id} c={c} twice={twiceHere(c, computers)} transcoding={transcoding} onChanged={changed} onGone={gone} reload={reload} />)}
+        : computers.map((c) => <Computer key={c.id} c={c} twice={twiceHere(c, computers)} removeQuestion={removeLines(c, computers).map(wordsOf).join(' ')} transcoding={transcoding} onChanged={changed} onGone={gone} reload={reload} />)}
       {asking?.out ? <AddComputer asking={asking} onAsking={(now) => asksNew.current?.newest(now)} pairing={pairing} />
         : (asking || askingFailed) && <PairByCommand title={tr('admin.workers.add')} pairing={pairing} />}
     </section>

@@ -1313,6 +1313,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'admin.workers.removeTitle': '¿Quitar {name}?',
   'admin.workers.removeMessage': 'Su clave deja de funcionar de inmediato y el equipo ya no recibe películas. Vuelve a vincularlo para usarlo más adelante.',
   'admin.workers.removeApproved': 'Deja de ayudar de inmediato. Para volver a usarlo, apruébalo de nuevo.',
+  'admin.workers.removeCommand': '{name} está en la lista como el mismo equipo, iniciado con el comando y puesto en Nunca. Si debe volver a ayudar así, elige allí Automáticamente en Usarlo.',
   'admin.workers.copied': 'Copiado',
   'admin.workers.pairedTitle': '{name} está vinculado.',
   'admin.workers.pairedHint': 'Ejecuta esto en ese equipo (con Vibe instalado, ffmpeg incluido). La clave solo se muestra ahora.',

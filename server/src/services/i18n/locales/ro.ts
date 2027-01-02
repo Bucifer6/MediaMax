@@ -1362,6 +1362,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'admin.workers.removeTitle': 'Elimini {name}?',
   'admin.workers.removeMessage': 'Cheia lui încetează imediat să funcționeze, iar el nu mai primește filme. Asociază-l din nou ca să-l folosești mai târziu.',
   'admin.workers.removeApproved': 'Încetează imediat să ajute. Ca să-l folosești din nou, aprobă-l din nou.',
+  'admin.workers.removeCommand': '{name} este în listă ca același calculator, pornit cu comanda și setat pe Niciodată. Dacă trebuie să ajute din nou așa, alege acolo Automat la Folosește-l.',
   'admin.workers.copied': 'Copiat',
   'admin.workers.pairedTitle': '{name} este asociat.',
   'admin.workers.pairedHint': 'Rulează asta pe acel calculator (cu Vibe instalat, ffmpeg inclus). Cheia este afișată doar acum.',

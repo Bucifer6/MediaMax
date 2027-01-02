@@ -69,7 +69,7 @@ const IN_EVERY_CATALOGUE = [
   'admin.workers.title', 'admin.workers.intro', 'admin.workers.none', 'admin.workers.add', 'admin.workers.pair', 'admin.workers.removeMessage', 'admin.targets.modeBasicHint',
   'admin.workers.use', ...['none', 'auto', 'busy', 'never'].map((use) => `admin.workers.use.${use}`), 'admin.workers.chooseFirst', 'admin.workers.listFirst', 'admin.workers.listDecides', 'admin.workers.advancedOnly',
   'admin.workers.pause', 'admin.workers.goOn', 'admin.workers.testAgain', 'admin.workers.notConnected', 'admin.workers.tooOldToPause', 'admin.workers.notPaired', 'admin.workers.noAnswer', 'admin.workers.defaultName',
-  'admin.workers.introApp', 'admin.workers.state.approved', 'admin.workers.removeApproved', 'admin.workers.twice', 'admin.workers.update', ...['wanted', 'running', 'notYet', 'serverFirst', 'failed', 'started', 'cant'].map((state) => `admin.workers.update.${state}`),
+  'admin.workers.introApp', 'admin.workers.state.approved', 'admin.workers.removeApproved', 'admin.workers.removeCommand', 'admin.workers.twice', 'admin.workers.update', ...['wanted', 'running', 'notYet', 'serverFirst', 'failed', 'started', 'cant'].map((state) => `admin.workers.update.${state}`),
   ...['install', 'connect', 'download', 'downloadPage', 'byCommand', 'mayAsk', 'mayAskHint', 'updates', 'updatesHint', 'seen', 'limited'].map((text) => `admin.workers.join.${text}`),
   ...['home', 'somewhere', 'passedOn', 'before', 'helpsAlready', 'namesake', 'sameCode', 'code', 'approved', 'declined', 'gone', 'approvedAlready'].map((text) => `admin.workers.asks.${text}`),
   'server.notif.computerAsks', 'server.notif.computerAsksWhere',

@@ -1291,6 +1291,7 @@ export const it: Partial<Record<MessageKey, Message>> = {
   'admin.workers.removeTitle': 'Rimuovere {name}?',
   'admin.workers.removeMessage': 'La sua chiave smette subito di funzionare e il computer non riceve più film. Abbinalo di nuovo per usarlo in seguito.',
   'admin.workers.removeApproved': 'Smette subito di aiutare. Per usarlo ancora, approvalo di nuovo.',
+  'admin.workers.removeCommand': '{name} è nell\'elenco come lo stesso computer, avviato con il comando e impostato su Mai. Se deve aiutare di nuovo così, scegli lì Automaticamente in Usalo.',
   'admin.workers.copied': 'Copiato',
   'admin.workers.pairedTitle': '{name} è abbinato.',
   'admin.workers.pairedHint': 'Esegui questo comando su quel computer (con Vibe installato, ffmpeg incluso). La chiave viene mostrata solo ora.',

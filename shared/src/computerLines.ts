@@ -152,7 +152,18 @@ export const canUpdate = ({ update }: ComputerFacts): boolean => update === 'wan
  * (Two that were approved are two computers, whatever they are called.)
  */
 export const twiceHere = (c: ComputerFacts, all: ComputerFacts[]): boolean =>
-  c.online && !!c.host && all.some((x) => x.online && x.host === c.host && x.platform === c.platform && [c.paired, x.paired].sort().join() === 'approved,command');
+  c.online && all.some((x) => x.online && isSame(c, x) && [c.paired, x.paired].sort().join() === 'approved,command');
+const isSame = (a: ComputerFacts, b: ComputerFacts): boolean => !!a.host && a.host === b.host && a.platform === b.platform;
+
+/**
+ * What is said before a computer is removed. An approved one can be in the list by its command as well, which was set to "Never" when it was approved: it stays so, and
+ * whoever goes back to the command has to know that.
+ */
+export function removeLines(c: ComputerFacts, all: (ComputerFacts & { name: string })[]): Line[] {
+  if (c.paired !== 'approved') return [{ key: 'admin.workers.removeMessage' }];
+  const command = all.find((x) => x.paired === 'command' && x.use === 'never' && isSame(c, x));
+  return [{ key: 'admin.workers.removeApproved' }, ...(command ? [{ key: 'admin.workers.removeCommand', vars: { name: command.name } }] : [])];
+}
 
 /**
  * What is said of a computer: its state first, then what it converts with, then its network, then what holds it back. `time`: how the page writes a time.

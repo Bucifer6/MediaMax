@@ -134,7 +134,7 @@ Un PC a corto di memoria non riceve nessun film per cui non ce n'è abbastanza.
 
 - **Un altro nome, un altro test:** premi **Rinomina** o **Testa di nuovo l'hardware** in **Altri computer**.
 - **Una nuova scheda video** viene testata da sola. In modalità Avanzata riceve una voce propria nel tuo elenco, e puoi togliere quella della vecchia scheda. Se non funziona in background, esegui di nuovo il programma di installazione di Vibe Worker: scopre come Windows la lascia lavorare.
-- **Il PC aiutava già con un comando:** usa l'uno o l'altro, mai tutti e due. Vibe Worker riceve una voce propria alla fine del tuo elenco. Ciò che avevi impostato a mano nella vecchia voce non viene ripreso.
+- **Il PC aiutava già con un comando:** usa l'uno o l'altro, mai tutti e due. Vibe Worker riceve una voce propria alla fine del tuo elenco. Ciò che avevi impostato a mano nella vecchia voce non viene ripreso. Per tornare al comando, premi **Rimuovi** nella voce nuova e porta quella vecchia da **Mai** ad **Automaticamente**.
 - **Il server ha un nuovo indirizzo:** il PC lo cerca da solo. Con un server in Docker premi **Scrivi l'indirizzo** sul PC.
 - **Il server è stato configurato da zero senza il suo backup:** premi **Chiedi di nuovo** su ogni PC e approvalo una volta. Con il backup non c'è niente da fare.
 - **Due server dallo stesso backup:** lasciane acceso solo uno. I PC non possono distinguerli.

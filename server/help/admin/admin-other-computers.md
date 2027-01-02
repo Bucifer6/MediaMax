@@ -134,7 +134,7 @@ A PC that is short of memory gets no film for which there isn't enough.
 
 - **A new name, a new test:** press **Rename** or **Test hardware again** under **Other computers**.
 - **A new graphics card** is tested by itself. In Advanced mode it gets an entry of its own in your list, and you can remove that of the old card. If it doesn't work in the background, run the setup of Vibe Worker again: that finds out how Windows lets it work.
-- **The PC helped by a command before:** use one or the other, never both. Vibe Worker gets an entry of its own at the end of your list. What you had set by hand at the old entry isn't taken over.
+- **The PC helped by a command before:** use one or the other, never both. Vibe Worker gets an entry of its own at the end of your list. What you had set by hand at the old entry isn't taken over. To go back to the command, press **Remove** at the new entry and set the old one from **Never** to **Automatically**.
 - **The server has a new address:** the PC looks for it by itself. With a server in Docker, press **Type the address** on the PC.
 - **The server was set up anew without its backup:** press **Ask again** on each PC and approve it once. With the backup nothing needs to be done.
 - **Two servers from the same backup:** let only one of them run. The PCs can't tell them apart.

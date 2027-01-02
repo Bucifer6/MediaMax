@@ -134,7 +134,7 @@ Un PC al que le falta memoria no recibe ninguna película que no quepa en ella.
 
 - **Otro nombre, otra prueba:** pulsa **Renombrar** o **Volver a probar el hardware** en **Otros equipos**.
 - **Una tarjeta gráfica nueva** se prueba sola. En el modo Avanzado recibe una entrada propia en tu lista, y puedes quitar la de la tarjeta antigua. Si no funciona en segundo plano, ejecuta otra vez el instalador de Vibe Worker: averigua cómo la deja funcionar Windows.
-- **El PC ayudaba antes con un comando:** usa una cosa u otra, nunca las dos. Vibe Worker recibe una entrada propia al final de tu lista. Lo que habías ajustado a mano en la entrada antigua no se copia.
+- **El PC ayudaba antes con un comando:** usa una cosa u otra, nunca las dos. Vibe Worker recibe una entrada propia al final de tu lista. Lo que habías ajustado a mano en la entrada antigua no se copia. Para volver al comando, pulsa **Quitar** en la entrada nueva y cambia la antigua de **Nunca** a **Automáticamente**.
 - **El servidor tiene otra dirección:** el PC lo busca por sí solo. Con un servidor en Docker, pulsa **Escribir la dirección** en el PC.
 - **El servidor se ha configurado de nuevo sin su copia de seguridad:** pulsa **Pedirlo de nuevo** en cada PC y apruébalo una vez. Con la copia de seguridad no hay que hacer nada.
 - **Dos servidores de la misma copia de seguridad:** deja en marcha solo uno. Los PC no pueden distinguirlos.

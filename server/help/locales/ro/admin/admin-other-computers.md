@@ -134,7 +134,7 @@ Un PC care are puțină memorie liberă nu primește niciun film pentru care nu 
 
 - **Alt nume, alt test:** apasă **Redenumește** sau **Testează din nou hardware-ul** la **Alte calculatoare**.
 - **O placă video nouă** este testată singură. În modul Avansat primește o intrare a ei în lista ta, iar pe cea a plăcii vechi o poți elimina. Dacă nu funcționează în fundal, rulează din nou programul de instalare Vibe Worker: el află cum o lasă Windows să lucreze.
-- **PC-ul ajuta deja printr-o comandă:** folosește una sau alta, niciodată pe amândouă. Vibe Worker primește o intrare a lui la sfârșitul listei tale. Ce ai setat manual la intrarea veche nu este preluat.
+- **PC-ul ajuta deja printr-o comandă:** folosește una sau alta, niciodată pe amândouă. Vibe Worker primește o intrare a lui la sfârșitul listei tale. Ce ai setat manual la intrarea veche nu este preluat. Ca să revii la comandă, apasă **Elimină** la intrarea nouă și schimb-o pe cea veche din **Niciodată** în **Automat**.
 - **Serverul are altă adresă:** PC-ul îl caută singur. Cu un server în Docker, apasă **Scrie adresa** pe PC.
 - **Serverul a fost configurat de la zero, fără copia lui de rezervă:** apasă **Cere din nou** pe fiecare PC și aprobă-l o dată. Cu copia de rezervă nu ai nimic de făcut.
 - **Două servere din aceeași copie de rezervă:** lasă să ruleze doar unul. PC-urile nu le pot deosebi.

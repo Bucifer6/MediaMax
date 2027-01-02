@@ -134,7 +134,7 @@ Un PC qui manque de mémoire ne reçoit aucun film pour lequel il n’y en a pas
 
 - **Un autre nom, un autre test :** cliquez sur **Renommer** ou **Tester à nouveau le matériel** sous **Autres ordinateurs**.
 - **Une nouvelle carte graphique** est testée d’elle-même. En mode Avancé, elle reçoit sa propre entrée dans votre liste, et vous pouvez supprimer celle de l’ancienne carte. Si elle ne fonctionne pas en arrière-plan, relancez le programme d’installation de Vibe Worker : il cherche comment Windows la laisse travailler.
-- **Le PC aidait déjà par une commande :** utilisez l’un ou l’autre, jamais les deux. Vibe Worker reçoit sa propre entrée à la fin de votre liste. Ce que vous aviez réglé à la main dans l’ancienne entrée n’est pas repris.
+- **Le PC aidait déjà par une commande :** utilisez l’un ou l’autre, jamais les deux. Vibe Worker reçoit sa propre entrée à la fin de votre liste. Ce que vous aviez réglé à la main dans l’ancienne entrée n’est pas repris. Pour revenir à la commande, cliquez sur **Supprimer** sur la nouvelle entrée et passez l’ancienne de **Jamais** à **Automatiquement**.
 - **Le serveur a une nouvelle adresse :** le PC le cherche de lui-même. Avec un serveur dans Docker, cliquez sur **Saisir l’adresse** sur le PC.
 - **Le serveur a été configuré à neuf sans sa sauvegarde :** cliquez sur **Redemander** sur chaque PC et approuvez-le une fois. Avec la sauvegarde, il n’y a rien à faire.
 - **Deux serveurs issus de la même sauvegarde :** n’en laissez tourner qu’un seul. Les PC ne peuvent pas les distinguer.
