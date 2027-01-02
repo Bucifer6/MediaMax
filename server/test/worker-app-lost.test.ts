@@ -91,10 +91,18 @@ test('an address typed while it asks its server anew: only that server is asked 
   }));
   await page.press('address', { text: `127.0.0.1:${changes}` });
   await page.is('that it is another one', (p) => p.full.server?.problem === 'another');
-  await page.press('askAgain');
+  await page.press('address', { text: `127.0.0.1:${changes}` });
   await until('it to be asked again', () => heard.length === 2);
   await page.is('that it is still another one', (p) => p.full.server?.problem === 'another');
   assert.deepEqual([heard, waiting(), pc.stored().asked], [['ask', 'ask'], [], null]);
+
+  // "Ask again" goes to its own server, which has refused its line, and not to that one.
+  await page.is('that it was removed', (p) => p.status?.link === 'removed');
+  await page.press('askAgain');
+  await code(pc);
+  decline((await theRequest()).id);
+  await page.is('the answer', (p) => p.full.pairing?.ended === 'declined');
+  assert.deepEqual(heard, ['ask', 'ask']);
 
   const next = await another(t);
   await page.press('address', { text: `127.0.0.1:${next.port}` });

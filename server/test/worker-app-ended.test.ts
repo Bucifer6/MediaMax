@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { another, approves, at, code, computer, helper, ready, theRequest, write, type Computer } from './worker-app-page.ts';
+import { another, approves, at, code, computer, helper, MINUTE, ready, theRequest, write, type Computer } from './worker-app-page.ts';
 import { newHome } from './worker-app.ts';
 import { sleep, until } from './film-fake.ts';
 import { json, pretends, saysWhoItIs } from './worker-computer.ts';
@@ -156,8 +156,8 @@ test('its server has moved and doesn\'t know it any more: "Ask again" goes to wh
   }
 });
 
-test('the line has tried a typed address before "Ask again" asks there: without a yes the next press goes there as well, though another server is at the old address', { timeout: 120_000 }, async (t) => {
-  for (const how of ['declined', 'started again meanwhile', 'started again, and the version before had written it down']) {
+for (const how of ['declined', 'started again meanwhile', 'started again, and the version before had written it down', 'off until its time was over', 'asleep until its time was over', 'declined twice, and its line found it there in between']) {
+  test(`the line has tried a typed address before "Ask again" asks there, and another server is at the old address: without a yes the next press goes to the typed one as well (${how})`, { timeout: 60_000 }, async (t) => {
     const old = await another(t);
     let pc = await helper(newHome(), { first: SOON, port: old.port });
     await old.closes();
@@ -169,9 +169,12 @@ test('the line has tried a typed address before "Ask again" asks there: without 
     await pc.page.press('askAgain');
     await code(pc);
     const posing = await setUpAnew(t, { to: 'open', page: '' }, old.port);
-    if (how === 'declined') decline((await theRequest()).id);
+    const isOver = () => write(pc.its, 'ahead.json', 11 * MINUTE);
+    if (how.startsWith('declined')) decline((await theRequest()).id);
+    else if (how.startsWith('asleep')) isOver();
     else {
       await pc.kill();
+      if (how.startsWith('off')) isOver();
       if (how.endsWith('written it down')) {
         // That one only knew where it was and that no search had found it.
         const db = new DatabaseSync(path.join(pc.its.settings, 'worker.db'));
@@ -180,8 +183,23 @@ test('the line has tried a typed address before "Ask again" asks there: without 
       }
       pc = await computer(pc.its, { first: SOON, port: old.port });
     }
-    await pc.page.is(how, says(how === 'declined' ? 'declined' : 'brokenOff'));
+    const word = says(how.startsWith('declined') ? 'declined' : 'brokenOff');
+    await pc.page.is(how, word);
     await until('it to be refused at the old address', () => posing.heard.includes('link'), 20_000);
+    const twice = how.startsWith('declined twice');
+    if (twice) {
+      there.asked.length = posing.heard.length = 0;
+      write(pc.its, 'found.json', [{ id: serverId(), name: 'Vibe', version: config.version, port: there.port }]);
+      await until('it to be refused there', () => there.asked.includes('link'), 20_000);
+      write(pc.its, 'found.json', []);
+      await sleep(200);
+      posing.heard.length = 0;
+      await pc.page.press('askAgain');
+      await code(pc);
+      decline((await theRequest()).id);
+      await pc.page.is(how, word);
+      await until('it to be refused at the old address again', () => posing.heard.includes('link'), 20_000);
+    }
     await sleep(200);
     await pc.page.press('askAgain');
     await code(pc);
@@ -195,8 +213,107 @@ test('the line has tried a typed address before "Ask again" asks there: without 
     }
     await pc.kill();
     posing.closes();
+  });
+}
+
+/** Another server, which says so. */
+const holiday = (t: TestContext, port: number) => setUpAnew(t, { to: 'open', page: '' }, port, { id: 'holiday', name: 'Holiday house' });
+
+for (const how of ['the stored address, typed again', 'another address']) {
+  test(`it was declined at an address that somebody had typed, and then its server has moved: "Ask again" goes to where that is found, and never to another server at the typed address (${how})`, { timeout: 60_000 }, async (t) => {
+    const old = await another(t);
+    const pc = await helper(newHome(), { first: SOON, port: old.port });
+    write(pc.its, 'found.json', []);
     saveApproved([]);
-  }
+    let asked = old;
+    if (how === 'another address') {
+      await old.closes();
+      asked = await another(t);
+    } else old.cut();
+    await pc.page.press('address', { text: `127.0.0.1:${asked.port}` });
+    await pc.page.is('that it isn\'t known there', (p) => p.status?.link === 'unknown' && !p.full.typed);
+    await pc.page.press('askAgain');
+    await code(pc);
+    asked.asked.length = 0;
+    decline((await theRequest()).id);
+    await pc.page.is(how, says('declined'));
+
+    // (Where it is stored its line begins anew. A server that is closed just then would wait for that one.)
+    if (asked === old) await until('its line to be refused there', () => old.asked.includes('link') && !old.lines());
+    await asked.closes();
+    const other = await holiday(t, asked.port);
+    const there = await another(t);
+    write(pc.its, 'found.json', [{ id: serverId(), name: 'Vibe', version: config.version, port: there.port }]);
+    await until('it to be refused there', () => there.asked.includes('link'), 20_000);
+    await sleep(200);
+    await pc.page.press('askAgain');
+    await until('somebody to be asked', () => there.asked.includes('pair') || other.heard.includes('ask'));
+    assert.deepEqual([there.asked.filter((what) => what === 'pair').length, other.heard.includes('ask')], [1, false], how);
+    await code(pc);
+    await approves();
+    await ready(pc);
+    assert.equal(pc.stored().paired!.at.url, `http://127.0.0.1:${there.port}`, how);
+    await pc.kill();
+    other.closes();
+  });
+}
+
+for (const [how, last] of [['nobody is there', 'brokenOff'], ['another server is there', 'another']] as const) {
+  test(`its server is no longer at the typed address, and another one answers at the old one: "Ask again" tries the typed one once, and the next goes to where the line was refused (${how})`, { timeout: 60_000 }, async (t) => {
+    const old = await another(t);
+    const pc = await helper(newHome(), { first: SOON, port: old.port });
+    await old.closes();
+    saveApproved([]);
+    const there = await another(t);
+    write(pc.its, 'found.json', []);
+    await pc.page.press('address', { text: `127.0.0.1:${there.port}` });
+    await pc.page.is('that it isn\'t known there', (p) => p.status?.link === 'unknown');
+    await pc.page.press('askAgain');
+    await code(pc);
+    const posing = await setUpAnew(t, { to: 'open', page: '' }, old.port);
+    decline((await theRequest()).id);
+    await pc.page.is(how, says('declined'));
+    await there.closes();
+    const other = last === 'another' ? await holiday(t, there.port) : null;
+    await until('it to be refused at the old address', () => posing.heard.includes('link'), 20_000);
+    await sleep(200);
+    const { length } = posing.heard;
+    await pc.page.press('askAgain');
+    await pc.page.is(how, says(last));
+    assert.ok(!posing.heard.includes('ask'), how);
+    await until('it to be refused at the old address once more', () => posing.heard.length > length, 20_000);
+    await sleep(200);
+    await pc.page.press('askAgain');
+    await code(pc);
+    assert.deepEqual([posing.heard.includes('ask'), other?.heard ?? []], [true, other ? ['ask'] : []], how);
+    await pc.kill();
+    posing.closes();
+    other?.closes();
+  });
+}
+
+test('the server at the typed address has gone while it was asked, and its line found nobody there until the time was over: "Ask again" goes straight to where the line was refused', { timeout: 60_000 }, async (t) => {
+  const old = await another(t);
+  const pc = await helper(newHome(), { first: SOON, port: old.port });
+  await old.closes();
+  saveApproved([]);
+  const there = await another(t);
+  write(pc.its, 'found.json', []);
+  await pc.page.press('address', { text: `127.0.0.1:${there.port}` });
+  await pc.page.is('that it isn\'t known there', (p) => p.status?.link === 'unknown');
+  await pc.page.press('askAgain');
+  await code(pc);
+  const posing = await setUpAnew(t, { to: 'open', page: '' }, old.port);
+  there.cut();
+  await there.closes();
+  await until('its line to find nobody there', () => pc.said().includes(`ECONNREFUSED 127.0.0.1:${there.port}`), 20_000);
+  write(pc.its, 'ahead.json', 11 * MINUTE);
+  await pc.page.is('that it broke off', says('brokenOff'));
+  await until('it to be refused at the old address', () => posing.heard.includes('link'), 20_000);
+  await sleep(200);
+  await pc.page.press('askAgain');
+  await code(pc);
+  assert.ok(posing.heard.includes('ask'));
 });
 
 /* ---------------------------------- whom it has asked ---------------------------------- */

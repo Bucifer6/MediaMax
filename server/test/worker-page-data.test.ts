@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HwDetectReport, HwMethodResult } from '@mediamax/shared';
-import { cardsThatStay, cardsThere, goesOnTo, isUntested, KEPT, readCards, readKept, readSession, seenServer, sessionAnswer, startsAgain, testLimits, testsAgain, workerPage, type PageParts, type Pairing } from '../src/worker/pageData.ts';
+import { asksAgainAt, cardsThatStay, cardsThere, goesOnTo, isUntested, KEPT, readCards, readKept, readSession, refusedBy, seenServer, sessionAnswer, startsAgain, testLimits, testsAgain, workerPage, type PageParts, type Pairing } from '../src/worker/pageData.ts';
 import { nameOfProcessor, plainName } from '../src/util/deviceName.ts';
 import { Guest } from '../src/worker/guest.ts';
 type FoundServer = import('../src/worker/search.ts').FoundServer;
@@ -182,6 +182,26 @@ test('the line to the server: each state, and why', () => {
   assert.deepEqual(line({ state: 'connected' }, { program: () => null }), ['away', null], 'it doesn\'t run');
   assert.equal(statusOf({ program: program({ state: 'lost' }, { lostMs: 31_000 }) }).lostMs, 31_000);
   assert.equal(workerPage(parts(), 'full', NOW).status, null, 'without a server there is none');
+});
+
+test('who has refused the line: its own server only with a word that needs its signature', () => {
+  const words = { unknown: 'itsOwn', removed: 'itsOwn', changed: 'anybody', taken: 'anybody', otherAddress: null, version: null, not_home: null, proxied: null, this_computer: null, certificate: null } as const;
+  for (const [why, who] of Object.entries(words)) assert.equal(refusedBy({ state: 'refused', why: why as keyof typeof words }), who, why);
+  for (const state of ['connecting', 'connected', 'lost', 'left'] as const) assert.equal(refusedBy({ state }), null, state);
+});
+
+test('where "Ask again" goes: every combination of who has refused the line and what is known of the last request', () => {
+  const none = null;
+  const found = { typed: false, isGone: false };
+  const foundGone = { typed: false, isGone: true };
+  const typed = { typed: true, isGone: false };
+  const typedGone = { typed: true, isGone: true };
+  const table = [
+    ['itsOwn', none, 'refused'], ['itsOwn', found, 'refused'], ['itsOwn', foundGone, 'refused'], ['itsOwn', typed, 'refused'], ['itsOwn', typedGone, 'refused'],
+    ['anybody', none, 'refused'], ['anybody', found, 'refused'], ['anybody', foundGone, 'refused'], ['anybody', typed, 'last'], ['anybody', typedGone, 'refused'],
+    [null, none, null], [null, found, 'last'], [null, foundGone, 'last'], [null, typed, 'last'], [null, typedGone, 'last'],
+  ] as const;
+  for (const [refused, last, where] of table) assert.equal(asksAgainAt(refused, last), where, JSON.stringify([refused, last]));
 });
 
 test('what the server says of this computer', () => {

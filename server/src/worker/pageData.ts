@@ -178,6 +178,23 @@ const AWAY: Partial<Record<WhyNot, ServerProblem>> = { otherAddress: 'elsewhere'
 export const lineProblem = (why: WhyNot): ServerProblem | null => AWAY[why] ?? null;
 /** Somebody has to ask the server again. */
 export const asksAnew = (link: LinkNow): boolean => link.state === 'refused' && link.why in NOT_ITS_SERVER;
+/**
+ * Who has refused the line, where somebody has to ask again. 'itsOwn': the server whose key is stored, for these words count only once it has signed them (link.ts greet).
+ * 'anybody': another one answers there, or nothing can be said. (`taken` is only the code with which a line was closed, and that needs no proof.) null: nobody has.
+ */
+export const refusedBy = (link: LinkNow): 'itsOwn' | 'anybody' | null =>
+  (link.state !== 'refused' || !asksAnew(link) ? null : link.why === 'unknown' || link.why === 'removed' ? 'itsOwn' : 'anybody');
+/**
+ * Where "Ask again" goes: to where the line was refused, or once more to where the last request went. null: neither is there.
+ *   Its own server has refused the line     There: that is the one to ask, whatever was asked before.
+ *   Anybody else has                        To the address that somebody has typed for the last request, unless the last try there has shown that the server that was asked
+ *                                           is gone from it. Without such an address to where the line was refused.
+ *   Nobody has                              To where the last request went.
+ */
+export function asksAgainAt(refused: ReturnType<typeof refusedBy>, last: { typed: boolean; isGone: boolean } | null): 'refused' | 'last' | null {
+  if (!refused) return last && 'last';
+  return refused === 'anybody' && last?.typed && !last.isGone ? 'last' : 'refused';
+}
 
 function linkOf(link: LinkNow | undefined, server: string | null, own: string): Pick<PageStatus, 'link' | 'why'> {
   if (link?.state === 'connected') return { link: 'ok', why: null };

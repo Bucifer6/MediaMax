@@ -148,8 +148,11 @@ async function loadParts() {
 
 /** A program that goes to a server, and what finds that again. `id`: another one than this has to begin when anything of it is another. */
 interface Going { id: string; follower: Follower; program: WorkerProgram }
-/** `anew`: it asks as another computer than it was (identity.ts renewIdentity). `isThere`: it broke off, and after that the server has answered where it was asked. */
-type Asking = Pairing & { anew: boolean; isThere?: true };
+/**
+ * `anew`: it asks as another computer than it was (identity.ts renewIdentity). `isGone`: the last try where it was asked has shown that nobody answers there, or another
+ * server than that one.
+ */
+type Asking = Pairing & { anew: boolean; isGone?: boolean };
 /** Whom somebody wants to ask. */
 type Target = Pick<Asking, 'server' | 'at' | 'anew'>;
 
@@ -326,6 +329,15 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     else if (!(typed.problem = data.lineProblem(link.why))) typed = null;
   };
 
+  /** The line has tried the address at which a server was asked: whether that one is still there. */
+  const triedAsked = (url: string, how: 'in' | 'refused' | 'unreachable') => {
+    if (pairing?.at.url !== url) return;
+    const link = going?.program.link;
+    if (how !== 'refused' || link?.state !== 'refused' || link.why !== 'changed') pairing.isGone = how === 'unreachable';
+    // (The line looks for the key that is stored. The server that was asked can have another one, and then this says nothing of it.)
+    else if (pairing.key === null || pairing.key === itsServer()?.key) pairing.isGone = true;
+  };
+
   let saidOfLink: string | null = null;
   /** It isn't let in again before somebody does something. Nothing else in the log says what to do. */
   const sayRefusal = (link: LinkNow) => {
@@ -386,10 +398,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
         log.info(`${server.name} has approved this computer`);
       });
     } else if (!asked) giveUpAsked();
-    else if (link?.state === 'refused' && (link.why === 'unknown' || link.why === 'removed')) {
-      if (refusedAt?.url === pairing.at.url) pairing.isThere = true;
-      giveUpAsked();
-    }
+    else if (link?.state === 'refused' && (link.why === 'unknown' || link.why === 'removed')) giveUpAsked();
   };
 
   const onChanged = () => {
@@ -442,6 +451,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
         tried: (at, how) => {
           follower.tried(at, how);
           refusedAt = how === 'refused' ? at : null;
+          triedAsked(at.url, how);
           triedTyped(at.url, how);
         },
         says,
@@ -532,6 +542,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   };
   const hears = (mine: Asking, says: Joining) => {
     if (pairing !== mine) return;
+    const wasAsking = mine.now.state === 'asking';
     Object.assign(mine, { now: says, since: Date.now() });
     const asked = says.state === 'waiting' ? keys.askedServer() : null;
     // (Where the paired server was another one can answer: whoever looks for its Admin has to know which one it is.)
@@ -540,6 +551,8 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       [pairing, joins, testBegan, version] = [null, null, null, null];
       log.info(`${mine.server.name} has approved this computer`);
     } else if (says.state === 'brokenOff' && keys.askedServer()) mine.now = { state: 'trying' };
+    // (Once it had shown a code only the time is over, as when this computer was asleep. That says nothing of the server.)
+    else if (says.state === 'brokenOff' ? wasAsking : says.state === 'refused' && says.why === 'another') mine.isGone = true;
     else if (says.state === 'refused' && !data.refusal(says.why)) log.warn(`${mine.server.name} doesn't let this computer ask, with a word that isn't known here: ${says.why}`);
     // (Before its line begins again: that is one of the computer that it was.)
     if (pairing && !isRunning(mine)) tryTo(NOTE_STAYS, keys.forgetAsked);
@@ -736,11 +749,12 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     if (pairing && isRunning(pairing)) return;
     const its = keys.pairedServer();
     const link = going?.program.link;
-    // Where the line was refused it is asked, and not where it was before. (An address that somebody has typed for this request goes before that, also when the line had
-    // tried it first, unless nobody answers there.)
-    const at = pairing?.at.typed !== undefined && (pairing.now.state !== 'brokenOff' || pairing.isThere) ? null : refusedAt;
-    if (its && at && link?.state === 'refused' && data.asksAnew(link)) return askPaired(its, at, link.why === 'taken' || !!pairing?.anew);
-    if (pairing) ask(pairing);
+    const where = data.asksAgainAt(its && refusedAt && link ? data.refusedBy(link) : null, pairing && { typed: pairing.at.typed !== undefined, isGone: !!pairing.isGone });
+    if (its && refusedAt && where === 'refused') {
+      // (If that is where it has asked already, what somebody has typed and agreed to for it goes on counting.)
+      const at = pairing?.at.url === refusedAt.url ? pairing.at : refusedAt;
+      askPaired(its, at, (link?.state === 'refused' && link.why === 'taken') || !!pairing?.anew);
+    } else if (pairing) ask(pairing);
   };
 
   const forget = async () => {
