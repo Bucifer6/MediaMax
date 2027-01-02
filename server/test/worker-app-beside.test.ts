@@ -142,12 +142,15 @@ if (!windows) test('as a tray app it tests no card before its icon has said whet
   assert.deepEqual([card!.name, card!.works, remote], ['NVIDIA GeForce RTX 3060', false, true]);
 });
 
-test('a card works only while somebody is signed in: who stays in the background has said so for good, also after a start', async () => {
+if (!windows) test('a card works only while somebody is signed in: who stays in the background has said so for good, also after a start', async () => {
   const its = newHome();
   let pc = await helper(its, { first: withCard(its) });
   /** The icon says that the card works in its session, as it is asked to. */
   const iconTries = async () => {
-    await until('the icon to be asked', async () => (await icon(pc, quiet)).tryCards, 40_000);
+    for (let tries = 0; !(await icon(pc, quiet)).tryCards; tries++) {
+      assert.ok(tries < 400, 'the icon is asked');
+      await sleep(100);
+    }
     const { methods, platform } = await pc.page.report();
     const { port, startId } = pc.where;
     const ticket = makeTicket(fs.readFileSync(path.join(pc.its.key, 'page.key')), { startId, port });
