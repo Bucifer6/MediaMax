@@ -1121,7 +1121,8 @@ test('whoever answers with one word after the other before the greeting is throu
   const w = await told({ takesMs: 5000 }, { onWord: (link, m) => {
     if (m.type === 'knock') for (let n = 0; n < words; n++) say(link, { type: 'pause', on: true });
   } });
-  await w.until('the end of that try', () => w.own.tried.length === 1, 4000);
+  // (It says how a try has ended, and only then what has changed.)
+  await w.until('the end of that try', () => w.own.tried.length === 1 && !!w.own.now, 4000);
   assert.deepEqual([w.own.tried, w.own.now!.link, w.own.now!.paused], [[[w.base, 'unreachable']], { state: 'lost' }, false]);
   // A few are kept until then.
   words = 5;
