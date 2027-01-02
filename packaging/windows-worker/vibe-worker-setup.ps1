@@ -136,6 +136,17 @@ function Find-Person {
 # A server is known by its program or its database, wherever it was put: its folders can have any name.
 $ServerFiles = 'vibe.exe', 'kinora.exe', 'VibeTray.exe', 'vibe.db', 'mediamax.db'
 
+# What is in a folder, from the top down and one at a time: in a pipeline a folder is looked into only after the next command
+# has dealt with the folder itself. A link to another place ends it: what is there is not Vibe Worker's. Only for looking: who may
+# do what is set by Set-AllAccess.
+function Get-FolderItems([string]$Dir) {
+  foreach ($item in @(Get-ChildItem -LiteralPath $Dir -Force)) {
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $item.LinkType) { throw "$($item.FullName) is a link to another place." }
+    $item
+    if ($item.PSIsContainer) { Get-FolderItems $item.FullName }
+  }
+}
+
 # Also stops at a link, by Get-FolderItems. The worker still runs meanwhile: when a folder of it goes just then, the look begins again.
 function Assert-NoServerInside([string]$Dir) {
   for ($i = 1; ; $i++) {
@@ -188,6 +199,12 @@ function Assert-ProgramClosed([string]$Dir) {
   }
 }
 
+# What an access list allows, in a fixed order, wherever an entry comes from.
+function Get-Rights($Rules) {
+  $rights = foreach ($r in $Rules) { '{0} {1} 0x{2:x}' -f $r.AccessControlType, $r.IdentityReference.Value, [int]$r.FileSystemRights }
+  return @($rights | Sort-Object) -join '; '
+}
+
 # Whether only administrators can have put there what is in the program folder: in Program Files nobody else may change it,
 # elsewhere it has the owner and the list that this setup gives it. With a file in it: that one, too.
 function Test-Closed([string]$Dir, [string]$File) {
@@ -211,8 +228,11 @@ function Assert-Lockable([string]$Dir) {
   $there = $inPrograms -and (Test-Path -LiteralPath $Dir)
   $near = if ($there) { Get-FullName $Dir } else { @(Get-FoldersAbove $Dir)[-1].FullName }
   $attempt = Join-Path $near "vibe-worker-check-$PID"
-  try { $folder = New-Item -ItemType Directory -Path $attempt }
-  catch { throw "$Dir can't be used: administrators can't make a folder in $near ($($_.Exception.Message))." }
+  $rules = if (-not $inPrograms) { New-List @($UsersSid, 'ReadAndExecute') }
+  try {
+    # (With its list from its first moment: nobody can put another one in its place.)
+    $folder = if ($inPrograms) { New-Item -ItemType Directory -Path $attempt } else { New-ClosedFolder $attempt $rules }
+  } catch { throw "$Dir can't be used: administrators can't make a folder in $near ($($_.Exception.Message))." }
   $why = $who = $file = $failed = ''
   $new = 'a new folder'
   try {
@@ -225,8 +245,6 @@ function Assert-Lockable([string]$Dir) {
           $who = Find-Stranger $file -Program
         }
       } else {
-        $rules = New-List @($UsersSid, 'ReadAndExecute')
-        Set-ItemAccess $folder $rules
         $is = Get-AccessSummary (Get-Access $folder)
         $wanted = Get-AccessSummary (New-Access $folder $rules)
         if ($is -ne $wanted) { $why = "a folder that was made in $near to try it is $is instead of $wanted" }
@@ -406,7 +424,7 @@ function Remove-CardsTests([string]$Dir) {
       Start-Sleep -Milliseconds 200
     }
     foreach ($folder in @(Get-ChildItem -LiteralPath $ProgramData -Filter "$CardsTaskName *" -Directory -Force)) {
-      if (Test-MadeByAdmins $folder) { Remove-Folder $folder.FullName }
+      Remove-OwnFolder $folder.FullName | Out-Null
     }
   } catch { Write-Log "The test of the graphics cards is not all taken away: $($_.Exception.Message)" }
 }
@@ -420,7 +438,7 @@ function Test-CardsAs([string]$Dir, [string]$Account) {
   $file = Join-Path $folder 'cards.json'
   try {
     # Closed from its first moment, but for the account that writes into it. (The program has all of its own files in there, too.)
-    [IO.Directory]::CreateDirectory($folder, (New-Access ([pscustomobject]@{ PSIsContainer = $true }) (New-List @($Account, 'Modify')))) | Out-Null
+    New-ClosedFolder $folder (New-List @($Account, 'Modify')) | Out-Null
     $action = New-ScheduledTaskAction -Execute (Join-Path $Dir 'vibe-worker.exe') -Argument "--test-cards `"$file`"" -WorkingDirectory $Dir
     $how = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Seconds $CardsSeconds) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -Priority 4
     $who = New-ScheduledTaskPrincipal -UserId $Account -LogonType ServiceAccount
@@ -468,6 +486,11 @@ function New-List {
   foreach ($sid in @($list.Keys)) { New-Rule $sid $list[$sid] }
 }
 
+# A new folder that has its list from its first moment. (One that is there already stays as it is.)
+function New-ClosedFolder([string]$Dir, $Rules) {
+  return [IO.Directory]::CreateDirectory($Dir, (New-Access ([pscustomobject]@{ PSIsContainer = $true }) $Rules))
+}
+
 # Only the folder itself counts, never a link.
 function Test-MadeByAdmins($Item) {
   if ($Item.LinkType) { return $false }
@@ -476,21 +499,38 @@ function Test-MadeByAdmins($Item) {
 }
 
 # Settings and page lie only in folders that administrators have made. One that somebody else has made gets another name, and a
-# clean one is made, which is closed from its first moment and looked at like any other.
-function New-OwnFolder([string]$Dir) {
-  $closed = New-Access ([pscustomobject]@{ PSIsContainer = $true }) (New-List)
+# clean one is made, which is closed from its first moment and looked at like any other. Answers with the folder in the hand of this
+# script (Open-Folder). $In: the folder that it lies in, held as well.
+function Open-OwnFolder([string]$Dir, $In) {
+  $name = [IO.Path]::GetFileName($Dir)
   for ($i = 0; $i -lt 3; $i++) {
-    $there = Get-Item -LiteralPath $Dir -Force -ErrorAction SilentlyContinue
-    if ($there -and $there.PSIsContainer -and (Test-MadeByAdmins $there)) { return }
-    if ($there) {
-      $before = "$Dir (before $(Get-Date -Format 'yyyy-MM-dd'))"
-      for ($n = 2; Test-Path -LiteralPath $before; $n++) { $before = "$Dir (before $(Get-Date -Format 'yyyy-MM-dd'), $n)" }
-      Rename-Item -LiteralPath $Dir -NewName ([IO.Path]::GetFileName($before))
-      Write-Host "$Dir was not made by an administrator. It is now called $before, and Vibe Worker begins with an empty one."
+    foreach ($erase in $false, $true) {
+      $there = if ($In) { $In.Item($name, $erase) } else { Open-Folder $Dir -Erase:$erase }
+      if (-not $there) { break }
+      if ($there.PSIsContainer -and (Test-MadeByAdmins $there)) { return $there }
+      try {
+        if (-not $erase) { continue }
+        $before = "$name (before $(Get-Date -Format 'yyyy-MM-dd'))"
+        $around = [IO.Path]::GetDirectoryName($Dir)
+        for ($n = 2; Test-Path -LiteralPath (Join-Path $around $before); $n++) { $before = "$name (before $(Get-Date -Format 'yyyy-MM-dd'), $n)" }
+        $there.Rename($before)
+        Write-Host "$Dir was not made by an administrator. It is now called $(Join-Path $around $before), and Vibe Worker begins with an empty one."
+      } finally { $there.Dispose() }
     }
-    [IO.Directory]::CreateDirectory($Dir, $closed) | Out-Null
+    if ($In) { $In.MakeFolder($name, (Get-ListText (New-List) 'top')).Dispose() } else { New-ClosedFolder $Dir (New-List) | Out-Null }
   }
   throw "$Dir is made again and again by somebody who isn't an administrator."
+}
+
+# Deletes a folder of Vibe Worker's own, if administrators have made it. Answers whether nothing is there any more.
+function Remove-OwnFolder([string]$Dir) {
+  $there = Open-Folder $Dir -Erase
+  if (-not $there) { return $true }
+  try {
+    if (-not (Test-MadeByAdmins $there)) { return $false }
+    try { $there.Delete('') } catch { throw $_.Exception.GetBaseException() }
+    return $true
+  } finally { $there.Dispose() }
 }
 
 # The program folder, before a file is copied into it: there and closed from its first moment, in Program Files by the list that
@@ -509,54 +549,75 @@ function New-ProgramFolder([string]$Dir) {
   $rules = New-List @($UsersSid, 'ReadAndExecute')
   try {
     if ($there) { [IO.Directory]::Delete((Get-FullName $Dir)) }
-    [IO.Directory]::CreateDirectory((Get-FullName $Dir), (New-Access ([pscustomobject]@{ PSIsContainer = $true }) $rules)) | Out-Null
+    New-ClosedFolder (Get-FullName $Dir) $rules | Out-Null
   } catch { throw "$Dir can't be used: Windows can't make it anew ($($_.Exception.GetBaseException().Message))." }
   # What was looked at before still has to be so.
   Assert-RealPath $Dir
-  if (-not (Test-MadeByAdmins (Get-Item -LiteralPath $Dir -Force)) -or (Get-ChildItem -LiteralPath $Dir -Force | Select-Object -First 1)) {
+  if (-not (Test-Closed $Dir) -or (Get-ChildItem -LiteralPath $Dir -Force | Select-Object -First 1)) {
     throw "$Dir can't be used: somebody else has just made it. Run the setup program again."
   }
-  Set-ExactAccess $Dir $rules | Out-Null
   Assert-AdminsAbove $Dir
 }
 
-# Gives a folder exactly this list, and everything in it what comes down from there. -But: folders in it that have one of their own.
-function Set-FolderAccess([string]$Dir, $Rules, [string[]]$But = @()) {
-  function Get-Inside {
-    Get-FolderItems $Dir | Where-Object { $name = $_.FullName; -not ($But | Where-Object { $name -eq $_ -or (Test-Inside $name $_) }) }
-  }
-  # Links are looked for while nothing is changed yet.
-  Get-Inside | Out-Null
-  Set-ExactAccess $Dir $Rules | Out-Null
-  Get-Inside | ForEach-Object { Set-ItemAccess $_ }
-  # Read back: a list that wasn't taken must be noticed.
-  $wanted = Get-Rights $Rules
-  foreach ($item in @(Get-Item -LiteralPath $Dir -Force) + @(Get-Inside)) {
-    $acl = Get-Access $item
-    if ($acl.GetOwner($Admins.GetType()).Value -ne $AdminsSid -or $acl.AreAccessRulesProtected -ne ($item.FullName -eq $Dir) -or
-        (Get-Rights $acl.GetAccessRules($true, $true, $Admins.GetType())) -ne $wanted) {
-      throw "$($item.FullName) is not as it was set: $(Get-AccessSummary $acl)."
-    }
-  }
+# Whether a folder is there with the administrators as its owners and exactly this list.
+function Test-FolderAccess([string]$Dir, $Rules) {
+  $there = Get-Item -LiteralPath $Dir -Force -ErrorAction SilentlyContinue
+  if (-not $there -or $there.LinkType -or -not $there.PSIsContainer) { return $false }
+  return (Get-AccessSummary (Read-Access $there)) -eq (Get-AccessSummary (New-Access $there $Rules))
 }
 
-# -NewKey: the page gets another key, for the person at setup isn't the one from before.
+# Gives the folders to the worker's account and to the person at setup, with everything in them. -NewKey: the page gets another key,
+# for the person at setup isn't the one from before. Nothing is done when each folder is right already, as with every update that
+# changes neither of the two: then all that is in there is right, too, for a folder gets its list last.
+#
+# Else they stay in the hand of this script all the while (Open-Folder). What can't be put aside, an old key that can't go, and links
+# end it while nothing is changed yet. Then only administrators get in, and each folder is for the others again when it is done.
 function Set-AllFolders([string]$Worker, [string]$Who, [switch]$NewKey) {
-  foreach ($dir in $SettingsDir, $PageDir) { New-OwnFolder $dir }
-  Set-FolderAccess $SettingsDir (New-List @($Worker, 'Modify'))
-  Set-FolderAccess $PageDir (New-List @($Worker, 'Modify') @($UsersSid, 'ReadAndExecute')) -But $KeyDir, $LogsDir
-  foreach ($dir in $KeyDir, $LogsDir) { New-OwnFolder $dir }
-  Set-FolderAccess $KeyDir (New-List @($Worker, 'ReadAndExecute') @($Who, 'ReadAndExecute'))
-  Set-FolderAccess $LogsDir (New-List @($Worker, 'Modify') @($Who, 'ReadAndExecute'))
-  # A new key is a new file, in a folder that has its list already.
-  $file = Join-Path $KeyDir 'page.key'
-  if ((Test-Path -LiteralPath $file) -and ($NewKey -or (Get-Item -LiteralPath $file -Force).Length -ne 32)) { Remove-Item -LiteralPath $file -Force }
-  if (-not (Test-Path -LiteralPath $file)) {
-    $key = New-Object byte[] 32
-    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($key)
-    [IO.File]::WriteAllBytes($file, $key)
-    Set-ItemAccess (Get-Item -LiteralPath $file -Force)
+  $lists = [ordered]@{
+    $SettingsDir = New-List @($Worker, 'Modify')
+    $PageDir = New-List @($Worker, 'Modify') @($UsersSid, 'ReadAndExecute')
+    $KeyDir = New-List @($Worker, 'ReadAndExecute') @($Who, 'ReadAndExecute')
+    $LogsDir = New-List @($Worker, 'Modify') @($Who, 'ReadAndExecute')
   }
+  $closed = New-List
+  $file = Join-Path $KeyDir 'page.key'
+  if (-not $NewKey -and -not (@($lists.Keys) | Where-Object { -not (Test-FolderAccess $_ $lists[$_]) }) -and
+      (Test-Path -LiteralPath $file) -and (Get-Item -LiteralPath $file -Force).Length -eq 32) {
+    Write-Log 'The folders are right already.'
+    return
+  }
+  $held = [ordered]@{}
+  try {
+    foreach ($dir in $SettingsDir, $PageDir) { $held[$dir] = Open-OwnFolder $dir }
+    $page = $held[$PageDir]
+    (Open-OwnFolder $LogsDir $page).Dispose()
+    $there = Open-OwnFolder $KeyDir $page
+    try {
+      $old = $there.Item('page.key', $false)
+      $fresh = $NewKey -or -not $old -or $old.Length -ne 32
+      if ($old) { $old.Dispose(); if ($fresh) { $there.Item('page.key', $true).Dispose() } }
+    } finally { $there.Dispose() }
+    foreach ($dir in $SettingsDir, $PageDir) { $held[$dir].LookInside(@()) }
+
+    foreach ($dir in $SettingsDir, $PageDir) { $held[$dir].SetList((Get-ListText $closed 'top')) }
+    # (Until now somebody could still put another folder in the place of these two.)
+    foreach ($dir in $KeyDir, $LogsDir) { $held[$dir] = Open-OwnFolder $dir $page }
+    foreach ($dir in $KeyDir, $LogsDir) { $held[$dir].SetList((Get-ListText $closed 'top')) }
+    foreach ($dir in $held.Keys) { $held[$dir].SetInside((Get-ListText $closed 'folder'), (Get-ListText $closed 'file'), @($KeyDir, $LogsDir), $null) | Out-Null }
+
+    foreach ($dir in $SettingsDir, $PageDir, $LogsDir, $KeyDir) {
+      if ($dir -eq $KeyDir -and $fresh) {
+        $old = $held[$dir].Item('page.key', $true)
+        if ($old) { try { $old.Delete('') } finally { $old.Dispose() } }
+        $key = New-Object byte[] 32
+        [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($key)
+        $held[$dir].MakeFile('page.key', (Get-ListText $closed 'file'), $key)
+      }
+      $held[$dir].SetInside((Get-ListText $lists[$dir] 'folder'), (Get-ListText $lists[$dir] 'file'), @($KeyDir, $LogsDir), $null) | Out-Null
+      $held[$dir].SetList((Get-ListText $lists[$dir] 'top'))
+      Write-Log "Access to $dir is now: $(Get-AccessSummary (Get-Access $held[$dir]))."
+    }
+  } catch { throw $_.Exception.GetBaseException() } finally { foreach ($folder in $held.Values) { $folder.Dispose() } }
 }
 
 # ------------------------------ the ways to call it ------------------------------
@@ -593,8 +654,6 @@ function Set-Mode([string]$Dir) {
     # (Only from a folder that is closed is anything started as SYSTEM.)
     if ($Mode -eq 'background' -and -not $Update) { $account = Find-Account $Dir }
     $given = $true
-    # All four before the first gets its list: what somebody has open can't be put aside.
-    foreach ($own in $SettingsDir, $PageDir, $KeyDir, $LogsDir) { New-OwnFolder $own }
     $worker = if ($Mode -eq 'tray') { $who } else { $account }
     Set-AllFolders $worker $who -NewKey:$newKey
 
@@ -648,10 +707,7 @@ function Remove-Worker([string]$Dir) {
   Remove-CardsTests $Dir
   if (Test-Path -LiteralPath $RegistryKey) { Remove-Item -LiteralPath $RegistryKey -Recurse -Force }
   foreach ($own in @($PageDir) + @(if ($RemoveData) { $SettingsDir })) {
-    $there = Get-Item -LiteralPath $own -Force -ErrorAction SilentlyContinue
-    if (-not $there) { continue }
-    if (Test-MadeByAdmins $there) { Remove-Folder $own; continue }
-    Write-Host "$own was not made by an administrator, and is left there."
+    if (-not (Remove-OwnFolder $own)) { Write-Host "$own was not made by an administrator, and is left there." }
   }
 }
 

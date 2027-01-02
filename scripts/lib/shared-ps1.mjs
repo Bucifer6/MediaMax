@@ -7,11 +7,10 @@ import path from 'node:path';
 /** By the server's script, from packaging/: the functions that the worker's need. */
 const WANTED = {
   'windows-installer/tray-data-access.ps1': [
-    'Test-PersonSid', 'Get-AccountName', 'Get-OwnerSid', 'Get-SessionUserSid', 'New-Rule', 'Get-Access', 'Set-Access', 'Get-AccessSummary', 'New-Access', 'Set-ItemAccess',
-    'Set-ExactAccess', 'Get-FullName', 'Test-Inside', 'Test-WholeDrive', 'Test-UnderProgramFiles', 'Assert-OwnFolder', 'Get-FolderItems', 'Get-Rights', 'Protect-ProgramFolder',
+    'Test-PersonSid', 'Get-AccountName', 'Get-OwnerSid', 'Get-SessionUserSid', 'New-Rule', 'Get-Access', 'Get-AccessSummary', 'New-Access',
+    'Use-Held', 'Open-Folder', 'Open-Target', 'Get-ListText', 'Set-AllAccess', 'Get-FullName', 'Test-Inside', 'Test-WholeDrive', 'Test-UnderProgramFiles', 'Assert-OwnFolder', 'Protect-ProgramFolder',
     'Test-OnDrive', 'Get-FoldersAbove', 'Read-Access', 'Find-Stranger', 'Find-OpenAbove', 'Get-OtherPlaces',
   ],
-  'windows/install-service.ps1': ['Remove-Folder'],
   'windows/update-vibe.ps1': ['Read-Values', 'Test-Version', 'Save-File', 'Split-Semver', 'Compare-Semver'],
 };
 /** The accounts that the functions for folders name, and the script that sets them. */

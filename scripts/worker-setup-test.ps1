@@ -368,11 +368,12 @@ Attempt 'change the log' { [IO.File]::Open('$logsDir\vibe.log', 'Open', 'Write',
   if ($Mode -eq 'background') { Expect ((Get-WorkerTask).State -eq 'Disabled') 'its task starts nothing meanwhile' }
   Expect-Same (Invoke-As $other "Attempt 'exchange the whole folder' { [IO.Directory]::Move('$App', '$App old') }") 'no exchange the whole folder' "also now that nothing runs there, a second account can't exchange the folder"
 
-  # Over itself, as an update does it.
+  # Over itself, as an update does it: for the same account and person nothing in its folders is looked at.
+  $its = Get-List "$settingsDir\worker.db"
   Setup-Works $App @('-Mode', $Mode, '-Person', $person, '-Update')
   Expect-Same ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$keyDir\page.key"))) ([Convert]::ToBase64String($key)) 'the key of the page is still the same'
   Expect-Same (Get-List $settingsDir) (New-Wanted @{ $account = 'M' }) 'and so is the list of the settings'
-  Expect-Same (Get-List "$settingsDir\worker.db") (New-Wanted @{ $account = 'M' } -FromAbove) 'which reaches what the worker has made in it'
+  Expect-Same (Get-List "$settingsDir\worker.db") $its 'nor is what the worker has made in it touched'
   if ($Mode -eq 'background') {
     Wait-Until { @(Get-Worker).Count -eq 1 } 'it runs again'
     # Another person sets it up.
@@ -380,6 +381,7 @@ Attempt 'change the log' { [IO.File]::Open('$logsDir\vibe.log', 'Open', 'Write',
     Expect ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$keyDir\page.key")) -ne [Convert]::ToBase64String($key)) 'for another person the page has another key'
     Expect-Same (Get-List $keyDir) (New-Wanted @{ $account = 'R'; $other.Sid = 'R' }) 'which only that one can read'
     Expect-Same (Get-List "$keyDir\page.key") (New-Wanted @{ $account = 'R'; $other.Sid = 'R' } -FromAbove) 'the file, too'
+    Expect-Same (Get-List "$settingsDir\worker.db") (New-Wanted @{ $account = 'M' } -FromAbove) 'and what the worker has made belongs to administrators now, with the list that comes from above'
   }
 
   # Setup over itself while a film is converted, by the task that updates: it runs on as it did, and for the same person.

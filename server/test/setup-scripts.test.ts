@@ -20,8 +20,8 @@ const wizard = read('windows-installer/vibe.iss');
 
 /** What both scripts need. */
 const SHARED = [
-  'New-Rule', 'Get-Access', 'Set-Access', 'Get-AccessSummary', 'New-Access', 'Set-ItemAccess', 'Set-ExactAccess',
-  'Get-FullName', 'Test-Inside', 'Test-WholeDrive', 'Test-UnderProgramFiles', 'Assert-OwnFolder', 'Get-FolderItems', 'Get-Rights', 'Protect-ProgramFolder',
+  'New-Rule', 'Get-Access', 'Get-AccessSummary', 'New-Access', 'Use-Held', 'Open-Folder', 'Open-Target', 'Get-ListText', 'Set-AllAccess', 'Set-DataFolderAccess', 'Add-DataAccess',
+  'Get-FullName', 'Test-Inside', 'Test-WholeDrive', 'Test-UnderProgramFiles', 'Assert-OwnFolder', 'Protect-ProgramFolder',
   'Get-AccountName', 'Test-OnDrive', 'Get-FoldersAbove', 'Read-Access', 'Find-Stranger', 'Find-OpenAbove', 'Find-OpenLater', 'Get-OtherPlaces', 'Get-PlaceWarning',
 ];
 /** In both under one name, but each script's own: setup keeps a log, the zip's script speaks to whoever runs it. */
@@ -58,7 +58,7 @@ test('a function that was changed, left out or added in one script only is notic
   assert.notEqual(changed, zip);
   assert.deepEqual(differences(setup, changed), ['Protect-ProgramFolder differs']);
   assert.deepEqual(differences(setup, zip.replace('function Test-Inside(', 'function Test-Within(')), ['Test-Inside is missing']);
-  assert.deepEqual(differences(setup.replace('function Get-Rights(', 'function Get-Right('), zip), ['Get-Rights is missing']);
+  assert.deepEqual(differences(setup.replace('function Get-ListText(', 'function Get-Text('), zip), ['Get-ListText is missing']);
   assert.deepEqual(differences(`${setup}\nfunction Get-New { 1 }`, `${zip}\nfunction Get-New { 1 }`), ['Get-New is in both but not compared']);
 });
 

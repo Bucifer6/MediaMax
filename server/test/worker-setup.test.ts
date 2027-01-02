@@ -27,11 +27,10 @@ const body = (name: string) => new RegExp(`^(?:function|procedure) ${name}\\b[^]
 /** The functions of the server's scripts that the worker's need, by the script they come from. */
 const WANTED = {
   'windows-installer/tray-data-access.ps1': [
-    'Test-PersonSid', 'Get-AccountName', 'Get-OwnerSid', 'Get-SessionUserSid', 'New-Rule', 'Get-Access', 'Set-Access', 'Get-AccessSummary', 'New-Access', 'Set-ItemAccess',
-    'Set-ExactAccess', 'Get-FullName', 'Test-Inside', 'Test-WholeDrive', 'Test-UnderProgramFiles', 'Assert-OwnFolder', 'Get-FolderItems', 'Get-Rights', 'Protect-ProgramFolder',
+    'Test-PersonSid', 'Get-AccountName', 'Get-OwnerSid', 'Get-SessionUserSid', 'New-Rule', 'Get-Access', 'Get-AccessSummary', 'New-Access',
+    'Use-Held', 'Open-Folder', 'Open-Target', 'Get-ListText', 'Set-AllAccess', 'Get-FullName', 'Test-Inside', 'Test-WholeDrive', 'Test-UnderProgramFiles', 'Assert-OwnFolder', 'Protect-ProgramFolder',
     'Test-OnDrive', 'Get-FoldersAbove', 'Read-Access', 'Find-Stranger', 'Find-OpenAbove', 'Get-OtherPlaces',
   ],
-  'windows/install-service.ps1': ['Remove-Folder'],
   'windows/update-vibe.ps1': ['Read-Values', 'Test-Version', 'Save-File', 'Split-Semver', 'Compare-Semver'],
 };
 
@@ -265,6 +264,29 @@ function inSetup(name: string, code: string) {
   return execFileSync(powershell!, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8', stdio: 'pipe' }).replace(/\r\n/g, '\n').trim();
 }
 
+/** Folders in the hand of the script (Open-Folder), made up: what is in them is really there, and $script:noted says by the last name what each got as its list at last.
+    How they really are held is tried on Windows: held-folders.test.ts. */
+const HELD = `
+  $script:noted = [ordered]@{}
+  function New-Held($Path) {
+    $item = Microsoft.PowerShell.Management\\Get-Item -LiteralPath $Path -Force
+    $held = [pscustomobject]@{ FullName = $Path; Name = $item.Name; PSIsContainer = $item.PSIsContainer; LinkType = $item.LinkType; Length = $item.Length }
+    $held | Add-Member ScriptMethod Item { $it = "$($this.FullName)/$($args[0])"; if ([IO.File]::Exists($it) -or [IO.Directory]::Exists($it)) { New-Held $it } }
+    $held | Add-Member ScriptMethod MakeFolder { New-Held ([IO.Directory]::CreateDirectory("$($this.FullName)/$($args[0])").FullName) }
+    $held | Add-Member ScriptMethod MakeFile { [IO.File]::WriteAllBytes("$($this.FullName)/$($args[0])", $args[2]) }
+    $held | Add-Member ScriptMethod LookInside { }
+    $held | Add-Member ScriptMethod SetList { $script:noted[$this.Name] = $args[0] }
+    $held | Add-Member ScriptMethod SetInside { }
+    $held | Add-Member ScriptMethod Delete { if ($this.PSIsContainer) { [IO.Directory]::Delete($this.FullName, $true) } else { [IO.File]::Delete($this.FullName) } }
+    $held | Add-Member ScriptMethod Dispose { }
+    return $held
+  }
+  function Open-Folder($Dir) { if ([IO.Directory]::Exists($Dir)) { New-Held $Dir } }
+  function Get-ListText($Rules) { "$Rules" }
+  function Get-Access { }
+  function Get-AccessSummary { }
+`;
+
 /** The lists of folders: whose it is, and by account the rights, with "below" for what only counts for things made in there later. */
 const LISTS: [string, boolean, string, [string, number, string?][]][] = [
   // As Windows makes them.
@@ -398,6 +420,7 @@ test('what a test of the cards has written is read only when it is that', { skip
 test('what a broken-off test of the cards has left is taken away before the next one, after it and by the uninstaller', { skip }, () => {
   const said = inSetup('cards-left', `
     ${TASK}
+    ${HELD}
     $ProgramData = Join-Path $PSScriptRoot 'cards-left'
     $PageDir = Join-Path $ProgramData 'its page'
     $script:tasks = @($CardsTaskName, 'Another')
@@ -437,7 +460,6 @@ test('switching to the background tries the cards, an update keeps the account, 
     function Assert-Usable { }
     function Find-Person { 'S-1-5-21-1-1001' }
     function Protect-ProgramFolder { $script:closed = $true }
-    function New-OwnFolder { }
     function Set-AllFolders($Worker) { "folders for $Worker" }
     function Register-Worker($Dir, $Account) { $script:state = 'Ready'; "task for $Account" }
     function Unregister-ScheduledTask { }
@@ -472,7 +494,6 @@ test('a change that fails after the worker was stopped starts it again, if its t
     function Assert-Usable { if ($refused) { throw 'refused' } }
     function Find-Person { 'S-1-5-21-1-1001' }
     function Protect-ProgramFolder { if ($broken) { throw "still open ($script:state)" } }
-    function New-OwnFolder { }
     function Set-AllFolders { }
     function Register-Worker { $script:state = 'Ready'; Write-Host 'made anew' }
     function Try-It($What) { Write-Host "- $What"; try { Set-Mode 'its folder' } catch { Write-Host $_.Exception.Message }; Write-Host "$script:state, left [$(Get-Stored 'Stopped')]" }
@@ -555,9 +576,9 @@ test('what it says of a folder that it refuses is about Vibe Worker and for a pe
     function Test-InProgramFiles { $false }
     function Get-FoldersAbove { Get-Item -LiteralPath $here }
     # A drive that takes every list and keeps none.
+    function New-ClosedFolder($Dir) { New-Item -ItemType Directory -Path $Dir }
     function New-Access { 'wanted' }
-    function Get-Access { 'everybody' }
-    function Set-ItemAccess { if ($scanned) { throw 'The file is in use by another program.' } }
+    function Get-Access { if ($scanned) { throw 'The file is in use by another program.' }; 'everybody' }
     function Get-AccessSummary($Access) { "for $Access" }
     function Get-OtherPlaces($Dir, $Folder, $Name) { "Choose another for $Name than one on $(if ($Folder.Parent) { 'a folder' } else { 'the drive' })." }
     foreach ($dir in 'Vibe Worker', 'Vibe Worker Page/in it', 'people', 'people/somebody', 'new') { try { Assert-Usable "$here/$dir" ''; 'taken' } catch { Show $_.Exception.Message } }
@@ -668,27 +689,29 @@ test('the places that a refusal names are not on the way that others may change'
 test('a change that fails gives the folders back to the account from before, and all are looked at before one is changed', { skip }, () => {
   const said = inSetup('back', `
     ${TASK}
-    $SettingsDir = 'settings'; $PageDir = 'page'; $KeyDir = "$PSScriptRoot/key"; $LogsDir = 'logs'
-    New-Item -ItemType Directory -Force $KeyDir | Out-Null
+    ${HELD}
+    $SettingsDir = "$PSScriptRoot/settings"; $PageDir = "$PSScriptRoot/page"; $KeyDir = "$PageDir/key"; $LogsDir = "$PageDir/logs"
+    New-Item -ItemType Directory -Force $SettingsDir, $KeyDir, $LogsDir | Out-Null
     $person = 'S-1-5-21-1-1001'
     function Assert-Usable { }
     function Protect-ProgramFolder { }
     function Get-TaskFolder { 'its folder' }
     function New-List { ($args | ForEach-Object { $_[0] }) -join '+' }
-    function New-OwnFolder($Dir) { $Dir = Split-Path -Leaf $Dir; if ($Dir -eq $script:held) { throw "$Dir is held" } }
-    $lists = [ordered]@{}
-    function Set-FolderAccess($Dir, $Rules) { $Dir = Split-Path -Leaf $Dir; $lists[$Dir] = $Rules; if ($Dir -eq $script:broken) { $script:broken = ''; throw "$Dir is broken" } }
-    function Test-Path { $false }
-    function Set-ItemAccess { }
+    function Test-FolderAccess { $false }
+    function Open-OwnFolder($Dir) {
+      $held = New-Held $Dir
+      if ($held.Name -eq $script:held) { throw "$($held.Name) is held" }
+      return $held | Add-Member -Force ScriptMethod SetList { $script:noted[$this.Name] = $args[0]; if ($args[0] -and $this.Name -eq $script:broken) { $script:broken = ''; throw "$($this.Name) is broken" } } -PassThru
+    }
     function Unregister-ScheduledTask { if ($script:keeps) { throw 'the task stays' }; $script:state = 'gone' }
     function Register-Worker { throw 'no new task' }
     function Find-Person { $person }
     function Try-It($What, $To) {
-      $lists.Clear()
+      $script:noted.Clear()
       $script:Mode = $To
       "- $What"
       try { Set-Mode 'its folder' } catch { $_.Exception.Message }
-      "$($script:state) $(foreach ($dir in $lists.Keys) { "$dir=$($lists[$dir])" })"
+      "$($script:state) $(foreach ($dir in 'settings', 'page', 'key', 'logs') { if ($script:noted.Contains($dir)) { "$dir=$($script:noted[$dir])" } })"
     }
     $script:stored = @{ ServiceMode = 1; TrayUser = $person; Account = $LocalServiceSid }
     $script:held = 'logs'; Try-It 'one of the folders is held' 'tray'
@@ -703,8 +726,8 @@ test('a change that fails gives the folders back to the account from before, and
   const service = 'S-1-5-19', person = 'S-1-5-21-1-1001', users = 'S-1-5-32-545';
   const all = (worker: string) => `settings=${worker} page=${worker}+${users} key=${worker}+${person} logs=${worker}+${person}`;
   assert.deepEqual(said.split('\n'), [
-    // (Settings and page have the list that they had; the rest wasn't touched.)
-    '- one of the folders is held', 'enabled', 'started', 'logs is held', `Ready settings=${service} page=${service}+${users}`,
+    // (Nothing was changed yet.)
+    '- one of the folders is held', 'enabled', 'started', 'logs is held', 'Ready ',
     '- a list is not taken', 'enabled', 'started', 'key is broken', `Ready ${all(service)}`,
     '- the task stays', 'enabled', 'started', 'the task stays', `Ready ${all(service)}`,
     '- no task can be made', 'no new task', `Ready ${all(person)}`, 'registry: 0',
@@ -750,6 +773,7 @@ test('the icon is asked to quit only when it lies in a folder that is closed', {
 test('in the background the icon starts whoever signs in, as a tray app only the person has an entry, and uninstalling leaves neither, nor what the icon has kept for anybody', { skip }, () => {
   const said = inSetup('sign-in', `
     ${TASK}
+    ${HELD}
     ${functionsOf(setup).get('Set-SignIn') ?? ''}
     $person = 'S-1-5-21-1-1001'
     $run = 'Software\\Microsoft\\Windows\\CurrentVersion\\Run'
@@ -765,7 +789,6 @@ test('in the background the icon starts whoever signs in, as a tray app only the
     function Assert-Usable { }
     function Find-Person { $person }
     function Protect-ProgramFolder { }
-    function New-OwnFolder { }
     function Set-AllFolders { }
     function Register-Worker { if ($broken) { throw 'no new task' }; $script:state = 'Ready' }
     function Unregister-ScheduledTask { }
@@ -862,7 +885,6 @@ test('with each way to run the task that updates is for the account of the worke
     function Assert-Usable { }
     function Find-Person { 'S-1-5-21-1-1001' }
     function Protect-ProgramFolder { }
-    function New-OwnFolder { }
     function Set-AllFolders { }
     function Remove-SignIn { }
     function Set-SignIn { Write-Host 'starts at sign-in' }
@@ -891,6 +913,7 @@ test('uninstalled, the task that updates goes first', { skip }, () => {
   const said = inSetup('updater-goes', `
     ${TASK}
     ${UPDATER}
+    ${HELD}
     $ProgramData = $PSScriptRoot; $PageDir = Join-Path $PSScriptRoot 'no page'
     function Stop-Worker { Write-Host 'the worker is stopped' }
     function Stop-ScheduledTask($TaskName) { Write-Host "stops $TaskName" }
@@ -941,13 +964,20 @@ test('the icon that was told to go waits for the task that updates, and an answe
 test('the key of the page is a new one when the person at setup is another one, and is written into a folder that is closed', { skip }, () => {
   const said = inSetup('key', `
     $SettingsDir = "$PSScriptRoot/settings"; $PageDir = "$PSScriptRoot/page"; $KeyDir = "$PageDir/key"; $LogsDir = "$PageDir/logs"
-    function New-List { }
-    function New-OwnFolder($Dir) { New-Item -ItemType Directory -Force $Dir | Out-Null }
+    ${HELD}
+    function New-List { if ($args) { 'theirs' } }
+    function New-ClosedFolder($Dir) { New-Item -ItemType Directory -Force $Dir | Out-Null }
+    function Test-MadeByAdmins { $true }
+    function Test-FolderAccess { $script:right }
     $script:known = ''
     function Get-Key { [Convert]::ToBase64String([IO.File]::ReadAllBytes("$KeyDir/page.key")) }
-    # (What is in the folder of the key when that gets its list.)
-    function Set-FolderAccess($Dir) { if ($Dir -eq $KeyDir) { $script:known = if (Test-Path "$KeyDir/page.key") { Get-Key } } }
-    function Set-ItemAccess { }
+    # (What is in the folder of the key when that is closed.)
+    $own = (Get-Command Open-OwnFolder).ScriptBlock
+    function Open-OwnFolder($Dir, $In) {
+      $held = & $own $Dir $In
+      if ($held.Name -ne 'key') { return $held }
+      return $held | Add-Member -Force ScriptMethod SetList { if (-not $args[0]) { $script:known = if (Test-Path "$KeyDir/page.key") { Get-Key } } } -PassThru
+    }
     $was = ''
     foreach ($who in 'one', 'one', 'another', 'another') {
       Set-AllFolders 'worker' $who -NewKey:($who -ne $before)
@@ -960,6 +990,57 @@ test('the key of the page is a new one when the person at setup is another one, 
     [IO.File]::ReadAllBytes("$KeyDir/page.key").Length
   `);
   assert.deepEqual(said.split('\n'), ['32 new True', '32 the same False', '32 new True', '32 the same False', '32']);
+});
+
+test('an update that changes neither the account nor the person looks into no folder; anything else does', { skip }, () => {
+  const said = inSetup('same', `
+    ${HELD}
+    $SettingsDir = "$PSScriptRoot/same"; $PageDir = "$PSScriptRoot/same page"; $KeyDir = "$PageDir/key"; $LogsDir = "$PageDir/logs"
+    New-Item -ItemType Directory -Force $SettingsDir, $KeyDir, $LogsDir | Out-Null
+    [IO.File]::WriteAllBytes("$KeyDir/page.key", (New-Object byte[] 32))
+    function New-List { "$($args | ForEach-Object { $_[0] })" }
+    # What each folder has as its list.
+    $its = @{ $SettingsDir = 'worker'; $PageDir = "worker $UsersSid"; $KeyDir = 'worker one'; $LogsDir = 'worker one' }
+    function Test-FolderAccess($Dir, $Rules) { $its[$Dir] -eq $Rules }
+    function Open-Folder { throw 'opens a folder' }
+    function Try-It($What, $Worker, $Who, [switch]$NewKey) { "\${What}: $(try { Set-AllFolders $Worker $Who -NewKey:$NewKey; 'nothing' } catch { $_.Exception.Message })" }
+    Try-It 'the same' 'worker' 'one'
+    Try-It 'another account' 'system' 'one'
+    Try-It 'another person' 'worker' 'another'
+    Try-It 'a new key' 'worker' 'one' -NewKey
+    $its[$LogsDir] = 'somebody'; Try-It 'a folder with another list' 'worker' 'one'
+    $its[$LogsDir] = 'worker one'; [IO.File]::WriteAllBytes("$KeyDir/page.key", (New-Object byte[] 3)); Try-It 'a key that is none' 'worker' 'one'
+    Remove-Item -LiteralPath "$KeyDir/page.key"; Try-It 'no key' 'worker' 'one'
+  `);
+  assert.deepEqual(said.split('\n'), ['the same: nothing', ...['another account', 'another person', 'a new key', 'a folder with another list', 'a key that is none', 'no key'].map((what) => `${what}: opens a folder`)]);
+});
+
+test('a folder that somebody else has made, or a link, gets another name, and a closed one is made in its place', { skip }, () => {
+  const said = inSetup('aside', `
+    ${HELD}
+    $around = "$PSScriptRoot/aside"; $today = Get-Date -Format 'yyyy-MM-dd'
+    New-Item -ItemType Directory -Force "$around/theirs", "$around/theirs (before $today)", "$around/ours" | Out-Null
+    function New-List { }
+    $make = (Get-Command New-Held).ScriptBlock
+    function New-Held($Path) {
+      & $make $Path | Add-Member ScriptMethod Rename { if ($script:open) { throw 'is open' }; [IO.Directory]::Move($this.FullName, "$around/$($args[0])") } -PassThru
+    }
+    $script:made = @('ours')
+    function Test-MadeByAdmins($Item) { $script:made -contains $Item.Name }
+    function New-ClosedFolder($Dir, $Rules) { New-Item -ItemType Directory -Force $Dir | Out-Null; if ($script:mine) { $script:made += Split-Path -Leaf $Dir } }
+    function Write-Host($Text) { $Text.Replace($around, 'X').Replace('\\', '/').Replace($today, 'today') }
+    function Get-All { "there: $((Get-ChildItem -LiteralPath $around | ForEach-Object { $_.Name.Replace($today, 'today') } | Sort-Object) -join ', ')" }
+    $held = Open-OwnFolder "$around/ours"; $held.Name; Get-All
+    $script:open = $true; try { Open-OwnFolder "$around/theirs" } catch { "$($_.Exception.GetBaseException().Message)" }; Get-All
+    $script:open = $false; $script:mine = $true; $out = @(Open-OwnFolder "$around/theirs"); $out[0]; $out[1].Name; Get-All
+    Remove-OwnFolder "$around/theirs (before $today)"; Remove-OwnFolder "$around/theirs"; Remove-OwnFolder "$around/theirs"; Get-All
+  `);
+  assert.deepEqual(said.split('\n'), [
+    'ours', 'there: ours, theirs, theirs (before today)',
+    'is open', 'there: ours, theirs, theirs (before today)',
+    'X/theirs was not made by an administrator. It is now called X/theirs (before today, 2), and Vibe Worker begins with an empty one.', 'theirs', 'there: ours, theirs, theirs (before today, 2), theirs (before today)',
+    'False', 'True', 'True', 'there: ours, theirs (before today, 2), theirs (before today)',
+  ]);
 });
 
 test('the trial of both products on one PC says that nothing is different only when it has found what it compares', { skip }, () => {
