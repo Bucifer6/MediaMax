@@ -11,7 +11,7 @@ on:
       - 'server/src/worker/**'
       - 'server/src/worker-entry.ts'
       # What the program has in common with the server and does its work with on that PC. (release-files.test.ts knows why the rest of what it has from
-      # there isn't here: each pull request on this list takes a Windows machine for about 20 minutes.)
+      # there isn't here: each pull request on this list takes a Windows machine for about 18 minutes.)
       - 'server/src/services/hwdetect.ts'
       - 'server/src/services/pauseControl.ts'
       - 'server/src/services/speedTest.ts'
@@ -58,7 +58,7 @@ jobs:
     name: Vibe Worker (Windows)
     if: (github.event.action != 'labeled' || github.event.label.name == 'beside') && (github.event_name == 'pull_request' || inputs.part == 'app')
     runs-on: windows-latest
-    # A pull request tries each thing in one way (--short), and a call for a release also in the others, for which a pull request has no time.
+    # A pull request tries each thing in one way (--short). A call for a release also tries the others, and what takes long and seldom changes.
     timeout-minutes: ${{ github.event_name == 'pull_request' && 25 || 40 }}
     env:
       VERSION: ${{ inputs.version || '9.9.9' }}

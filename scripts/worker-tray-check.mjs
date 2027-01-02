@@ -8,7 +8,8 @@
  *
  *   node scripts/worker-tray-check.mjs --program build/VibeWorkerTray.exe [--short]
  *
- * --short: without what takes a minute of waiting each, the other ways in which a switch comes to nothing and what the icon says when nobody answers for that long.
+ * --short: without what takes long because it waits: the other ways in which a switch comes to nothing, what the icon says when nobody answers for a minute, a shutdown that
+ * is cancelled, and a worker that ends again and again.
  *
  * For GitHub's Windows machine (.github/workflows/worker-app.yml), or one that nobody needs: as administrator, in a signed-in
  * session, and without Vibe Worker. It makes an account, sets the power plan to "never sleep", leaves the browser open and locks
@@ -1117,7 +1118,7 @@ async function tryTrayApp({ folder, own, page, start, quit }) {
       expect(its.worker().at(-1) === 'goodbye', `Windows went on while the worker had noted ${its.worker()}`);
       return 'Windows waits until the worker has said goodbye';
     });
-    await checkTray('a shutdown that is cancelled', async () => {
+    if (!SHORT) await checkTray('a shutdown that is cancelled', async () => {
       const its = await both();
       const end = () => run(path.join(folder, 'send.exe'), [String(its.icon.pid), String(SHUTDOWN)]);
       end();
@@ -1136,7 +1137,7 @@ async function tryTrayApp({ folder, own, page, start, quit }) {
       expect(its.icon.exitCode === null && icons().length > 0, 'the icon has ended');
       return `the worker is there again after ${took} s, and at once when somebody opens it`;
     });
-    await checkTray('a worker that ends again and again', async () => {
+    if (!SHORT) await checkTray('a worker that ends again and again', async () => {
       put('ends', true);
       const its = await both();
       await until('five ends', () => its.starts().length === 5, 25_000);

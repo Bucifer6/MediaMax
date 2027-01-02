@@ -10,7 +10,8 @@
       [-Next build\next\vibe-worker-9.9.10-windows-x64-setup.exe] [-Part Fresh, Refusals, Uninstall, Icon, Modes, Update] [-Short]
 
   -Package: the folder that the setup program was built from. The script is also called from there, to see one step of it alone.
-  -Short: what is tried in more than one way only in some of them. For pull requests, which have 25 minutes for all of it.
+  -Short: what is tried in more than one way only in some of them, and not what takes long and seldom changes. For pull requests, which
+   have 25 minutes for all of it.
   -Next: a second setup program, of the next version. Only "Update" needs it, which brings the one to the other.
 
   Rights are tried by accounts that have none of an administrator's, through tasks, and always beside something that must work.
@@ -628,7 +629,7 @@ icacls.exe '$games\silent' /inheritance:r /grant:r '*$($other.Sid):(OI)(CI)F' '*
   $keyBefore = Get-List $keyDir
   $values = { $v = Get-ItemProperty -LiteralPath $registryKey; "$($v.ServiceMode) $($v.TrayUser) $($v.Account)" }
   $valuesBefore = & $values
-  foreach ($what in 'the folder of the key', 'the key') {
+  foreach ($what in @(if (-not $Short) { 'the folder of the key' }) + 'the key') {
     $running = @(Get-Worker)[0].Id
     if ($what -eq 'the key') { $held = [IO.File]::Open("$keyDir\page.key", 'Open', 'Read', 'Read') }
     else {
@@ -720,7 +721,7 @@ function Test-Uninstall {
   # gives up without asking, and the PC goes on helping, with its icon.
   Copy-Icon $inProgramFiles
   Get-Asked | Out-Null
-  foreach ($file in 'vibe-worker.exe', 'ffmpeg.exe') {
+  foreach ($file in @(if (-not $Short) { 'vibe-worker.exe' }) + 'ffmpeg.exe') {
     $running = @(Get-Worker)[0].Id
     $held = [IO.File]::Open("$inProgramFiles\$file", 'Open', 'Read', 'Read')
     try {
@@ -734,34 +735,36 @@ function Test-Uninstall {
     } finally { $held.Dispose() }
   }
 
-  # Something from its folder that can't be ended, for it always comes back. Nothing is installed then, and what was ended before
-  # that is noticed goes on. Only for the task that updates no icon is started: nobody is there.
-  @"
+  if (-not $Short) {
+    # Something from its folder that can't be ended, for it always comes back. Nothing is installed then, and what was ended before
+    # that is noticed goes on. Only for the task that updates no icon is started: nobody is there.
+    @"
 while (-not (Test-Path -LiteralPath '$work\enough')) {
   (Start-Process -FilePath '$inProgramFiles\ffmpeg.exe' -ArgumentList '-hide_banner -loglevel error -re -f lavfi -i testsrc -f null -' -WindowStyle Hidden -PassThru).WaitForExit()
 }
 "@ | Set-Content -LiteralPath "$work\again.ps1" -Encoding UTF8
-  $keepers = 1..3 | ForEach-Object { Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$work\again.ps1`"" -WindowStyle Hidden -PassThru }
-  try {
-    Wait-Until { @(Get-Process -Name 'ffmpeg' -ErrorAction SilentlyContinue).Count -ge 3 } 'it runs'
-    foreach ($updater in @(if (-not $Short) { $false }) + $true) {
-      $running = @(Get-Worker)[0].Id
-      $r = Install $inProgramFiles $(if ($updater) { '/FROMUPDATER=1' } else { @() }) -AsSystem:$updater
-      $said = [regex]::Match([string]$r.Log, 'PrepareToInstall failed: (.*)').Groups[1].Value.Trim()
-      if ($r.Code -ne 7 -or $said -notmatch "can't be ended\.$") { throw "with something that can't be ended setup should end with 7, and ended with $($r.Code):`n$($r.Log)" }
-      Write-Host "  ok: setup ends with 7 when something can't be ended ($said)"
-      Expect ((Get-WorkerTask).State -ne 'Disabled' -and $null -eq (Get-Item -LiteralPath $registryKey).GetValue('Stopped')) 'its task is on again'
-      Wait-Until { @(Get-Worker).Count -eq 1 -and @(Get-Worker)[0].Id -ne $running } 'the worker runs again'
-      if (-not $updater) { Expect-IconAgain; continue }
-      Expect-Same (Get-Asked) '--quit' 'the icon was asked to quit, and'
-      Expect ($r.Log -notmatch 'icon is started again') 'is not started again when the task that updates runs setup'
+    $keepers = 1..3 | ForEach-Object { Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$work\again.ps1`"" -WindowStyle Hidden -PassThru }
+    try {
+      Wait-Until { @(Get-Process -Name 'ffmpeg' -ErrorAction SilentlyContinue).Count -ge 3 } 'it runs'
+      foreach ($updater in $false, $true) {
+        $running = @(Get-Worker)[0].Id
+        $r = Install $inProgramFiles $(if ($updater) { '/FROMUPDATER=1' } else { @() }) -AsSystem:$updater
+        $said = [regex]::Match([string]$r.Log, 'PrepareToInstall failed: (.*)').Groups[1].Value.Trim()
+        if ($r.Code -ne 7 -or $said -notmatch "can't be ended\.$") { throw "with something that can't be ended setup should end with 7, and ended with $($r.Code):`n$($r.Log)" }
+        Write-Host "  ok: setup ends with 7 when something can't be ended ($said)"
+        Expect ((Get-WorkerTask).State -ne 'Disabled' -and $null -eq (Get-Item -LiteralPath $registryKey).GetValue('Stopped')) 'its task is on again'
+        Wait-Until { @(Get-Worker).Count -eq 1 -and @(Get-Worker)[0].Id -ne $running } 'the worker runs again'
+        if (-not $updater) { Expect-IconAgain; continue }
+        Expect-Same (Get-Asked) '--quit' 'the icon was asked to quit, and'
+        Expect ($r.Log -notmatch 'icon is started again') 'is not started again when the task that updates runs setup'
+      }
+    } finally {
+      Set-Content "$work\enough" 'x'
+      Wait-Until {
+        Get-Process -Name 'ffmpeg' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        -not ($keepers | Where-Object { -not $_.HasExited })
+      } 'nothing starts it any more'
     }
-  } finally {
-    Set-Content "$work\enough" 'x'
-    Wait-Until {
-      Get-Process -Name 'ffmpeg' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-      -not ($keepers | Where-Object { -not $_.HasExited })
-    } 'nothing starts it any more'
   }
 
   # As a tray app for the one who is signed in here, and an update of it by hand.
@@ -787,6 +790,7 @@ while (-not (Test-Path -LiteralPath '$work\enough')) {
   Remove-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker test'
   Expect ((Test-Path -LiteralPath "$settingsDir\kept.txt") -and (Test-Path -LiteralPath "$settingsDir\worker.db")) 'the settings stay'
 
+  if ($Short) { return }
   # A folder's name can hold what PowerShell reads as something else, and letters of any language.
   $odd = "C:\Vibe Worker\it's `$x & $([char]0xE4)$([char]0x2019)$([char]0x65E5)"
   Install-Works $odd
@@ -942,15 +946,17 @@ function Test-Modes {
     Expect-Same (Get-Who) $who 'it is still the same computer, of the same server'
     Expect-Same "$(@(Get-Icon).Count)" '1' 'the icon has stayed'
 
-    # An update doesn't ask how it is to run.
-    Install-Works $inProgramFiles @('/FROMUPDATER=1') -AsSystem
-    Wait-Until { (Get-Mode) -eq $inBackground } 'updated, it runs in the background again'
-    Expect-Same (Get-Mode) $inBackground 'an update leaves it in the background'
-    Expect (-not (Get-Icon)) 'and starts no icon'
-    Wait-Server 'here'
+    if (-not $Short) {
+      # An update doesn't ask how it is to run.
+      Install-Works $inProgramFiles @('/FROMUPDATER=1') -AsSystem
+      Wait-Until { (Get-Mode) -eq $inBackground } 'updated, it runs in the background again'
+      Expect-Same (Get-Mode) $inBackground 'an update leaves it in the background'
+      Expect (-not (Get-Icon)) 'and starts no icon'
+      Wait-Server 'here'
 
-    Start-Process -FilePath "$inProgramFiles\VibeWorkerTray.exe"
-    Wait-Until { @(Get-Icon).Count -eq 1 } 'there is an icon' 20
+      Start-Process -FilePath "$inProgramFiles\VibeWorkerTray.exe"
+      Wait-Until { @(Get-Icon).Count -eq 1 } 'there is an icon' 20
+    }
     Switch-Mode 'tray' (Get-InTray)
     Expect-Same (Get-Who) $who 'and back: still the same computer, of the same server'
     Expect-Same (Get-List $settingsDir) (New-Wanted @{ $me = 'M' }) 'its settings are for the person now'
@@ -959,8 +965,10 @@ function Test-Modes {
     Stop-Icon
     Wait-Server 'gone stop'
     Wait-Until { -not (Get-Worker) } 'the worker is gone' 20
-    Install-Works $inProgramFiles @('/FROMUPDATER=1') -AsSystem
-    Expect-Same (Get-Mode) (Get-InTray $true '') 'an update leaves it a tray app, and where it starts at sign-in'
+    if (-not $Short) {
+      Install-Works $inProgramFiles @('/FROMUPDATER=1') -AsSystem
+      Expect-Same (Get-Mode) (Get-InTray $true '') 'an update leaves it a tray app, and where it starts at sign-in'
+    }
   } finally { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
 
   # Uninstalled while its person isn't signed in: Windows has their part of the registry in a file then. It is an account of its own,
@@ -1180,46 +1188,48 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
     Expect-Same (Get-ProcessSid (Wait-NewIcon $icon)) $me 'a new icon, of the one who is signed in'
     $files = Get-Files
 
-    # Setup breaks off each time after its first files, for something else has the next one open. The new program runs beside older
-    # files then, and is of its server's version, which asks it for nothing. So it says itself that this has failed, and is asked by hand.
-    Install-Works $inProgramFiles
-    Expect (-not (Test-Path -LiteralPath "$updates\result.json")) 'installed by hand, what came of an update before counts no more'
-    Wait-Up 'background'
-    Wait-Server 'here'
-    Expect ((Get-Files) -ne $files -and (Get-Installed) -eq $old) 'the old version is here again'
-    function Get-Told { return [string](Get-ItemProperty -LiteralPath $keptKey -ErrorAction SilentlyContinue).Told }
-    Wait-Until { -not (Get-Told) } 'nobody is told of anything' 30
-    Tell-Server @{ tell = @{ type = 'update'; version = $new; install = $false } }
-    Wait-Until { (Get-Result) -eq "True $new fetch" } 'it is fetched' 180
-    Wait-Updater
-    Start-Sleep -Seconds 3
-    $held = [IO.File]::Open("$inProgramFiles\ffmpeg.exe", 'Open', 'Read', 'Read')
-    try {
-      Tell-Server @{ tell = @{ type = 'update'; version = $new; install = $true } }
-      Wait-Until { (Get-Result) -eq "False $new install setup" } 'setup has broken off each time' 240
+    if (-not $Short) {
+      # Setup breaks off each time after its first files, for something else has the next one open. The new program runs beside older
+      # files then, and is of its server's version, which asks it for nothing. So it says itself that this has failed, and is asked by hand.
+      Install-Works $inProgramFiles
+      Expect (-not (Test-Path -LiteralPath "$updates\result.json")) 'installed by hand, what came of an update before counts no more'
+      Wait-Up 'background'
+      Wait-Server 'here'
+      Expect ((Get-Files) -ne $files -and (Get-Installed) -eq $old) 'the old version is here again'
+      function Get-Told { return [string](Get-ItemProperty -LiteralPath $keptKey -ErrorAction SilentlyContinue).Told }
+      Wait-Until { -not (Get-Told) } 'nobody is told of anything' 30
+      Tell-Server @{ tell = @{ type = 'update'; version = $new; install = $false } }
+      Wait-Until { (Get-Result) -eq "True $new fetch" } 'it is fetched' 180
       Wait-Updater
-      $its = Get-Content -Raw -LiteralPath "$updates\result.json" | ConvertFrom-Json
-      Expect ($its.message -match 'runs: 3') "it was run again before that ($($its.message))"
-      Expect-Same "$(Get-Installed) $($its.installed)" "$old $old" 'Windows lists the old version'
-      Expect-Same (Get-Fetched) "installing.json, result.json, setup.log, $(Get-SetupName $new)" 'and all is there to go on with'
-      Wait-Until { try { (Invoke-RestMethod "$(Get-Page)/local/state" -TimeoutSec 5).status.update.failed } catch { $false } } 'its page says that it has failed' 60
-      $state = Invoke-RestMethod "$(Get-Page)/local/state" -TimeoutSec 5
-      Expect-Same "$($state.version), to $($state.status.update.to)" "$new, to $new" 'and the program that says so is the new one'
-      Wait-Until { (Get-Told) -eq 'update' } 'and the icon tells the person' 60
-      Write-Host '  ok: the icon has told the person'
-    } finally { $held.Dispose() }
-    Wait-Server 'here'
-    $icon = @(Get-Icon)[0].ProcessId
-    $lines = @(Get-ServerLines).Count
-    Tell-Server @{ tell = @{ type = 'update'; version = $new; install = $false; byHand = $true } }
-    Wait-Until { (Get-Result) -eq "True $new install" } 'tried again by hand it is installed to its end' 180
-    Wait-Updater
-    Wait-Until { @(Get-ServerLines).Count -ge $lines + 2 } 'the worker is back' 60
-    Expect-Same (@(Get-ServerLines | Select-Object -Skip $lines) -join ', ') 'gone update, here' 'by hand it goes on, with a goodbye before'
-    Expect-Same "$(Get-Installed) $(Get-Fetched)" "$new result.json, setup.log" 'Windows lists the new version'
-    Expect-Same (Get-Files) $files 'and every file is of that one'
-    Wait-Until { try { $s = Invoke-RestMethod "$(Get-Page)/local/state" -TimeoutSec 5; $s.status -and -not $s.status.update } catch { $false } } 'the page says nothing more of it' 20
-    Wait-NewIcon $icon | Out-Null
+      Start-Sleep -Seconds 3
+      $held = [IO.File]::Open("$inProgramFiles\ffmpeg.exe", 'Open', 'Read', 'Read')
+      try {
+        Tell-Server @{ tell = @{ type = 'update'; version = $new; install = $true } }
+        Wait-Until { (Get-Result) -eq "False $new install setup" } 'setup has broken off each time' 240
+        Wait-Updater
+        $its = Get-Content -Raw -LiteralPath "$updates\result.json" | ConvertFrom-Json
+        Expect ($its.message -match 'runs: 3') "it was run again before that ($($its.message))"
+        Expect-Same "$(Get-Installed) $($its.installed)" "$old $old" 'Windows lists the old version'
+        Expect-Same (Get-Fetched) "installing.json, result.json, setup.log, $(Get-SetupName $new)" 'and all is there to go on with'
+        Wait-Until { try { (Invoke-RestMethod "$(Get-Page)/local/state" -TimeoutSec 5).status.update.failed } catch { $false } } 'its page says that it has failed' 60
+        $state = Invoke-RestMethod "$(Get-Page)/local/state" -TimeoutSec 5
+        Expect-Same "$($state.version), to $($state.status.update.to)" "$new, to $new" 'and the program that says so is the new one'
+        Wait-Until { (Get-Told) -eq 'update' } 'and the icon tells the person' 60
+        Write-Host '  ok: the icon has told the person'
+      } finally { $held.Dispose() }
+      Wait-Server 'here'
+      $icon = @(Get-Icon)[0].ProcessId
+      $lines = @(Get-ServerLines).Count
+      Tell-Server @{ tell = @{ type = 'update'; version = $new; install = $false; byHand = $true } }
+      Wait-Until { (Get-Result) -eq "True $new install" } 'tried again by hand it is installed to its end' 180
+      Wait-Updater
+      Wait-Until { @(Get-ServerLines).Count -ge $lines + 2 } 'the worker is back' 60
+      Expect-Same (@(Get-ServerLines | Select-Object -Skip $lines) -join ', ') 'gone update, here' 'by hand it goes on, with a goodbye before'
+      Expect-Same "$(Get-Installed) $(Get-Fetched)" "$new result.json, setup.log" 'Windows lists the new version'
+      Expect-Same (Get-Files) $files 'and every file is of that one'
+      Wait-Until { try { $s = Invoke-RestMethod "$(Get-Page)/local/state" -TimeoutSec 5; $s.status -and -not $s.status.update } catch { $false } } 'the page says nothing more of it' 20
+      Wait-NewIcon $icon | Out-Null
+    }
     Stop-Process -Id $server.Id -Force
 
     # The PC goes off when the first file of the new version is there. At the next start of Windows that is finished. Just then
