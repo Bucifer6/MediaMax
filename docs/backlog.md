@@ -2,6 +2,16 @@
 
 Noticed but deliberately not done. Severity: High / Medium / Low.
 
+## After the first release with Vibe Worker
+
+- The website names Vibe Worker once a release has it, for it links to the latest one. This goes into `website/_src/pages/server.html`, under *Windows* after the line about the installer, and `python3 website/_src/build.py` makes the page (both in one commit):
+
+  ```html
+  <p>Is that computer a little slow? Install <strong>Vibe Worker</strong> (<code>vibe-worker-…-windows-x64-setup.exe</code>, on the same page) on a second Windows PC at home and approve it in Admin: it then converts films for your server.</p>
+  ```
+
+## Everything else
+
 - Medium — AutoSync alignment runs on the request thread (~0.3–0.6 s per film); move it to `server/src/threadpool.ts` if several viewers use it at once.
 - Medium — `server/test/livetv-followups.test.ts` hangs on Windows (also on main); find the open handle.
 - Medium — On Windows, `live-recovery`, `live-input-failure`, `live-hls-route` and `live-hls-playlist` fail 17 tests, `security-audit` fails 2 (WebSocket revoke, ffmpeg filter paths), and the mobile tests "step-down reload never starts playback …" and "sideloaded APKs …" fail, all on untouched main too (2026-12-13); CI on Linux is the check until they are fixed.
