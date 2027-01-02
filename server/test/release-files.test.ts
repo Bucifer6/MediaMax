@@ -238,31 +238,65 @@ test('which jobs of a release run, with the app and without it', () => {
   assert.deepEqual(outcome({ app: false, publish: false }), { failed: '', skipped: 'worker-app worker-beside github-release prune-releases' });
 });
 
-test('the app goes along once it is out, and in a trial run when that is chosen', (t) => {
-  const step = /\n {6}- id: v\n {8}shell: bash\n {8}run: \|\n((?: {10}.*\n|\n)+)/.exec(jobOf(releaseYml, 'version'))![1]!.replace(/^ {10}/gm, '');
-  assert.match(jobOf(releaseYml, 'version'), /\n {6}app: \$\{\{ steps\.v\.outputs\.app \}\}\n/);
-  const [, number] = /version: '(.+)',/.exec(fs.readFileSync(new URL('../src/config.ts', import.meta.url), 'utf8'))!;
-
-  // Of the repository only what the step reads, so that the server can say both.
+/** The step that decides what a run makes and whether it publishes that, in a folder with only what it reads of the repository. `programs`: what stands in for those that ask elsewhere. */
+function versionStep(t: TestContext, programs: Record<string, string>) {
+  const step = /\n {6}- id: v\n(?: {8}env:\n(?: {10}.+\n)+)? {8}shell: bash\n {8}run: \|\n((?: {10}.*\n|\n)+)/.exec(jobOf(releaseYml, 'version'))![1]!.replace(/^ {10}/gm, '');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-version-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const file of ['package.json', 'scripts/app-is-out.mjs', 'server/src/config.ts', 'server/src/services/workers/asking.ts']) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.copyFileSync(new URL(`../../${file}`, import.meta.url), path.join(root, file));
   }
-  // No tag is there yet.
   fs.mkdirSync(path.join(root, 'bin'));
-  fs.writeFileSync(path.join(root, 'bin/git'), '#!/bin/sh\n', { mode: 0o755 });
-
-  const asking = path.join(root, 'server/src/services/workers/asking.ts');
-  const app = (out: boolean, ref: string, inputs: Record<string, unknown>) => {
-    fs.writeFileSync(asking, fs.readFileSync(asking, 'utf8').replace(/(APP_IS_OUT: boolean = )\w+/, `$1${out}`));
+  for (const [name, code] of Object.entries(programs)) fs.writeFileSync(path.join(root, 'bin', name), `#!/bin/sh\n${code}\n`, { mode: 0o755 });
+  const run = (ref: string, inputs: Record<string, unknown>) => {
     fs.rmSync(path.join(root, 'output'), { force: true });
     const { status, stdout, stderr } = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', filled(step, { inputs })], {
       cwd: root, encoding: 'utf8',
-      env: { PATH: [path.join(root, 'bin'), path.dirname(process.execPath), process.env.PATH].join(':'), GITHUB_REF: ref, GITHUB_REF_NAME: ref.replace(/^refs\/\w+\//, ''), GITHUB_SHA: 'abc', GITHUB_OUTPUT: path.join(root, 'output') },
+      env: {
+        PATH: [path.join(root, 'bin'), path.dirname(process.execPath), process.env.PATH].join(':'), GITHUB_REPOSITORY: 'somebody/vibe', GITHUB_REF: ref, GITHUB_REF_NAME: ref.replace(/^refs\/\w+\//, ''),
+        GITHUB_SHA: 'abc', GITHUB_OUTPUT: path.join(root, 'output'),
+      },
     });
-    assert.equal(status, 0, stdout + stderr);
+    return { status, said: stdout + stderr };
+  };
+  return { root, run };
+}
+
+test('a version that is tagged at another commit is refused, and the error says whether it is released', (t) => {
+  const [, number] = /version: '(.+)',/.exec(fs.readFileSync(new URL('../src/config.ts', import.meta.url), 'utf8'))!;
+  const tagged = (commit: string) => `printf '${commit}\\trefs/tags/v${number}\\n'`;
+  const asks = `[ "$1 $2" = "api repos/somebody/vibe/releases/tags/v${number}" ] || exit 9\n`;
+  const byHand = { publish: true, with_app: true };
+  for (const [gh, said] of [
+    [`${asks}echo '{}'`, 'and released'],
+    [`${asks}echo 'gh: Not Found (HTTP 404)' >&2; exit 1`, 'but not released'],
+    [`${asks}echo 'gh: Bad gateway (HTTP 502)' >&2; exit 1`, 'and GitHub doesn\'t say whether it is released'],
+  ]) {
+    const { run } = versionStep(t, { git: tagged('def'), gh: gh! });
+    const { status, said: all } = run('refs/heads/main', byHand);
+    assert.equal(status, 1, all);
+    assert.deepEqual(all.match(/^::error::.*$/gm), [`::error::v${number} is already tagged at commit def, ${said}. Bump the version to publish this commit.`]);
+  }
+  // From the tag's own commit it goes on, and so does a run that publishes nothing. Nobody is asked then.
+  const own = versionStep(t, { git: tagged('abc'), gh: 'exit 9' });
+  assert.equal(own.run('refs/heads/main', byHand).status, 0);
+  const other = versionStep(t, { git: tagged('def'), gh: 'exit 9' });
+  assert.equal(other.run('refs/heads/main', { ...byHand, publish: false }).status, 0);
+  assert.match(jobOf(releaseYml, 'version'), /\n {10}GH_TOKEN: \$\{\{ github\.token \}\}\n/, 'gh asks nobody without it');
+});
+
+test('the app goes along once it is out, and in a trial run when that is chosen', (t) => {
+  assert.match(jobOf(releaseYml, 'version'), /\n {6}app: \$\{\{ steps\.v\.outputs\.app \}\}\n/);
+  const [, number] = /version: '(.+)',/.exec(fs.readFileSync(new URL('../src/config.ts', import.meta.url), 'utf8'))!;
+
+  // No tag is there yet.
+  const { root, run } = versionStep(t, { git: '' });
+  const asking = path.join(root, 'server/src/services/workers/asking.ts');
+  const app = (out: boolean, ref: string, inputs: Record<string, unknown>) => {
+    fs.writeFileSync(asking, fs.readFileSync(asking, 'utf8').replace(/(APP_IS_OUT: boolean = )\w+/, `$1${out}`));
+    const { status, said } = run(ref, inputs);
+    assert.equal(status, 0, said);
     return /^app=(.*)$/m.exec(fs.readFileSync(path.join(root, 'output'), 'utf8'))?.[1];
   };
   assert.equal(app(APP_IS_OUT, `refs/tags/v${number}`, {}), 'true', 'as it is now the next release has it');
