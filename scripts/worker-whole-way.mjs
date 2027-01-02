@@ -246,7 +246,7 @@ function setupsIn(folder) {
 
 /* -------------------------------- the server -------------------------------- */
 
-const server = Object.assign(new FilmServer(), { base: 'http://127.0.0.1:8484', account: ACCOUNT });
+const server = Object.assign(new FilmServer(), { base: 'http://127.0.0.1:8484', account: ACCOUNT, transcodes: path.join(programData, 'Vibe', 'transcodes') });
 /** The version that answers. */
 const serverVersion = async () => (await server.call('GET', '/system/info', undefined, {})).version;
 /** The computer that helps, as Admin gets to know of it. null: there is none. */
@@ -496,6 +496,8 @@ async function wholeWay() {
     await until(() => player.inHand() >= 25, 120, 'the film has enough in hand');
     await pc.takeAddress(FIRST_ADDRESS);
     const cutAt = performance.now();
+    // (Much more of the film is ready by now than its player has in hand, and all of that is shown whether anybody goes on making it or not.)
+    const fresh = player.sureToBeNew();
     if (typed) {
       await pages.worker.getByRole('button', { name: 'Show the status page' }).click();
       await pages.worker.getByRole('button', { name: 'Type the address' }).last().waitFor({ timeout: 90_000 });
@@ -508,11 +510,12 @@ async function wholeWay() {
     const backS = secondsSince(cutAt);
     must(after.id === before.id, 'it is another computer now');
     await player.watch(40);
+    await player.watchPart(fresh);
     const { stops, seconds } = player.stops();
     must(!stops && !player.errors.length, `the film stood still ${stops} times (${seconds} s); ${errorsOf([player]).join('; ')}`);
     const who = await converts(player);
     await end(film);
-    return `begun with ${free} of the processor free; back after ${backS} s by ${after.address}; the film never stood still, and ${who ?? 'the server'} converts it since`;
+    return `begun with ${free} of the processor free; back after ${backS} s by ${after.address}; the film never stood still to part ${fresh}, which was made after the address had gone, and ${who ?? 'the server'} converts it since`;
   });
 
   await step(`both come to version ${next.version}, Vibe Worker by its server's word alone`, async () => {

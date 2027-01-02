@@ -458,6 +458,24 @@ export class Player {
     return new Set(fs.readdirSync(path.join(this.server.transcodes, this.folder)).map((f) => f.match(/^seg(\d+)\.(ts|m4s)$/)?.[1]).filter(Boolean).map(Number));
   }
 
+  /**
+   * The first part that nobody can have begun yet: the second one after all that are there, for the next one can be under way. Only when that is shown
+   * (`watchPart`) it is sure that the film goes on being made. What comes before it can have been made long ago: the server has up to 3 minutes ready.
+   */
+  sureToBeNew() {
+    const made = this.made();
+    if (!made.size) throw new Error(`${this.name}: no part of it is there`);
+    const n = Math.max(...made) + 2;
+    if (!this.parts[n]) throw new Error(`${this.name}: it is all but made, to part ${n - 2} of ${this.parts.length}`);
+    return n;
+  }
+
+  /** Until this part was shown to its end, or the player has given up (its `errors` say so). However slow the computer is: for what is missing until then there are 5 minutes more. */
+  async watchPart(n) {
+    const end = this.parts[n].until - 0.05;
+    await until(() => this.position >= end || this.dead, Math.max(0, end - this.position) + 300, `${this.name}: part ${n} is shown`);
+  }
+
   /** How many finished parts there are from this one on without a gap. */
   madeFrom(n) {
     const made = this.made();
