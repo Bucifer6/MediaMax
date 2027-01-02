@@ -1,7 +1,19 @@
 ---
 title: Novità di {{product}} {{version}}
-version: 1.0.68
+version: 1.0.69
 ---
+
+**Vibe Worker: un secondo PC aiuta con i tuoi film · 1.0.69**
+
+- **I film si fermano a caricare perché il PC o il NAS su cui gira Vibe è troppo lento? Ora può aiutare un altro PC di casa.** Quando un dispositivo non può riprodurre un film così com'è, Vibe lo converte, ed è un lavoro pesante. Con il nuovo programma **Vibe Worker** può farlo al suo posto un PC con Windows 10 o 11, con o senza scheda video. Non conserva copie dei tuoi film.
+- **Non hai un secondo PC?** Allora non devi fare nulla. Il tuo server ora risponde ai PC di casa che lo cercano.
+- **Come aggiungere un PC.** Su quel PC apri Vibe in un browser come amministratore e vai in **Amministrazione → Impostazioni del server → Transcodifica → Altri computer**. In **Aggiungi un altro computer** scarica Vibe Worker e installalo. Se Windows avvisa di un autore sconosciuto, premi **Ulteriori informazioni** e poi **Esegui comunque**. Nella pagina che si apre premi **Inizia**, poi **Connetti**: compare un codice. Premi **Approva** in **Amministrazione → Panoramica** se lì il codice è lo stesso. Il server non viene trovato, come succede spesso con Docker? Premi **Scrivi l'indirizzo**. L'articolo della guida *Fai aiutare altri computer* spiega ogni passaggio.
+- **Non dà fastidio.** Ciò che fai su quel PC viene prima. Se vuoi, aiuta solo quando nessuno usa il PC. A batteria non accetta nuovi film, e **Metti in pausa** lo lascia riposare.
+- **Si aggiorna insieme al tuo server,** appena non sta convertendo nessun film. Se gli aggiornamenti automatici sono disattivati, premi **Aggiorna** accanto al PC.
+- **Il tuo server è un PC Windows?** Il programma di installazione aggiunge una regola del firewall, così gli altri PC di casa possono trovarlo. Avvisa anche quando altre persone potrebbero modificare la cartella in cui è installato Vibe, e ne indica una più sicura.
+- **L'app per telefono 1.0.56** mostra quando un PC chiede di aiutare. Lì puoi approvarlo, e anche aggiungere e aggiornare i PC.
+- **Buono a sapersi.** Se è attivo *Smart App Control* (Controllo intelligente delle app), Windows può rifiutare Vibe Worker. Un PC in standby non può aiutare. Se un PC si scollega mentre converte un film, il film può fermarsi per un momento, su iPhone, iPad o Apple TV fino a 30 secondi. In un'app Jellyfin può terminare con un errore. Un PC aiuta già con un comando? Continua come prima, ma lì non usare mai tutti e due insieme.
+- **Che cosa non abbiamo potuto provare.** Il server e Vibe Worker hanno sempre funzionato sullo stesso computer, senza scheda video, mai su due PC veri, e nessun film è stato provato su un telefono o una TV veri. Non abbiamo provato nemmeno i portatili che funzionano a batteria, i PC che vanno in standby o si riavviano durante un aggiornamento, né il primo aggiornamento vero. Se qualcosa non va, imposta **Usalo** su *Mai* per quel PC o disinstalla Vibe Worker: allora il tuo server converte i film da solo. E faccelo sapere.
 
 **Meno memoria dopo gli accessi · 1.0.68**
 
