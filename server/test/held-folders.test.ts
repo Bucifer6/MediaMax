@@ -219,6 +219,37 @@ for (const { name: shell, missing } of shells) {
     assert.deepEqual(said, ['its name: stays', 'a folder: True', 'True', 'a file: 1 2 3, owner S-1-5-32-544; inherits', 'X\\top\\one [2]', 'nothing of that name: True, True', 'its name: True']);
   });
 
+  test(`a data folder that is right already keeps its list all the while, also when everything in it is looked at (${shell})`, { skip }, () => {
+    const said = run('stays', `
+      New-Tree "$here\\data"
+      foreach ($i in 1..300) { [IO.File]::WriteAllText("$here\\data\\one\\$i.txt", '') }
+      Set-DataFolderAccess "$here\\data" $wanted
+      # Somebody who looks at the folder's list again and again meanwhile.
+      $state = [hashtable]::Synchronized(@{ goes = $true; n = 0; seen = @{} })
+      $other = [PowerShell]::Create().AddScript({ param($path, $get, $say, $state)
+        $get = [scriptblock]::Create($get); $say = [scriptblock]::Create($say); $item = [IO.DirectoryInfo]::new($path)
+        while ($state.goes) { $state.seen[(& $say (& $get $item))] = $true; $state.n++ }
+      }).AddArgument("$here\\data").AddArgument("\${function:Get-Access}").AddArgument("\${function:Get-AccessSummary}").AddArgument($state)
+      $run = $other.BeginInvoke()
+      while ($state.n -eq 0 -and -not $run.IsCompleted) { Start-Sleep -Milliseconds 20 }
+      $meanwhile = 0
+      foreach ($i in 1..5) {
+        & icacls.exe "$here\\data\\one\\b.txt" /grant "*$($UsersSid):F" /Q | Out-Null
+        $before = $state.n
+        Set-DataFolderAccess "$here\\data" $wanted -Always
+        $meanwhile += $state.n - $before
+        if ((Get-Is "$here\\data\\one\\b.txt") -match $UsersSid) { 'not all in it was looked at' }
+      }
+      $state.goes = $false; $other.EndInvoke($run) | Out-Null
+      "looked at many times: $($meanwhile -gt 10)$(if ($meanwhile -le 10) { " ($meanwhile)" }), lists that it had: $($state.seen.Count)"
+      # One that isn't right is for nobody else until all in it is.
+      $folder = Open-Folder "$here\\data"; $folder.SetList((Get-ListText ($wanted + @(New-Rule $UsersSid 'Modify')) 'top')); $folder.Dispose()
+      Set-DataFolderAccess "$here\\data" $wanted -Always
+      "right again: $((Get-Is "$here\\data") -eq (Get-AccessSummary (New-Access (Get-Item -LiteralPath $here) $wanted)))"
+    `);
+    assert.deepEqual(said, ['looked at many times: True, lists that it had: 1', 'right again: True']);
+  });
+
   test(`the data folder is closed but for its account; one that somebody has chosen keeps the rest of its permissions, and a link counts when administrators have made it (${shell})`, { skip }, () => {
     const said = run('data', `
       New-Tree "$here\\data"; New-Tree "$here\\elsewhere"

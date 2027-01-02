@@ -489,7 +489,8 @@ function Get-ListText($Rules, [string]$For) {
 # Gives a folder that is held exactly these entries, and everything in it what comes down from there, except for what is in
 # $But. Each is read back, so a list that wasn't taken is noticed. A link in there, or what has a second name elsewhere, ends
 # it while nothing is changed yet; with $Passed it is left, goes in there, and so does what fails. -CloseFirst: nobody but
-# administrators gets in until all is done, and the folder itself gets its list last. Without it others may only read.
+# administrators gets in until all is done, and the folder itself gets its list last. Without it the folder has its list from the
+# first moment: where others may only read, and where it was right before.
 function Set-AllAccess($Folder, $Rules, [string[]]$But = @(), $Passed, [switch]$CloseFirst) {
   try {
     if ($null -eq $Passed) { $Folder.LookInside($But) }
@@ -506,17 +507,19 @@ function Set-AllAccess($Folder, $Rules, [string[]]$But = @(), $Passed, [switch]$
 }
 
 # Vibe's own data folder: nobody but these may open it or what is in it. When the folder is right already nothing is done,
-# for it gets its list last; -Always looks at everything in it all the same.
+# for it gets its list last; -Always looks at everything in it all the same. The folder keeps its list meanwhile, so that the
+# account that it is for still gets in when the PC goes off in the middle.
 function Set-DataFolderAccess([string]$Dir, $Rules, [switch]$Always) {
   $folder = Open-Target $Dir
   try {
     $is = Get-AccessSummary (Get-Access $folder)
-    if (-not $Always -and $is -eq (Get-AccessSummary (New-Access $folder $Rules))) {
+    $isRight = $is -eq (Get-AccessSummary (New-Access $folder $Rules))
+    if ($isRight -and -not $Always) {
       Write-Log "Access to $Dir is already right: $is."
       return
     }
     $passed = New-Object 'Collections.Generic.List[string]'
-    try { Set-AllAccess $folder $Rules -Passed $passed -CloseFirst }
+    try { Set-AllAccess $folder $Rules -Passed $passed -CloseFirst:(-not $isRight) }
     catch [IO.InvalidDataException] { Write-Log "This drive keeps no list: $($_.Exception.Message)" }
     $passed | Select-Object -Unique | ForEach-Object { Write-Log "Left as it is: $_" }
   } finally { $folder.Dispose() }

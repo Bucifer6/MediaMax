@@ -118,6 +118,38 @@ test('without a data folder nothing in the program folder is left out of the loc
   }
 });
 
+test('a data folder is closed to all others only while its own list is not the right one; what is in it is gone through in either case', { skip }, () => {
+  for (const script of [setup, zip]) {
+    const file = path.join(folder, 'data-folder.ps1');
+    fs.writeFileSync(file, `\uFEFF$ErrorActionPreference = 'Stop'\n${accounts(script).filter((l) => !l.startsWith('$Admins')).join('\n')}\n${[...functionsOf(script).values()].join('\n')}
+      function Write-Log { }
+      function New-Rule($Sid) { $Sid }
+      function New-Access($Item, $Rules) { "$Rules" }
+      function Get-Access { $script:list }
+      function Get-AccessSummary($Acl) { $Acl }
+      function Get-ListText($Rules) { "$Rules" }
+      # (Each list that the folder itself gets, and what is set on all in it.)
+      function Open-Target {
+        $held = [pscustomobject]@{ FullName = 'the data' }
+        $held | Add-Member ScriptMethod SetList { $script:list = $args[0]; $script:did += "folder: $($args[0])" }
+        $held | Add-Member ScriptMethod SetInside { $script:did += "inside: $($args[0])" }
+        $held | Add-Member ScriptMethod Dispose { } -PassThru
+      }
+      foreach ($has in "$SystemSid $AdminsSid service", 'anything') {
+        foreach ($always in $false, $true) {
+          $script:list = $has; $script:did = @()
+          Set-DataFolderAccess 'the data' @($SystemSid, $AdminsSid, 'service') -Always:$always
+          ($did -join ', ').Replace("$SystemSid $AdminsSid", 'admins')
+        }
+      }
+      '.'
+    `);
+    const run = spawnSync(powershell!, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' });
+    const anew = 'folder: admins, inside: admins, inside: admins service, folder: admins service';
+    assert.deepEqual([run.stdout.split(/\r?\n/).slice(0, 4), run.stderr], [['', 'folder: admins service, inside: admins service', anew, anew], '']);
+  }
+});
+
 /** Folders with the lists that Windows gives for them: whose it is, and by account the rights,
     with "below" for what only counts for things made in there later, and "files" for what only counts for files made in there. */
 const FOLDERS: Record<string, { owner?: string; rules?: [string, number, string?][]; link?: true }> = {
