@@ -251,23 +251,26 @@ jobs:
           '@ | Set-Content "$env:RUNNER_TEMP\assert-rules.ps1"
           . "$env:RUNNER_TEMP\assert-rules.ps1"
           $app = Join-Path $env:ProgramFiles 'Vibe'
-          & powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install-service.ps1"
-          if ($LASTEXITCODE) { throw "install failed ($LASTEXITCODE)" }
-          $task = Get-ScheduledTask -TaskName Vibe
-          $task.Principal | Format-List UserId, LogonType, RunLevel
-          if ($task.Principal.UserId -notmatch 'SYSTEM') { throw 'task should run as SYSTEM' }
-          AssertRules 8484
-          $info = $null
-          for ($i = 0; $i -lt 30 -and -not $info; $i++) {
-            try { $info = Invoke-RestMethod http://127.0.0.1:8484/api/v1/system/info } catch { Start-Sleep 1 }
+          # The script is started by hand, in Windows PowerShell or in PowerShell 7.
+          foreach ($shell in 'powershell', 'pwsh') {
+            & $shell -NoProfile -ExecutionPolicy Bypass -File "$dir\install-service.ps1"
+            if ($LASTEXITCODE) { throw "install with $shell failed ($LASTEXITCODE)" }
+            $task = Get-ScheduledTask -TaskName Vibe
+            $task.Principal | Format-List UserId, LogonType, RunLevel
+            if ($task.Principal.UserId -notmatch 'SYSTEM') { throw "with $shell the task should run as SYSTEM" }
+            AssertRules 8484
+            $info = $null
+            for ($i = 0; $i -lt 30 -and -not $info; $i++) {
+              try { $info = Invoke-RestMethod http://127.0.0.1:8484/api/v1/system/info } catch { Start-Sleep 1 }
+            }
+            if (-not $info) { Show-TaskDiagnostics; throw "scheduled task did not start Vibe ($shell)" }
+            (Get-Process vibe).Path
+            & $shell -NoProfile -ExecutionPolicy Bypass -File "$dir\install-service.ps1" -Uninstall
+            if ($LASTEXITCODE) { throw "uninstall with $shell failed ($LASTEXITCODE)" }
+            if (Get-ScheduledTask -TaskName Vibe -ErrorAction SilentlyContinue) { throw "task still registered ($shell)" }
+            if (Get-NetFirewallRule -DisplayName 'Vibe (*' -ErrorAction SilentlyContinue) { throw "firewall rules left behind ($shell)" }
+            if (Test-Path "$env:ProgramFiles\Vibe") { throw "install folder left behind ($shell)" }
           }
-          if (-not $info) { Show-TaskDiagnostics; throw 'scheduled task did not start Vibe' }
-          (Get-Process vibe).Path
-          & powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install-service.ps1" -Uninstall
-          if ($LASTEXITCODE) { throw "uninstall failed ($LASTEXITCODE)" }
-          if (Get-ScheduledTask -TaskName Vibe -ErrorAction SilentlyContinue) { throw 'task still registered' }
-          if (Get-NetFirewallRule -DisplayName 'Vibe (*' -ErrorAction SilentlyContinue) { throw 'firewall rules left behind' }
-          if (Test-Path "$env:ProgramFiles\Vibe") { throw 'install folder left behind' }
 
           # Service as a Windows account (network shares that need a password): runs as it, keeps it on upgrade,
           # refuses a wrong password with exit code 2.
