@@ -347,6 +347,45 @@ test("Vibe Worker's own workflow: both parts, each where it belongs", () => {
   }
 });
 
+test('a pull request that changes what Vibe Worker is made of has it tried on Windows', () => {
+  const list = [.../^ {4}paths:\n((?: {6}- '.+'\n)+)/m.exec(appYml)![1]!.matchAll(/- '(.+)'/g)].map((m) => m[1]!);
+  const listed = (file: string) => list.some((one) => path.matchesGlob(file, one));
+  const src = fileURLToPath(new URL('../src/', import.meta.url));
+
+  /** What the program takes from the server's folders and the trial isn't started for, and why. */
+  const leftOut: Record<string, string> = {
+    'config.ts': 'its version changes with every release, and the program is packed with one of its own',
+    'db.ts': 'the server has the same database, and every test of both opens it',
+    'services/settings.ts': 'nearly all of it is the server\'s; the program only keeps its own values with it',
+    'services/transcoder.ts': 'nearly all of it is the server\'s and it changes often; the program runs the converter with it, which its tests in ci.yml do on Windows too',
+    'services/deviceSpeed.ts': 'the server chooses by it; the program\'s page takes one table of factors from it',
+    'services/gpuSelect.ts': 'the server chooses by it; the program\'s page takes names of devices from it',
+    'threadpool.ts': 'one number for Node, the same on every system',
+    'util/deviceName.ts': 'works on text alone, the same on every system',
+    'util/freeMemory.ts': 'asks Node alone on Windows',
+    'util/ids.ts': 'the same on every system',
+    'util/log.ts': 'every test of both writes with it',
+    'util/misc.ts': 'the same on every system',
+    'util/net.ts': 'the same on every system',
+    'util/semver.ts': 'works on text alone, the same on every system',
+    'util/shownName.ts': 'works on text alone, the same on every system',
+  };
+  const own = [path.join(src, 'worker-entry.ts'), ...fs.readdirSync(path.join(src, 'worker')).map((name) => path.join(src, 'worker', name))];
+  const taken = new Set(own.flatMap((file) => [...fs.readFileSync(file, 'utf8').matchAll(/(?:\bfrom|\bimport|\bimport\()\s*'(\.[^']+)\.js'/g)].map((m) => path.relative(src, path.resolve(path.dirname(file), `${m[1]}.ts`)))));
+  const outside = [...taken].filter((file) => !own.includes(path.join(src, file))).sort();
+  assert.ok(outside.includes('services/workers/protocol.ts') && outside.includes('services/transcoder.ts'), 'both ways of importing are found');
+  for (const file of own) assert.ok(listed(`server/src/${path.relative(src, file)}`), file);
+  assert.deepEqual(outside.filter((file) => !listed(`server/src/${file}`)), Object.keys(leftOut).sort(), 'each is on the list of worker-app.yml, or left out here with its reason');
+
+  // And what the job makes the program with.
+  const scripts = [...jobOf(appYml, 'app').matchAll(/\bnode (scripts\/\S+\.mjs)/g)].map((m) => m[1]!);
+  assert.ok(scripts.includes('scripts/fetch-ffmpeg.mjs'));
+  assert.deepEqual([...scripts, 'scripts/ffmpeg.json'].filter((file) => !listed(file)), []);
+  // Every line stands for a file that is there.
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  assert.deepEqual(list.filter((one) => !fs.globSync(one, { cwd: root }).length), []);
+});
+
 test('the whole way from both setup programs to an update is tried wherever both are tried on one PC, and in no other job', () => {
   const [way, beside] = [jobOf(appYml, 'whole-way'), jobOf(appYml, 'beside')];
   assert.equal(conditionOf(way), conditionOf(beside));
