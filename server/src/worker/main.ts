@@ -39,9 +39,10 @@ const log = logger('worker');
  * endedMs: how long the word that a run has ended can have been lost with its connection. reportMs: how long the server may take to
  * answer a hardware report. ticketMs: how long it may take to give a ticket. nextMs: how long a greeting waits for the server's next word. goodbyeMs: how long
  * the goodbye before a sleep may take to get out. asleepMs: how long this program keeps away after it, if nobody says before that the computer is awake: it can
- * have stayed so. (Tests shorten them.)
+ * have stayed so. shutdownMs: the same for a computer that is being shut down, where this program runs on to the very end: with open programs and updates of Windows that
+ * can take so long, and a server that had it back meanwhile would give it films again. (Tests shorten them.)
  */
-export const workerTiming = { silenceMs: 60_000, quietMs: 10_000, openMs: 3000, idleOpenMs: 15_000, replacedMs: 60_000, goOnMs: 120_000, endedMs: 30_000, reportMs: 30_000, ticketMs: 5000, nextMs: 10_000, goodbyeMs: 1000, asleepMs: 20_000 };
+export const workerTiming = { silenceMs: 60_000, quietMs: 10_000, openMs: 3000, idleOpenMs: 15_000, replacedMs: 60_000, goOnMs: 120_000, endedMs: 30_000, reportMs: 30_000, ticketMs: 5000, nextMs: 10_000, goodbyeMs: 1000, asleepMs: 20_000, shutdownMs: 120_000 };
 /** The encoders of graphics cards are named like this one, h264_nvenc. (Those of a processor: libx264.) */
 const ON_CARD = /^(h264|hevc|av1)_/;
 /** When a converter couldn't be started it is tried once more, after this time: something can hold its file for a moment. */
@@ -129,9 +130,9 @@ export interface WorkerProgram {
   tryNow(): void;
   /**
    * This computer is about to sleep: says goodbye to its server and closes the line. Over once that is out, or can't get out in time. The converters stay, and it
-   * comes back by itself after a while (workerTiming.asleepMs). When that has begun, asking again changes nothing.
+   * comes back by itself after a while (`forMs`, else workerTiming.asleepMs). When that has begun, asking again changes nothing, but for a longer time, which begins anew.
    */
-  leave(why: 'sleep'): Promise<void>;
+  leave(why: 'sleep', forMs?: number): Promise<void>;
   /** This computer is awake again: connects at once, and looks again at its graphics cards and for what is to be measured, for a card can have been changed meanwhile. */
   comeBack(): void;
   /** Leaves its server, for this reason, and ends all it has at work. The process goes on, and another worker can be started in it once this is over. */
@@ -303,6 +304,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
   let endWatch: (() => void) | null = null;
   /** The goodbye before a sleep, until it tries to connect again. */
   let asleep: Promise<void> | null = null;
+  let asleepForMs = 0;
   /** How long it had been without the server when it tried again after a sleep. The pauses between its tries count from there. */
   let sleptMs = 0;
   /** Whether the server takes reports from the middle of a test, as its welcome says. null: there is no connection. */
@@ -972,8 +974,18 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     tryAgain();
   };
 
+  /** Tries again after this time, and not before. */
+  const staysAway = (ms: number) => {
+    asleepForMs = ms;
+    clearTimeout(reconnect);
+    reconnect = setTimeout(tryAgain, ms);
+  };
   /** (Ended here and at once, not when the server closes the line as well: whoever wakes up meanwhile can connect again.) */
-  const leaveForSleep = (): Promise<void> => {
+  const leaveForSleep = (forMs: number): Promise<void> => {
+    if (asleep) {
+      if (forMs > asleepForMs) staysAway(forMs);
+      return asleep;
+    }
     // (A server that isn't asked again by itself isn't asked because of a sleep either.)
     if (!ws && !reconnect) return Promise.resolve();
     const [line, wasGreeted] = [ws, greeted];
@@ -984,7 +996,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     relayWithoutLine(wasGreeted);
     // (The time for which the converters go on begins now.)
     lostMs();
-    reconnect = setTimeout(tryAgain, workerTiming.asleepMs);
+    staysAway(forMs);
     if (link.state !== 'refused') link = { state: 'lost' };
     log.info(`This computer goes to sleep, so ${base} is left alone until it is awake again`);
     const isOut = new Promise<void>((resolve) => {
@@ -1073,7 +1085,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
     },
     tryNow,
     // (One that has said that it leaves for good ends with this line, as with every other end of it.)
-    leave: (why) => (stopped || leaves ? stop(why) : asleep ?? leaveForSleep()),
+    leave: (why, forMs = workerTiming.asleepMs) => (stopped || leaves ? stop(why) : leaveForSleep(forMs)),
     comeBack: () => {
       if (stopped) return;
       // (They begin when the server has let it in for the first time.)

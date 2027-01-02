@@ -308,7 +308,7 @@ test('the icon says how the computer is used and hears how it is, and before a s
   assert.equal(converters.length, 1);
 
   const began = performance.now();
-  await icon(pc, { ...quiet, going: 'shutdown' });
+  await icon(pc, { ...quiet, going: 'sleep' });
   assert.ok(!workerOnline(id), 'the answer comes when the goodbye is out');
   assert.equal(listWorkers().find((w) => w.id === id)?.gone?.why, 'sleep');
   // (What becomes of it once the line is back is for the server to say, which has given the film to another machine.)
@@ -320,6 +320,20 @@ test('the icon says how the computer is used and hears how it is, and before a s
   await until('its line, by itself', () => workerOnline(id), 40_000);
   const passed = performance.now() - began;
   assert.ok(passed > 19_000 && passed < 30_000, `after ${Math.round(passed)} ms`);
+});
+
+test('the icon says that the computer is being shut down: the worker stays away until that is done, and comes back by itself when nothing comes of it', async () => {
+  // (Its two times are shorter here: 2 s for a sleep, 7 s for a shutdown.)
+  const pc = await helper(newHome(), { first: 'const later = setTimeout; globalThis.setTimeout = Object.assign((f, ms, ...more) => later(f, ms === 120_000 ? 7000 : ms === 20_000 ? 2000 : ms, ...more), later);' });
+  const id = itsId(pc);
+  const began = performance.now();
+  await icon(pc, { ...quiet, going: 'shutdown' });
+  assert.equal(listWorkers().find((w) => w.id === id)?.gone?.why, 'sleep', 'Admin says what it says of a sleep');
+  // (Another account's icon can say it in other words.)
+  await icon(pc, { ...quiet, going: 'sleep' });
+  await until('its line, by itself', () => workerOnline(id), 20_000);
+  const passed = performance.now() - began;
+  assert.ok(passed > 6500 && passed < 12_000, `after ${Math.round(passed)} ms`);
 });
 
 /* ---------------------------------- the account ---------------------------------- */

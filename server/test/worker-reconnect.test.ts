@@ -394,6 +394,24 @@ test('the computer stays awake after all: the worker is back by itself after its
   await goesOn(w);
 });
 
+test('told of a shutdown while it is away for a sleep, it stays away for as long as that takes, and a sleep after that makes it no shorter', async () => {
+  const { w, link } = await converting({ ...upToDate(), fake: WORKS, way: {}, timing: { silenceMs: 60_000, asleepMs: 1500 } });
+  letIn(link);
+  await goesOn(w);
+  w.tell({ leave: 'sleep' });
+  await sleep(500);
+  const t = Date.now();
+  w.tell({ leave: 'sleep', leaveMs: 5000 });
+  await sleep(500);
+  w.tell({ leave: 'sleep' });
+  await w.until('all to be over', () => w.own.leftAfter.length === 3);
+  assert.deepEqual((await itsHello(w, 1)).runs, ['job-0']);
+  const ms = w.links[1].at - t;
+  assert.ok(ms > 4900 && ms < 6300, `after ${ms} ms`);
+  letIn(w.links[1], { 0: 'keep' });
+  await goesOn(w);
+});
+
 test('asleep for longer than converters go on without their server: they end; when it wakes up the network may not be there at once, and the worker doesn\'t wait for long', async () => {
   const { w, link } = await converting({ ...upToDate(), fake: WORKS, way: {}, onHello: (l, n) => n === 1 && l.raw.destroy() });
   letIn(link);

@@ -622,13 +622,13 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   };
 
   /** The computer is about to sleep: over once the goodbye is out. The line comes back when it is awake, or by itself when nobody says that. */
-  const leaveForSleep = async () => {
-    asleepUntil = now() + workerTiming.asleepMs;
-    await going?.program.leave('sleep');
+  const leaveForSleep = async (ms = workerTiming.asleepMs) => {
+    asleepUntil = Math.max(asleepUntil, now() + ms);
+    await going?.program.leave('sleep', ms);
   };
   /**
    * The icon of a session says how the computer is used there, and that it is about to sleep or to be shut down: in the background the program beside this one may not
-   * hear of that. Every account may say so. So the line is only left for a while in both cases, and it comes back by itself.
+   * hear of that. Every account may say so. So the line is only left for a while in both cases, for longer when it is shut down, and it comes back by itself.
    */
   const session = async (body: unknown) => {
     const report = data.readSession(body);
@@ -636,7 +636,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       guest().report(report);
       overRemote = guest().remote;
     }
-    if (report?.going) await leaveForSleep();
+    if (report?.going) await leaveForSleep(report.going === 'shutdown' ? workerTiming.shutdownMs : undefined);
     return data.sessionAnswer(source);
   };
 
@@ -837,7 +837,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       lookAtRuns();
       lookAtLoad(s);
     },
-    sleep: leaveForSleep,
+    sleep: () => leaveForSleep(),
     wake: () => {
       asleepUntil = 0;
       going?.program.comeBack();
