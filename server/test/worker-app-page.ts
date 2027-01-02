@@ -1,6 +1,6 @@
 // Vibe Worker's page for the tests: the real program, pressed through its own page as a browser does it, and a real server here that it helps. Its search is made up, for a
 // computer has only one network, and what its hardware can do is found out by the real FFmpeg, but for how fast that is. For the tests
-// worker-app-setup, worker-app-lost, worker-app-status and worker-app-beside.
+// worker-app-setup, worker-app-lost, worker-app-ended, worker-app-status and worker-app-beside.
 import { after, afterEach, mock, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -36,13 +36,13 @@ export const clock = { ahead: 0 };
 const now = performance.now.bind(performance);
 mock.method(performance, 'now', () => now() + clock.ahead);
 
-/** This server at one more port. All that it is asked for there is noted. */
-export async function another(t?: TestContext) {
+/** This server at one more port, or at this one. All that it is asked for there is noted. */
+export async function another(t?: TestContext, port = 0) {
   const one = await buildApp();
   const asked: string[] = [];
   const note = (req: { url?: string }) => void asked.push(req.url!.replace(/^.*\//, ''));
   one.server.prependListener('request', note).prependListener('upgrade', note);
-  await one.listen({ port: 0, host: '127.0.0.1' });
+  await one.listen({ port, host: '127.0.0.1' });
   t?.after(() => one.close());
   return { port: (one.server.address() as AddressInfo).port, asked, closes: () => one.close(), lines: () => one.websocketServer.clients.size, cut: () => one.websocketServer.clients.forEach((ws) => ws.terminate()), say: (m: object) => one.websocketServer.clients.forEach((ws) => ws.send(JSON.stringify(m))) };
 }

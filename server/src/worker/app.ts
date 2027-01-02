@@ -213,6 +213,8 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   /** How many pairings there were: after each one the line begins anew. */
   let pairings = 0;
   let going: Going | null = null;
+  /** Where the last try of this line was refused, for as long as that is what has become of it: there the server is, whatever address is stored. */
+  let refusedAt: ServerAddress | null = null;
   /** The server at the address that somebody has typed while none was paired. */
   let chosen: { server: FoundServer; text: string } | null = null;
   /** What somebody has typed. `url`: the paired server is there, by its own word, and the line is tried there. */
@@ -269,10 +271,20 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
 
   /* ---------------------------------- the line ---------------------------------- */
 
+  /*
+   * What a pairing does to the server that is stored, step by step:
+   *   asking, waiting   Nothing goes to the stored server.
+   *   trying            The word may have been lost, so the line goes to the server that was asked. In there: that is the yes. Not known there: it has broken off.
+   *   approved          The server that was asked is the stored one from now on, and the line goes there.
+   *   all else          Nobody has said yes, so the stored server stays what it was, and the line goes to it again with the keys that this computer has there: by itself, for
+   *                     it can be back any time, here or at another address. The page goes on showing the last word, until somebody presses something or the stored server
+   *                     lets this computer in. Without a stored server the last word is all there is.
+   */
+
   /** The server to which the line goes. (What was asked counts only while that is tried: a note of it can be left that couldn't be taken off.) */
   const itsServer = () => (pairing?.now.state === 'trying' ? keys.askedServer() : null) ?? keys.pairedServer();
   const wanted = (): string | null => {
-    if (!complete || ending || updating || (pairing && pairing.now.state !== 'trying')) return null;
+    if (!complete || ending || updating || pairing?.now.state === 'asking' || pairing?.now.state === 'waiting') return null;
     const its = itsServer();
     return its && [pairings, its.id, its.key, keys.identity().publicKey].join(' ');
   };
@@ -334,13 +346,19 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     if (pairing?.now.state !== 'trying') return;
     log.info(`${pairing.server.name} has not approved what was asked of it before the line broke off`);
     Object.assign(pairing, { now: { state: 'brokenOff' }, since: Date.now() });
+    // (The stored server can be the one that was asked, and then its line would stay as refused as it is.)
+    pairings++;
     tryTo(NOTE_STAYS, keys.forgetAsked);
     settle();
   };
   const lookAtAsked = () => {
+    const link = going?.program.link;
+    if (pairing && !isRunning(pairing) && link?.state === 'connected') {
+      log.info(`${itsServer()?.name ?? 'The server'} has let this computer in again`);
+      endPairing();
+    }
     if (pairing?.now.state !== 'trying') return;
     const asked = keys.askedServer();
-    const link = going?.program.link;
     if (link?.state === 'connected' && asked) {
       const { until: _until, keys: _keys, ...server } = asked;
       // (What can't be stored is tried again at the next look.)
@@ -362,7 +380,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       }
       lookAtAsked();
       // (While it is only tried whether it was approved, a no is no news.)
-      if (!pairing) sayRefusal(link);
+      if (pairing?.now.state !== 'trying') sayRefusal(link);
       lookUpVersion(link);
     }
     lookAtRuns();
@@ -401,6 +419,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
         way: parts.ways.provenWay(itsServer),
         tried: (at, how) => {
           follower.tried(at, how);
+          refusedAt = how === 'refused' ? at : null;
           triedTyped(at.url, how);
         },
         says,
@@ -423,7 +442,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   const end = async (why?: Parameters<WorkerProgram['stop']>[0]) => {
     const was = going;
     if (!was) return;
-    [going, about, saidOfLink] = [null, null, null];
+    [going, about, saidOfLink, refusedAt] = [null, null, null, null];
     was.follower.close();
     await was.program.stop(why);
   };
@@ -689,11 +708,13 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   };
   const askAgain = () => {
     // (By a second press none is begun anew.)
-    if (pairing) return isRunning(pairing) ? undefined : ask(pairing);
+    if (pairing && isRunning(pairing)) return;
     const its = keys.pairedServer();
     const link = going?.program.link;
-    if (!its || link?.state !== 'refused' || !data.asksAnew(link)) return;
-    askPaired(its, its.at, its.at.found ? null : its.at.url, link.why === 'taken');
+    // Where the line was refused it is asked, and not where it was before. (An address that somebody has typed goes before that, unless nobody answers there.)
+    const at = pairing && pairing.typed !== null && pairing.now.state !== 'brokenOff' ? null : refusedAt;
+    if (its && at && link?.state === 'refused' && data.asksAnew(link)) return askPaired(its, at, at.found ? null : at.url, link.why === 'taken' || !!pairing?.anew);
+    if (pairing) ask(pairing);
   };
 
   const forget = async () => {
@@ -703,7 +724,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       endPairing();
       await settling;
       const was = going;
-      [going, about, version, typed, chosen, testBegan] = [null, null, null, null, null, null];
+      [going, about, version, typed, chosen, testBegan, refusedAt] = [null, null, null, null, null, null, null];
       was?.follower.close();
       leaveHeard = await parts.ways.leaveForGood(was?.program ?? null);
       keep({ at: 'hardware', setupAt: Date.now() });

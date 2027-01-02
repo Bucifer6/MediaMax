@@ -1,0 +1,135 @@
+// Vibe Worker when what it has asked of a server ends without a yes: what the page says, and what goes to the server that it has.
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { another, approves, code, computer, helper, ready, write, type Computer } from './worker-app-page.ts';
+import { newHome } from './worker-app.ts';
+import { sleep, until } from './film-fake.ts';
+import { json, pretends, saysWhoItIs } from './worker-computer.ts';
+type WorkerPage = import('../src/worker/workerPage.ts').WorkerPage;
+
+const { config } = await import('../src/config.ts');
+const { serverId } = await import('../src/services/settings.ts');
+const { saveApproved } = await import('../src/services/workers/computers.ts');
+const { newKeys } = await import('../src/services/workers/proof.ts');
+
+/** What it waits for half a minute for comes soon: the next try, and the search for its server. */
+const SOON = 'const later = setTimeout; globalThis.setTimeout = (f, ms, ...more) => later(f, ms > 25_000 && ms <= 30_000 ? 300 : ms, ...more);';
+
+/** What the server says to a computer that asks, and when: to its `ask` itself, or once it has shown a code. Then what the page says of it. */
+const ENDS: Record<string, { to: 'ask' | 'open'; says?: object; closes?: number; page: string }> = {
+  declined: { to: 'open', says: { type: 'declined' }, page: 'declined' },
+  expired: { to: 'open', says: { type: 'expired' }, page: 'expired' },
+  off: { to: 'open', says: { type: 'off' }, page: 'off' },
+  refused: { to: 'ask', says: { type: 'refused', why: 'too_many_waiting', retryAfter: 30 }, page: 'full' },
+  'refused, for something about it': { to: 'ask', says: { type: 'refused', why: 'proxied' }, page: 'proxied' },
+  'broken off': { to: 'ask', closes: 1011, page: 'brokenOff' },
+  'broken off while it can be approved': { to: 'open', closes: 1011, page: 'brokenOff' },
+  'another version': { to: 'ask', closes: 4011, page: 'serverTooOld' },
+  'another address': { to: 'ask', says: {}, page: 'elsewhere' },
+};
+const says = (word: string) => ({ step, full }: WorkerPage) => step === 'approval' && (full!.pairing?.ended === word || full!.server?.problem === word);
+
+/** A server with this server's name and id, and with a key of its own, which knows no computer. What it was asked is in `heard`. */
+async function setUpAnew(t: TestContext, { to, says: last, closes: code, page }: (typeof ENDS)[string], on = 0) {
+  const keys = newKeys();
+  const heard: string[] = [];
+  let over = () => {};
+  const port: number = await pretends({ after: (f: () => void) => t.after((over = f)) } as unknown as TestContext, (_req, res) => json(res, 200, { id: serverId(), name: 'Vibe', version: config.version, setupRequired: false }), (ws, tell) => ws.on('message', (raw) => {
+    const m = JSON.parse(String(raw)) as { type: 'link' | 'ask' | 'open'; key: string; nonce: string };
+    heard.push(m.type);
+    if (m.type === 'link') return tell(saysWhoItIs(m, { id: serverId(), keys, address: `127.0.0.1:${port}`, state: 'unknown' }));
+    if (m.type === 'open') tell({ type: 'waiting', forMs: 600_000 });
+    if (m.type !== to) return tell({ type: 'offer', v: 1, id: serverId(), name: 'Vibe', key: keys.publicKey, nonce: crypto.randomBytes(32).toString('base64url'), address: `127.0.0.1:${port}` });
+    if (page === 'elsewhere') return tell({ type: 'offer', v: 1, id: serverId(), name: 'Vibe', key: keys.publicKey, nonce: crypto.randomBytes(32).toString('base64url'), address: '192.168.1.20:8484' });
+    if (last) tell(last);
+    if (code) ws.close(code);
+  }), on);
+  return { port, heard, closes: () => over() };
+}
+
+/** Its server has another key for a while, and the computer asks that one. It isn't let in, and that stands on its page. */
+async function asksInVain(t: TestContext, pc: Computer, there: Awaited<ReturnType<typeof another>>, how: string) {
+  const end = ENDS[how]!;
+  await there.closes();
+  const posing = await setUpAnew(t, end, there.port);
+  await pc.page.is('that it has another key', (p) => p.status?.link === 'posing');
+  await pc.page.press('askAgain');
+  await pc.page.is(how, says(end.page));
+  // Its own server is tried again, and until that is there the last word stays.
+  const { length } = posing.heard;
+  await until(`its line (${how})`, () => posing.heard.slice(length).filter((what) => what === 'link').length > 1, 20_000);
+  assert.ok(says(end.page)(await pc.page.state()), how);
+  return posing;
+}
+
+for (const [where, moves] of [['where it was', false], ['at another address', true]] as const) {
+  test(`it has asked in vain, and the server that it has is back ${where}: it is ready again, and nobody has pressed anything`, { timeout: 240_000 }, async (t) => {
+    let there = await another(t);
+    let pc = await helper(newHome(), { first: SOON, port: there.port });
+    for (const how of Object.keys(ENDS)) {
+      // (A computer may have five codes in ten minutes, and this is the way to have more.)
+      pc = await pc.again();
+      write(pc.its, 'found.json', [{ id: serverId(), name: 'Vibe', version: config.version, port: there.port }]);
+      await ready(pc);
+      const { paired } = pc.stored();
+      const posing = await asksInVain(t, pc, there, how);
+      posing.closes();
+      there = await another(t, moves ? 0 : there.port);
+      write(pc.its, 'found.json', [{ id: serverId(), name: 'Vibe', version: config.version, port: there.port }]);
+      const { full } = await ready(pc);
+      assert.deepEqual([full.pairing, full.server!.url], [null, `http://127.0.0.1:${there.port}`], how);
+      assert.deepEqual(pc.stored(), { format: 1, asked: null, paired: { ...paired, at: { ...paired!.at, url: `http://127.0.0.1:${there.port}` } } }, how);
+      assert.ok(!there.asked.includes('pair'), how);
+    }
+  });
+}
+
+test('it has asked in vain and has no server yet: that stays until somebody presses, and no line goes anywhere', { timeout: 120_000 }, async (t) => {
+  let pc = await computer(newHome(), { first: SOON });
+  await pc.page.press('name', { name: 'Garage PC' });
+  for (const [how, end] of Object.entries(ENDS)) {
+    const server = await setUpAnew(t, end);
+    pc = await pc.again();
+    write(pc.its, 'found.json', [{ id: serverId(), name: 'Vibe', version: config.version, port: server.port }]);
+    const { full } = await pc.page.is('the server', (p) => p.full.search?.found.find(({ url }) => url.endsWith(`:${server.port}`)));
+    await pc.page.press('connect', { key: full.search!.found.find(({ url }) => url.endsWith(`:${server.port}`))!.key });
+    await pc.page.is(how, says(end.page));
+    server.heard.length = 0;
+    await sleep(1000);
+    assert.ok(says(end.page)(await pc.page.state()), how);
+    assert.deepEqual([server.heard, pc.stored().paired ?? null, pc.stored().asked ?? null], [[], null, null], how);
+    await pc.page.press('stop');
+    assert.equal((await pc.page.state()).step, 'server', how);
+    server.closes();
+  }
+});
+
+/* ---------------------------------- where it asks again ---------------------------------- */
+
+test('its server has moved and doesn\'t know it any more: "Ask again" goes to where it was refused', { timeout: 120_000 }, async (t) => {
+  for (const how of ['found', 'typed', 'asked in vain before']) {
+    const old = await another(t);
+    const pc = await helper(newHome(), { first: SOON, port: old.port });
+    const posing = how === 'asked in vain before' ? await asksInVain(t, pc, old, 'broken off') : null;
+    posing?.closes();
+    await old.closes();
+    saveApproved([]);
+    const there = await another(t);
+    if (how === 'typed') {
+      write(pc.its, 'found.json', []);
+      await pc.page.press('address', { text: `127.0.0.1:${there.port}` });
+    } else write(pc.its, 'found.json', [{ id: serverId(), name: 'Vibe', version: config.version, port: there.port }]);
+    if (posing) await until('it to be refused there', () => there.asked.includes('link'), 20_000);
+    else await pc.page.is('that it isn\'t known there', (p) => p.status?.link === 'unknown');
+    await sleep(200);
+    await pc.page.press('askAgain');
+    await code(pc);
+    assert.deepEqual(there.asked.filter((what) => what === 'pair'), ['pair'], how);
+    await approves();
+    await ready(pc);
+    assert.equal(pc.stored().paired!.at.url, `http://127.0.0.1:${there.port}`, how);
+    await pc.kill();
+    saveApproved([]);
+  }
+});
