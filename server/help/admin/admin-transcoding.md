@@ -47,7 +47,7 @@ Other Windows, Linux or Mac computers can convert films for this server, with or
 
 **Linux, a Mac or Docker:** pair the computer with a command:
 
-1. Under **Add another computer**, open **Linux or Docker: pair with a command**, type a name, press **Pair** and copy the command it shows (the key is shown only once).
+1. Under **Add another computer**, open **Linux, Mac or Docker: pair with a command**, type a name, press **Pair** and copy the command it shows (the key is shown only once).
 2. On the other computer, install {{product}} and run that command: `vibe worker --server http://your-server:port --key …`. Keep it running, for example as a service.
 3. The computer connects and tests its hardware, which takes about a minute.
 4. Choose under **Use it** when it is to help. In Advanced mode, also add its devices to your list: they are in the **GPU / method** list of an entry, under the computer's name.

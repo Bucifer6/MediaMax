@@ -178,7 +178,7 @@ async function otherComputers(page, url) {
   await section.getByRole('link', { name: 'Download Vibe Worker' }).waitFor({ timeout: 5000 }).catch(() => must(false, 'there is no download'));
   await section.getByLabel('Update the other computers automatically').waitFor({ timeout: 5000 }).catch(() => must(false, 'there is no switch for updates'));
   must(await section.getByText('Install Vibe Worker there and approve it here.').isVisible(), 'the section doesn\'t say how a computer is added');
-  await section.getByText('Linux or Docker: pair with a command', { exact: true }).click();
+  await section.getByText('Linux, Mac or Docker: pair with a command', { exact: true }).click();
   await section.getByLabel('Name of the computer').fill('Garage PC');
   await section.getByRole('button', { name: 'Pair', exact: true }).click();
   await section.getByText(/^vibe worker --server \S+ --key \S+$/).waitFor({ timeout: 5000 }).catch(() => must(false, 'the command for that computer is not shown'));
@@ -257,7 +257,7 @@ async function computersAsk(page, api) {
   const hears = (asker, type, name) => until(() => asker.end?.type === type && asker.end.name === name, `a computer should hear "${type}" ${name ?? ''}`).catch((e) => must(false, `${e.message}, not ${JSON.stringify(asker.end)}`));
   const focused = (locator) => locator.evaluate((el) => el === document.activeElement);
   const says = (text) => page.getByText(text, { exact: true }).waitFor({ timeout: 8000 }).catch(() => must(false, `nothing says "${text}"`));
-  const noLongerAsks = 'Laptop no longer asks to help. If it has been approved, it is listed under Other computers.';
+  const noLongerAsks = 'Laptop no longer asks to help. If it has been approved, it is listed under Admin → Transcoding → Other computers.';
   const section = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Other computers', exact: true }) });
   /** It stands in the list, and helps. */
   const helps = async (name) => {
@@ -326,7 +326,7 @@ async function computersAsk(page, api) {
   await page.keyboard.press('Enter');
   await hears(first, 'approved', 'Laptop');
   await goes(first, 'a request that was answered stays on Overview');
-  await says('Laptop is approved. It is now listed under Other computers.');
+  await says('Laptop is approved. It is now listed under Admin → Transcoding → Other computers.');
   must((await page.getByText(noLongerAsks).count()) === 0, 'what was answered here is said to have gone');
   must(await focused(page.getByRole('heading', { level: 1 })), 'after Approve on Overview nothing has the focus');
 
@@ -686,7 +686,7 @@ async function anotherComputer(page, url, api) {
   // The command is for the others: it is folded.
   const pair = section.getByRole('button', { name: 'Pair', exact: true });
   must(!(await pair.isVisible()), 'the form for the command is open');
-  await section.getByText('Linux or Docker: pair with a command', { exact: true }).click();
+  await section.getByText('Linux, Mac or Docker: pair with a command', { exact: true }).click();
   await pair.click({ timeout: 1000 });
   await section.getByText(/^vibe worker --server \S+ --key smoke-key$/).waitFor({ timeout: 5000 }).catch(() => must(false, 'the command isn\'t shown where it is asked for'));
 

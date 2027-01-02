@@ -64,7 +64,7 @@ One PC runs either Vibe Worker or the command, never both: each would get the fi
 
 ## By a command: Linux, a Mac, Docker
 
-1. **Admin → Server settings → Transcoding → Other computers → Add another computer → Linux or Docker: pair with a command**, in
+1. **Admin → Server settings → Transcoding → Other computers → Add another computer → Linux, Mac or Docker: pair with a command**, in
    Basic or Advanced mode. The server shows a key once (only its SHA-256 is stored) and the command to run.
 2. On the other computer, install Vibe (it brings ffmpeg) and run
    `vibe worker --server http://<server>:<port> --key vw_…` (`vibe.exe` on Windows, where this goes on working too). The worker sends the key in its

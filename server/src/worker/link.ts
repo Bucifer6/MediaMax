@@ -125,6 +125,6 @@ export async function leaveForGood(p: WorkerProgram | null): Promise<boolean> {
   else if (its) over = await sayGoodbye(its).then(() => true, (e: unknown) => e instanceof NotLetIn && NOT_LISTED.includes(e.why));
   await p?.stop();
   keepServer(null);
-  if (!over && its) log.warn(`${its.name} could not be told that this computer leaves it. An administrator has to remove it there, under "Other computers".`);
+  if (!over && its) log.warn(`${its.name} could not be told that this computer leaves it. An administrator has to remove it there, under Admin → Transcoding → Other computers.`);
   return over;
 }

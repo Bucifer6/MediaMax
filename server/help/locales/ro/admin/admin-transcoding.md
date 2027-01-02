@@ -47,7 +47,7 @@ Alte calculatoare cu Windows, Linux sau Mac pot converti filme pentru acest serv
 
 **Linux, un Mac sau Docker:** asociază calculatorul cu o comandă:
 
-1. La **Adaugă alt calculator**, deschide **Linux sau Docker: asociază cu o comandă**, scrie un nume, apasă **Asociază** și copiază comanda afișată (cheia apare o singură dată).
+1. La **Adaugă alt calculator**, deschide **Linux, Mac sau Docker: asociază cu o comandă**, scrie un nume, apasă **Asociază** și copiază comanda afișată (cheia apare o singură dată).
 2. Pe celălalt calculator, instalează {{product}} și rulează acea comandă: `vibe worker --server http://your-server:port --key …`. Las-o să ruleze, de exemplu ca serviciu.
 3. Calculatorul se conectează și își testează hardware-ul, ceea ce durează cam un minut.
 4. Alege la **Folosește-l** când să ajute. În modul Avansat, adaugă și dispozitivele lui în lista ta: sunt în lista **Placă video / metodă** a unei intrări, sub numele calculatorului.

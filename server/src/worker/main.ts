@@ -1100,7 +1100,7 @@ export async function startWorker(o: WorkerOptions): Promise<WorkerProgram> {
 
 export function usage(): string {
   return 'Usage: vibe worker --server <http://server:port> --key <worker key> [--ffmpeg <path>] [--data <folder>]\n'
-    + 'Pair a worker in Admin → Server settings → Transcoding → Other computers to get its key.';
+    + 'Pair a worker in Admin → Transcoding → Other computers to get its key.';
 }
 
 /** The command's way in: with the key that somebody has made for it in Admin. */
@@ -1138,7 +1138,7 @@ export async function runWorker(platform: string = process.platform): Promise<vo
         process.exitCode = 3;
         void program.stop();
       } else if (!saidWhy) {
-        log.warn('Another program has connected to the server with the key of this worker, and only one of them can use it at a time. Each computer needs a pairing of its own (Admin → Server settings → Transcoding → Other computers) and runs the worker once.');
+        log.warn('Another program has connected to the server with the key of this worker, and only one of them can use it at a time. Each computer needs a pairing of its own (Admin → Transcoding → Other computers) and runs the worker once.');
         saidWhy = true;
       }
     },

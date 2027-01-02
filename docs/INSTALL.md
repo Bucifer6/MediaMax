@@ -487,7 +487,7 @@ and finally the next device in the list, or software. The admin dashboard shows 
 
 **Other computers.** Any other computer can convert films for Vibe too, with or without a graphics card. On a Windows PC at home install
 [Vibe Worker](#vibe-worker-another-windows-pc), press *Connect* there and approve it in Admin. On Linux, a Mac or in Docker install Vibe as on a server,
-then open **Admin → Server settings → Transcoding → Other computers → Linux or Docker: pair with a command** on your server and run the command
+then open **Admin → Server settings → Transcoding → Other computers → Linux, Mac or Docker: pair with a command** on your server and run the command
 that is shown there; update the server first, then these. Either needs no shared folders and no open port. Connect it by cable if you can: a line of
 100 Mbit/s carries about three Full HD films at once. Everything else is in [REMOTE_TRANSCODING.md](REMOTE_TRANSCODING.md).
 

@@ -47,7 +47,7 @@ Altri computer Windows, Linux o Mac possono convertire film per questo server, c
 
 **Linux, un Mac o Docker:** abbina il computer con un comando:
 
-1. In **Aggiungi un altro computer**, apri **Linux o Docker: abbina con un comando**, scrivi un nome, premi **Abbina** e copia il comando che mostra (la chiave viene mostrata una sola volta).
+1. In **Aggiungi un altro computer**, apri **Linux, Mac o Docker: abbina con un comando**, scrivi un nome, premi **Abbina** e copia il comando che mostra (la chiave viene mostrata una sola volta).
 2. Sull'altro computer, installa {{product}} ed esegui quel comando: `vibe worker --server http://your-server:port --key …`. Lascialo in esecuzione, per esempio come servizio.
 3. Il computer si connette e testa il suo hardware: ci vuole circa un minuto.
 4. Scegli in **Usalo** quando deve aiutare. In modalità Avanzata aggiungi anche i suoi dispositivi al tuo elenco: si trovano nell'elenco **GPU / metodo** di una voce, sotto il nome del computer.

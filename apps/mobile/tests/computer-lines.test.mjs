@@ -344,7 +344,7 @@ test('one press answers one computer: the next card that moves up into its place
   answered();
   await settle();
   // (The name that it got here. The focus is moved before anything is said, or a screen reader would be cut off.)
-  assert.deepEqual(heard(), ['approved', 'focus', 'Garage PC (2) is approved. It is now listed under Other computers.']);
+  assert.deepEqual(heard(), ['approved', 'focus', 'Garage PC (2) is approved. It is now listed under Admin → Transcoding → Other computers.']);
   assert.deepEqual([names(), page.cards.asked, page.cards.locked], [['Laptop'], null, true]);
   press('r2', 'approve');
   await after(999);
@@ -362,7 +362,7 @@ test('a card that goes by itself is said, without taking the focus, and the othe
   await after(1000);
   server.requests = [LAPTOP];
   await after(4000);
-  assert.deepEqual([names(), heard()], [['Laptop'], ['Garage PC no longer asks to help. If it has been approved, it is listed under Other computers.']]);
+  assert.deepEqual([names(), heard()], [['Laptop'], ['Garage PC no longer asks to help. If it has been approved, it is listed under Admin → Transcoding → Other computers.']]);
   press('r2', 'approve');
   press('r1', 'approve');
   assert.deepEqual([server.sent, page.cards.locked], [[], true]);
@@ -390,7 +390,7 @@ test('an answer that comes too late says what became of the computer; one that g
   // (It was approved all the same, or has gone: nobody here knows, so that is said.)
   server.requests = [LAPTOP];
   await after(4000);
-  assert.deepEqual([names(), heard()], [['Laptop'], ['Garage PC no longer asks to help. If it has been approved, it is listed under Other computers.']]);
+  assert.deepEqual([names(), heard()], [['Laptop'], ['Garage PC no longer asks to help. If it has been approved, it is listed under Admin → Transcoding → Other computers.']]);
   server.requests = [JOIN, LAPTOP];
   await after(5000);
   await after(1000);
@@ -403,7 +403,7 @@ test('an answer that comes too late says what became of the computer; one that g
   server.refuses = new ApiError(404, 'request_gone', 'x');
   press('r2', 'decline');
   await settle();
-  assert.deepEqual([names(), heard()], [[], ['focus', 'failed: Laptop no longer asks to help. If it has been approved, it is listed under Other computers.']]);
+  assert.deepEqual([names(), heard()], [[], ['focus', 'failed: Laptop no longer asks to help. If it has been approved, it is listed under Admin → Transcoding → Other computers.']]);
 });
 
 test('a question that fails is told and changes nothing; a closed page shows nothing more', async (t) => {

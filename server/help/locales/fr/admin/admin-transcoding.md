@@ -47,7 +47,7 @@ D’autres ordinateurs Windows, Linux ou Mac peuvent convertir des films pour ce
 
 **Linux, un Mac ou Docker :** associez l’ordinateur avec une commande :
 
-1. Sous **Ajouter un autre ordinateur**, ouvrez **Linux ou Docker : associer avec une commande**, saisissez un nom, appuyez sur **Associer** et copiez la commande affichée (la clé n’est affichée qu’une seule fois).
+1. Sous **Ajouter un autre ordinateur**, ouvrez **Linux, Mac ou Docker : associer avec une commande**, saisissez un nom, appuyez sur **Associer** et copiez la commande affichée (la clé n’est affichée qu’une seule fois).
 2. Sur l’autre ordinateur, installez {{product}} et exécutez cette commande : `vibe worker --server http://your-server:port --key …`. Laissez-la tourner, par exemple en tant que service.
 3. L’ordinateur se connecte et teste son matériel, ce qui prend environ une minute.
 4. Choisissez sous **L’utiliser** quand il doit aider. En mode Avancé, ajoutez aussi ses appareils à votre liste : ils figurent dans la liste **GPU / méthode** d’une entrée, sous le nom de l’ordinateur.

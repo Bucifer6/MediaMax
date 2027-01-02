@@ -52,7 +52,7 @@ const CANT = 'Vibe Worker can\'t convert on this computer yet.';
 const REST = 'Live TV and some other films are still converted on the server.';
 const ALL_SET = 'You\'re all set. Garage PC now converts films for Vibe at home when it is needed.';
 const CARD_FAILS = 'Its graphics card (Intel UHD Graphics 630) can\'t convert films. [Why?] [Test again]';
-const LISTED = 'Vibe at home lists this computer under Other computers. [It isn\'t there]';
+const LISTED = 'Vibe at home lists this computer under Admin → Transcoding → Other computers. [It isn\'t there]';
 const AWAY = 'Can\'t reach the server';
 const ANEW = '[Ask again] [Change server]';
 const USE_CARD = 'Intel UHD Graphics 630 works only while you are signed in to Windows. [Stay in the background and use the processor] [Use the card: help only while you are signed in]';
@@ -75,7 +75,7 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'server: self': [FOUND, 'Vibe Worker is for other computers: here it wouldn\'t take any load off.'],
   'server: not set up': [FOUND, 'Open http://192.168.1.20:8484 and finish setting it up first.'],
   'server: server too old': [FOUND, 'Vibe on Vibe at home is too old for Vibe Worker 1.0.71: update it first.'],
-  'server: worker too old': [FOUND, 'Vibe Worker is too old for this server. Get the new one there under Other computers.'],
+  'server: worker too old': [FOUND, 'Vibe Worker is too old for this server. Get the new one there under Admin → Transcoding → Other computers.'],
   'server: the one that was left couldn\'t be told': [...NONE, 'Holiday house couldn\'t be told that this computer has left it. Remove this computer there, under Admin → Transcoding → Other computers.'],
   'server: typed': [...NONE, 'Asking 192.168.1.20…'],
   'server: typed, no address': [...NONE, 'This isn\'t an address. Example: 192.168.1.20'],
@@ -98,7 +98,7 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'approval: expired': [`Nobody approved it within 10 minutes. ${OVER}`],
   'approval: full': [`Too many computers have asked there. Try again in 3 minutes. ${OVER}`],
   'approval: too often': [`You have asked five times. Try again in 1 minute. ${OVER}`],
-  'approval: off': [`Vibe at home takes no new computers now. An admin can switch that on under Other computers. ${OVER}`],
+  'approval: off': [`Vibe at home takes no new computers now. An admin can switch that on under Admin → Transcoding → Other computers. ${OVER}`],
   'approval: broken off': [`The connection to Vibe at home broke off. ${OVER}`],
   'approval: a problem of the server': [`192.168.1.20 isn't an address at home. Type the server's address at home. For everything else pair with a command. [Type the address] ${OVER}`],
   'approval: elsewhere': [ELSEWHERE],
@@ -174,13 +174,13 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'status: no device passes, and why': [`${CANT} [Why?] [Test again]`],
   'status: FFmpeg is missing': ['A part of Vibe Worker is missing. A virus scanner may have removed it. Run the setup program again.'],
   'status: server too old': ['Vibe on Vibe at home is too old for Vibe Worker 1.0.71: update it first.'],
-  'status: worker too old': ['Vibe Worker is too old for this server. Get the new one there under Other computers.'],
+  'status: worker too old': ['Vibe Worker is too old for this server. Get the new one there under Admin → Transcoding → Other computers.'],
   'status: twice': ['Another computer uses the same pairing. Was this disk copied? [Pair this computer anew] [Change server]'],
   'status: posing': [`Vibe at home was set up again, or another computer is posing as it. ${ANEW}`, 'Press Ask again only if you have set up the server anew.'],
   'status: unknown': [`Vibe at home doesn't recognise this computer any more. ${ANEW}`],
   'status: removed': [`An admin has removed this computer. ${ANEW}`],
   'status: update waits for films': ['Converting 1 film', 'Update ready · Vibe 1.0.72 comes when no film is converted here.'],
-  'status: update waits for an admin': ['Ready', 'Update ready · An admin can update it under Other computers.'],
+  'status: update waits for an admin': ['Ready', 'Update ready · An admin can update it under Admin → Transcoding → Other computers.'],
   'status: update ready': ['Ready', 'Update ready'],
   'status: update failed': ['Ready', 'The update to 1.0.72 didn\'t work. It is tried again tomorrow.'],
   'status: card needs somebody signed in': ['Ready', 'Helps when the other computers are busy.', USE_CARD],
@@ -304,7 +304,7 @@ test('of two states at once the page says the one that counts first', () => {
     ['Vibe at home doesn\'t recognise this computer any more.', { link: 'unknown' }],
     ['Vibe at home was set up again, or another computer is posing as it.', { link: 'posing' }],
     ['Another computer uses the same pairing. Was this disk copied?', { link: 'twice' }],
-    ['Vibe Worker is too old for this server. Get the new one there under Other computers.', { link: 'versions', why: 'workerTooOld' }],
+    ['Vibe Worker is too old for this server. Get the new one there under Admin → Transcoding → Other computers.', { link: 'versions', why: 'workerTooOld' }],
     ['Vibe Worker can\'t convert on this computer yet.', { broken: 'nothing' }],
     [AWAY, { link: 'away' }],
     ['Paused', { paused: true }],

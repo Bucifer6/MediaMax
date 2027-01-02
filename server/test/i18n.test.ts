@@ -168,11 +168,22 @@ test('the page of Vibe Worker names the pages of Admin, and its own button, as e
   const named: Record<string, string[]> = {
     'nav.admin': ['worker.approval.how'], 'admin.overview.overview': ['worker.approval.how'], 'worker.do.changeServer': ['worker.problem.another'],
     'worker.do.askAgain': ['worker.status.posingAsk'], 'worker.do.back': ['worker.approval.another'],
-    'admin.workers.title': ['worker.problem.workerTooOld', 'worker.approval.off', 'worker.done.listed', 'worker.status.updateAdmin'],
   };
   for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
     for (const [name, texts] of Object.entries(named)) for (const key of texts) assert.ok(String(cat[key]).includes(cat[name] as string), `${code}: ${cat[key] as string}`);
   }
+});
+
+test('every text that sends somebody to "Other computers" names the whole way there, as each language calls it', () => {
+  const texts = ['worker.problem.workerTooOld', 'worker.approval.off', 'worker.done.listed', 'worker.status.updateAdmin', 'worker.server.left', 'admin.workers.asks.approved', 'admin.workers.asks.gone'];
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    const way = ['nav.admin', 'player.method.transcode', 'admin.workers.title'].map((key) => String(cat[key])).join(' → ');
+    for (const key of texts) assert.ok(String(cat[key]).includes(way), `${code}: ${cat[key] as string}`);
+  }
+});
+
+test('a worker by command is for Linux, for a Mac and for Docker', () => {
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) for (const name of ['Linux', 'Mac', 'Docker']) assert.ok(String(cat['admin.workers.join.byCommand']).includes(name), `${code}: ${name}`);
 });
 
 test('Romanian uses comma-below ș ț, never cedilla ş ţ', () => {
