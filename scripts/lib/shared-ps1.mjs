@@ -12,7 +12,7 @@ const WANTED = {
     'Test-OnDrive', 'Get-FoldersAbove', 'Read-Access', 'Find-Stranger', 'Find-OpenAbove', 'Get-OtherPlaces',
   ],
   'windows/install-service.ps1': ['Remove-Folder'],
-  'windows/update-vibe.ps1': ['Split-Semver', 'Compare-Semver'],
+  'windows/update-vibe.ps1': ['Read-Values', 'Test-Version', 'Split-Semver', 'Compare-Semver'],
 };
 /** The accounts that the functions for folders name, and the script that sets them. */
 const ACCOUNTS = { file: 'windows-installer/tray-data-access.ps1', names: ['SystemSid', 'InstallerSid', 'Admins'] };

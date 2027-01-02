@@ -2,11 +2,13 @@
  * Server updates (Admin → Updates): version order, install detection, the GitHub release check against a mock
  * API, the checksum-verified download, and the admin routes.
  */
-import { test, after, beforeEach } from 'node:test';
+import { test, after, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import child from 'node:child_process';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -382,6 +384,41 @@ test('readUpdaterResult reads what update-vibe.ps1 writes (UTF-8 with a byte ord
   fs.writeFileSync(file, 'not json');
   assert.equal(updates.readUpdaterResult(file), null);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('each request to the updater task is known by an id of its own, and the server clears it away itself: when it can\'t be done, when nothing came of it, and at its start', async (t) => {
+  releases = [release(NEXT)];
+  await updates.checkForUpdates();
+  updates.setUpdateEnvironment({ updaterTask: true, serviceMode: true, install: 'windows-setup' });
+  const request = path.join(config.dataDir, 'update-request.json');
+  const asked: { version: string; id: string }[] = [];
+  let refuses = false;
+  t.mock.method(child, 'execFile', (_file: string, args: string[], _o: object, done: (...o: unknown[]) => void) => {
+    if (args[0] === '/Run') asked.push(JSON.parse(fs.readFileSync(request, 'utf8')));
+    setImmediate(done, refuses ? new Error('no') : null, '', refuses ? 'Access is denied.' : '');
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    mock.timers.reset();
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  refuses = true;
+  await assert.rejects(updates.installUpdate(null), /Access is denied/);
+  assert.ok(!fs.existsSync(request));
+  refuses = false;
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
+  await updates.installUpdate(null);
+  assert.ok(fs.existsSync(request), 'the task reads it, and leaves it there');
+  mock.timers.tick(10 * 60_000);
+  assert.equal(updates.updateStatus().state, 'idle');
+  assert.ok(!fs.existsSync(request), 'nor is it done at some later time');
+  await updates.installUpdate(null);
+  // Setup starts the server again.
+  await updates.initUpdates();
+  assert.ok(!fs.existsSync(request));
+  assert.deepEqual(asked.map((a) => [Object.keys(a).join(), a.version, /^[0-9a-f]{32}$/.test(a.id)]), Array(3).fill(['version,id', NEXT, true]));
+  assert.equal(new Set(asked.map((a) => a.id)).size, 3);
 });
 
 test('the tray helper starts the updater task, waits for it, then starts the tray app again', () => {

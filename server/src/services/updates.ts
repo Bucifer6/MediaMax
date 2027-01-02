@@ -8,8 +8,9 @@
  * setup program updates itself. Setup stops Vibe, upgrades it in the folder it is in (keeping tray or service mode,
  * the port and the data) and starts it again. Three ways to run setup, best first:
  *   - the "Vibe updater" scheduled task that setup registers (update-vibe.ps1, running as SYSTEM, startable by any
- *     signed-in user): the server only writes the version wanted to <data>/update-request.json and starts the task,
- *     which downloads the release from GitHub itself, checks it against SHA256SUMS.txt and runs setup. No Windows
+ *     signed-in user): the server only writes the version wanted to <data>/update-request.json and starts the task.
+ *     That only reads the file, knows by its id whether it is a new request, and leaves it to the server to clear it
+ *     away. It downloads the release from GitHub itself, checks it against SHA256SUMS.txt and runs setup. No Windows
  *     permission prompt and nobody at the server. In tray mode a small helper, running as the signed-in user, waits
  *     for the task and starts the tray app again (setup can't: it runs as SYSTEM there);
  *   - background service without that task (installs made before it existed): the server downloads and checks
@@ -335,9 +336,22 @@ export function helperStartArgs(powershellExe: string, encodedScript: string): s
   return ['start', '""', '/min', powershellExe, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encodedScript];
 }
 
+const requestFile = () => path.join(config.dataDir, 'update-request.json');
+
+/** What the updater task was asked for is done, or isn't to be done any more: the task itself leaves it there. */
+function clearRequest() {
+  try {
+    fs.rmSync(requestFile(), { force: true });
+  } catch (e) {
+    log.warn(`The request to the updater task can't be taken back: ${(e as Error).message}`);
+  }
+}
+
 /** Ask the "Vibe updater" task to install `version` (see update-vibe.ps1). */
 async function startUpdaterTask(version: string) {
-  fs.writeFileSync(path.join(config.dataDir, 'update-request.json'), JSON.stringify({ version }));
+  // (Whole or not at all: the task can look at any time.)
+  fs.writeFileSync(`${requestFile()}.part`, JSON.stringify({ version, id: crypto.randomUUID().replaceAll('-', '') }));
+  fs.renameSync(`${requestFile()}.part`, requestFile());
   if (serviceMode) {
     // Setup ends the server's own task (and what it started), but not this separate one.
     const started = await run(schtasksExe(), ['/Run', '/TN', UPDATER_TASK]);
@@ -405,7 +419,8 @@ export function readUpdaterResult(file = path.join(updaterDir(), 'result.json'))
 /** Windows setup installs: is the updater task there, does Vibe run as the service, and how did the last update go. */
 export async function initUpdates() {
   cleanupAfterUpdate();
-  if (detectInstall() !== 'windows-setup') return;
+  if ((pretended ?? detectInstall()) !== 'windows-setup') return;
+  clearRequest();
   const [task, service] = await Promise.all([run(schtasksExe(), ['/Query', '/TN', UPDATER_TASK]), isServiceMode()]);
   updaterTask = task.code === 0;
   serviceMode = service;
@@ -469,6 +484,7 @@ export async function installUpdate(actor: { id: string; displayName: string } |
         if (state !== 'installing') return clearInterval(watch);
         if (!r || !(Date.parse(r.at) > Date.parse(startedAt)) || r.ok) return;
         clearInterval(watch);
+        clearRequest();
         state = 'idle';
         save({ resultSeen: r.at, lastError: `The update did not install: ${r.message}` });
         logActivity('server', `Updating Vibe to ${version} failed: ${r.message}`, { severity: 'error' });
@@ -494,6 +510,7 @@ export async function installUpdate(actor: { id: string; displayName: string } |
     // Still running long after that: setup failed or was cancelled, so allow another try.
     setTimeout(() => {
       if (state !== 'installing') return;
+      clearRequest();
       state = 'idle';
       const r = updaterTask ? readUpdaterResult() : null;
       save({
@@ -507,6 +524,7 @@ export async function installUpdate(actor: { id: string; displayName: string } |
     }, 10 * 60000).unref();
     return updateStatus();
   } catch (e) {
+    clearRequest();
     state = 'idle';
     progress = null;
     const msg = (e as Error).message;

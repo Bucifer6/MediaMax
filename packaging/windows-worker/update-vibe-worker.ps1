@@ -57,7 +57,7 @@ function Get-Value([string]$Key, [string]$Name) {
 
 function Get-Installed { return Get-Value $InstalledKey 'DisplayVersion' }
 function Test-Newer($Version) {
-  if ($Version -isnot [string] -or $Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]{1,40})?\z') { return $false }
+  if (-not (Test-Version $Version)) { return $false }
   $installed = Get-Installed
   # (Numbers that no version has can't be compared.)
   try { return $installed -and (Compare-Semver $Version $installed) -gt 0 } catch { return $false }
@@ -65,19 +65,6 @@ function Test-Newer($Version) {
 
 function Get-SetupName([string]$Version) { return "vibe-worker-$Version-windows-x64-setup.exe" }
 
-# A small file with a few values. $null: it isn't there, or is nothing of that kind. It is opened once, and nobody is kept from
-# replacing or deleting it meanwhile.
-function Read-Values([string]$File) {
-  try {
-    $stream = New-Object IO.FileStream $File, 'Open', 'Read', 'ReadWrite, Delete'
-    try {
-      $bytes = New-Object byte[] (4KB + 1)
-      for ($length = 0; ($more = $stream.Read($bytes, $length, $bytes.Length - $length)) -gt 0; $length += $more) { }
-    } finally { $stream.Dispose() }
-    if ($length -gt 4KB) { return $null }
-    return ConvertFrom-Json ([Text.Encoding]::UTF8.GetString($bytes, 0, $length))
-  } catch { return $null }
-}
 # Whoever reads it finds it whole or not at all.
 function Write-Values([string]$File, $Values) {
   [IO.File]::WriteAllText("$File.part", (ConvertTo-Json $Values -Compress))
