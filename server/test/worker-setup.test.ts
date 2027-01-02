@@ -32,7 +32,7 @@ const WANTED = {
     'Test-OnDrive', 'Get-FoldersAbove', 'Read-Access', 'Find-Stranger', 'Find-OpenAbove', 'Get-OtherPlaces',
   ],
   'windows/install-service.ps1': ['Remove-Folder'],
-  'windows/update-vibe.ps1': ['Read-Values', 'Test-Version', 'Split-Semver', 'Compare-Semver'],
+  'windows/update-vibe.ps1': ['Read-Values', 'Test-Version', 'Save-File', 'Split-Semver', 'Compare-Semver'],
 };
 
 test("the worker's scripts get the functions for folders and versions as the server's have them", () => {

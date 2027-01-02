@@ -81,6 +81,22 @@ function Read-Values([string]$File) {
 
 function Test-Version($Version) { return $Version -is [string] -and $Version -match '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]{1,40})?\z' }
 
+# Fetches a file to exactly that path, which can have [ ] in it. What goes wrong with the web is thrown as a WebException.
+function Save-File([string]$Url, [string]$To, [string]$Agent) {
+  $ask = [Net.WebRequest]::Create($Url)
+  $ask.UserAgent = $Agent
+  $ask.Timeout = 1800000
+  try { $answer = $ask.GetResponse() } catch {
+    $its = $_.Exception
+    while ($its -isnot [Net.WebException] -and $its.InnerException) { $its = $its.InnerException }
+    throw $its
+  }
+  try {
+    $file = New-Object IO.FileStream $To, 'Create', 'Write'
+    try { $answer.GetResponseStream().CopyTo($file) } finally { $file.Dispose() }
+  } finally { $answer.Close() }
+}
+
 # Semantic version order, as the server's compareSemver: 1.10.0 > 1.9.3 and 1.2.0-beta.1 < 1.2.0.
 function Split-Semver([string]$V) {
   $V = ($V.Trim() -replace '^[vV]', '') -replace '\+.*$', ''
@@ -210,7 +226,7 @@ function Install-Release([string]$Requested) {
   if (-not $expected) { throw "SHA256SUMS.txt has no checksum for $setupName." }
 
   $setup = Join-Path $WorkDir $setupName
-  Invoke-WebRequest -UseBasicParsing -Headers @{ 'User-Agent' = $headers['User-Agent'] } -Uri $setupAsset.browser_download_url -OutFile $setup -TimeoutSec 1800
+  Save-File $setupAsset.browser_download_url $setup $headers['User-Agent']
   $got = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
   if ($got -ne $expected) {
     Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue

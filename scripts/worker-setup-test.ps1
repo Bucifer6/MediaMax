@@ -175,7 +175,7 @@ function Remove-Test {
   Stop-Setup
   Get-Process -Name 'vibe-worker', 'ffmpeg', 'VibeWorkerTray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Get-Process -Name 'vibe-worker', 'VibeWorkerTray' -ErrorAction SilentlyContinue | ForEach-Object { $_.WaitForExit(10000) | Out-Null }
-  foreach ($dir in 'C:\Games', $onDrive, $inProgramFiles, "$inProgramFiles 2", $beside, $settingsDir, $pageDir) { if (Test-Path -LiteralPath $dir) { cmd.exe /c rmdir /s /q "$dir" } }
+  foreach ($dir in 'C:\Games', $onDrive, $inProgramFiles, "$inProgramFiles 2", "$env:ProgramFiles\Vibe Worker [1]", $beside, $settingsDir, $pageDir) { if (Test-Path -LiteralPath $dir) { cmd.exe /c rmdir /s /q "$dir" } }
   @(Get-ChildItem -LiteralPath $env:ProgramData -Filter 'Vibe Worker*(before *' -Force) + @(Get-CardsTests) | ForEach-Object { cmd.exe /c rmdir /s /q "$($_.FullName)" }
   foreach ($key in $registryKey, $uninstallKey, $keptKey) { if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Recurse } }
   foreach ($whose in 'HKLM', 'HKCU') { Remove-ItemProperty -LiteralPath "${whose}:\$signIn" -Name 'Vibe Worker' -ErrorAction SilentlyContinue }
@@ -985,6 +985,8 @@ function Test-Update {
   Remove-Item -LiteralPath "$work\server.txt" -ErrorAction SilentlyContinue
   $old, $new = $Setup, $Next | ForEach-Object { [regex]::Match([IO.Path]::GetFileName($_), '^vibe-worker-(.+)-windows-x64-setup\.exe$').Groups[1].Value }
   $none, $wrong = '99.0.1', '99.0.2'
+  # (A folder whose name PowerShell takes for a pattern wherever it isn't told otherwise. The functions that this calls see it, too.)
+  $inProgramFiles = "$env:ProgramFiles\Vibe Worker [1]"
   $updates = "$inProgramFiles\updates"
   function Get-SetupName([string]$Version) { return "vibe-worker-$Version-windows-x64-setup.exe" }
   function Get-Installed { return [string](Get-ItemProperty -LiteralPath $uninstallKey).DisplayVersion }

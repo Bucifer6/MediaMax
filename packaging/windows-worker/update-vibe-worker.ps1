@@ -84,7 +84,7 @@ function Clear-Fetched {
 }
 
 function Get-File([string]$Url, [string]$To) {
-  try { Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $To -TimeoutSec 1800 -UserAgent 'VibeWorkerUpdater' } catch {
+  try { Save-File $Url $To 'VibeWorkerUpdater' } catch {
     $answer = $_.Exception.Response
     if ($answer -and [int]$answer.StatusCode -eq 404) { $script:Reason = 'gone' }
     throw

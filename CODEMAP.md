@@ -1269,7 +1269,7 @@ Shared API contract: `shared/src/types.ts` (interfaces are extended by declarati
   (`Assert-OwnFolder`), and one of the two folders that lies in the other only when it shall go as well (`Remove-Folder`).
 - Vibe Worker's setup (`packaging/windows-worker/vibe-worker-setup.ps1`: `-Check`, `-Stop`, `-Resume`, `-Mode background|tray`, `-Uninstall`): its
   folders with their rights (the table at the top of the script), the account and the task "Vibe Worker", which runs as LOCAL
-  SERVICE, or as SYSTEM when a graphics card works only so (`Find-Account` has both try the cards, 60 s each at most, and `Remove-CardsTests` takes away what is left of that, also before the next test and when it is uninstalled; `Select-Account`; an update keeps the account). `scripts/package-worker.mjs` puts it beside the program, with `shared.ps1`: 30 functions cut out of the server's three
+  SERVICE, or as SYSTEM when a graphics card works only so (`Find-Account` has both try the cards, 60 s each at most, and `Remove-CardsTests` takes away what is left of that, also before the next test and when it is uninstalled; `Select-Account`; an update keeps the account). `scripts/package-worker.mjs` puts it beside the program, with `shared.ps1`: 31 functions cut out of the server's three
   scripts by `scripts/lib/shared-ps1.mjs`, so a repair there reaches both, and one that is renamed there stops the packing. Watch
   out: none of the server's names may stand in a file of the worker (`worker-setup.test.ts`); a server's folder is known by its
   program or its database; PowerShell takes `$Mode` and `$mode` for one name. Every folder above the program

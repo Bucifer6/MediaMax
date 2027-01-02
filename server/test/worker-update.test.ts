@@ -472,7 +472,7 @@ async function installed(more = '') {
     base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`;
   }
   wanted.length = 0;
-  const app = path.join(root, `it's $app ${++scripts}`);
+  const app = path.join(root, `it's $app [${++scripts}]`);
   const updates = path.join(app, 'updates');
   const asked = path.join(app, 'update-request.json');
   fs.mkdirSync(app);
@@ -614,7 +614,7 @@ test('a release that is not there, no answer, and a file that is another one: wh
   }
   publish('1.0.71', 'the new setup');
   // Nobody listens there; and a drive on which nothing can be kept.
-  for (const more of ["$script:values.UpdateBase = 'http://127.0.0.1:9'", "function Invoke-WebRequest { throw 'There is not enough space on the disk.' }"]) {
+  for (const more of ["$script:values.UpdateBase = 'http://127.0.0.1:9'", "function Save-File { throw 'There is not enough space on the disk.' }"]) {
     const other = await installed(more);
     await other.run({ version: '1.0.71', step: 'fetch' });
     assert.deepEqual(other.result(), { ...fetched, ok: false, reason: 'offline' });

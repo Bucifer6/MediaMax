@@ -23,7 +23,7 @@ const id = () => randomUUID().replaceAll('-', '');
 let pcs = 0;
 /** A PC with Vibe 1.0.60, where the releases 1.0.61 and 1.0.62 can be had. `more`: what is different there. */
 function pc(more = '') {
-  const app = path.join(root, `it's $app ${++pcs}`);
+  const app = path.join(root, `it's $app [${++pcs}]`);
   const [updates, data] = [path.join(app, 'updates'), path.join(app, 'data')];
   const request = path.join(data, 'update-request.json');
   fs.mkdirSync(updates, { recursive: true });
@@ -40,10 +40,8 @@ function pc(more = '') {
       $assets = foreach ($name in "vibe-$($tag.Substring(1))-windows-x64-setup.exe", 'SHA256SUMS.txt') { [pscustomobject]@{ name = $name; browser_download_url = "https://github.com/Bucifer6/MediaMax/releases/download/$tag/$name" } }
       [pscustomobject]@{ tag_name = $tag; draft = $false; assets = @($assets) }
     }
-    function Invoke-WebRequest($Uri, $OutFile) {
-      if ($OutFile) { return [IO.File]::WriteAllText($OutFile, '${SETUP}') }
-      [pscustomobject]@{ Content = "${sum}  vibe-1.0.61-windows-x64-setup.exe\`n${sum}  vibe-1.0.62-windows-x64-setup.exe\`n" }
-    }
+    function Invoke-WebRequest { [pscustomobject]@{ Content = "${sum}  vibe-1.0.61-windows-x64-setup.exe\`n${sum}  vibe-1.0.62-windows-x64-setup.exe\`n" } }
+    function Save-File($Url, $To) { [IO.File]::WriteAllText($To, '${SETUP}') }
     function Start-Setup($File) {
       $version = ([IO.Path]::GetFileName($File)).Split('-')[1]
       Write-Host "installs $version"
