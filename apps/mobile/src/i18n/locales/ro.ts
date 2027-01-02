@@ -1532,7 +1532,7 @@ export const ro: Partial<Record<MessageKey, Message>> = {
   'worker.status.updateFailed': 'Actualizarea la versiunea {version} nu a reușit. Se încearcă din nou mâine.',
   'worker.page.starting': 'Vibe Worker pornește din nou…',
   'worker.page.silent': 'Vibe Worker nu răspunde. Deschide-l din meniul Start sau de la pictograma lui de lângă ceas (poate fi în spatele săgeții mici).',
-  'worker.page.viewOnly': 'Ca să schimbi ceva, deschide Vibe Worker din meniul Start, din contul persoanei care l-a configurat.',
+  'worker.page.viewOnly': 'Ca să schimbi ceva, deschide Vibe Worker din meniul Start, din contul persoanei care l-a configurat. Un administrator al acestui calculator poate și să dea clic dreapta pe pictograma de lângă ceas și să aleagă „Change settings…”.',
   'worker.page.nothingChanged': 'Nu s-a schimbat nimic.',
   'admin.serverSettings.offerQualityLevelsRenditions': 'Oferă niveluri de calitate (renditions) pentru transcodări',
   'admin.serverSettings.playersOnAutoQuality': 'Playerele pe calitate Auto primesc o scară 1080p/720p/480p/360p și comută după conexiune. Doar nivelul vizionat este codat; cu o singură sesiune de encoder hardware, comutarea repornește encoderul la noul bitrate.',

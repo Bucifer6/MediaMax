@@ -108,7 +108,7 @@ Si un administrador lo cambia mientras la persona que lo configuró no tiene la 
 
 Los dos muestran un icono junto al reloj. Puede que Windows lo esconda detrás de la flecha pequeña. Haz doble clic en él para abrir la página, o clic con el botón derecho para ver su menú. Ese menú está en inglés: con *Pause*, Vibe Worker deja de ayudar por ahora, y con *Go on* vuelve a ayudar. Si no está el icono, abre **Vibe Worker** desde el menú Inicio.
 
-Cualquiera que esté ante el PC puede ver la página y pulsar **Pausar**. Solo la persona que lo configuró puede cambiar lo demás, si lo abre desde el menú Inicio. Si el instalador pidió la contraseña de otra cuenta, esa persona es la que tenía la sesión de Windows iniciada.
+Cualquiera que esté ante el PC puede ver la página y pulsar **Pausar**. La persona que lo configuró también puede cambiar lo demás, si lo abre desde el menú Inicio. Un administrador de este PC también puede: con un clic con el botón derecho en el icono y *Change settings…*. Si el instalador pidió la contraseña de otra cuenta, la persona que lo configuró es la que tenía la sesión de Windows iniciada.
 
 ## Actualizaciones {#updates}
 

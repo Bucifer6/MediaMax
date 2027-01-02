@@ -108,7 +108,7 @@ When an administrator changes that while the person who set it up isn't signed i
 
 Both show an icon beside the clock. Windows may hide it behind the small arrow there. Double-click it to open the page, or right-click it for its menu. That menu is in English: with *Pause* Vibe Worker stops helping for now, and with *Go on* it helps again. If the icon isn't there, open **Vibe Worker** from the Start menu.
 
-Everybody at the PC can see the page and press **Pause**. Only the person who set it up can change something else, after opening it from the Start menu. If setup asked for the password of another account, that person is the one who was signed in to Windows.
+Everybody at the PC can see the page and press **Pause**. The person who set it up can change everything else too, after opening it from the Start menu. So can an administrator of this PC: right-click the icon and choose *Change settings…*. If setup asked for the password of another account, the person who set it up is the one who was signed in to Windows.
 
 ## Updates {#updates}
 

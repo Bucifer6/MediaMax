@@ -1483,7 +1483,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   'worker.status.updateFailed': 'La actualización a la versión {version} no ha funcionado. Mañana se vuelve a intentar.',
   'worker.page.starting': 'Vibe Worker se está iniciando de nuevo…',
   'worker.page.silent': 'Vibe Worker no responde. Ábrelo desde el menú Inicio o desde su icono junto al reloj (puede estar detrás de la flecha pequeña).',
-  'worker.page.viewOnly': 'Para cambiar algo, abre Vibe Worker desde el menú Inicio con la sesión de la persona que lo configuró.',
+  'worker.page.viewOnly': 'Para cambiar algo, abre Vibe Worker desde el menú Inicio con la sesión de la persona que lo configuró. Un administrador de este equipo también puede hacer clic con el botón derecho en el icono junto al reloj y elegir “Change settings…”.',
   'worker.page.nothingChanged': 'No se ha cambiado nada.',
   'admin.serverSettings.offerQualityLevelsRenditions': 'Ofrecer niveles de calidad (renditions) para transcodificaciones',
   'admin.serverSettings.playersOnAutoQuality': 'Los reproductores en calidad Automática reciben una escala de 1080p/720p/480p/360p y cambian según la conexión. Solo se codifica el nivel que se está viendo; con una única sesión de codificador por hardware, los cambios reinician el codificador con la nueva tasa de bits.',

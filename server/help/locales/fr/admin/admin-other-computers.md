@@ -108,7 +108,7 @@ Si un administrateur change cela alors que la session de la personne qui l’a c
 
 Dans les deux cas, une icône s’affiche à côté de l’horloge. Windows peut la cacher derrière la petite flèche. Double-cliquez dessus pour ouvrir la page, ou faites un clic droit pour afficher son menu. Ce menu est en anglais : avec *Pause*, Vibe Worker cesse d’aider pour l’instant, et avec *Go on*, il aide de nouveau. Si l’icône n’est pas là, ouvrez **Vibe Worker** depuis le menu Démarrer.
 
-Toute personne devant le PC peut voir la page et cliquer sur **Mettre en pause**. Seule la personne qui l’a configuré peut changer le reste, en l’ouvrant depuis le menu Démarrer. Si le programme d’installation a demandé le mot de passe d’un autre compte, cette personne est celle dont la session Windows était ouverte.
+Toute personne devant le PC peut voir la page et cliquer sur **Mettre en pause**. La personne qui l’a configuré peut aussi changer le reste, en l’ouvrant depuis le menu Démarrer. Un administrateur de ce PC le peut également : il fait un clic droit sur l’icône et choisit *Change settings…*. Si le programme d’installation a demandé le mot de passe d’un autre compte, la personne qui l’a configuré est celle dont la session Windows était ouverte.
 
 ## Mises à jour {#updates}
 

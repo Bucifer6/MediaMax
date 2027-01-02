@@ -58,7 +58,7 @@ const ANEW = '[Ask again] [Change server]';
 const USE_CARD = 'Intel UHD Graphics 630 works only while you are signed in to Windows. [Stay in the background and use the processor] [Use the card: help only while you are signed in]';
 const WAITS = 'The other way has been chosen. It begins when the person who set up Vibe Worker is signed in and allows it. [Leave it as it is]';
 const RUN_SETUP = 'The other way has been chosen, but it isn\'t known who could change that from here. Run the setup program again and choose it there. [Leave it as it is]';
-const LOOK = 'To change something, open Vibe Worker from the Start menu, signed in as the person who set it up.';
+const LOOK = 'To change something, open Vibe Worker from the Start menu, signed in as the person who set it up. An administrator of this computer can also right-click the icon next to the clock and choose “Change settings…”.';
 
 const SAYS: Record<keyof typeof PAGES, string[]> = {
   'welcome': [],

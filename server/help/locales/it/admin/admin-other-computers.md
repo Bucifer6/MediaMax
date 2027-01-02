@@ -108,7 +108,7 @@ Se un amministratore lo cambia mentre la persona che lo ha configurato non ha ef
 
 In entrambi i casi c'è un'icona accanto all'orologio. Windows può nasconderla dietro la piccola freccia. Fai doppio clic sull'icona per aprire la pagina, o fai clic con il tasto destro per aprire il suo menu. Quel menu è in inglese: con *Pause* Vibe Worker smette per ora di aiutare, e con *Go on* torna ad aiutare. Se l'icona non c'è, apri **Vibe Worker** dal menu Start.
 
-Chiunque sia davanti al PC può vedere la pagina e premere **Metti in pausa**. Solo la persona che lo ha configurato può cambiare il resto, aprendolo dal menu Start. Se il programma di installazione ha chiesto la password di un altro account, quella persona è chi aveva effettuato l'accesso a Windows.
+Chiunque sia davanti al PC può vedere la pagina e premere **Metti in pausa**. La persona che lo ha configurato può cambiare anche il resto, aprendolo dal menu Start. Può farlo anche un amministratore di questo PC: basta fare clic con il tasto destro sull'icona e scegliere *Change settings…*. Se il programma di installazione ha chiesto la password di un altro account, la persona che lo ha configurato è chi aveva effettuato l'accesso a Windows.
 
 ## Aggiornamenti {#updates}
 

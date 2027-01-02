@@ -108,7 +108,7 @@ Dacă un administrator schimbă asta cât timp persoana care l-a configurat nu e
 
 În ambele cazuri apare o pictogramă lângă ceas. Windows o poate ascunde în spatele săgeții mici de acolo. Dă dublu clic pe ea ca să deschizi pagina sau clic dreapta ca să-i deschizi meniul. Meniul este în engleză: cu *Pause*, Vibe Worker nu mai ajută deocamdată, iar cu *Go on* ajută din nou. Dacă pictograma nu apare, deschide **Vibe Worker** din meniul Start.
 
-Oricine se află la PC poate vedea pagina și poate apăsa **Pune în pauză**. Doar persoana care l-a configurat poate schimba restul, deschizându-l din meniul Start. Dacă programul de instalare a cerut parola altui cont, acea persoană este cea care era conectată la Windows.
+Oricine se află la PC poate vedea pagina și poate apăsa **Pune în pauză**. Persoana care l-a configurat poate schimba și restul, deschizându-l din meniul Start. La fel și un administrator al acestui PC: dă clic dreapta pe pictogramă și alege *Change settings…*. Dacă programul de instalare a cerut parola altui cont, persoana care l-a configurat este cea care era conectată la Windows.
 
 ## Actualizări {#updates}
 

@@ -1543,7 +1543,7 @@ export const en = {
   'worker.status.updateFailed': 'The update to {version} didn\'t work. It is tried again tomorrow.',
   'worker.page.starting': 'Vibe Worker is starting again…',
   'worker.page.silent': 'Vibe Worker doesn\'t answer. Open it from the Start menu, or from its icon next to the clock (it may be behind the small arrow).',
-  'worker.page.viewOnly': 'To change something, open Vibe Worker from the Start menu, signed in as the person who set it up.',
+  'worker.page.viewOnly': 'To change something, open Vibe Worker from the Start menu, signed in as the person who set it up. An administrator of this computer can also right-click the icon next to the clock and choose “Change settings…”.',
   'worker.page.nothingChanged': 'Nothing was changed.',
   'admin.serverSettings.offerQualityLevelsRenditions': 'Offer quality levels (renditions) for transcodes',
   'admin.serverSettings.playersOnAutoQuality': 'Players on Auto quality get a 1080p/720p/480p/360p ladder and switch with the connection. Only the level being watched is encoded; with a single hardware encoder session, switches restart the encoder at the new bitrate.',
