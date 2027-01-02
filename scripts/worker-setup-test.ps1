@@ -960,24 +960,29 @@ function Test-Modes {
     Expect-Same (Get-Mode) (Get-InTray $true '') 'an update leaves it a tray app, and where it starts at sign-in'
   } finally { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
 
-  # Uninstalled while its person isn't signed in, here the second account: Windows has their part of the registry in a file then.
-  $file = "$((Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($second.Sid)").ProfileImagePath)\NTUSER.DAT"
-  function Use-Second([scriptblock]$Do) {
+  # Uninstalled while its person isn't signed in: Windows has their part of the registry in a file then. It is an account of its own,
+  # that nobody has used: Windows can keep that of one who was there for long after the last program.
+  $profiles = Add-Type -PassThru -Namespace VibeWorkerTest -Name Profiles -MemberDefinition '[DllImport("userenv.dll", CharSet = CharSet.Unicode)] public static extern int CreateProfile(string sid, string name, System.Text.StringBuilder folder, int room);'
+  $folder = New-Object Text.StringBuilder 260
+  $code = $profiles::CreateProfile($away.Sid, 'vibeaway', $folder, $folder.Capacity)
+  if ($code) { throw "no folder for the account vibeaway ($code)" }
+  $file = Join-Path "$folder" 'NTUSER.DAT'
+  function Use-Away([scriptblock]$Do) {
     reg.exe load 'HKU\vibe-worker-test' $file | Out-Null
-    if ($LASTEXITCODE) { throw "the second account's part of the registry can't be loaded" }
-    try { & $Do } finally { reg.exe unload 'HKU\vibe-worker-test' | Out-Null; if ($LASTEXITCODE) { throw "the second account's part of the registry stays loaded" } }
+    if ($LASTEXITCODE) { throw "the part of the registry of vibeaway can't be loaded" }
+    try { & $Do } finally { reg.exe unload 'HKU\vibe-worker-test' | Out-Null; if ($LASTEXITCODE) { throw 'the part of the registry of vibeaway stays loaded' } }
   }
   $theirs = 'HKU\vibe-worker-test\Software\Microsoft\Windows\CurrentVersion\Run'
-  Wait-Until { -not (Test-Path -LiteralPath "Registry::HKEY_USERS\$($second.Sid)") } "the second account isn't signed in" 30
-  Use-Second {
+  Expect (-not (Test-Path -LiteralPath "Registry::HKEY_USERS\$($away.Sid)")) "a person isn't signed in"
+  Use-Away {
     foreach ($name in 'Vibe Worker', 'Vibe Worker test') { reg.exe add $theirs /v $name /d 'something' /f | Out-Null }
     reg.exe add 'HKU\vibe-worker-test\Software\Vibe Worker' /v Told /d removed /f | Out-Null
   }
   Remove-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker'
-  Set-ItemProperty -LiteralPath $registryKey -Name 'TrayUser' -Value $second.Sid
+  Set-ItemProperty -LiteralPath $registryKey -Name 'TrayUser' -Value $away.Sid
   Uninstall-Works $inProgramFiles
-  Expect-Same "$([Microsoft.Win32.Registry]::Users.GetSubKeyNames() | Where-Object { $_ -match 'Vibe' -or $_ -eq $second.Sid })" '' "nothing of the second account's registry stays loaded"
-  $left = Use-Second { @(reg.exe query $theirs) + @(reg.exe query 'HKU\vibe-worker-test\Software') | Where-Object { $_ -match 'Vibe Worker' } }
+  Expect-Same "$([Microsoft.Win32.Registry]::Users.GetSubKeyNames() | Where-Object { $_ -match 'Vibe' -or $_ -eq $away.Sid })" '' 'nothing of their registry stays loaded'
+  $left = Use-Away { @(reg.exe query $theirs) + @(reg.exe query 'HKU\vibe-worker-test\Software') | Where-Object { $_ -match 'Vibe Worker' } }
   Expect-Same "$(@($left | ForEach-Object { $_.Trim() }) -join '; ')" 'Vibe Worker test    REG_SZ    something' 'and nothing of Vibe Worker is left in it, only what is not its own'
 }
 
@@ -1309,6 +1314,7 @@ public static class Icon { public static void Main(string[] asked) { if (asked.L
 $other = New-Account 'vibeother'
 $theirPerson = New-Account 'vibeperson'
 $second = New-Account 'vibesecond'
+$away = New-Account 'vibeaway'
 try {
   if ($Part -contains 'Fresh') {
     if (-not $Short) { Test-Fresh $inProgramFiles 'background' '' }
@@ -1332,6 +1338,6 @@ try {
   exit 1
 } finally {
   Remove-Test
-  foreach ($name in 'vibeother', 'vibeperson', 'vibesecond') { net.exe user $name /delete | Out-Null }
+  foreach ($name in 'vibeother', 'vibeperson', 'vibesecond', 'vibeaway') { net.exe user $name /delete | Out-Null }
   Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
