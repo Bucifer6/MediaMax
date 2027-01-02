@@ -447,7 +447,9 @@ function Use-Held {
   # Windows PowerShell writes files while it makes a program of that: in a folder that only administrators can look into.
   $place = Join-Path ([Environment]::GetFolderPath('Windows')) "Temp\vibe-$([guid]::NewGuid().ToString('N'))"
   $closed = New-Access ([pscustomobject]@{ PSIsContainer = $true }) @((New-Rule $SystemSid 'FullControl'), (New-Rule $AdminsSid 'FullControl'))
-  [IO.Directory]::CreateDirectory($place, $closed) | Out-Null
+  # (PowerShell 7 has that as an extension method, as in Get-Access.)
+  if ([IO.Directory].GetMethod('CreateDirectory', [type[]]([string], [Security.AccessControl.DirectorySecurity]))) { [IO.Directory]::CreateDirectory($place, $closed) | Out-Null }
+  else { [IO.FileSystemAclExtensions]::CreateDirectory($closed, $place) | Out-Null }
   $before = $env:TEMP, $env:TMP
   try {
     $env:TEMP = $env:TMP = $place
