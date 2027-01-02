@@ -2,7 +2,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { another, approves, code, computer, helper, ready, write, type Computer } from './worker-app-page.ts';
+import { another, approves, at, code, computer, helper, ready, write, type Computer } from './worker-app-page.ts';
 import { newHome } from './worker-app.ts';
 import { sleep, until } from './film-fake.ts';
 import { json, pretends, saysWhoItIs } from './worker-computer.ts';
@@ -107,11 +107,30 @@ test('it has asked in vain and has no server yet: that stays until somebody pres
 
 /* ---------------------------------- where it asks again ---------------------------------- */
 
+/** It leaves its server, and is paired with it once more by an address that somebody types. */
+async function pairsByHand(pc: Computer, port: number) {
+  await pc.page.press('forget');
+  await pc.page.is('the step of the server', at('server'));
+  write(pc.its, 'found.json', []);
+  await pc.page.press('address', { text: `127.0.0.1:${port}` });
+  const { full } = await pc.page.is('the server that was typed', (p) => p.full.server);
+  await pc.page.press('connect', { key: full.server!.key });
+  await code(pc);
+  await approves();
+  await pc.page.is('the test', at('hardware'));
+  await pc.page.press('continue', { step: 'hardware' });
+  await pc.page.press('continue', { step: 'done' });
+  await ready(pc);
+  assert.equal(pc.stored().paired!.at.found, false);
+}
+
 test('its server has moved and doesn\'t know it any more: "Ask again" goes to where it was refused', { timeout: 120_000 }, async (t) => {
-  for (const how of ['found', 'typed', 'asked in vain before']) {
+  for (const how of ['found', 'typed', 'asked in vain before', 'paired by a typed address, and declined before']) {
     const old = await another(t);
     const pc = await helper(newHome(), { first: SOON, port: old.port });
-    const posing = how === 'asked in vain before' ? await asksInVain(t, pc, old, 'broken off') : null;
+    const byHand = how.startsWith('paired by a typed address');
+    if (byHand) await pairsByHand(pc, old.port);
+    const posing = how.endsWith(' before') ? await asksInVain(t, pc, old, byHand ? 'declined' : 'broken off') : null;
     posing?.closes();
     await old.closes();
     saveApproved([]);
