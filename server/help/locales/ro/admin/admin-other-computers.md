@@ -106,7 +106,7 @@ Programul de instalare întreabă cum să ruleze Vibe Worker. Poți schimba asta
 
 Dacă un administrator schimbă asta cât timp persoana care l-a configurat nu este conectată, deocamdată totul rămâne cum este: pagina spune că celălalt mod așteaptă până când acea persoană se conectează și permite asta. Dacă nu se știe cine este acea persoană, rulează din nou programul de instalare Vibe Worker și alege acolo.
 
-În ambele cazuri apare o pictogramă lângă ceas. Windows o poate ascunde în spatele săgeții mici de acolo. Dă clic pe ea ca să deschizi pagina sau ca să pui în pauză. Dacă pictograma nu apare, deschide **Vibe Worker** din meniul Start.
+În ambele cazuri apare o pictogramă lângă ceas. Windows o poate ascunde în spatele săgeții mici de acolo. Dă dublu clic pe ea ca să deschizi pagina sau clic dreapta ca să-i deschizi meniul. Meniul este în engleză: cu *Pause*, Vibe Worker nu mai ajută deocamdată, iar cu *Go on* ajută din nou. Dacă pictograma nu apare, deschide **Vibe Worker** din meniul Start.
 
 Oricine se află la PC poate vedea pagina și poate apăsa **Pune în pauză**. Doar persoana care l-a configurat poate schimba restul, deschizându-l din meniul Start. Dacă programul de instalare a cerut parola altui cont, acea persoană este cea care era conectată la Windows.
 

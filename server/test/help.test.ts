@@ -266,6 +266,23 @@ test('that article names each cause of "waiting" and "not reachable", and what h
   assert.deepEqual(missing, []);
 });
 
+test('that article says what a double click and a right click on the icon do, and that its menu is in English, in every language', async () => {
+  const program = fs.readFileSync(new URL('../../packaging/windows-worker/VibeWorkerTray.cs', import.meta.url), 'utf8');
+  assert.match(program, /\bicon\.DoubleClick \+= delegate \{ Open\(\); \};/);
+  for (const item of ['Pause', 'Go on']) assert.ok(program.includes(`"${item}"`), `${item} is in the icon's menu`);
+
+  const words: Record<string, string[]> = {
+    en: ['Double-click it to open the page', 'right-click', 'in English'], es: ['doble clic en él para abrir la página', 'botón derecho', 'en inglés'],
+    fr: ['Double-cliquez dessus pour ouvrir la page', 'clic droit', 'en anglais'], it: ['doppio clic sull\'icona per aprire la pagina', 'tasto destro', 'in inglese'],
+    ro: ['dublu clic pe ea ca să deschizi pagina', 'clic dreapta', 'în engleză'],
+  };
+  const missing = (await inEveryLanguage('admin-other-computers')).flatMap(({ code, body }) => {
+    const section = body.split(/^## .*\{#background\}$/m)[1]?.split(/^## /m)[0] ?? '';
+    return [...words[code], '*Pause*', '*Go on*'].filter((word) => !section.includes(word)).map((word) => `${code}: no "${word}"`);
+  });
+  assert.deepEqual(missing, []);
+});
+
 test('that article says of a full-screen program what it says of "Only when the server is busy", and with which choice a new computer begins, in every language', async () => {
   const words: Record<string, string> = {
     en: 'only when nobody else does it comfortably', es: 'solo cuando nadie más la convierte con holgura', fr: 'que si personne d’autre ne le convertit à l’aise',

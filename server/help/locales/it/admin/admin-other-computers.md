@@ -106,7 +106,7 @@ Il programma di installazione chiede come deve funzionare Vibe Worker. Puoi camb
 
 Se un amministratore lo cambia mentre la persona che lo ha configurato non ha effettuato l'accesso, per ora tutto resta com'è: la pagina dice che l'altro modo aspetta finché quella persona non accede e lo consente. Se non si sa chi sia quella persona, esegui di nuovo il programma di installazione di Vibe Worker e scegli lì.
 
-In entrambi i casi c'è un'icona accanto all'orologio. Windows può nasconderla dietro la piccola freccia. Fai clic sull'icona per aprire la pagina o per mettere in pausa. Se l'icona non c'è, apri **Vibe Worker** dal menu Start.
+In entrambi i casi c'è un'icona accanto all'orologio. Windows può nasconderla dietro la piccola freccia. Fai doppio clic sull'icona per aprire la pagina, o fai clic con il tasto destro per aprire il suo menu. Quel menu è in inglese: con *Pause* Vibe Worker smette per ora di aiutare, e con *Go on* torna ad aiutare. Se l'icona non c'è, apri **Vibe Worker** dal menu Start.
 
 Chiunque sia davanti al PC può vedere la pagina e premere **Metti in pausa**. Solo la persona che lo ha configurato può cambiare il resto, aprendolo dal menu Start. Se il programma di installazione ha chiesto la password di un altro account, quella persona è chi aveva effettuato l'accesso a Windows.
 

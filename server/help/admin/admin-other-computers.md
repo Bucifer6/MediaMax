@@ -106,7 +106,7 @@ Setup asks how Vibe Worker is to run. You can change that later on its page, und
 
 When an administrator changes that while the person who set it up isn't signed in, it goes on as it is for now: the page says that the other way waits until that person is signed in and allows it. If nobody is known as that person, run the setup of Vibe Worker again and choose there.
 
-Both show an icon beside the clock. Windows may hide it behind the small arrow there. Click it to open the page, or to pause. If the icon isn't there, open **Vibe Worker** from the Start menu.
+Both show an icon beside the clock. Windows may hide it behind the small arrow there. Double-click it to open the page, or right-click it for its menu. That menu is in English: with *Pause* Vibe Worker stops helping for now, and with *Go on* it helps again. If the icon isn't there, open **Vibe Worker** from the Start menu.
 
 Everybody at the PC can see the page and press **Pause**. Only the person who set it up can change something else, after opening it from the Start menu. If setup asked for the password of another account, that person is the one who was signed in to Windows.
 
