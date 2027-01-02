@@ -586,19 +586,19 @@ test('a request that is written while another one is worked on is done after it'
 
 test('when the PC went off while setup had the worker ended, the script has it go on, and never while setup is at it', { skip }, async () => {
   publish('1.0.71', 'the new setup');
-  // (What setup notes until Windows starts again is a key of the registry. Here it is a file.)
+  // (What setup notes until Windows starts again is a key of the registry. Here the keys are folders.)
   const it = await installed(`
     function Resume-Worker { Write-Host 'it goes on' }
-    function Test-Path($LiteralPath) { if ($LiteralPath -like 'HKLM:*') { return Microsoft.PowerShell.Management\\Test-Path -LiteralPath (Join-Path $PSScriptRoot $LiteralPath.Split([char]92)[-1]) }; Microsoft.PowerShell.Management\\Test-Path -LiteralPath $LiteralPath }
+    $RegistryKey = Join-Path $PSScriptRoot 'key'
     if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'stopped')) { $script:values.Stopped = '1' }`);
-  const put = (name: string, what: string | null) => (what === null ? fs.rmSync(path.join(it.app, name)) : fs.writeFileSync(path.join(it.app, name), what));
+  const put = (name: string, what: string) => fs.writeFileSync(path.join(it.app, name), what);
   put('vibe-worker.exe', 'the program');
   assert.equal(await it.run(), '', 'nothing was ended');
   put('stopped', '');
   assert.equal(await it.run(), 'it goes on');
-  put('At work', '');
+  fs.mkdirSync(path.join(it.app, 'key', 'At work'), { recursive: true });
   assert.equal(await it.run(), '', 'setup is at it');
-  put('At work', null);
+  fs.rmdirSync(path.join(it.app, 'key', 'At work'));
   put('vibe-worker.exe', '');
   assert.equal(await it.run(), '', 'there is no program yet');
   put('vibe-worker.exe', 'the program');
