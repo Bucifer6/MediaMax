@@ -3,14 +3,18 @@
   vibe-worker-setup.ps1 makes that task. The worker's account may start it, everybody else may only see how it is. In Windows
   PowerShell 5.1; shared.ps1 lies beside it.
 
-  The worker leaves a request, %ProgramData%\Vibe Worker\update-request.json: { "version": "1.0.71", "step": "fetch" }. Its
-  account can write whatever it likes in there, so only two things are taken from it, a version number and one of two words:
+  The worker leaves a request, %ProgramData%\Vibe Worker\update-request.json: { "version": "1.0.71", "step": "fetch", "id": "..." }.
+  That folder belongs to the account of the worker. So this only reads there, and changes nothing: the worker clears away its request
+  by itself. Three things are taken from it, when they are what they should be: a version number, one of two words, and an id of
+  32 digits from 0 to f, which only says whether this is a new request. Nothing else of it is used or repeated. The words:
 
     fetch     downloads vibe-worker-<version>-windows-x64-setup.exe and SHA256SUMS.txt of that release into {app}\updates, and
               compares the two. Films go on meanwhile.
     install   compares once more and runs that setup program, which ends what runs from here and starts it again.
 
-  A request counts once, and only for a version that is newer than the installed one; without such a request this does nothing.
+  A request counts once: before anything is done its id is noted in {app}\updates\taken.json. And it counts only for a version that
+  is newer than the installed one; without such a request this does nothing. One that is written while this runs is done after it, for
+  Windows runs the task once more then.
   There is one exception: when the PC went off while setup ran, or setup broke off while it copied and wasn't through after that,
   {app}\updates\installing.json and the setup program are still there. The task also starts with Windows, and then that installation
   is compared again and run to its end.
@@ -31,6 +35,8 @@ $UpdatesDir = Join-Path $AppDir 'updates'
 $ResultFile = Join-Path $UpdatesDir 'result.json'
 $FetchedFile = Join-Path $UpdatesDir 'fetched.json'
 $InstallingFile = Join-Path $UpdatesDir 'installing.json'
+# The id of the request that was taken last.
+$TakenFile = Join-Path $UpdatesDir 'taken.json'
 # As Windows has it, not as a variable says.
 $RequestFile = Join-Path (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'Vibe Worker') 'update-request.json'
 $RegistryKey = 'HKLM:\SOFTWARE\Vibe Worker'
@@ -59,12 +65,17 @@ function Test-Newer($Version) {
 
 function Get-SetupName([string]$Version) { return "vibe-worker-$Version-windows-x64-setup.exe" }
 
-# A small file with a few values. $null: it isn't there, or is nothing of that kind.
+# A small file with a few values. $null: it isn't there, or is nothing of that kind. It is opened once, and nobody is kept from
+# replacing or deleting it meanwhile.
 function Read-Values([string]$File) {
   try {
-    $its = Get-Item -LiteralPath $File -Force
-    if ($its.Length -gt 4KB -or ($its.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $null }
-    return [IO.File]::ReadAllText($File) | ConvertFrom-Json
+    $stream = New-Object IO.FileStream $File, 'Open', 'Read', 'ReadWrite, Delete'
+    try {
+      $bytes = New-Object byte[] (4KB + 1)
+      for ($length = 0; ($more = $stream.Read($bytes, $length, $bytes.Length - $length)) -gt 0; $length += $more) { }
+    } finally { $stream.Dispose() }
+    if ($length -gt 4KB) { return $null }
+    return ConvertFrom-Json ([Text.Encoding]::UTF8.GetString($bytes, 0, $length))
   } catch { return $null }
 }
 # Whoever reads it finds it whole or not at all.
@@ -80,9 +91,9 @@ function Write-Result([string]$Version, [string]$Step, $Reason, [string]$Message
   })
 }
 
-# All that was fetched. The last result and setup's log stay.
+# All that was fetched. The last result, setup's log and the note of the last request stay.
 function Clear-Fetched {
-  Get-ChildItem -LiteralPath $UpdatesDir -Force | Where-Object { $_.Name -notin 'result.json', 'setup.log' } | Remove-Item -Force -ErrorAction SilentlyContinue
+  Get-ChildItem -LiteralPath $UpdatesDir -Force | Where-Object { $_.Name -notin 'result.json', 'setup.log', 'taken.json' } | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 
 function Get-File([string]$Url, [string]$To) {
@@ -200,12 +211,13 @@ function Invoke-Install([string]$Version) {
   Complete-Install
 }
 
-# What the worker asks for: once, whatever it is. $null: nothing that is to be done.
+# What the worker asks for: once, by the note that is made here. $null: nothing that is to be done.
 function Get-Request {
-  if (-not (Test-Path -LiteralPath $RequestFile)) { return $null }
   $its = Read-Values $RequestFile
-  [IO.File]::Delete($RequestFile)
+  if ($its.id -isnot [string] -or $its.id -cnotmatch '^[0-9a-f]{32}\z' -or $its.id -ceq (Read-Values $TakenFile).id) { return $null }
   if ($its.step -isnot [string] -or $its.step -cnotin 'fetch', 'install' -or -not (Test-Newer $its.version)) { return $null }
+  New-Item -ItemType Directory -Path $UpdatesDir -Force | Out-Null
+  Write-Values $TakenFile @{ id = $its.id }
   return $its
 }
 

@@ -988,7 +988,8 @@ function Test-Update {
   $updates = "$inProgramFiles\updates"
   function Get-SetupName([string]$Version) { return "vibe-worker-$Version-windows-x64-setup.exe" }
   function Get-Installed { return [string](Get-ItemProperty -LiteralPath $uninstallKey).DisplayVersion }
-  function Get-Fetched { return (@(Get-ChildItem -LiteralPath $updates -Force | ForEach-Object { $_.Name } | Sort-Object) -join ', ') }
+  # (Without the note of the last request, which always stays.)
+  function Get-Fetched { return (@(Get-ChildItem -LiteralPath $updates -Force | ForEach-Object { $_.Name } | Where-Object { $_ -ne 'taken.json' } | Sort-Object) -join ', ') }
   # (It isn't there for a moment when it is written anew.)
   function Get-Result { try { $its = Get-Content -Raw -LiteralPath "$updates\result.json" | ConvertFrom-Json } catch { return '' }; return "$($its.ok) $($its.version) $($its.step) $($its.reason)".Trim() }
   function Get-UpdaterState { return [string](Get-ScheduledTask -TaskName $updaterTask).State }
@@ -1011,7 +1012,7 @@ function Test-Update {
     Write-Host '  ok: the icon is back'
     return @(Get-Icon)[0].ProcessId
   }
-  function Ask([string]$Version, [string]$Step) { return (ConvertTo-Json ([ordered]@{ version = $Version; step = $Step }) -Compress) }
+  function Ask([string]$Version, [string]$Step) { return (ConvertTo-Json ([ordered]@{ version = $Version; step = $Step; id = [guid]::NewGuid().ToString('N') }) -Compress) }
   # Every file of the program, and what is in it. (Not what only this PC has: the uninstaller's list, and what came of updates.)
   function Get-Files {
     return (@(Get-ChildItem -LiteralPath $inProgramFiles -Recurse -File -Force | Where-Object { $_.Name -notlike 'unins*' -and $_.DirectoryName -ne $updates } |
@@ -1052,7 +1053,8 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
     foreach ($request in '', (Ask $old 'fetch'), (Ask '0.0.1' 'fetch'), (Ask "$new & more" 'fetch'), (Ask $new 'remove'), 'no request') {
       Start-Updater $LocalService $request
       Wait-Updater
-      Expect (-not (Test-Path -LiteralPath $updates) -and -not (Test-Path -LiteralPath "$settingsDir\update-request.json") -and -not (Get-WebAsked)) 'and nothing has happened'
+      Expect (-not (Test-Path -LiteralPath $updates) -and -not (Get-WebAsked)) 'and nothing has happened'
+      if ($request) { Expect-Same ([IO.File]::ReadAllText("$settingsDir\update-request.json")) $request 'the request is left to the worker' }
     }
 
     # What goes wrong while it is fetched.
@@ -1224,6 +1226,30 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
     Expect-Same (Get-Installed) $new 'updated as a tray app'
     Wait-Until { @(Get-Icon).Count -eq 1 -and @(Get-Icon)[0].ProcessId -ne $icon -and (Get-Mode) -eq (Get-InTray) } 'the icon is back, and has started the worker' 60
     Expect-Same (Get-Mode) (Get-InTray) 'it is a tray app of the same person, and starts at sign-in as before'
+    Wait-Until { -not (Test-Path -LiteralPath "$settingsDir\update-request.json") } 'the worker clears away the request' 20
+
+    # The task changes nothing in the folder of the settings, wherever that leads. And what it has had it doesn't take again.
+    Stop-Icon
+    Wait-Until { -not @(Get-Worker).Count } 'the worker goes with its icon' 20
+    $elsewhere = "$work\elsewhere"
+    New-Item -ItemType Directory -Path $elsewhere | Out-Null
+    $request = Ask $none 'fetch'
+    foreach ($name in 'update-request.json', 'another') { [IO.File]::WriteAllText("$elsewhere\$name", $request) }
+    Rename-Item -LiteralPath $settingsDir -NewName 'Vibe Worker away'
+    New-Item -ItemType Junction -Path $settingsDir -Value $elsewhere | Out-Null
+    try {
+      Get-WebAsked | Out-Null
+      foreach ($asked in "/v$none/SHA256SUMS.txt", '') {
+        Start-ScheduledTask -TaskName $updaterTask
+        Start-Sleep -Seconds 1
+        Wait-Updater
+        Expect-Same ([string](Get-WebAsked)) $asked $(if ($asked) { 'a request is done' } else { 'and not once more' })
+        Expect-Same "$((Get-ChildItem -LiteralPath $elsewhere | Sort-Object Name | ForEach-Object { "$($_.Name) $([IO.File]::ReadAllText($_.FullName) -ceq $request)" }) -join ', ')" 'another True, update-request.json True' 'where the folder leads all is as it was'
+      }
+    } finally {
+      [IO.Directory]::Delete($settingsDir)
+      Rename-Item -LiteralPath "$settingsDir away" -NewName 'Vibe Worker'
+    }
     Uninstall-Works $inProgramFiles
   } catch {
     Write-Host "--- the task that updates: $(try { "$(Get-UpdaterState), $(Get-Fetched)`n$([IO.File]::ReadAllText("$updates\result.json"))" } catch { $_ })"

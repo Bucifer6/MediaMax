@@ -2,9 +2,11 @@
  * How Vibe Worker comes to a newer version of itself. The server says which one, and that is always its own. This program may not change what is installed: it
  * writes the version into a file and starts a task of Windows, which has all rights and does the rest by a script of its own (update-vibe-worker.ps1). That runs
  * twice: once to fetch the release and compare it with its checksum, while films go on, and once to install it, when the server says that it is a good moment. What came of it stands
- * in the program folder, where only administrators write, so that it still counts after a restart.
+ * in the program folder, where only administrators write, so that it still counts after a restart. The task only reads what it was asked for, and knows by its id whether it has had that
+ * already: this program clears it away.
  */
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
@@ -36,8 +38,16 @@ const SAID_NOTHING = 'The task that updates has said nothing';
 
 type Step = UpdateResult['step'];
 
-/** What the task is asked for. It takes that away, and also looks for it when Windows starts. */
+/** What the task is asked for. It also looks for it when Windows starts. */
 const requestFile = () => path.join(config.dataDir, 'update-request.json');
+/** What it was asked for isn't to be done later, at a moment for which nobody has given his word. */
+function clearRequest(): void {
+  try {
+    fs.rmSync(requestFile(), { force: true });
+  } catch (e) {
+    log.warn(`The request to the task that updates can't be taken back: ${(e as Error).message}`);
+  }
+}
 
 const isNewer = (version: string) => compareSemver(version, config.version) > 0;
 /** Something went wrong, and this program is newer than what Windows lists: files of the version before lie beside it. */
@@ -115,6 +125,7 @@ export class Updates {
   constructor(private readonly o: { serverVersion(): string | null; stop(): Promise<void>; say(s: UpdateState, message?: string): void; run?: (task: string) => Promise<void>; folder?: string; busy?: () => boolean }) {
     this.resultFile = path.join(o.folder ?? path.join(path.dirname(process.execPath), 'updates'), 'result.json');
     this.last = readResult(this.resultFile);
+    clearRequest();
     this.awaitResult();
     this.waitAgain();
   }
@@ -221,7 +232,7 @@ export class Updates {
     try {
       if (step === 'install') await this.o.stop();
       const file = requestFile();
-      fs.writeFileSync(`${file}.part`, JSON.stringify({ version, step }));
+      fs.writeFileSync(`${file}.part`, JSON.stringify({ version, step, id: randomUUID().replaceAll('-', '') }));
       fs.renameSync(`${file}.part`, file);
       await (this.o.run ?? runTask)(TASK);
     } catch (e) {
@@ -234,14 +245,9 @@ export class Updates {
     this.ends.unref();
   }
 
-  /** The task has left nothing behind, so this counts instead, until a restart. What it was asked for isn't to be done later, at a moment for which nobody has given his word. */
+  /** The task has left nothing behind, so this counts instead, until a restart. */
   private noResult(message: string): UpdateResult {
     const { version, step } = this.doing!;
-    try {
-      fs.rmSync(requestFile(), { force: true });
-    } catch (e) {
-      log.warn(`The request to the task that updates can't be taken back: ${(e as Error).message}`);
-    }
     return { ok: false, version, step, reason: step === 'fetch' ? 'offline' : 'setup', message, at: new Date().toISOString(), installed: this.last?.installed ?? config.version };
   }
 
@@ -263,6 +269,7 @@ export class Updates {
 
   private over(its: UpdateResult): void {
     this.stopLooking();
+    clearRequest();
     if (this.closed) return;
     const { next } = this;
     [this.doing, this.next, this.last] = [null, null, its];

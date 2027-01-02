@@ -1,7 +1,7 @@
 import { after, afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import child, { execFile, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
@@ -47,6 +47,7 @@ const passes = async (ms: number) => {
   await settled();
 };
 
+const ids = new Set<string>();
 let folders = 0;
 /** A PC with a paired server, which has `version`, and a task that only notes what it was asked for. What comes of it a test says itself. */
 function pc({ version = NEXT as string | null, folder = path.join(root, `updates-${++folders}`), broken = false, busy = false } = {}) {
@@ -61,8 +62,12 @@ function pc({ version = NEXT as string | null, folder = path.join(root, `updates
     run: async (task) => {
       if (its.broken) throw new Error('Access is denied.');
       assert.equal(task, 'Vibe Worker updater');
-      const asked = JSON.parse(fs.readFileSync(request, 'utf8')) as { version: string; step: string };
-      assert.deepEqual(Object.keys(asked), ['version', 'step']);
+      const asked = JSON.parse(fs.readFileSync(request, 'utf8')) as { version: string; step: string; id: string };
+      assert.deepEqual(Object.keys(asked), ['version', 'step', 'id']);
+      // (By that the task knows a request that it has had.)
+      assert.match(asked.id, /^[0-9a-f]{32}$/);
+      assert.ok(!ids.has(asked.id), 'each request has an id of its own');
+      ids.add(asked.id);
       its.said.push(`task: ${asked.step} ${asked.version}`);
     },
   });
@@ -140,6 +145,20 @@ test('what was fetched is still there after a restart, and a newer version has t
   assert.equal(await again.asks({}), 'fetched');
   again.its.version = AFTER_NEXT;
   assert.equal(await again.asks({ version: AFTER_NEXT, install: true }), `fetching, task: fetch ${AFTER_NEXT}`);
+});
+
+test('the worker clears away its own request: once there is a result, and at its start one from before', async () => {
+  const it = pc();
+  await it.asks({});
+  assert.ok(fs.existsSync(request), 'the task reads it, and leaves it there');
+  for (const reason of ['gone', null] as const) {
+    await it.ends(reason);
+    assert.ok(!fs.existsSync(request), String(reason));
+    await it.asks({ byHand: true, install: reason === null });
+    assert.ok(fs.existsSync(request));
+  }
+  it.again();
+  assert.ok(!fs.existsSync(request), 'after a restart it is not done at some later time');
 });
 
 test('the server gets a newer version while one is being fetched: that one comes after it', async () => {
@@ -305,7 +324,6 @@ test('setup breaks off and is run again, and starts this program in between: it 
   const it = pc();
   await it.asks({});
   await it.ends(null);
-  fs.rmSync(request);
   const between = () => {
     fs.writeFileSync(path.join(it.its.folder, 'installing.json'), '{}');
     return it.again();
@@ -446,6 +464,7 @@ const publish = (version: string, setup: string, sums = `${sumOf('x')}  vibe-${v
 after(() => void web.close());
 
 let scripts = 0;
+const id = () => randomUUID().replaceAll('-', '');
 /** A PC with Vibe Worker 1.0.70. Its setup program only notes that it was run, and with what in its file, and is installed then. */
 async function installed(more = '') {
   if (!base) {
@@ -465,19 +484,22 @@ async function installed(more = '') {
     $RequestFile = Join-Path $PSScriptRoot 'update-request.json'
     $script:values = @{ DisplayVersion = '1.0.70'; UpdateBase = '${base}/' }
     function Get-Value($Key, $Name) { [string]$script:values[$Name] }
-    function Start-Setup($File) { Write-Host "runs $([IO.File]::ReadAllText($File)), beside $((Get-ChildItem -LiteralPath $UpdatesDir | Sort-Object Name | ForEach-Object { $_.Name }) -join ' ')"; $script:values.DisplayVersion = '1.0.71'; 0 }
+    function Start-Setup($File) { Write-Host "runs $([IO.File]::ReadAllText($File)), beside $((Get-ChildItem -LiteralPath $UpdatesDir | Where-Object { $_.Name -ne 'taken.json' } | Sort-Object Name | ForEach-Object { $_.Name }) -join ' ')"; $script:values.DisplayVersion = '1.0.71'; 0 }
     ${more}
     Update-Worker
   `].join('\n\n'));
   return {
     app, updates,
-    /** Runs it, as the task does, and gives what it said. `ask`: with this request. */
-    run: async (ask?: unknown) => {
-      if (ask !== undefined) fs.writeFileSync(asked, typeof ask === 'string' ? ask : JSON.stringify(ask));
+    /** Runs it, as the task does, and gives what it said. `ask`: with this request, which the worker takes away after that. What `between` does is done after that, and before the script runs. */
+    run: async (ask?: unknown, between = () => {}) => {
+      if (ask !== undefined) fs.writeFileSync(asked, typeof ask === 'string' ? ask : JSON.stringify(ask && typeof ask === 'object' && !Array.isArray(ask) && !('id' in ask) ? { ...ask, id: id() } : ask));
+      const before = fs.existsSync(asked) && fs.readFileSync(asked, 'utf8');
+      between();
       const said = await new Promise<string>((done, fail) => {
         execFile(powershell!, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(app, 'try.ps1')], { encoding: 'utf8' }, (e, stdout, stderr) => (e ? fail(new Error(`${stdout}${stderr}`)) : done(stdout.trim())));
       });
-      assert.ok(!fs.existsSync(asked), 'a request counts once');
+      assert.equal(fs.existsSync(asked) && fs.readFileSync(asked, 'utf8'), before, 'the request is as it was');
+      if (ask !== undefined) fs.rmSync(asked);
       return said;
     },
     result: () => {
@@ -485,7 +507,13 @@ async function installed(more = '') {
       assert.ok(Math.abs(Date.parse(at) - Date.now()) < 60_000 && message, `${at} ${message}`);
       return its;
     },
-    files: () => (fs.existsSync(updates) ? fs.readdirSync(updates).sort() : null),
+    /** (Without the note of the request that it had last, which always stays.) */
+    files: () => {
+      if (!fs.existsSync(updates)) return null;
+      const its = fs.readdirSync(updates).sort();
+      assert.ok(its.includes('taken.json'), String(its));
+      return its.filter((name) => name !== 'taken.json');
+    },
   };
 }
 const fetched = { ok: true, version: '1.0.71', step: 'fetch', reason: null, installed: '1.0.70' };
@@ -518,6 +546,59 @@ test('without a request for a newer version it does nothing at all', { skip }, a
   const none = await installed("$script:values.DisplayVersion = ''");
   await none.run({ version: '1.0.71', step: 'fetch' });
   assert.equal(none.files(), null, 'Windows knows of no Vibe Worker');
+});
+
+test('a request is known by its id: without a proper one it is none, and one that was taken is not taken again', { skip }, async () => {
+  publish('1.0.71', 'the new setup');
+  const it = await installed();
+  for (const bad of [undefined, null, '', 5, [id()], id().slice(1), `${id()}0`, id().toUpperCase().replace(/\d/g, 'A'), `${id()}\n`]) {
+    assert.equal(await it.run({ version: '1.0.71', step: 'fetch', id: bad }), '', JSON.stringify(bad));
+    assert.equal(it.files(), null, JSON.stringify(bad));
+  }
+  const first = { version: '1.0.71', step: 'fetch', id: id() };
+  await it.run(first);
+  assert.equal(wanted.length, 2);
+  const { at } = JSON.parse(fs.readFileSync(path.join(it.updates, 'result.json'), 'utf8')) as UpdateResult;
+  // As at the next start of Windows, when the worker hasn't come to take it away.
+  await it.run(first);
+  const install = { version: '1.0.71', step: 'install', id: id() };
+  assert.equal((JSON.parse(fs.readFileSync(path.join(it.updates, 'result.json'), 'utf8')) as UpdateResult).at, at, 'nothing was done');
+  assert.match(await it.run(install), /^runs the new setup/);
+  fs.writeFileSync(path.join(it.updates, 'fetched.json'), '{}');
+  assert.equal(await it.run(install), '');
+  assert.deepEqual(it.files(), ['fetched.json', 'result.json']);
+});
+
+test('a request that is written while another one is worked on is done after it', { skip }, async () => {
+  publish('1.0.71', 'the new setup');
+  // (The task is queued then, so the script runs once more.)
+  const it = await installed(`function Start-Setup { [IO.File]::WriteAllText($RequestFile, '{"version":"1.0.72","step":"fetch","id":"${id()}"}'); $script:values.DisplayVersion = '1.0.71'; 0 }`);
+  await it.run({ version: '1.0.71', step: 'fetch' });
+  const asked = path.join(it.app, 'update-request.json');
+  fs.writeFileSync(asked, JSON.stringify({ version: '1.0.71', step: 'install', id: id() }));
+  await assert.rejects(it.run(), /the request is as it was/);
+  assert.equal(it.result().version, '1.0.71');
+  delete releases[`/v1.0.72/${SETUP('1.0.72')}`];
+  delete releases['/v1.0.72/SHA256SUMS.txt'];
+  await it.run();
+  assert.deepEqual(it.result(), { ...fetched, ok: false, version: '1.0.72', reason: 'gone', installed: '1.0.70' });
+});
+
+test('in the folder of the settings the script changes nothing, wherever that leads', { skip }, async () => {
+  publish('1.0.71', 'the new setup');
+  const it = await installed("$RequestFile = Join-Path (Join-Path $PSScriptRoot 'settings') 'update-request.json'");
+  const [settings, elsewhere] = [path.join(it.app, 'settings'), path.join(it.app, 'elsewhere')];
+  const what = JSON.stringify({ version: '1.0.71', step: 'fetch', id: id() });
+  fs.mkdirSync(elsewhere);
+  for (const name of ['update-request.json', 'another']) fs.writeFileSync(path.join(elsewhere, name), what);
+  fs.symlinkSync(elsewhere, settings, 'junction');
+  await it.run();
+  assert.deepEqual(fs.readdirSync(elsewhere).sort(), ['another', 'update-request.json']);
+  for (const name of fs.readdirSync(elsewhere)) assert.equal(fs.readFileSync(path.join(elsewhere, name), 'utf8'), what);
+  assert.ok(fs.lstatSync(settings).isSymbolicLink());
+  // In words: it deletes and writes only in its own folder.
+  const code = read('windows-worker/update-vibe-worker.ps1').replace(/<#[^]*?#>/g, '').replace(/^\s*#.*$/gm, '');
+  assert.deepEqual(code.split('\n').filter((line) => line.includes('$RequestFile')).map((line) => line.trim().replace(/=.*Join-Path.*/, '= its path')), ['$RequestFile = its path', '$its = Read-Values $RequestFile']);
 });
 
 test('a release that is not there, no answer, and a file that is another one: what is said of each, and nothing stays', { skip }, async () => {
