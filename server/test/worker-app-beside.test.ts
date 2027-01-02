@@ -34,13 +34,13 @@ const BESIDE_ITSELF = `
     for (const line of lines.slice(read)) process.stdout.write(line + '\\n');
     read = lines.length;
   }, 20);
-  setInterval(() => fs.existsSync('silent') || say({ type: 'state', battery: fs.existsSync('battery'), awake: false, cpu: [], sessions: [] }), 200);
+  setInterval(() => fs.existsSync('silent') || say({ type: 'state', battery: fs.existsSync('battery'), awake: false, cpu: [], sessions: [], ends: fs.existsSync('ends') }), 200);
   process.stdin.on('data', (d) => fs.appendFileSync('heard.txt', d)).on('end', () => process.exit());
 `;
-async function beside(port = home.port, args: string[] = []) {
+async function beside(port = home.port, args: string[] = [], first = '') {
   const its = newHome();
   fs.writeFileSync(path.join(its.home, 'beside.cjs'), BESIDE_ITSELF);
-  const pc = await helper(its, { first: BESIDE, port, args });
+  const pc = await helper(its, { first: BESIDE + first, port, args });
   const heard = () => (fs.existsSync(path.join(its.home, 'heard.txt')) ? fs.readFileSync(path.join(its.home, 'heard.txt'), 'utf8') : '');
   return { pc, heard, says: (type: string) => fs.appendFileSync(path.join(its.home, 'says.txt'), `${JSON.stringify({ type })}\n`) };
 }
@@ -215,7 +215,7 @@ test('its server comes back with a newer version and asks for it: that one is fe
   await until('Admin to say so', () => inAdmin().update === 'running');
   await until('it to say goodbye', () => inAdmin().gone?.why === 'update');
   await until('it to be back', () => workerOnline(id), 20_000);
-  assert.equal(tasks(), asked('fetch') + asked('install'));
+  assert.equal(tasks().replace(/,"id":"[0-9a-f]{32}"/g, ''), asked('fetch') + asked('install'));
   const { status } = await ready(pc);
   assert.deepEqual(status!.update, { to: later, waits: null, failed: true });
   assert.equal((await icon(pc, quiet)).message, 'update');
@@ -296,6 +296,21 @@ test('Windows shuts down, or setup wants the program to end: it says goodbye fir
   says('quit');
   assert.equal(await next.exitCode(), 0, next.said());
   assert.ok(!workerOnline(id));
+});
+
+test('a shutdown that somebody has cancelled: a while after that is over the program helps again by itself', async () => {
+  // (Its half minute is over sooner.)
+  const { pc, heard, says } = await beside(home.port, ['--tray'], 'const later = setTimeout; globalThis.setTimeout = Object.assign((f, ms, ...more) => later(f, ms === 30_000 ? 1000 : ms, ...more), later);');
+  const id = itsId(pc);
+  const ends = path.join(pc.its.home, 'ends');
+  fs.writeFileSync(ends, '');
+  says('shutdown');
+  await until('Windows to be let go', () => heard().includes('done shutdown'));
+  await sleep(3000);
+  assert.ok(!workerOnline(id), 'it stays away for as long as Windows shuts down');
+  fs.rmSync(ends);
+  await until('its line', () => workerOnline(id));
+  await ready(pc);
 });
 
 test('Windows shuts down, and the icon of a tray app goes with it: the program ends once its goodbye is out', async () => {

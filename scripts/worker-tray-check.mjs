@@ -168,6 +168,7 @@ static class Session
 /**
  * inside.exe: the icon's own code, asked from beside it. `values`: what it works out with a known key. `menu`: for each answer of the worker, one a line, what the menu says
  * then, and what Windows shows. `account`: 1 when it gets the address of the page without a ticket, and 2 more when it can pause.
+ * `level`: when Windows tells an icon that a session ends; programs have 640, and a higher one is told earlier.
  * `idle`: for how long nobody has used a session, by its clock. `afar`: which sessions it takes for ones that are used from afar. `remote`: 1 when it takes its own session for one that is used from afar. `settings`: an icon in whose menu
  * somebody presses "Change settings…". `refused`: somebody says no to Windows' question then. `close`: somebody closes an icon whose worker converts only while nobody
  * uses this PC, and doesn't answer just then. `cards`: tries the graphics cards, for 5 s at most. `stuck`: an icon that is told to go while Windows takes 6 s to start a program, and then doesn't come back.
@@ -176,6 +177,7 @@ const INSIDE = `
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -184,6 +186,7 @@ namespace Vibe.WorkerTray
 {
     static class Inside
     {
+        [DllImport("kernel32.dll")] static extern bool GetProcessShutdownParameters(out uint level, out uint flags);
         [STAThread]
         static int Main(string[] args)
         {
@@ -216,6 +219,13 @@ namespace Vibe.WorkerTray
                 say.WriteLine(ahead.Ms(40 * Day, (uint)(40 * Day + 20)));
                 say.WriteLine(ahead.Ms(40 * Day + 5000, (uint)(40 * Day + 20)));
                 say.WriteLine(new IdleClock().Ms((1L << 32) + 1000, UInt32.MaxValue - 3999));
+            }
+            if (args[0] == "level")
+            {
+                uint level, flags;
+                new TrayIcon();
+                GetProcessShutdownParameters(out level, out flags);
+                say.WriteLine(level);
             }
             if (args[0] == "afar")
             {
@@ -471,7 +481,7 @@ async function tryWatch(who, start, folder, { session, person, sleepAfterS }) {
     const [first, , , last] = await until('four states', () => allOf(w, 'state').length >= 4 && allOf(w, 'state'), 15_000);
     const every = Math.round((last.at - first.at) / 3);
     expect(every > 1800 && every < 2600, `one every ${every} ms`);
-    expect(last.battery === false && last.awake === false && last.cpu.length === 0, JSON.stringify(last));
+    expect(last.battery === false && last.awake === false && last.ends === false && last.cpu.length === 0, JSON.stringify(last));
     return `one every ${every} ms, on mains power`;
   });
 
@@ -921,6 +931,8 @@ async function tryIcon(folder, own, person, account) {
   });
 
   await check('icon, before a shutdown', async () => {
+    const level = Number(run(path.join(own, 'inside.exe'), ['level']));
+    expect(level > 0 && level < 0x280, `it is told at ${level}, before other programs`);
     const since = performance.now();
     // (Not with "run", which holds up the page as well.)
     const send = async (bits) => {
@@ -1100,6 +1112,25 @@ async function tryTrayApp({ folder, own, page, start, quit }) {
       run(path.join(folder, 'send.exe'), [String(its.icon.pid), String(SIGN_OUT)]);
       expect(its.worker().at(-1) === 'goodbye', `Windows went on while the worker had noted ${its.worker()}`);
       return 'Windows waits until the worker has said goodbye';
+    });
+    await checkTray('a shutdown that is cancelled', async () => {
+      const its = await both();
+      const end = () => run(path.join(folder, 'send.exe'), [String(its.icon.pid), String(SHUTDOWN)]);
+      end();
+      const since = performance.now();
+      expect(its.worker().at(-1) === 'goodbye', `Windows went on while the worker had noted ${its.worker()}`);
+      await sleep(15_000);
+      expect(its.starts().length === 1, 'the worker was started while Windows could still be shutting down');
+      const again = await until('the worker again', () => its.starts()[1], 40_000);
+      const took = Math.round((performance.now() - since) / 1000);
+      end();
+      await goesWell({ ...its, pid: again });
+      // (No page is there then, so no browser is opened.)
+      fs.rmSync(path.join(PAGE, 'page.json'));
+      start('--open');
+      await until('the worker, once somebody opens it', () => its.starts()[2], 5000);
+      expect(its.icon.exitCode === null && icons().length > 0, 'the icon has ended');
+      return `the worker is there again after ${took} s, and at once when somebody opens it`;
     });
     await checkTray('a worker that ends again and again', async () => {
       put('ends', true);

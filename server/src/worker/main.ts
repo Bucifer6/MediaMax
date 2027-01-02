@@ -40,9 +40,10 @@ const log = logger('worker');
  * answer a hardware report. ticketMs: how long it may take to give a ticket. nextMs: how long a greeting waits for the server's next word. goodbyeMs: how long
  * the goodbye before a sleep may take to get out. asleepMs: how long this program keeps away after it, if nobody says before that the computer is awake: it can
  * have stayed so. shutdownMs: the same for a computer that is being shut down, where this program runs on to the very end: with open programs and updates of Windows that
- * can take so long, and a server that had it back meanwhile would give it films again. (Tests shorten them.)
+ * can take so long, and a server that had it back meanwhile would give it films again. cancelledMs: how long after Windows began to end its session a tray app takes
+ * that for cancelled, once Windows isn't at it any more. (Tests shorten them.)
  */
-export const workerTiming = { silenceMs: 60_000, quietMs: 10_000, openMs: 3000, idleOpenMs: 15_000, replacedMs: 60_000, goOnMs: 120_000, endedMs: 30_000, reportMs: 30_000, ticketMs: 5000, nextMs: 10_000, goodbyeMs: 1000, asleepMs: 20_000, shutdownMs: 120_000 };
+export const workerTiming = { silenceMs: 60_000, quietMs: 10_000, openMs: 3000, idleOpenMs: 15_000, replacedMs: 60_000, goOnMs: 120_000, endedMs: 30_000, reportMs: 30_000, ticketMs: 5000, nextMs: 10_000, goodbyeMs: 1000, asleepMs: 20_000, shutdownMs: 120_000, cancelledMs: 30_000 };
 /** The encoders of graphics cards are named like this one, h264_nvenc. (Those of a processor: libx264.) */
 const ON_CARD = /^(h264|hevc|av1)_/;
 /** When a converter couldn't be started it is tried once more, after this time: something can hold its file for a moment. */

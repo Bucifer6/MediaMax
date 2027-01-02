@@ -24,9 +24,9 @@
 //   in    awake 1|0 · films <pid>,<pid> · done sleep · done shutdown
 //   out   {"type":"hello","session":0,"sleepNotice":true,"sleepAfterS":1800,"person":true}
 //                                 sleepAfterS: on mains power, 0 = never, null = not known. person: setup knows who set this PC up
-//         {"type":"state","battery":false,"awake":true,"cpu":[[<pid>,<ms>]],"sessions":[[<id>,true|false|null]]}
+//         {"type":"state","battery":false,"awake":true,"cpu":[[<pid>,<ms>]],"sessions":[[<id>,true|false|null]],"ends":false}
 //                                 every 2 s. cpu: the processor time of each film's program. sessions: those that somebody uses,
-//                                 and whether they are locked (null = not known)
+//                                 and whether they are locked (null = not known). ends: Windows is ending the session of this program
 //         {"type":"sleep"} {"type":"wake"} {"type":"shutdown"} {"type":"quit"} {"type":"error","what":"awake"|"quit","code":<n>}
 using System;
 using System.Collections.Generic;
@@ -129,6 +129,7 @@ namespace Vibe.WorkerTray
         [DllImport("kernel32.dll")] internal static extern IntPtr LocalFree(IntPtr memory);
 
         [DllImport("kernel32.dll")] internal static extern bool SetProcessShutdownParameters(uint level, uint flags);
+        [DllImport("user32.dll")] internal static extern int GetSystemMetrics(int what);
 
         [StructLayout(LayoutKind.Sequential)]
         internal struct SessionInfo { public int Id; public IntPtr Station; public int State; }
@@ -210,8 +211,8 @@ namespace Vibe.WorkerTray
 
         internal static int Run()
         {
-            // Told of a shutdown before the worker is (programs have 0x280): that one is ended without a word.
-            Native.SetProcessShutdownParameters(0x3FF, 0);
+            // In the background nobody can stop a shutdown any more when this hears of it, and it is told before the worker is, which is ended without a word.
+            SessionEnd.BeTold(Process.GetCurrentProcess().SessionId == 0 ? SessionEnd.First : SessionEnd.AfterPrograms);
             window = new HiddenWindow(shutdown.SayAndWait, delegate { });
 
             Native.PowerSubscriber subscriber = new Native.PowerSubscriber();
@@ -276,7 +277,7 @@ namespace Vibe.WorkerTray
             // Offline only: "unknown" is what a PC without a battery can say.
             bool battery = SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline;
             Line.Say("{\"type\":\"state\",\"battery\":" + Line.Word(battery) + ",\"awake\":" + Line.Word(awake.On) +
-                ",\"cpu\":[" + String.Join(",", FilmTimes()) + "],\"sessions\":[" + String.Join(",", Sessions.InUse()) + "]}");
+                ",\"cpu\":[" + String.Join(",", FilmTimes()) + "],\"sessions\":[" + String.Join(",", Sessions.InUse()) + "],\"ends\":" + Line.Word(SessionEnd.GoesOn) + "}");
         }
 
         /// <summary>[pid, ms] for each program that makes a film. One that has ended is left out.</summary>
@@ -354,6 +355,20 @@ namespace Vibe.WorkerTray
             if (done) on = wanted;
             else Line.SayError("awake", Marshal.GetLastWin32Error());
         }
+    }
+
+    /// <summary>
+    /// Windows tells one program after the other that a session ends, those with the highest level first, and somebody can still stop it then: a program with something that
+    /// isn't saved holds it up. Whoever has been told by then goes on. So what runs in a person's session is told after other programs, which have 0x280.
+    /// </summary>
+    static class SessionEnd
+    {
+        internal const uint First = 0x3FF, AfterPrograms = 0x27F, Last = 0x270;
+
+        internal static void BeTold(uint level) { Native.SetProcessShutdownParameters(level, 0); }
+
+        /// <summary>Windows is at it now.</summary>
+        internal static bool GoesOn { get { return Native.GetSystemMetrics(0x2000) != 0; } } // SM_SHUTTINGDOWN
     }
 
     /// <summary>Never shown: Windows tells programs of a shutdown by their windows.</summary>
@@ -1085,6 +1100,8 @@ namespace Vibe.WorkerTray
         /// <summary>After so many ends within this time it isn't started any more, until somebody opens it.</summary>
         const int MostEnds = 5, WithinMs = 30000;
         const int AgainMs = 1000;
+        /// <summary>So long after Windows began to end the session it is taken for cancelled, once Windows isn't at it any more.</summary>
+        const int CancelledMs = 30000;
 
         readonly ConsoleLog log = new ConsoleLog();
         readonly Stopwatch clock = Stopwatch.StartNew();
@@ -1092,19 +1109,26 @@ namespace Vibe.WorkerTray
         readonly System.Threading.Timer again;
         Process its;
         bool leaves, held;
+        /// <summary>When Windows has said that the session ends, by the clock. null: it hasn't, or that is over.</summary>
+        long? endsSince;
 
         internal OwnWorker() { again = new System.Threading.Timer(delegate { See(); }); }
 
         internal bool GivenUp { get { lock (ends) return ends.Count >= MostEnds; } }
 
-        /// <summary>Starts it when it is to run here and doesn't, and lets it go when it isn't to any more.</summary>
-        internal void See()
+        /// <summary>
+        /// Starts it when it is to run here and doesn't, and lets it go when it isn't to any more. While Windows ends the session none is started: programs are ended before
+        /// the icon is. `byHand`: somebody is at it, so Windows isn't.
+        /// </summary>
+        internal void See(bool byHand = false)
         {
             lock (this)
             {
-                bool wanted = !held && Chosen.ForMe;
+                bool goesOn = !byHand && SessionEnd.GoesOn;
+                if (endsSince != null && !goesOn && (byHand || clock.ElapsedMilliseconds - endsSince.Value > CancelledMs)) endsSince = null;
+                bool wanted = !held && endsSince == null && Chosen.ForMe;
                 if (its != null) { if (!wanted) LetGo(); }
-                else if (wanted && !GivenUp) Start();
+                else if (wanted && !GivenUp && !goesOn) Start();
             }
         }
 
@@ -1120,20 +1144,26 @@ namespace Vibe.WorkerTray
         internal void Release()
         {
             lock (this) held = false;
-            TryAgain();
-        }
-        internal void TryAgain()
-        {
             lock (ends) ends.Clear();
             See();
         }
+        /// <summary>Somebody wants it to run.</summary>
+        internal void TryAgain()
+        {
+            lock (ends) ends.Clear();
+            See(true);
+        }
 
-        /// <summary>Lets it go, and waits until it has said goodbye, but not longer than this.</summary>
+        /// <summary>The session ends: lets it go, and waits until it has said goodbye, but not longer than this.</summary>
         internal void End(int withinMs)
         {
-            Hold();
             Process p;
-            lock (this) p = its;
+            lock (this)
+            {
+                endsSince = clock.ElapsedMilliseconds;
+                p = its;
+                if (p != null) LetGo();
+            }
             if (p != null) p.WaitForExit(withinMs);
         }
 
@@ -1281,8 +1311,7 @@ namespace Vibe.WorkerTray
             Show(null);
             icon.Visible = true;
 
-            // Told of the end of a session before the worker is (programs have 0x280), but after the program beside that one.
-            Native.SetProcessShutdownParameters(0x300, 0);
+            SessionEnd.BeTold(SessionEnd.Last); // (After the program beside the worker.)
             window = new HiddenWindow(delegate { WorkerPage.Tell(OwnSession.Report("shutdown")); worker.End(GoodbyeMs); }, delegate { worker.End(GoodbyeMs); });
             Native.PowerSubscriber subscriber = new Native.PowerSubscriber();
             subscriber.Callback = powerCallback;

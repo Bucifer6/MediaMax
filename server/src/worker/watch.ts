@@ -39,7 +39,7 @@ export function keepsAwake(runs: WorkerRun[], lastEndedAt: number | null, now: n
 }
 
 /** What the program says. Its hello says more, which nobody needs here. */
-type Word = ({ type: 'state' } & WatchState) | { type: 'hello'; sleepAfterS: number | null; person?: boolean } | { type: 'sleep' | 'wake' | 'shutdown' | 'quit' } | { type: 'error'; what: string; code: number };
+type Word = ({ type: 'state'; ends?: boolean } & WatchState) | { type: 'hello'; sleepAfterS: number | null; person?: boolean } | { type: 'sleep' | 'wake' | 'shutdown' | 'quit' } | { type: 'error'; what: string; code: number };
 
 /** The program, started again whenever it ends, and all that it says. */
 export class Watch {
@@ -53,6 +53,7 @@ export class Watch {
   private pids = '';
   private sleepAfter: number | null = null;
   private hasPerson: boolean | null = null;
+  private endsNow = false;
 
   /**
    * `state`: every 2 s; null: the program is gone, or couldn't be started, so nothing is known until the next one. (Before the first word it is the same.) `sleep`,
@@ -85,6 +86,11 @@ export class Watch {
   /** Whether setup knows who set this computer up. null: that hasn't been said. */
   get person(): boolean | null {
     return this.hasPerson;
+  }
+
+  /** Whether Windows is just ending the session of this program. */
+  get ends(): boolean {
+    return this.endsNow;
   }
 
   close(): void {
@@ -125,6 +131,7 @@ export class Watch {
   private gone(why: string, p: ChildProcess | null = null): void {
     if (this.closed || this.copy !== p) return;
     this.copy = null;
+    this.endsNow = false;
     const { againMs } = watchTiming;
     if (performance.now() - this.startedAt > againMs.at(-1)!) this.losses = 0;
     if (!this.losses) log.warn(`${PROGRAM} isn't running (${why}). Until it is, this computer can go to sleep in the middle of a film, and it isn't known what other programs use. It is started again from time to time.`);
@@ -148,6 +155,7 @@ export class Watch {
       case 'hello': [this.sleepAfter, this.hasPerson] = [word.sleepAfterS, word.person ?? null]; break;
       case 'state': {
         const { battery, awake, cpu, sessions } = word;
+        this.endsNow = word.ends === true;
         this.on.state({ battery, awake, cpu, sessions });
         break;
       }

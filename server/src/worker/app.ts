@@ -809,11 +809,28 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   let goodbye: Promise<void> | null = null;
   const sayGoodbye = (why?: 'shutdown') => {
     ending = true;
-    updates.close();
+    if (!why) updates.close();
     return (goodbye ??= end(why));
+  };
+  /**
+   * Somebody can stop Windows from shutting down after this program has heard of it. Then it helps again, a while later. In the background it hears of it only when
+   * nobody can any more, but what comes then can take long.
+   */
+  let stays: ReturnType<typeof setTimeout> | undefined;
+  const shutDown = () => {
+    const look = () => {
+      if (watch.ends) return void (stays = setTimeout(look, TICK_MS).unref());
+      [ending, goodbye] = [false, null];
+      log.info('This computer goes on, and so does Vibe Worker');
+      settle();
+    };
+    clearTimeout(stays);
+    stays = setTimeout(look, started === 'tray' ? workerTiming.cancelledMs : workerTiming.shutdownMs).unref();
+    return sayGoodbye('shutdown');
   };
   /** It says goodbye, and the program is over. (When Windows shuts down it may have said it already, or be at it.) */
   const leave = (why: string) => {
+    clearTimeout(stays);
     if (!goodbye) log.info(`Vibe Worker ends, for ${why}`);
     void sayGoodbye().finally(() => process.exit(0));
   };
@@ -842,7 +859,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       asleepUntil = 0;
       going?.program.comeBack();
     },
-    shutdown: () => sayGoodbye('shutdown'),
+    shutdown: shutDown,
     quit: () => leave('the setup program wants it to'),
   });
 
