@@ -55,8 +55,9 @@ setup program. What happens underneath:
   says "Update this server first", and the PC goes on with the version that it has.
 - **On the PC** the settings with its private key lie in `%ProgramData%\Vibe Worker`, which opens only for administrators, SYSTEM and the
   account that it runs as; the page's port and the logs in `%ProgramData%\Vibe Worker Page`. Its page listens on 127.0.0.1:8485, or the next
-  free port. Everybody at the PC can see its state there and pause it; only the person who set it up can change more. It may run as a
-  background task (LOCAL SERVICE, or SYSTEM where only that makes a graphics card work) or as a tray app.
+  free port. Everybody at the PC can see its state there and pause it; only the person who set it up and an administrator
+  (*Change settings…* in the icon's menu) can change more. It may run as a background task (LOCAL SERVICE, or SYSTEM where only that makes
+  a graphics card work) or as a tray app.
 - **Leaving.** *Change server*, *It isn't there*, and uninstalling with its settings say goodbye for good, and the server forgets the PC. An
   uninstalled one that couldn't say so goes with *Remove*.
 
