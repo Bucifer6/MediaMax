@@ -70,9 +70,9 @@ const STOP_MS = 2000;
 
 /**
  * Where the server is. `found`: by the search, so the server must name this very address itself. `agreed`: it was typed, and somebody has agreed that the
- * server there names another one.
+ * server there names another one. `typed`: what somebody has typed for it on the page, as long as it isn't the stored address of its server (identity.ts keepServer).
  */
-export interface ServerAddress { url: string; found: boolean; agreed?: true }
+export interface ServerAddress { url: string; found: boolean; agreed?: true; typed?: string }
 /** What every worker says of itself in its hello, whatever its way in. */
 export type Said = Omit<Hello, 'type' | 'key' | 'proof'>;
 /**

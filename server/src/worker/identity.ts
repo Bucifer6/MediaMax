@@ -57,11 +57,11 @@ export function pairedServer(): PairedServer | null {
   const { paired } = stored();
   return isServer(paired) ? paired : null;
 }
-/** This one is the paired server from now on; null: none is. Whatever was asked is over with that. */
+/** This one is the paired server from now on; null: none is. Whatever was asked is over with that, and its address is the stored one, whoever has typed it. */
 export function keepServer(s: PairedServer | null): void {
   db.tx(() => {
     if (s && ofRequest) storeKeys(ofRequest);
-    store({ paired: s, asked: null });
+    store({ paired: s && { ...s, at: { ...s.at, typed: undefined } }, asked: null });
   });
   ofRequest = null;
 }

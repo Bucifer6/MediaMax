@@ -42,10 +42,10 @@ export function readKept(row: unknown): KeptPage {
 
 /**
  * The last pairing, until its yes or until somebody has seen how it has ended. `server`: whom somebody wanted to ask, and as soon as one has answered, that one, with its
- * `key` (null: none has). `at`: where it went; `typed`: what somebody has typed for that (null: it went where the server was found, or where it is stored). `now`: what it
- * has said last (joining.ts), and when (`since`). `trying`: the line broke off when the server could approve already, so it is tried whether it has.
+ * `key` (null: none has). `at`: where it went. `now`: what it has said last (joining.ts), and when (`since`). `trying`: the line broke off when the server could approve
+ * already, so it is tried whether it has.
  */
-export interface Pairing { server: SeenServer; key: string | null; at: ServerAddress; typed: string | null; now: Joining | { state: 'trying' }; since: number }
+export interface Pairing { server: SeenServer; key: string | null; at: ServerAddress; now: Joining | { state: 'trying' }; since: number }
 
 /** Where the page has it all from. */
 export interface PageParts {
@@ -152,14 +152,14 @@ export function refusal(why: string): { ended: Ended } | { problem: ServerProble
 }
 
 /** `problem` stands at the server. A pairing has ended when there is a word for that; with a problem it has as well, and that says it. */
-function approvalOf({ now, at, typed, since }: Pairing, version: string, clock: number): { pairing: NonNullable<Full['pairing']>; problem: ServerProblem | null; confirm: Full['confirm'] } {
+function approvalOf({ now, at, since }: Pairing, version: string, clock: number): { pairing: NonNullable<Full['pairing']>; problem: ServerProblem | null; confirm: Full['confirm'] } {
   const has = (its: Partial<NonNullable<Full['pairing']>> = {}, more: { problem?: ServerProblem; confirm?: Full['confirm'] } = {}) =>
     ({ pairing: { code: null, ended: null, againInMs: null, ...its }, problem: more.problem ?? null, confirm: more.confirm ?? null });
   switch (now.state) {
     case 'waiting': return has({ code: clock < now.until ? now.code : null });
     case 'declined': case 'expired': case 'off': case 'brokenOff': return has({ ended: now.state });
     case 'version': return has({}, { problem: tooOld(now.server, version) });
-    case 'otherAddress': return at.found ? has({}, { problem: 'elsewhere' }) : has({}, { confirm: { typed: typed ?? at.url, seen: now.says } });
+    case 'otherAddress': return at.found ? has({}, { problem: 'elsewhere' }) : has({}, { confirm: { typed: at.typed ?? at.url, seen: now.says } });
     case 'refused': {
       const is = refusal(now.why);
       if (is && 'problem' in is) return has({}, is);

@@ -2,7 +2,9 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { another, approves, at, code, computer, helper, ready, write, type Computer } from './worker-app-page.ts';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { another, approves, at, code, computer, helper, ready, theRequest, write, type Computer } from './worker-app-page.ts';
 import { newHome } from './worker-app.ts';
 import { sleep, until } from './film-fake.ts';
 import { json, pretends, saysWhoItIs } from './worker-computer.ts';
@@ -10,6 +12,7 @@ type WorkerPage = import('../src/worker/workerPage.ts').WorkerPage;
 
 const { config } = await import('../src/config.ts');
 const { serverId } = await import('../src/services/settings.ts');
+const { decline } = await import('../src/services/workers/asking.ts');
 const { saveApproved } = await import('../src/services/workers/computers.ts');
 const { newKeys } = await import('../src/services/workers/proof.ts');
 
@@ -149,6 +152,49 @@ test('its server has moved and doesn\'t know it any more: "Ask again" goes to wh
     await ready(pc);
     assert.equal(pc.stored().paired!.at.url, `http://127.0.0.1:${there.port}`, how);
     await pc.kill();
+    saveApproved([]);
+  }
+});
+
+test('the line has tried a typed address before "Ask again" asks there: without a yes the next press goes there as well, though another server is at the old address', { timeout: 120_000 }, async (t) => {
+  for (const how of ['declined', 'started again meanwhile', 'started again, and the version before had written it down']) {
+    const old = await another(t);
+    let pc = await helper(newHome(), { first: SOON, port: old.port });
+    await old.closes();
+    saveApproved([]);
+    const there = await another(t);
+    write(pc.its, 'found.json', []);
+    await pc.page.press('address', { text: `127.0.0.1:${there.port}` });
+    await pc.page.is('that it isn\'t known there', (p) => p.status?.link === 'unknown');
+    await pc.page.press('askAgain');
+    await code(pc);
+    const posing = await setUpAnew(t, { to: 'open', page: '' }, old.port);
+    if (how === 'declined') decline((await theRequest()).id);
+    else {
+      await pc.kill();
+      if (how.endsWith('written it down')) {
+        // That one only knew where it was and that no search had found it.
+        const db = new DatabaseSync(path.join(pc.its.settings, 'worker.db'));
+        db.exec("UPDATE settings SET value = json_remove(value, '$.asked.at.typed') WHERE key = 'workerServer'");
+        db.close();
+      }
+      pc = await computer(pc.its, { first: SOON, port: old.port });
+    }
+    await pc.page.is(how, says(how === 'declined' ? 'declined' : 'brokenOff'));
+    await until('it to be refused at the old address', () => posing.heard.includes('link'), 20_000);
+    await sleep(200);
+    await pc.page.press('askAgain');
+    await code(pc);
+    const typed = !how.endsWith('written it down');
+    assert.deepEqual([there.asked.filter((what) => what === 'pair').length, posing.heard.includes('ask')], typed ? [2, false] : [1, true], how);
+    if (typed) {
+      await approves();
+      await ready(pc);
+      // (That it was typed says nothing any more once it is the address of its server.)
+      assert.deepEqual(pc.stored().paired!.at, { url: `http://127.0.0.1:${there.port}`, found: false }, how);
+    }
+    await pc.kill();
+    posing.closes();
     saveApproved([]);
   }
 });

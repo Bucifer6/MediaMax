@@ -148,10 +148,10 @@ async function loadParts() {
 
 /** A program that goes to a server, and what finds that again. `id`: another one than this has to begin when anything of it is another. */
 interface Going { id: string; follower: Follower; program: WorkerProgram }
-/** `anew`: it asks as another computer than it was (identity.ts renewIdentity). */
-type Asking = Pairing & { anew: boolean };
+/** `anew`: it asks as another computer than it was (identity.ts renewIdentity). `isThere`: it broke off, and after that the server has answered where it was asked. */
+type Asking = Pairing & { anew: boolean; isThere?: true };
 /** Whom somebody wants to ask. */
-type Target = Pick<Asking, 'server' | 'at' | 'typed' | 'anew'>;
+type Target = Pick<Asking, 'server' | 'at' | 'anew'>;
 
 /** The parts, wired to each other and to the page: what somebody presses there, what the server says, and what Windows says. */
 async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>): Promise<void> {
@@ -385,7 +385,11 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
         pairing = null;
         log.info(`${server.name} has approved this computer`);
       });
-    } else if (!asked || (link?.state === 'refused' && (link.why === 'unknown' || link.why === 'removed'))) giveUpAsked();
+    } else if (!asked) giveUpAsked();
+    else if (link?.state === 'refused' && (link.why === 'unknown' || link.why === 'removed')) {
+      if (refusedAt?.url === pairing.at.url) pairing.isThere = true;
+      giveUpAsked();
+    }
   };
 
   const onChanged = () => {
@@ -451,7 +455,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       spare?.close();
       spare = null;
       if (lastWatched) program.guest.watched(lastWatched);
-      if (typed?.url) follower.typed({ url: typed.url, found: false });
+      if (typed?.url) follower.typed({ url: typed.url, found: false, typed: typed.text });
     } catch (e) {
       follower.close();
       log.error(`The line to the server can't begin: ${messageOf(e)}`);
@@ -541,13 +545,13 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     if (pairing && !isRunning(mine)) tryTo(NOTE_STAYS, keys.forgetAsked);
     settle();
   };
-  const ask = ({ server, at, typed: text, anew }: Target) => {
+  const ask = ({ server, at, anew }: Target) => {
     // The page names this server, so only this one may answer. But where the paired one is stored it can have been set up anew, and has another id since then.
     const serverId = keys.pairedServer()?.at.url === at.url ? undefined : server.id;
     endPairing();
     pairings++;
     typed = null;
-    const mine: Asking = { server: { ...server, checking: false, problem: null }, key: null, at, typed: text, anew, now: { state: 'asking' }, since: Date.now() };
+    const mine: Asking = { server: { ...server, checking: false, problem: null }, key: null, at, anew, now: { state: 'asking' }, since: Date.now() };
     pairing = mine;
     if (anew) keys.renewIdentity();
     // (The line to the paired server is over from here on.)
@@ -562,7 +566,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     }
   };
   /** The paired server is asked anew, at this address. It stays the paired one until there is a yes. */
-  const askPaired = (its: PairedServer, at: ServerAddress, text: string | null, anew: boolean) => ask({ server: data.storedServer({ ...its, at }, version), at, typed: text, anew });
+  const askPaired = (its: PairedServer, at: ServerAddress, anew: boolean) => ask({ server: data.storedServer({ ...its, at }, version), at, anew });
 
   /* --------------------------------- the search --------------------------------- */
 
@@ -679,13 +683,13 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     // (Somebody has typed another one meanwhile, or gone on.)
     if (typed !== mine) return;
     if (found instanceof searching.AddressError) return void (mine.problem = data.ADDRESS_PROBLEMS[found.code] ?? 'nothing');
-    const at: ServerAddress = { url: found.url, found: false };
+    const at: ServerAddress = { url: found.url, found: false, typed: text };
     const its = keys.pairedServer();
     const problem = data.problemOf(found, thisComputer) ?? (its && found.id !== its.id ? 'another' : null);
     if (pairing) {
       if (problem) return void (mine.problem = problem);
-      if (its) return askPaired(its, at, text, pairing.anew);
-      if (pairing.server.id === found.id) return ask({ server: data.seenServer(found, thisComputer), at, typed: text, anew: pairing.anew });
+      if (its) return askPaired(its, at, pairing.anew);
+      if (pairing.server.id === found.id) return ask({ server: data.seenServer(found, thisComputer), at, anew: pairing.anew });
       // It is another one, so that is for somebody to say.
       endPairing();
     }
@@ -701,10 +705,10 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
 
   const connect = (key: unknown) => {
     const keyOf = (s: FoundServer) => data.seenServer(s, thisComputer).key;
-    const isTyped = !!chosen && keyOf(chosen.server) === key;
-    const server = isTyped ? chosen!.server : search?.its.found().find((s) => keyOf(s) === key);
+    const byHand = chosen && keyOf(chosen.server) === key ? chosen : null;
+    const server = byHand ? byHand.server : search?.its.found().find((s) => keyOf(s) === key);
     if (!server || server.state === 'checking' || data.problemOf(server, thisComputer)) return;
-    ask({ server: data.seenServer(server, thisComputer), at: { url: server.url, found: !isTyped }, typed: isTyped ? chosen!.text : null, anew: false });
+    ask({ server: data.seenServer(server, thisComputer), at: { url: server.url, found: !byHand, ...(byHand && { typed: byHand.text }) }, anew: false });
   };
 
   const goOn = () => {
@@ -713,7 +717,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     } else if (typed?.url && typed.seen !== null) {
       typed.seen = null;
       asleepUntil = 0;
-      going?.follower.typed({ url: typed.url, found: false, agreed: true });
+      going?.follower.typed({ url: typed.url, found: false, agreed: true, typed: typed.text });
     }
   };
   const stop = () => {
@@ -732,9 +736,10 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     if (pairing && isRunning(pairing)) return;
     const its = keys.pairedServer();
     const link = going?.program.link;
-    // Where the line was refused it is asked, and not where it was before. (An address that somebody has typed for this request goes before that, unless nobody answers there.)
-    const at = pairing && pairing.typed !== null && pairing.now.state !== 'brokenOff' ? null : refusedAt;
-    if (its && at && link?.state === 'refused' && data.asksAnew(link)) return askPaired(its, at, null, link.why === 'taken' || !!pairing?.anew);
+    // Where the line was refused it is asked, and not where it was before. (An address that somebody has typed for this request goes before that, also when the line had
+    // tried it first, unless nobody answers there.)
+    const at = pairing?.at.typed !== undefined && (pairing.now.state !== 'brokenOff' || pairing.isThere) ? null : refusedAt;
+    if (its && at && link?.state === 'refused' && data.asksAnew(link)) return askPaired(its, at, link.why === 'taken' || !!pairing?.anew);
     if (pairing) ask(pairing);
   };
 
@@ -888,7 +893,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   const asked = keys.askedServer({ over: true });
   if (asked) {
     if (asked.keys) keys.renewIdentity(asked.keys);
-    pairing = { server: data.storedServer(asked, null), key: asked.key, at: asked.at, typed: null, anew: !!asked.keys, now: { state: 'trying' }, since: Date.now() };
+    pairing = { server: data.storedServer(asked, null), key: asked.key, at: asked.at, anew: !!asked.keys, now: { state: 'trying' }, since: Date.now() };
   }
   lookAtAsked();
   settle();

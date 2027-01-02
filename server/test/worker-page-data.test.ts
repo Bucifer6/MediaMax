@@ -44,7 +44,7 @@ const program = (link: LinkNow, more: Partial<WorkerProgram> = {}) => () => ({ l
 const CONNECTED = program({ state: 'connected' });
 /** One that is through with everything. */
 const helps = (more: Partial<PageParts> = {}) => parts({ kept: () => ({ name: 'Garage PC', at: 'status', setupAt: NOW, mode: null, stays: [] }), paired: () => PAIRED, program: CONNECTED, report: () => report([processor(), CARD]), ...more });
-const pairing = (now: Pairing['now'], more: Partial<Pairing> = {}): (() => Pairing) => () => ({ server: SEEN, at: { url: SEEN.url, found: true }, typed: null, key: null, since: NOW, now, ...more });
+const pairing = (now: Pairing['now'], more: Partial<Pairing> = {}): (() => Pairing) => () => ({ server: SEEN, at: { url: SEEN.url, found: true }, key: null, since: NOW, now, ...more });
 
 const full = (p: PageParts, now = NOW) => workerPage(p, 'full', now).full!;
 const statusOf = (more: Partial<PageParts>) => workerPage(helps(more), 'full', NOW).status!;
@@ -156,9 +156,9 @@ test('two versions that don\'t understand each other: which one is too old', () 
 
 test('a server that names another address: whoever has typed it is asked, and one that was found can\'t be believed', () => {
   const now = { state: 'otherAddress', says: '172.17.0.2:8484', dialled: '192.168.1.20:8484' } as const;
-  const typed = full(parts({ pairing: pairing(now, { at: { url: SEEN.url, found: false }, typed: '192.168.1.20' }) }));
+  const typed = full(parts({ pairing: pairing(now, { at: { url: SEEN.url, found: false, typed: '192.168.1.20' } }) }));
   assert.deepEqual([typed.confirm, typed.server!.problem, typed.pairing!.ended], [{ typed: '192.168.1.20', seen: '172.17.0.2:8484' }, null, null]);
-  // It was typed for an earlier request, so only the address is known.
+  // It is the stored one, which was typed once, so only the address is known.
   assert.deepEqual(full(parts({ pairing: pairing(now, { at: { url: SEEN.url, found: false } }) })).confirm, { typed: SEEN.url, seen: '172.17.0.2:8484' });
   const found = full(parts({ pairing: pairing(now) }));
   assert.deepEqual([found.confirm, found.server!.problem, found.pairing!.ended], [null, 'elsewhere', null]);
