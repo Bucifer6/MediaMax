@@ -9,8 +9,6 @@
 //                                 tray; and tries the graphics cards in its session when one of them fails in the background.
 //   VibeWorkerTray.exe --open     the same, and opens the worker's page in the browser once that answers. Where an icon runs already, that one hears of it, too:
 //                                 it starts a worker again that it has given up
-//   VibeWorkerTray.exe --autostart on|off
-//                                 whether the icon starts when this person signs in (setup, for a tray app)
 //   VibeWorkerTray.exe --leave    the worker leaves its server for good (the uninstaller). Exit code 0: the server has heard it,
 //                                 1: it hasn't within 3 s
 //   VibeWorkerTray.exe --ticket <pipe>
@@ -73,8 +71,6 @@ namespace Vibe.WorkerTray
                 case "--open": return RunIcon(true);
                 case "--watch": return Watch.Run();
                 case "--quit": return Quit.Run();
-                case "--autostart on": return Autostart.Set(true);
-                case "--autostart off": return Autostart.Set(false);
                 case "--leave": return WorkerPage.Leave(LeaveMs) ? 0 : 1;
             }
             return args.Length == 2 && args[0] == "--ticket" ? Permission.Give(args[1]) : 2;
@@ -1354,8 +1350,8 @@ namespace Vibe.WorkerTray
         }
 
         /// <summary>
-        /// Has setup's script change how the worker runs, for which Windows asks once. What starts when this person signs in is written here, never by the script: it can
-        /// run as another account. It is written so that there never are two such entries, this one and that for everybody. False: it is at that already.
+        /// Has setup's script change how the worker runs, for which Windows asks once. What starts when this person signs in is written here: the script can run as another
+        /// account, and does it only for setup. It is written so that there never are two such entries, this one and that for everybody. False: it is at that already.
         /// </summary>
         bool Switch(bool tray)
         {
@@ -1727,7 +1723,7 @@ namespace Vibe.WorkerTray
         }
     }
 
-    /// <summary>--autostart: whether the icon starts when this person signs in.</summary>
+    /// <summary>Whether the icon starts when this person signs in. (Setup's script writes the same.)</summary>
     static class Autostart
     {
         const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -1737,7 +1733,7 @@ namespace Vibe.WorkerTray
             using (RegistryKey run = Registry.CurrentUser.OpenSubKey(Run)) return run != null && run.GetValue("Vibe Worker") != null;
         }
 
-        internal static int Set(bool on)
+        internal static void Set(bool on)
         {
             try
             {
@@ -1746,9 +1742,8 @@ namespace Vibe.WorkerTray
                     if (on) run.SetValue("Vibe Worker", "\"" + Application.ExecutablePath + "\"");
                     else run.DeleteValue("Vibe Worker", false);
                 }
-                return 0;
             }
-            catch (UnauthorizedAccessException) { return 1; } // (Whoever looks after this PC can have closed that. Setup goes on.)
+            catch (UnauthorizedAccessException) { } // (Whoever looks after this PC can have closed that.)
         }
     }
 }

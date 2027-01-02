@@ -146,9 +146,7 @@ Source: "{#TrayExe}"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: Star
 Name: "{autoprograms}\Vibe Worker"; Filename: "{app}\VibeWorkerTray.exe"; Parameters: "--open"; WorkingDir: "{app}"; Comment: "Open Vibe Worker"
 
 [Run]
-; As the person who started setup, not as the administrator who allowed it: start at sign-in is that person's own setting.
-Filename: "{app}\VibeWorkerTray.exe"; Parameters: "--autostart on"; Flags: runasoriginaluser waituntilterminated; Tasks: tray\autostart; Check: ForPerson
-Filename: "{app}\VibeWorkerTray.exe"; Parameters: "--autostart off"; Flags: runasoriginaluser waituntilterminated; Tasks: not tray\autostart; Check: ForPerson
+; As the person who started setup, not as the administrator who allowed it. Not where setup can't: see StartsAsPerson.
 Filename: "{app}\VibeWorkerTray.exe"; Parameters: "--open"; Description: "Open Vibe Worker"; Flags: postinstall nowait runasoriginaluser skipifsilent; Check: ForPerson
 ; A silent installation: the icon, without opening a browser.
 Filename: "{app}\VibeWorkerTray.exe"; Flags: nowait runasoriginaluser; Check: ForPerson and WizardSilent
@@ -167,6 +165,9 @@ var
   // What vibe-worker-setup.ps1 ended with the last time.
   LastCode: Integer;
   OldPageRemoved: Boolean;
+  // As whom setup starts a program that is for the person, and for which person that was asked (WhoStarts): it takes a moment.
+  WhoItIs: Integer;
+  AskedFor: String;
   // Uninstalling: the server hasn't heard that this computer leaves.
   ServerNotTold: Boolean;
 
@@ -200,9 +201,30 @@ begin
   Result := ExpandConstant('{param:FROMUPDATER|0}') = '1';
 end;
 
+// Started with "Run as administrator", setup has no other account than that administrator's, and that can be somebody else's than that
+// of the person at the screen. So whoever would start a program says it: 0, the person for whom Vibe Worker is set up; 1, somebody else
+// with the rights of an administrator; 2, somebody else without them, who is the one who has started setup.
+function WhoStarts: Integer;
+var
+  Who: String;
+begin
+  if not RegQueryStringValue(HKLM, WorkerKey, 'TrayUser', Who) then Who := '';
+  if AskedFor <> 'for ' + Who then
+  begin
+    AskedFor := 'for ' + Who;
+    if not ExecAsOriginalUser(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+        '-NoProfile -NonInteractive -Command "$me = [Security.Principal.WindowsIdentity]::GetCurrent(); if ($me.User.Value -eq ''' + Who + ''') { exit 0 }; ' +
+        'if (([Security.Principal.WindowsPrincipal]$me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 1 }; exit 2"',
+        '', SW_HIDE, ewWaitUntilTerminated, WhoItIs) then WhoItIs := 1;
+    Log('What setup starts for the person would run as: ' + IntToStr(WhoItIs) + ' (0: that person, 1: another administrator, 2: another one).');
+  end;
+  Result := WhoItIs;
+end;
+
+// Once the files are there and the worker is set up.
 function ForPerson: Boolean;
 begin
-  Result := not FromUpdater and (WhyNotRunning = '');
+  Result := not FromUpdater and (WhyNotRunning = '') and (WhoStarts = 0);
 end;
 
 // Whether a tray app that is there already starts when its person signs in: they can have switched that off since. Yes when nobody
@@ -217,21 +239,38 @@ begin
   Result := RegValueExists(HKU, Who + '\Software\Microsoft\Windows\CurrentVersion\Run', 'Vibe Worker');
 end;
 
+function Mode: String;
+begin
+  if WizardIsTaskSelected('tray') then Result := 'tray' else Result := 'background';
+end;
+
+// For the last page, when setup can't start it as the person.
+function StartsLater: String;
+begin
+  if Mode = 'background' then
+    Result := 'Vibe Worker runs already. Its icon comes when you sign in the next time, or now when you open it from the Start menu.'
+  else if WizardIsTaskSelected('tray\autostart') then
+    Result := 'Vibe Worker starts when you sign in the next time, or now when you open it from the Start menu.'
+  else
+    Result := 'Vibe Worker starts when you open it from the Start menu.';
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 var
   Mode: Cardinal;
 begin
   // (A silent run comes by here as well.)
+  if (CurPageID = wpFinished) and not FromUpdater and (WhyNotRunning = '') and not ForPerson then
+  begin
+    Log('Nothing is started for the person. ' + StartsLater);
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 + StartsLater;
+    WizardForm.FinishedLabel.AdjustHeight;
+  end;
   if (CurPageID <> wpSelectTasks) or TasksPagePrepared then exit;
   TasksPagePrepared := True;
   if ExpandConstant('{param:TASKS|not given}') <> 'not given' then exit;
   if not RegQueryDWordValue(HKLM, WorkerKey, 'ServiceMode', Mode) or (Mode <> 0) then exit;
   if StartsAtSignIn then WizardSelectTasks('tray,tray\autostart') else WizardSelectTasks('tray');
-end;
-
-function Mode: String;
-begin
-  if WizardIsTaskSelected('tray') then Result := 'tray' else Result := 'background';
 end;
 
 // A text as PowerShell reads it, whatever is in it. It takes the curved ones for quotes, too.
@@ -308,6 +347,12 @@ var
   Code: Integer;
 begin
   if FromUpdater or not FileExists(App + '\VibeWorkerTray.exe') then exit;
+  // (Nobody is known yet where setup breaks off the first time.)
+  if WhoStarts = 1 then
+  begin
+    Log('The icon comes back when somebody signs in or opens it.');
+    exit;
+  end;
   Log('The icon is started again, as the person.');
   if not ExecAsOriginalUser(App + '\VibeWorkerTray.exe', '', App, SW_SHOWNORMAL, ewNoWait, Code) then Log('It isn''t: ' + SysErrorMessage(Code));
 end;
@@ -343,7 +388,12 @@ var
   Args: String;
 begin
   Args := '-Mode ' + Mode;
-  if FromUpdater then Args := Args + ' -Update';
+  if FromUpdater then Args := Args + ' -Update'
+  // It is written for the person by setup itself, for that can be somebody else than whoever setup runs as.
+  else if Mode = 'tray' then
+  begin
+    if WizardIsTaskSelected('tray\autostart') then Args := Args + ' -SignIn on' else Args := Args + ' -SignIn off';
+  end;
   // All files are there, so what came of an update before counts no more, nor one that wasn't done to its end.
   if not FromUpdater then
   begin
@@ -406,5 +456,5 @@ begin
     if (Why <> '') and not UninstallSilent then MsgBox('Not all of Vibe Worker could be removed: ' + Why, mbError, MB_OK);
   end;
   if (CurUninstallStep = usDone) and ServerNotTold then
-    MsgBox('Remove this computer in Vibe under Admin ' + #$2192 + ' Other computers too.', mbInformation, MB_OK);
+    MsgBox('Remove this computer in Vibe under Admin ' + #$2192 + ' Transcoding ' + #$2192 + ' Other computers too.', mbInformation, MB_OK);
 end;

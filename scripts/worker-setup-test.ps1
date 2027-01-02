@@ -774,8 +774,8 @@ while (-not (Test-Path -LiteralPath '$work\enough')) {
     $r = Install $inProgramFiles
     if ($r.Code) { throw "setup over the tray app ended with $($r.Code):`n$($r.Log)" }
     Expect ((Get-ItemProperty -LiteralPath $registryKey).ServiceMode -eq 0 -and -not (Get-WorkerTask)) 'without a choice it stays a tray app'
-    Expect-Same "$([regex]::Matches($r.Log, '--autostart \w+'))" "--autostart $start" "and whether it starts at sign-in stays $start"
-    Expect-Same (Get-SignIn 'HKCU') $(if ($start -eq 'on') { "`"$inProgramFiles\VibeWorkerTray.exe`"" }) 'which the icon has written for this account'
+    Expect-Same "$([regex]::Matches($r.Log, '-SignIn \w+'))" "-SignIn $start" "and whether it starts at sign-in stays $start"
+    Expect-Same (Get-SignIn 'HKCU') $(if ($start -eq 'on') { "`"$inProgramFiles\VibeWorkerTray.exe`"" }) 'which setup has written for this account'
   }
 
   Set-Content "$settingsDir\kept.txt" 'x'
@@ -892,12 +892,12 @@ function Test-Modes {
   $names = @($LocalService, $System | ForEach-Object { Invoke-As $_ "& '$work\account.exe' -p `"require('os').userInfo().username`"" })
   Expect ($names[0] -and $names[1] -and $names[0] -ne $names[1]) "Node has a name for each of the two accounts ($($names -join ', '))"
 
-  # Another administrator starts setup in this session, as a tray app: it is for the one who is signed in.
+  # Another administrator starts setup in this session, as a tray app: it is for the one who is signed in, also what starts at sign-in.
   Copy-Item -LiteralPath $Setup -Destination "$work\setup.exe"
   net.exe localgroup (Get-LocalGroup -SID $Administrators).Name $second.Name /add | Out-Null
   if ($LASTEXITCODE) { throw "$($second.Name) is no administrator" }
   @"
-`$p = Start-Process -FilePath '$work\setup.exe' -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="$work\setup.log" /DIR="$inProgramFiles" /TASKS="tray"' -Verb RunAs -PassThru
+`$p = Start-Process -FilePath '$work\setup.exe' -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="$work\setup.log" /DIR="$inProgramFiles" /TASKS="tray,tray\autostart"' -Verb RunAs -PassThru
 `$null = `$p.Handle
 `$p.WaitForExit()
 [IO.File]::WriteAllText('$work\second.part', "`$(whoami.exe /user /fo csv /nh) `$(`$p.ExitCode)")
@@ -909,18 +909,17 @@ function Test-Modes {
   Wait-Until { Test-Path -LiteralPath "$work\second.txt" } 'setup of the second administrator is done' 240
   $said = Get-Content -Raw -LiteralPath "$work\second.txt"
   Expect ($said -match [regex]::Escape($second.Sid) -and $said -match ' 0$') "a second administrator has set it up ($said)"
-  Expect-Same (Get-Mode) (Get-InTray $false '') 'it is a tray app, for the one who is signed in here'
+  Expect-Same (Get-Mode) (Get-InTray $true '') 'it is a tray app, for the one who is signed in here'
+  Expect-Same (Get-SignIn 'HKCU') "`"$inProgramFiles\VibeWorkerTray.exe`"" 'and starts when they sign in'
 
   # The icon of the one who is signed in starts the worker, and gets a ticket for its page.
-  # (Setup has started one as that administrator, who isn't the person: it goes first.)
-  Wait-Until { @(Get-Icon).Count -eq 1 } 'setup has started an icon' 30
-  Expect-Same (Get-ProcessSid @(Get-Icon)[0].ProcessId) $second.Sid 'as the one who has started setup'
-  Stop-Icon
+  # (Setup has started none, for it could only do that as the other administrator.)
+  Expect ((Get-SetupLog) -match 'starts for the person would run as: 1 ' -and -not (Get-Icon)) 'setup has started no icon as somebody else'
   [IO.File]::WriteAllText("$settingsDir\test.json", '{ "thisComputer": true }')
   Start-Process -FilePath "$inProgramFiles\VibeWorkerTray.exe"
   Wait-Up 'tray'
   Test-Page
-  Expect-Same (Get-Mode) (Get-InTray $false) 'the icon has started it, as this person'
+  Expect-Same (Get-Mode) (Get-InTray) 'the icon has started it, as this person'
   $name = "VibeWorkerTray.Ticket.$([guid]::NewGuid().ToString('N'))"
   $pipe = New-Object IO.Pipes.NamedPipeServerStream $name, 'In', 1, 'Byte', 'Asynchronous'
   try {
@@ -960,7 +959,26 @@ function Test-Modes {
     Install-Works $inProgramFiles @('/FROMUPDATER=1') -AsSystem
     Expect-Same (Get-Mode) (Get-InTray $true '') 'an update leaves it a tray app, and where it starts at sign-in'
   } finally { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
+
+  # Uninstalled while its person isn't signed in, here the second account: Windows has their part of the registry in a file then.
+  $file = "$((Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($second.Sid)").ProfileImagePath)\NTUSER.DAT"
+  function Use-Second([scriptblock]$Do) {
+    reg.exe load 'HKU\vibe-worker-test' $file | Out-Null
+    if ($LASTEXITCODE) { throw "the second account's part of the registry can't be loaded" }
+    try { & $Do } finally { reg.exe unload 'HKU\vibe-worker-test' | Out-Null; if ($LASTEXITCODE) { throw "the second account's part of the registry stays loaded" } }
+  }
+  $theirs = 'HKU\vibe-worker-test\Software\Microsoft\Windows\CurrentVersion\Run'
+  Wait-Until { -not (Test-Path -LiteralPath "Registry::HKEY_USERS\$($second.Sid)") } "the second account isn't signed in" 30
+  Use-Second {
+    foreach ($name in 'Vibe Worker', 'Vibe Worker test') { reg.exe add $theirs /v $name /d 'something' /f | Out-Null }
+    reg.exe add 'HKU\vibe-worker-test\Software\Vibe Worker' /v Told /d removed /f | Out-Null
+  }
+  Remove-ItemProperty -LiteralPath "HKCU:\$signIn" -Name 'Vibe Worker'
+  Set-ItemProperty -LiteralPath $registryKey -Name 'TrayUser' -Value $second.Sid
   Uninstall-Works $inProgramFiles
+  Expect-Same "$([Microsoft.Win32.Registry]::Users.GetSubKeyNames() | Where-Object { $_ -match 'Vibe' -or $_ -eq $second.Sid })" '' "nothing of the second account's registry stays loaded"
+  $left = Use-Second { @(reg.exe query $theirs) + @(reg.exe query 'HKU\vibe-worker-test\Software') | Where-Object { $_ -match 'Vibe Worker' } }
+  Expect-Same "$(@($left | ForEach-Object { $_.Trim() }) -join '; ')" 'Vibe Worker test    REG_SZ    something' 'and nothing of Vibe Worker is left in it, only what is not its own'
 }
 
 # ------------------------------ Update ------------------------------

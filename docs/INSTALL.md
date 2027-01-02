@@ -228,6 +228,7 @@ server's own PC, other computers can be refused all the same: add it as a truste
 **Its folder.** Only administrators may change it and every folder above it, or setup refuses it and names one that works. (The server's setup only warns.) The
 settings are in `%ProgramData%\Vibe Worker`, the logs in `%ProgramData%\Vibe Worker Page\logs`. It opens no port and no firewall rule: its page is for that
 PC alone, at `http://127.0.0.1:8485` or the next free port. When setup asks for the password of another account, the tray app is still for the person who is signed in.
+Started by another administrator with *Run as administrator*, setup can't start it for that person and says so: it comes at the next sign-in, or from the Start menu.
 
 **Updates** come by themselves after each update of the server; see the help, *Let other computers help*. On a very slow PC the icon can stay away after one until
 the next sign-in. Opening **Vibe Worker** from the Start menu brings it back.

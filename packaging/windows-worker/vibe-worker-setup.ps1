@@ -20,10 +20,11 @@
         Switches the task on again that -Stop has switched off, and starts it: for when -Mode isn't reached, because copying the
         files broke off. One that somebody else has switched off stays off.
 
-    vibe-worker-setup.ps1 -Mode background|tray [-Person <SID>] [-Update]
+    vibe-worker-setup.ps1 -Mode background|tray [-Person <SID>] [-Update] [-SignIn on|off]
         Sets who may open the folders, makes the task and starts it, or takes it away in tray mode. In the background the icon
-        starts for whoever signs in (HKLM's Run); as a tray app the person has an entry of their own, which the icon writes, and
-        which goes when it runs in the background again, or as the tray app of somebody else.
+        starts for whoever signs in (HKLM's Run); as a tray app the person has an entry of their own, which goes when it runs in
+        the background again, or as the tray app of somebody else. -SignIn: whether there is to be one; without it that is left as
+        it is, for the icon writes it when it switches.
         The program folder is the one that this script lies in. -Person: who set it up, when the one who is signed in here
         isn't meant. -Update: this runs in the task that updates, so that one stays as it is; the worker's keeps its account, and
         what starts at sign-in isn't touched. Else the graphics cards are tried first, which takes some seconds.
@@ -31,10 +32,10 @@
         goes on.
 
     vibe-worker-setup.ps1 -Uninstall [-RemoveData]
-        Takes away the two tasks, the page's folder and the values in the registry, also what starts the icon at sign-in and what
-        that has kept for each person (theirs as long as they are signed in), and what is left of a test of the graphics cards
-        that was broken off; with -RemoveData the settings too. The program
-        folder is left to the uninstaller, which waits in there meanwhile.
+        Takes away what starts at sign-in and the two tasks, then the page's folder and the values in the registry, what the icon
+        has kept for each person (the one at setup, and whoever is signed in), and what is left of a test of the graphics cards
+        that was broken off; with -RemoveData the settings too. When one of them can't go the others do all the same, and it says
+        at the end what is still there. The program folder is left to the uninstaller, which waits in there meanwhile.
 
   Whatever it refuses, or can't do, ends with a sentence and exit code 1. -Verbose tells each step.
 
@@ -61,6 +62,7 @@ param(
   [string]$AppDir = '',
   [string]$Person = '',
   [switch]$Update,
+  [ValidateSet('on', 'off')][string]$SignIn,
   [switch]$RemoveData
 )
 
@@ -97,11 +99,13 @@ function Remove-Stored([string]$Name) {
   if (Get-Stored $Name) { Remove-ItemProperty -LiteralPath $RegistryKey -Name $Name }
 }
 
-# What Windows starts at sign-in, for everybody (HKEY_LOCAL_MACHINE) or for one person, whose part of the registry is only there
-# while they are signed in (HKEY_USERS\<SID>).
+# What Windows starts at sign-in, for everybody (HKEY_LOCAL_MACHINE) or for one person (HKEY_USERS\<their part, Use-Registry>).
 function Get-SignInKey([string]$Whose) { return "Registry::$Whose\Software\Microsoft\Windows\CurrentVersion\Run" }
-function Set-SignIn([string]$Dir) {
-  New-ItemProperty -LiteralPath (Get-SignInKey 'HKEY_LOCAL_MACHINE') -Name $SignInName -PropertyType String -Value "`"$(Join-Path $Dir 'VibeWorkerTray.exe')`"" -Force | Out-Null
+function Set-SignIn([string]$Dir, [string]$Whose = 'HKEY_LOCAL_MACHINE') {
+  $key = Get-SignInKey $Whose
+  # (An account in which nothing has ever been set to start has no such key.)
+  if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key -Force | Out-Null }
+  New-ItemProperty -LiteralPath $key -Name $SignInName -PropertyType String -Value "`"$(Join-Path $Dir 'VibeWorkerTray.exe')`"" -Force | Out-Null
 }
 function Remove-SignIn([string]$Whose) {
   $key = Get-SignInKey $Whose
@@ -110,14 +114,58 @@ function Remove-SignIn([string]$Whose) {
 
 # Whose part of the registry is there: that of everybody who is signed in, and of accounts of Windows' own.
 function Get-LoadedAccounts { return [Microsoft.Win32.Registry]::Users.GetSubKeyNames() }
-# What the icon has kept for each person (VibeWorkerTray.cs, Told).
-function Remove-Kept {
-  foreach ($sid in Get-LoadedAccounts | Where-Object { Test-PersonSid $_ }) {
-    try {
-      $key = "Registry::HKEY_USERS\$sid\Software\Vibe Worker"
-      if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Force }
-    } catch { Write-Log "What the icon has kept for $sid stays: $($_.Exception.Message)" }
+
+# The file in which Windows keeps a person's part of the registry. '': they have none here any more.
+function Get-RegistryFile([string]$Sid) {
+  $key = "Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$Sid"
+  if (-not (Test-Path -LiteralPath $key)) { return '' }
+  $folder = [string](Get-Item -LiteralPath $key).GetValue('ProfileImagePath')
+  $file = if ($folder) { Join-Path $folder 'NTUSER.DAT' }
+  if (-not $file -or -not (Test-Path -LiteralPath $file)) { return '' }
+  foreach ($path in $folder, $file) { if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$path is a link to another place" } }
+  return $file
+}
+function Invoke-Reg {
+  # (What it complains of would end this script.)
+  $ErrorActionPreference = 'Continue'
+  $said = & "$([Environment]::SystemDirectory)\reg.exe" @args 2>&1
+  return [pscustomobject]@{ Ok = $LASTEXITCODE -eq 0; Said = "$said".Trim() }
+}
+
+# Does something with one person's part of the registry, and tells it the name that this has under HKEY_USERS. While they aren't signed
+# in Windows has it in a file only: then it is loaded for just as long, for nobody can sign in properly meanwhile.
+function Use-Registry([string]$Sid, [scriptblock]$Do) {
+  if ($Sid -in @(Get-LoadedAccounts)) { & $Do $Sid; return }
+  $name = "Vibe Worker $Sid"
+  # (What is loaded by that name was left by a setup that the PC went off in.)
+  if ($name -notin @(Get-LoadedAccounts)) {
+    $file = Get-RegistryFile $Sid
+    if (-not $file) { return }
+    $loaded = Invoke-Reg load "HKU\$name" $file
+    if (-not $loaded.Ok) { throw "the part of the registry of $(Get-AccountName $Sid) can't be opened ($($loaded.Said))" }
   }
+  try { & $Do $name } finally {
+    for ($i = 1; ; $i++) {
+      # (PowerShell holds each key that it has read until this.)
+      [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+      $gone = Invoke-Reg unload "HKU\$name"
+      if ($gone.Ok) { break }
+      if ($i -ge 40) { throw "the part of the registry of $(Get-AccountName $Sid) stays open until Windows starts again ($($gone.Said))" }
+      Start-Sleep -Milliseconds 250
+    }
+  }
+}
+
+# What the icon has kept for a person (VibeWorkerTray.cs, Told).
+function Remove-Kept([string]$Part) {
+  $key = "Registry::HKEY_USERS\$Part\Software\Vibe Worker"
+  if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Force }
+}
+# Whether the icon starts when this person signs in. That they have closed that part of the registry is no reason to end here.
+function Set-PersonSignIn([string]$Sid, [string]$Dir, [bool]$On) {
+  try {
+    Use-Registry $Sid { param($part) if ($On) { Set-SignIn $Dir "HKEY_USERS\$part" } else { Remove-SignIn "HKEY_USERS\$part" } }
+  } catch { Write-Log "What starts when $(Get-AccountName $Sid) signs in stays as it is: $($_.Exception.Message)" }
 }
 
 # The person at setup: whoever is signed in at the screen, also when Windows asked for the password of an administrator. With
@@ -488,7 +536,8 @@ function New-List {
 
 # A new folder that has its list from its first moment. (One that is there already stays as it is.)
 function New-ClosedFolder([string]$Dir, $Rules) {
-  return [IO.Directory]::CreateDirectory($Dir, (New-Access ([pscustomobject]@{ PSIsContainer = $true }) $Rules))
+  [IO.Directory]::CreateDirectory($Dir, (New-Access ([pscustomobject]@{ PSIsContainer = $true }) $Rules)) | Out-Null
+  return Get-Item -LiteralPath $Dir -Force
 }
 
 # Only the folder itself counts, never a link.
@@ -642,6 +691,7 @@ function Set-Mode([string]$Dir) {
   $whoBefore = Get-Stored 'TrayUser'
   $before = if ((Get-Stored 'ServiceMode') -eq '1') { Get-Stored 'Account' } else { $whoBefore }
   $newKey = $who -ne $whoBefore
+  $wasTray = (Get-Stored 'ServiceMode') -eq '0'
 
   $given = $false
   try {
@@ -671,11 +721,12 @@ function Set-Mode([string]$Dir) {
       if (-not $Update) { Set-SignIn $Dir }
       Start-ScheduledTask -TaskName $TaskName
       # (The person of the tray app until now can be another one than whoever does this, and their own icon isn't asked.)
-      if ($whoBefore) { Remove-SignIn "HKEY_USERS\$whoBefore" }
+      if ($whoBefore -and ($wasTray -or $whoBefore -in @(Get-LoadedAccounts))) { Set-PersonSignIn $whoBefore $Dir $false }
       $now = "Vibe Worker runs in the background, as $(Get-AccountName $account)."
     } else {
       Remove-SignIn 'HKEY_LOCAL_MACHINE'
-      if ($whoBefore -and $whoBefore -ne $who) { Remove-SignIn "HKEY_USERS\$whoBefore" }
+      if ($whoBefore -and $whoBefore -ne $who) { Set-PersonSignIn $whoBefore $Dir $false }
+      if ($SignIn) { Set-PersonSignIn $who $Dir ($SignIn -eq 'on') }
       $now = "Vibe Worker runs while $(Get-AccountName $who) is signed in."
     }
     Remove-Stored 'Stopped'
@@ -693,22 +744,41 @@ function Set-Mode([string]$Dir) {
   }
 }
 
+# There is no second try, for the uninstaller is gone afterwards: so whatever can't go keeps nothing else from it. What starts at
+# sign-in comes first: nothing may start from the program folder once that isn't Vibe Worker's any more.
 function Remove-Worker([string]$Dir) {
-  # (First, so that it installs nothing meanwhile.)
-  if (Get-ScheduledTask -TaskName $UpdaterTaskName -TaskPath '\' -ErrorAction SilentlyContinue) {
-    Stop-ScheduledTask -TaskName $UpdaterTaskName
-    Unregister-ScheduledTask -TaskName $UpdaterTaskName -Confirm:$false
+  $left = New-Object Collections.Generic.List[string]
+  function Try-To([string]$What, [scriptblock]$Do) {
+    try { & $Do } catch {
+      Write-Log "${What}: $($_.Exception.Message) $($_.ScriptStackTrace)"
+      $left.Add("$What ($($_.Exception.Message.Trim().TrimEnd('.')))")
+    }
   }
-  Stop-Worker $Dir
-  if (Get-WorkerTask) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
   $who = Get-Stored 'TrayUser'
-  foreach ($whose in @('HKEY_LOCAL_MACHINE') + @(if ($who) { "HKEY_USERS\$who" })) { Remove-SignIn $whose }
-  Remove-Kept
-  Remove-CardsTests $Dir
-  if (Test-Path -LiteralPath $RegistryKey) { Remove-Item -LiteralPath $RegistryKey -Recurse -Force }
-  foreach ($own in @($PageDir) + @(if ($RemoveData) { $SettingsDir })) {
-    if (-not (Remove-OwnFolder $own)) { Write-Host "$own was not made by an administrator, and is left there." }
+  # (Before the others, so that it installs nothing meanwhile.)
+  Try-To 'the task that updates it' {
+    if (Get-ScheduledTask -TaskName $UpdaterTaskName -TaskPath '\' -ErrorAction SilentlyContinue) {
+      Stop-ScheduledTask -TaskName $UpdaterTaskName
+      Unregister-ScheduledTask -TaskName $UpdaterTaskName -Confirm:$false
+    }
   }
+  Try-To 'what starts its icon at sign-in' { Remove-SignIn 'HKEY_LOCAL_MACHINE' }
+  if ($who) {
+    Try-To "what starts it when $(Get-AccountName $who) signs in" {
+      Use-Registry $who { param($part) Remove-SignIn "HKEY_USERS\$part"; Remove-Kept $part }
+    }
+  }
+  Try-To 'its programs' { Stop-Worker $Dir }
+  Try-To 'its task' { if (Get-WorkerTask) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false } }
+  foreach ($sid in @(Get-LoadedAccounts | Where-Object { Test-PersonSid $_ })) { Try-To "what its icon has kept for $(Get-AccountName $sid)" { Remove-Kept $sid } }
+  Remove-CardsTests $Dir
+  Try-To 'its values in the registry' { if (Test-Path -LiteralPath $RegistryKey) { Remove-Item -LiteralPath $RegistryKey -Recurse -Force } }
+  foreach ($own in @($PageDir) + @(if ($RemoveData) { $SettingsDir })) {
+    Try-To $(if ($own -eq $PageDir) { "the folder of its page, $own" } else { "its settings with the key by which your Vibe server knows this computer, $own" }) {
+      if (-not (Remove-OwnFolder $own)) { Write-Host "$own was not made by an administrator, and is left there." }
+    }
+  }
+  if ($left.Count) { throw "Still there: $($left -join '; ')." }
 }
 
 try {

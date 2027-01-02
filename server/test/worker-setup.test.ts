@@ -216,7 +216,26 @@ test('it opens nothing to the network, sets no variable for the PC, and starts t
   assert.doesNotMatch(code(wizard), what);
   const runs = section('Run');
   assert.ok(runs.length > 0);
-  for (const line of runs) assert.match(line, /^Filename: "\{app\}\\VibeWorkerTray\.exe";.*\brunasoriginaluser\b.*Check: \w+/);
+  for (const line of runs) assert.match(line, /^Filename: "\{app\}\\VibeWorkerTray\.exe";.*\brunasoriginaluser\b.*Check: ForPerson\b/);
+});
+
+test('setup starts nothing for the person as somebody else, says on its last page when it starts then, and writes itself whether the tray app starts at sign-in', () => {
+  // Whoever would start it says whether it is the person whom the script has written down.
+  assert.match(body('WhoStarts'), /RegQueryStringValue\(HKLM, WorkerKey, 'TrayUser', Who\)[^]*ExecAsOriginalUser\([^]*WindowsIdentity\]::GetCurrent\(\)[^]*-eq ''' \+ Who \+ '''\) \{ exit 0 \}/);
+  assert.match(body('ForPerson'), /and \(WhoStarts = 0\);/);
+  assert.match(body('StartIconAgain'), /if WhoStarts = 1 then[^]*exit;[^]*ExecAsOriginalUser\(/);
+  assert.match(body('CurPageChanged'), /CurPageID = wpFinished\)[^]*not ForPerson then[^]*FinishedLabel\.Caption \+ [^\n]*StartsLater;/);
+  assert.match(body('StartWorker'), /if FromUpdater then Args := Args \+ ' -Update'[^]*else if Mode = 'tray' then[^]*WizardIsTaskSelected\('tray\\autostart'\) then Args := Args \+ ' -SignIn on' else Args := Args \+ ' -SignIn off';/);
+  assert.match(code(setup), /\[ValidateSet\('on', 'off'\)\]\[string\]\$SignIn,/);
+  // Both write the same program there.
+  assert.match(read('windows-worker/VibeWorkerTray.cs'), /run\.SetValue\("Vibe Worker", "\\"" \+ Application\.ExecutablePath \+ "\\""\);/);
+});
+
+test('the uninstaller names the way in Admin to the list of other computers as Admin has it', () => {
+  const words = fs.readFileSync(new URL('../../shared/src/locales/en.ts', import.meta.url), 'utf8');
+  const way = /Remove this computer in Vibe under (.*) too\./.exec(body('CurUninstallStepChanged'))?.[1];
+  assert.equal(way, "Admin ' + #$2192 + ' Transcoding ' + #$2192 + ' Other computers");
+  for (const word of ['Transcoding', 'Other computers']) assert.ok(words.includes(`: '${word}',`), word);
 });
 
 test('a folder that was packed as another version, or not to its end, does not go into a setup program', () => {
@@ -365,6 +384,10 @@ const TASK = `
   function Set-SignIn { }
   function Register-Updater { }
   function Get-AccountName($Sid) { $Sid }
+  # (The registry of the PC that this runs on stays out of it.)
+  function Get-LoadedAccounts { 'S-1-5-21-1-1001' }
+  function Get-RegistryFile { throw 'not here' }
+  function Invoke-Reg { throw 'not here' }
   function Find-Account { $LocalServiceSid }
 `;
 
@@ -782,10 +805,20 @@ test('in the background the icon starts whoever signs in, as a tray app only the
     $keys = @{ "Registry::HKEY_LOCAL_MACHINE\\$run" = @{ Other = 'x' } }
     function Test-Path($LiteralPath) { $keys.ContainsKey($LiteralPath) }
     function Get-Item($LiteralPath, [switch]$Force, $ErrorAction) { if ($keys.ContainsKey($LiteralPath)) { [pscustomobject]@{ Its = $keys[$LiteralPath] } | Add-Member ScriptMethod GetValue { $this.Its[$args[0]] } -PassThru } }
+    function New-Item($Path, [switch]$Force) { $keys[$Path] = @{} }
     function New-ItemProperty($LiteralPath, $Name, $PropertyType, $Value, [switch]$Force) { $keys[$LiteralPath][$Name] = "$PropertyType $Value" }
     function Remove-ItemProperty($LiteralPath, $Name) { $keys[$LiteralPath].Remove($Name) }
     function Remove-Item($LiteralPath, [switch]$Force) { $keys.Remove($LiteralPath) }
-    function Get-LoadedAccounts { 'S-1-5-19', $person, "\${person}_Classes", 'S-1-5-21-1-1002' }
+    $script:signedIn = @($person, 'S-1-5-21-1-1002'); $script:loaded = @()
+    function Get-LoadedAccounts { @('S-1-5-19') + @($signedIn) + @($signedIn | ForEach-Object { "\${_}_Classes" }) + @($loaded) }
+    # The part of somebody who isn't signed in is in a file, here as HKEY_USERS\<the file>, and its keys are there by another name while it is loaded.
+    function Get-RegistryFile($Sid) { if ($Sid -notlike '*-1003') { "file of $Sid" } }
+    function Move-Part($From, $To) { foreach ($key in @($keys.Keys | Where-Object { $_.StartsWith("Registry::HKEY_USERS\\$From\\") })) { $its = $keys[$key]; $keys.Remove($key); $keys[$key.Replace("\\$From\\", "\\$To\\")] = $its } }
+    function Invoke-Reg($How, $Name, $File) {
+      $part = $Name.Substring(4); $sid = $part.Split(' ')[-1]
+      if ($How -eq 'load') { $script:loaded += $part; Move-Part $File $part } else { $script:loaded = @($loaded | Where-Object { $_ -ne $part }); Move-Part $part "file of $sid" }
+      [pscustomobject]@{ Ok = $true; Said = '' }
+    }
     function Assert-Usable { }
     function Find-Person { $person }
     function Protect-ProgramFolder { }
@@ -814,11 +847,24 @@ test('in the background the icon starts whoever signs in, as a tray app only the
     $keys["Registry::HKEY_USERS\\$person\\$run"] = @{ 'Vibe Worker' = 'theirs'; Other = 'y' }
     foreach ($sid in $person, 'S-1-5-21-1-1002') { $keys["Registry::HKEY_USERS\\$sid\\Software\\Vibe Worker"] = @{ Told = 'removed' } }
     Remove-Worker 'its folder'; Show-It 'uninstalled'
+    # Setup says whether there is to be an entry, and it is the person's, whoever runs setup.
     $keys.Remove("Registry::HKEY_USERS\\$person\\$run")
-    Set-Mode 'its folder'; Remove-Worker 'its folder'; Show-It 'the person is not signed in'
+    $Mode = 'tray'; $SignIn = 'on'; Set-Mode 'its folder'; Show-It 'with a start at sign-in'
+    $SignIn = 'off'; Set-Mode 'its folder'; Show-It 'without'
+    $SignIn = 'on'; Set-Mode 'its folder'; $SignIn = ''; Set-Mode 'its folder'; Show-It 'left as it is'
+    # They have signed out.
+    $script:signedIn = @('S-1-5-21-1-1002'); Move-Part $person "file of $person"
+    $keys["Registry::HKEY_USERS\\file of $person\\Software\\Vibe Worker"] = @{ Told = 'removed' }
+    Remove-Worker 'its folder'; Show-It 'uninstalled without them'; "still loaded: $loaded"
+    $keys["Registry::HKEY_USERS\\file of $person\\$run"]['Vibe Worker'] = 'theirs'
+    $before = $person; $script:stored = @{ TrayUser = $before; ServiceMode = '0' }
+    $person = 'S-1-5-21-1-1002'; Set-Mode 'its folder'; Show-It 'another person''s, without them'; "still loaded: $loaded"
+    $script:stored = @{ TrayUser = 'S-1-5-21-1-1003' }; Remove-Worker 'its folder'; "for an account that is gone: nothing$loaded"
   `);
   const all = 'Registry::HKEY_LOCAL_MACHINE\\Software Other=x';
-  const icon = `${all}, Vibe Worker=String "${path.join('its folder', 'VibeWorkerTray.exe')}"`;
+  const starts = `Vibe Worker=String "${path.join('its folder', 'VibeWorkerTray.exe')}"`;
+  const icon = `${all}, ${starts}`;
+  const of = (n: number) => `Registry::HKEY_USERS\\S-1-5-21-1-${n}`;
   assert.deepEqual(said.split('\n'), [
     `background: ${icon}`, `background: ${icon}`, `tray: ${all}`, `tray: ${all}`, `background: ${icon}`,
     `a change that fails: ${all}`,
@@ -826,7 +872,14 @@ test('in the background the icon starts whoever signs in, as a tray app only the
     `another person's tray app: ${all}; Registry::HKEY_USERS\\S-1-5-21-1-1001 Other=y`,
     `the same person's: ${all}; Registry::HKEY_USERS\\S-1-5-21-1-1001 Other=y; Registry::HKEY_USERS\\S-1-5-21-1-1002 Vibe Worker=its own`,
     `uninstalled: ${all}; Registry::HKEY_USERS\\S-1-5-21-1-1001 Other=y`,
-    `the person is not signed in: ${all}`,
+    `with a start at sign-in: ${all}; ${of(1001)} ${starts}`,
+    `without: ${all}; ${of(1001)} `,
+    `left as it is: ${all}; ${of(1001)} ${starts}`,
+    `uninstalled without them: ${all}; Registry::HKEY_USERS\\file of S-1-5-21-1-1001 `,
+    'still loaded: ',
+    `another person's, without them: ${all}; Registry::HKEY_USERS\\file of S-1-5-21-1-1001 `,
+    'still loaded: ',
+    'for an account that is gone: nothing',
   ]);
 });
 
@@ -907,6 +960,38 @@ test('with each way to run the task that updates is for the account of the worke
     ...background,
     ...background.filter((line) => line !== 'starts at sign-in'),
   ]);
+});
+
+test('uninstalling goes on with the next thing when one can not go, beginning with what starts at sign-in, and says at the end what is still there', { skip }, () => {
+  const said = inSetup('each-by-itself', `
+    ${TASK}
+    function Try-It([string]$What, [string[]]$Fails) {
+      function Note([string]$Step) { Write-Host $Step; if ($Step -in $Fails) { throw "$Step fails." } }
+      $script:state = 'Ready'; $script:stored = @{ TrayUser = 'S-1-5-21-1-1001' }
+      try { Remove-Worker 'its folder'; "\${What}: done" } catch { "\${What}: $($_.Exception.Message)" }
+    }
+    $ProgramData = $PSScriptRoot; $SettingsDir = 'the settings'; $PageDir = 'the page'; $RemoveData = $true
+    function Get-LoadedAccounts { 'S-1-5-21-1-1001' }
+    function Test-Path { $true }
+    function Get-ScheduledTask { $true }
+    function Unregister-ScheduledTask($TaskName) { Note "task $TaskName" }
+    function Remove-SignIn($Whose) { Note "at sign-in $Whose" }
+    function Stop-Worker { Note 'programs' }
+    function Remove-Kept($Part) { Note 'kept' }
+    function Remove-CardsTests { }
+    function Remove-Item { Note 'values' }
+    function Remove-OwnFolder($Dir) { Note $Dir; $true }
+    Try-It 'all goes' @()
+    Try-It 'nothing goes' @('task Vibe Worker updater', 'at sign-in HKEY_LOCAL_MACHINE', 'at sign-in HKEY_USERS\\S-1-5-21-1-1001', 'programs', 'task Vibe Worker', 'kept', 'values', 'the page', 'the settings')
+  `).split('\n');
+  const steps = ['task Vibe Worker updater', 'at sign-in HKEY_LOCAL_MACHINE', 'at sign-in HKEY_USERS\\S-1-5-21-1-1001', 'kept', 'programs', 'task Vibe Worker', 'kept', 'values', 'the page', 'the settings'];
+  assert.deepEqual(said.slice(0, 11), [...steps, 'all goes: done']);
+  // (What was kept for that person is asked for again with that of all who are signed in.)
+  assert.deepEqual(said.slice(11, -1), steps.filter((_, i) => i !== 3));
+  const end = said.at(-1)!;
+  assert.match(end, /^nothing goes: Still there: the task that updates it \(task Vibe Worker updater fails\); /);
+  assert.match(end, /; its programs \(programs fails\); .*; its settings with the key by which your Vibe server knows this computer, the settings \(the settings fails\)\.$/);
+  assert.equal(end.split('; ').length, 9);
 });
 
 test('uninstalled, the task that updates goes first', { skip }, () => {
