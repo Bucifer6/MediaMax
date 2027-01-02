@@ -73,6 +73,9 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
+; Setup and the uninstaller follow no link that was made without an administrator's rights (Windows 11, and Windows 10 from 22H2 on).
+; Inno Setup does that by itself since 6.7.0. Written here, an older one refuses to build.
+RedirectionGuard=yes
 WizardStyle=modern
 SetupIconFile=vibe-worker.ico
 UninstallDisplayIcon={app}\VibeWorkerTray.exe

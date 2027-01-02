@@ -357,6 +357,7 @@ jobs:
             $p = Start-Process $setup -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"") + $extra) -PassThru
             if (-not $p.WaitForExit(300000)) { Get-Content $log | Select-Object -Last 40; throw "setup ($name) timed out" }
             if ($p.ExitCode) { Get-Content $log | Select-Object -Last 40; throw "setup ($name) exited with $($p.ExitCode)" }
+            if (-not (Select-String -LiteralPath $log -SimpleMatch 'RedirectionGuard status for current process: Enabled')) { throw "setup ($name): its log doesn't say that Windows' protection from links is on" }
             Select-String -LiteralPath $log -Pattern 'tray-data-access: ' | ForEach-Object { $_.Line }
           }
           # As the "Vibe updater" task runs it: as SYSTEM, with /FROMUPDATER=1.

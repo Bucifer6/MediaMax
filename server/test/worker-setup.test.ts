@@ -287,6 +287,10 @@ test('beside a setup program lies its checksum, with its name as sha256sum write
 const powershell = ['powershell.exe', 'pwsh'].find((name) => spawnSync(name, ['-NoProfile', '-Command', 'exit 0']).status === 0);
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-worker-setup-'));
 after(() => removeAll(folder));
+test('both setup programs ask by name for the protection from links that Windows has, so an older Inno Setup, which does not know it, builds neither', () => {
+  for (const file of ['windows-worker/vibe-worker.iss', 'windows-installer/vibe.iss']) assert.match(/^\[Setup\]\n[^]*?(?=^\[)/m.exec(code(read(file)))![0], /^RedirectionGuard=yes$/m, file);
+});
+
 const skip = !powershell && 'no PowerShell here';
 
 /** Runs code beside the functions of the setup script and those it shares with the server's, and gives what it said. What Windows would answer the code says itself. */

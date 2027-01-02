@@ -56,6 +56,7 @@ function Get-SetupLog { if (Test-Path -LiteralPath "$work\setup.log") { Get-Cont
 function Install-Works([string]$App, [string[]]$More = @(), [switch]$AsSystem) {
   $r = Install $App $More -AsSystem:$AsSystem
   if ($r.Code) { throw "setup $More into $App ended with $($r.Code):`n$($r.Log)" }
+  if ($r.Log -notmatch 'RedirectionGuard status for current process: Enabled') { throw "setup $More into ${App}: its log doesn't say that Windows' protection from links is on:`n$($r.Log)" }
   Write-Host "  ok: setup $More$(if ($AsSystem) { ', as SYSTEM' })"
 }
 # What runs of it: the program itself, and the one that it has unpacked.
