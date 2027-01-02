@@ -334,8 +334,9 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     if (pairing?.at.url !== url) return;
     const link = going?.program.link;
     if (how !== 'refused' || link?.state !== 'refused' || link.why !== 'changed') pairing.isGone = how === 'unreachable';
-    // (The line looks for the key that is stored. The server that was asked can have another one, and then this says nothing of it.)
-    else if (pairing.key === null || pairing.key === itsServer()?.key) pairing.isGone = true;
+    // (The line looks for the key that is stored. The server that was asked can have another one, and then this says nothing of it. Before it has shown a code its key
+    // isn't known here, and only where the paired server is stored that is the one that was meant.)
+    else if (pairing.key === null ? url === keys.pairedServer()?.at.url : pairing.key === itsServer()?.key) pairing.isGone = true;
   };
 
   let saidOfLink: string | null = null;

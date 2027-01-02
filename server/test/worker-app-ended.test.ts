@@ -292,6 +292,32 @@ for (const [how, last] of [['nobody is there', 'brokenOff'], ['another server is
   });
 }
 
+test('its server, which has another key since then, was asked at a typed address and had no room: "Ask again" goes there again, though another server is at the old address', { timeout: 60_000 }, async (t) => {
+  const old = await another(t);
+  const pc = await helper(newHome(), { first: SOON, port: old.port });
+  await old.closes();
+  const there = await setUpAnew(t, ENDS.refused!);
+  write(pc.its, 'found.json', []);
+  await pc.page.press('address', { text: `127.0.0.1:${there.port}` });
+  await pc.page.is('that it has another key', (p) => p.status?.link === 'posing');
+  const other = await holiday(t, old.port);
+  await pc.page.press('askAgain');
+  await pc.page.is('that there is no room', says('full'));
+  // The search leads its line there as well, and the key that it looks for isn't there. After that it is at the old address again.
+  there.heard.length = 0;
+  write(pc.its, 'found.json', [{ id: serverId(), name: 'Vibe', version: config.version, port: there.port }]);
+  await until('its line to be refused there', () => there.heard.includes('link'), 20_000);
+  other.heard.length = 0;
+  await until('it to be refused at the old address', () => other.heard.includes('link'), 20_000);
+  await sleep(200);
+  await pc.page.press('askAgain');
+  await until('somebody to be asked', () => there.heard.includes('ask') || other.heard.includes('ask'));
+  assert.deepEqual([there.heard.includes('ask'), other.heard.includes('ask')], [true, false]);
+  await pc.kill();
+  there.closes();
+  other.closes();
+});
+
 test('the server at the typed address has gone while it was asked, and its line found nobody there until the time was over: "Ask again" goes straight to where the line was refused', { timeout: 60_000 }, async (t) => {
   const old = await another(t);
   const pc = await helper(newHome(), { first: SOON, port: old.port });
