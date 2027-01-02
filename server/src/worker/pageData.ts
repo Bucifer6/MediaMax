@@ -152,7 +152,7 @@ export function refusal(why: string): { ended: Ended } | { problem: ServerProble
 }
 
 /** `problem` stands at the server. A pairing has ended when there is a word for that; with a problem it has as well, and that says it. */
-function approvalOf({ now, at, typed, server, since }: Pairing, version: string, clock: number): { pairing: NonNullable<Full['pairing']>; problem: ServerProblem | null; confirm: Full['confirm'] } {
+function approvalOf({ now, at, typed, since }: Pairing, version: string, clock: number): { pairing: NonNullable<Full['pairing']>; problem: ServerProblem | null; confirm: Full['confirm'] } {
   const has = (its: Partial<NonNullable<Full['pairing']>> = {}, more: { problem?: ServerProblem; confirm?: Full['confirm'] } = {}) =>
     ({ pairing: { code: null, ended: null, againInMs: null, ...its }, problem: more.problem ?? null, confirm: more.confirm ?? null });
   switch (now.state) {
