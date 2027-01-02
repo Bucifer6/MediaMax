@@ -901,6 +901,9 @@ test('in the background the icon starts whoever signs in, as a tray app only the
     function Write-Host { }
     function Show-It($What) { "\${What}: $(($keys.Keys | Sort-Object | ForEach-Object { $its = $keys[$_]; "$(($_ -split '\\\\')[0..1] -join '\\') $(($its.Keys | Sort-Object | ForEach-Object { "$_=$($its[$_])" }) -join ', ')" }) -join '; ')" }
     foreach ($Mode in 'background', 'background', 'tray', 'tray', 'background') { Set-Mode 'its folder'; Show-It $Mode }
+    # The PC went off while the tray app was changed to the background: the person's entry is gone, and only the one for everybody starts the icon. An update leaves it.
+    $Mode = 'tray'; Set-Mode 'its folder'; Set-SignIn 'its folder'; $Update = $true; Set-Mode 'its folder'; Show-It 'an update after a change that was cut off'
+    $Update = $false; Set-Mode 'its folder'; Show-It 'tray, by setup'
     $broken = $true; $keys["Registry::HKEY_LOCAL_MACHINE\\$run"].Remove('Vibe Worker')
     $Mode = 'background'; try { Set-Mode 'its folder' } catch { }; Show-It 'a change that fails'
     $broken = $false; Set-Mode 'its folder'
@@ -944,6 +947,7 @@ test('in the background the icon starts whoever signs in, as a tray app only the
   const of = (n: number) => `Registry::HKEY_USERS\\S-1-5-21-1-${n}`;
   assert.deepEqual(said.split('\n'), [
     `background: ${icon}`, `background: ${icon}`, `tray: ${all}`, `tray: ${all}`, `background: ${icon}`,
+    `an update after a change that was cut off: ${icon}`, `tray, by setup: ${all}`,
     `a change that fails: ${all}`,
     `for another person: ${icon}; Registry::HKEY_USERS\\S-1-5-21-1-1001 Other=y`,
     `another person's tray app: ${all}; Registry::HKEY_USERS\\S-1-5-21-1-1001 Other=y`,

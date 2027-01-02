@@ -767,9 +767,12 @@ function Set-Mode([string]$Dir) {
       if ($whoBefore -and ($wasTray -or $whoBefore -in @(Get-LoadedAccounts))) { Set-PersonSignIn $whoBefore $Dir $false }
       $now = "Vibe Worker runs in the background, as $(Get-AccountName $account)."
     } else {
-      Remove-SignIn 'HKEY_LOCAL_MACHINE'
-      if ($whoBefore -and $whoBefore -ne $who) { Set-PersonSignIn $whoBefore $Dir $false }
-      if ($SignIn) { Set-PersonSignIn $who $Dir ($SignIn -eq 'on') }
+      # (When the PC went off during a change to the background the entry for everybody can be the only one that starts the icon.)
+      if (-not $Update) {
+        Remove-SignIn 'HKEY_LOCAL_MACHINE'
+        if ($whoBefore -and $whoBefore -ne $who) { Set-PersonSignIn $whoBefore $Dir $false }
+        if ($SignIn) { Set-PersonSignIn $who $Dir ($SignIn -eq 'on') }
+      }
       $now = "Vibe Worker runs while $(Get-AccountName $who) is signed in."
     }
     Clear-Stopped
