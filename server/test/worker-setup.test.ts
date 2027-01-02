@@ -406,6 +406,7 @@ const TASK = `
   function Get-RegistryFile { throw 'not here' }
   function Invoke-Reg { throw 'not here' }
   function Find-Account { $LocalServiceSid }
+  function Write-Chosen { }
 `;
 
 /** What a test of the cards has said: each by its key, and whether it works. */
@@ -525,6 +526,40 @@ test('switching to the background tries the cards, an update keeps the account, 
     '- an update of the tray app', `folders for ${person}`, 'not tried', `kept: ${service}`,
     '- an update that has few rights', `folders for ${service}`, `task for ${service}`, 'not tried', `kept: ${service}`,
   ]);
+});
+
+test('setup leaves a new word for the worker each time that somebody has chosen there how it runs: not with an update, nor when nothing has come of it', { skip }, () => {
+  const said = inSetup('chosen', `
+    ${TASK}
+    ${functionsOf(setup).get('Write-Chosen') ?? ''}
+    $KeyDir = Join-Path $PSScriptRoot 'key of chosen'
+    New-Item -ItemType Directory $KeyDir | Out-Null
+    function Assert-Usable { }
+    function Find-Person { 'S-1-5-21-1-1001' }
+    function Protect-ProgramFolder { if ($broken) { throw 'still open' } }
+    function Set-AllFolders { }
+    function Register-Worker { $script:state = 'Ready' }
+    function Unregister-ScheduledTask { }
+    function Remove-SignIn { }
+    function Get-Word { $file = Join-Path $KeyDir 'chosen.txt'; if (Test-Path -LiteralPath $file) { [IO.File]::ReadAllText($file) } }
+    # (Before the worker starts.)
+    function Start-ScheduledTask { $script:atStart = Get-Word }
+    function Write-Host { }
+    function Try-It($What, $To, [bool]$IsUpdate) {
+      $script:Mode = $To; $script:Update = $IsUpdate; $script:atStart = ''; $before = Get-Word
+      try { Set-Mode 'its folder' } catch { }
+      $now = Get-Word
+      "\${What}: $(if ($now -ceq $before) { 'the same' } elseif ($now -match '^[0-9a-f]{32}\\z') { 'another' } else { $now })$(if ($atStart -and $atStart -cne $now) { ', too late' })"
+    }
+    Try-It 'an update of one from before' 'background' $true
+    Try-It 'installed' 'background' $false
+    Try-It 'an update' 'background' $true
+    Try-It 'the same again' 'background' $false
+    Try-It 'tray' 'tray' $false
+    Try-It 'an update of the tray app' 'tray' $true
+    $broken = $true; Try-It 'it fails' 'background' $false
+  `);
+  assert.deepEqual(said.split('\n'), ['an update of one from before: the same', 'installed: another', 'an update: the same', 'the same again: another', 'tray: another', 'an update of the tray app: the same', 'it fails: the same']);
 });
 
 test('a change that fails after the worker was stopped starts it again, if its task was on', { skip }, () => {

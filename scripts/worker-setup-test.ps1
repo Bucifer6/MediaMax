@@ -370,7 +370,9 @@ Attempt 'change the log' { [IO.File]::Open('$logsDir\vibe.log', 'Open', 'Write',
 
   # Over itself, as an update does it: for the same account and person nothing in its folders is looked at.
   $its = Get-List "$settingsDir\worker.db"
+  $word = [IO.File]::ReadAllText("$keyDir\chosen.txt")
   Setup-Works $App @('-Mode', $Mode, '-Person', $person, '-Update')
+  Expect-Same ([IO.File]::ReadAllText("$keyDir\chosen.txt")) $word 'an update leaves no new word that somebody has chosen how it runs'
   Expect-Same ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$keyDir\page.key"))) ([Convert]::ToBase64String($key)) 'the key of the page is still the same'
   Expect-Same (Get-List $settingsDir) (New-Wanted @{ $account = 'M' }) 'and so is the list of the settings'
   Expect-Same (Get-List "$settingsDir\worker.db") $its 'nor is what the worker has made in it touched'
@@ -379,6 +381,7 @@ Attempt 'change the log' { [IO.File]::Open('$logsDir\vibe.log', 'Open', 'Write',
     # Another person sets it up.
     Setup-Works $App @('-Mode', $Mode, '-Person', $other.Sid)
     Expect ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$keyDir\page.key")) -ne [Convert]::ToBase64String($key)) 'for another person the page has another key'
+    Expect ([IO.File]::ReadAllText("$keyDir\chosen.txt") -ne $word -and (Get-List "$keyDir\chosen.txt") -match "Allow $account $($rights.R)") 'and there is a new word, which the worker can read'
     Expect-Same (Get-List $keyDir) (New-Wanted @{ $account = 'R'; $other.Sid = 'R' }) 'which only that one can read'
     Expect-Same (Get-List "$keyDir\page.key") (New-Wanted @{ $account = 'R'; $other.Sid = 'R' } -FromAbove) 'the file, too'
     Expect-Same (Get-List "$settingsDir\worker.db") (New-Wanted @{ $account = 'M' } -FromAbove) 'and what the worker has made belongs to administrators now, with the list that comes from above'

@@ -28,7 +28,8 @@
         it is, for the icon writes it when it switches.
         The program folder is the one that this script lies in. -Person: who set it up, when the one who is signed in here
         isn't meant. -Update: this runs in the task that updates, so that one stays as it is; the worker's keeps its account, and
-        what starts at sign-in isn't touched. Else the graphics cards are tried first, which takes some seconds.
+        what starts at sign-in isn't touched. Else the graphics cards are tried first, which takes some seconds, and another way to
+        run that somebody has chosen on the page and that still waits is taken back: what is chosen here counts.
         When it fails after it has stopped the worker, the folders go back to the account from before, and a task that was on
         goes on.
 
@@ -46,7 +47,9 @@
     program folder           read, start            read, start       read, start
     Vibe Worker              change                 -                 -             settings, and the key the server knows it by
     Vibe Worker Page         change                 read              read          page.json: where its page is
-    Vibe Worker Page\key     read                   read              -             page.key: opens the page for changes
+    Vibe Worker Page\key     read                   read              -             page.key: opens the page for changes;
+                                                                                   chosen.txt: another word with each -Mode
+                                                                                   that is no update
     Vibe Worker Page\logs    change                 read              -
 
   The worker's account is LOCAL SERVICE in the background, which has few rights, and in tray mode the person at setup. Only
@@ -698,6 +701,13 @@ function Set-AllFolders([string]$Worker, [string]$Who, [switch]$NewKey) {
   } catch { throw $_.Exception.GetBaseException() } finally { foreach ($folder in $held.Values) { $folder.Dispose() } }
 }
 
+# Somebody has chosen how it runs. By another word in there the worker knows that, and what was chosen on its page before doesn't wait
+# any more (server/src/worker/app.ts, lookAtSetup). In the folder of the key only administrators change anything, so this goes by its path.
+function Write-Chosen {
+  try { [IO.File]::WriteAllText((Join-Path $KeyDir 'chosen.txt'), [guid]::NewGuid().ToString('N')) }
+  catch { Write-Log "What was chosen on the page before may still wait: $($_.Exception.Message)" }
+}
+
 # ------------------------------ the ways to call it ------------------------------
 
 function Stop-ForFiles([string]$Dir) {
@@ -748,6 +758,7 @@ function Set-Mode([string]$Dir) {
     Set-Stored 'ServiceMode' 'DWord' ([int]($Mode -eq 'background'))
     Set-Stored 'TrayUser' 'String' $who
     Set-Stored 'Account' 'String' $account
+    if (-not $Update) { Write-Chosen }
 
     if ($Mode -eq 'background') {
       if (-not $Update -and -not $early) { Set-SignIn $Dir }

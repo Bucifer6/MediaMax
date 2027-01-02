@@ -36,7 +36,7 @@ const report = (methods: HwMethodResult[], more: Partial<HwDetectReport> = {}) =
 /** A program that knows nothing yet, but for what a test says. */
 const parts = (more: Partial<PageParts> = {}): PageParts => ({
   version: '1.0.71', startId: 'start1', hostname: 'GARAGE', thisComputer: false,
-  kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW, mode: null, stays: [] }), started: 'background', mode: () => 'background', person: () => null, guest: () => ({ state: IDLE, busy: null, rests: false, remote: false }), search: () => null, chosen: () => null, typed: () => null,
+  kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW, mode: null, chosen: null, stays: [] }), started: 'background', mode: () => 'background', person: () => null, guest: () => ({ state: IDLE, busy: null, rests: false, remote: false }), search: () => null, chosen: () => null, typed: () => null,
   pairing: () => null, paired: () => null, program: () => null, about: () => null, serverVersion: () => null, complete: () => true, report: () => null, detecting: () => false, testBegan: () => null, keptFromTest: () => false,
   remote: () => false, cardsThere: () => null, sleepAfterS: () => null, left: () => null, updateFailed: () => null, choice: () => null, ...more,
 });
@@ -75,8 +75,8 @@ test('"Continue" leads from the test to the status, and only from the step at wh
 
 test('what is kept of the page is read as it was written, and something else counts as nothing', () => {
   assert.deepEqual(readKept(null), KEPT);
-  assert.deepEqual(readKept({ format: 1, name: 'Garage PC', at: 'done', setupAt: 5, mode: 'tray', stays: ['a card'], later: true }), { name: 'Garage PC', at: 'done', setupAt: 5, mode: 'tray', stays: ['a card'] });
-  assert.deepEqual(readKept({ format: 1, name: 7, at: 'elsewhere', setupAt: 'yesterday', mode: 'both', stays: ['a card', 7] }), KEPT);
+  assert.deepEqual(readKept({ format: 1, name: 'Garage PC', at: 'done', setupAt: 5, mode: 'tray', chosen: 'a word', stays: ['a card'], later: true }), { name: 'Garage PC', at: 'done', setupAt: 5, mode: 'tray', chosen: 'a word', stays: ['a card'] });
+  assert.deepEqual(readKept({ format: 1, name: 7, at: 'elsewhere', setupAt: 'yesterday', mode: 'both', chosen: 7, stays: ['a card', 7] }), KEPT);
 });
 
 test('the name is the computer\'s own until somebody gives it one', () => {
@@ -158,6 +158,8 @@ test('a server that names another address: whoever has typed it is asked, and on
   const now = { state: 'otherAddress', says: '172.17.0.2:8484', dialled: '192.168.1.20:8484' } as const;
   const typed = full(parts({ pairing: pairing(now, { at: { url: SEEN.url, found: false }, typed: '192.168.1.20' }) }));
   assert.deepEqual([typed.confirm, typed.server!.problem, typed.pairing!.ended], [{ typed: '192.168.1.20', seen: '172.17.0.2:8484' }, null, null]);
+  // It was typed for an earlier request, so only the address is known.
+  assert.deepEqual(full(parts({ pairing: pairing(now, { at: { url: SEEN.url, found: false } }) })).confirm, { typed: SEEN.url, seen: '172.17.0.2:8484' });
   const found = full(parts({ pairing: pairing(now) }));
   assert.deepEqual([found.confirm, found.server!.problem, found.pairing!.ended], [null, 'elsewhere', null]);
 });

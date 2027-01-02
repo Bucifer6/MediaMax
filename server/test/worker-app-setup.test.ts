@@ -66,6 +66,30 @@ test('from the first start to "Ready", by what the page itself can press, with t
   assert.equal((await (await next.again()).page.state()).full!.modeWaits, undefined);
 });
 
+test('another way to run that waits is taken back by a choice in setup, and not by an update', async () => {
+  const pc = await computer();
+  const waits = async (its: Computer) => [(await its.page.state()).full!.modeWaits, (await icon(its, quiet)).switchTo];
+  /** As setup does it when somebody has chosen there (vibe-worker-setup.ps1). */
+  const inSetup = () => fs.writeFileSync(path.join(pc.its.key, 'chosen.txt'), crypto.randomUUID());
+  // The first time, before anybody has seen the page.
+  inSetup();
+  await pc.page.press('mode', { mode: 'tray' });
+  const updated = await pc.again();
+  assert.deepEqual(await waits(updated), ['person', 'tray']);
+  await updated.kill();
+  inSetup();
+  const next = await computer(pc.its);
+  assert.deepEqual(await waits(next), [undefined, null]);
+  assert.equal((await icon(next, quiet)).choice, null, 'there is nothing for the icon to do');
+  // It can have been started again before setup is through.
+  await next.page.press('mode', { mode: 'tray' });
+  assert.deepEqual(await waits(next), ['person', 'tray']);
+  inSetup();
+  await next.page.is('that nothing waits', (p) => !p.full.modeWaits, 5000);
+  assert.deepEqual(await waits(next), [undefined, null]);
+  assert.deepEqual(await waits(await next.again()), [undefined, null]);
+});
+
 test('what was chosen is so after the next start: nothing waits any more', async () => {
   const pc = await helper();
   await pc.page.press('mode', { mode: 'tray' });

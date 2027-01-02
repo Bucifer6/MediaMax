@@ -26,23 +26,24 @@ export const testLimits = { mostMs: 180_000, againMs: 600_000 };
 
 /**
  * What the program keeps of its page. `name`: '' until somebody has given it one. `at`: how far setup has come once a server is paired. `setupAt`: when it began. `mode`: the
- * other way to run that somebody has chosen, until it is so or somebody takes that back. `stays`: the cards for which somebody has chosen to stay in the background
- * though they work only while somebody is signed in (cardsThatStay).
+ * other way to run that somebody has chosen, until it is so or somebody takes that back, and `chosen`: what setup had left here at that time (app.ts). `stays`: the cards
+ * for which somebody has chosen to stay in the background though they work only while somebody is signed in (cardsThatStay).
  */
-export interface KeptPage { name: string; at: 'hardware' | 'done' | 'status'; setupAt: number | null; mode: Full['mode'] | null; stays: string[] }
-export const KEPT: KeptPage = { name: '', at: 'hardware', setupAt: null, mode: null, stays: [] };
+export interface KeptPage { name: string; at: 'hardware' | 'done' | 'status'; setupAt: number | null; mode: Full['mode'] | null; chosen: string | null; stays: string[] }
+export const KEPT: KeptPage = { name: '', at: 'hardware', setupAt: null, mode: null, chosen: null, stays: [] };
 export function readKept(row: unknown): KeptPage {
-  const { name, at, setupAt, mode, stays }: { [member in keyof KeptPage]?: unknown } = objectOr(row);
+  const { name, at, setupAt, mode, chosen, stays }: { [member in keyof KeptPage]?: unknown } = objectOr(row);
   return {
     name: typeof name === 'string' ? name : KEPT.name, at: at === 'done' || at === 'status' ? at : KEPT.at, setupAt: typeof setupAt === 'number' ? setupAt : KEPT.setupAt,
-    mode: mode === 'background' || mode === 'tray' ? mode : KEPT.mode, stays: Array.isArray(stays) && stays.every((card) => typeof card === 'string') ? stays : KEPT.stays,
+    mode: mode === 'background' || mode === 'tray' ? mode : KEPT.mode, chosen: typeof chosen === 'string' ? chosen : KEPT.chosen,
+    stays: Array.isArray(stays) && stays.every((card) => typeof card === 'string') ? stays : KEPT.stays,
   };
 }
 
 /**
  * The last pairing, until its yes or until somebody has seen how it has ended. `server`: whom somebody wanted to ask, and as soon as one has answered, that one, with its
- * `key` (null: none has). `at`: where it went; `typed`: what somebody has typed for that. `now`: what it has said last (joining.ts), and when (`since`). `trying`: the line
- * broke off when the server could approve already, so it is tried whether it has.
+ * `key` (null: none has). `at`: where it went; `typed`: what somebody has typed for that (null: it went where the server was found, or where it is stored). `now`: what it
+ * has said last (joining.ts), and when (`since`). `trying`: the line broke off when the server could approve already, so it is tried whether it has.
  */
 export interface Pairing { server: SeenServer; key: string | null; at: ServerAddress; typed: string | null; now: Joining | { state: 'trying' }; since: number }
 
@@ -158,7 +159,7 @@ function approvalOf({ now, at, typed, server, since }: Pairing, version: string,
     case 'waiting': return has({ code: clock < now.until ? now.code : null });
     case 'declined': case 'expired': case 'off': case 'brokenOff': return has({ ended: now.state });
     case 'version': return has({}, { problem: tooOld(now.server, version) });
-    case 'otherAddress': return at.found ? has({}, { problem: 'elsewhere' }) : has({}, { confirm: { typed: typed ?? server.address, seen: now.says } });
+    case 'otherAddress': return at.found ? has({}, { problem: 'elsewhere' }) : has({}, { confirm: { typed: typed ?? at.url, seen: now.says } });
     case 'refused': {
       const is = refusal(now.why);
       if (is && 'problem' in is) return has({}, is);

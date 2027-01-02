@@ -185,8 +185,26 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     kept = next;
   };
   const nameNow = () => kept.name || hostname;
+  /** Setup leaves another word here each time that somebody has chosen there how this runs; an update leaves it as it is (vibe-worker-setup.ps1 Write-Chosen). null: there is none, or it can't be read now. */
+  const chosenInSetup = () => {
+    try {
+      return fs.readFileSync(path.join(folders.key, 'chosen.txt'), 'utf8').trim() || null;
+    } catch {
+      return null;
+    }
+  };
   /** The other way to run is waited for, perhaps since before this start. */
   let choice = kept.mode === null || kept.mode === started ? null : parts.ids.newId();
+  /** What somebody has chosen in setup since then counts, and nobody is asked for the other way any more. (Setup can be at it while this runs already.) */
+  const lookAtSetup = () => {
+    const its = kept.mode === null ? null : chosenInSetup();
+    if (its === null || its === kept.chosen) return;
+    tryTo('That somebody has chosen in setup how it runs could not be stored', () => {
+      keep({ mode: null });
+      choice = null;
+    });
+  };
+  lookAtSetup();
   /** What the icon of the person at setup has said of the cards in its session. */
   let cardsThere: CardsThere | null = null;
 
@@ -714,9 +732,9 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     if (pairing && isRunning(pairing)) return;
     const its = keys.pairedServer();
     const link = going?.program.link;
-    // Where the line was refused it is asked, and not where it was before. (An address that somebody has typed goes before that, unless nobody answers there.)
+    // Where the line was refused it is asked, and not where it was before. (An address that somebody has typed for this request goes before that, unless nobody answers there.)
     const at = pairing && pairing.typed !== null && pairing.now.state !== 'brokenOff' ? null : refusedAt;
-    if (its && at && link?.state === 'refused' && data.asksAnew(link)) return askPaired(its, at, at.found ? null : at.url, link.why === 'taken' || !!pairing?.anew);
+    if (its && at && link?.state === 'refused' && data.asksAnew(link)) return askPaired(its, at, null, link.why === 'taken' || !!pairing?.anew);
     if (pairing) ask(pairing);
   };
 
@@ -760,7 +778,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       }
       case 'mode':
         if (body.mode !== 'background' && body.mode !== 'tray') return;
-        keep({ mode: body.mode === started ? null : body.mode, ...(body.mode === 'background' && body.stays === true && { stays: data.cardsThatStay(source) }) });
+        keep({ mode: body.mode === started ? null : body.mode, chosen: chosenInSetup(), ...(body.mode === 'background' && body.stays === true && { stays: data.cardsThatStay(source) }) });
         choice = parts.ids.newId();
         return;
       case 'forget': return forget();
@@ -870,12 +888,13 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   const asked = keys.askedServer({ over: true });
   if (asked) {
     if (asked.keys) keys.renewIdentity(asked.keys);
-    pairing = { server: data.storedServer(asked, null), key: asked.key, at: asked.at, typed: asked.at.found ? null : asked.at.url, anew: !!asked.keys, now: { state: 'trying' }, since: Date.now() };
+    pairing = { server: data.storedServer(asked, null), key: asked.key, at: asked.at, typed: null, anew: !!asked.keys, now: { state: 'trying' }, since: Date.now() };
   }
   lookAtAsked();
   settle();
 
   setInterval(() => {
+    lookAtSetup();
     lookAtAsked();
     lookAtSearch();
     lookAtTest();
