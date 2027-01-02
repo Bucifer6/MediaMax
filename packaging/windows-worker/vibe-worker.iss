@@ -146,7 +146,7 @@ Source: "{#TrayExe}"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: Star
 Name: "{autoprograms}\Vibe Worker"; Filename: "{app}\VibeWorkerTray.exe"; Parameters: "--open"; WorkingDir: "{app}"; Comment: "Open Vibe Worker"
 
 [Run]
-; As the person who started setup, not as the administrator who allowed it. Not where setup can't: see StartsAsPerson.
+; As the person who started setup, not as the administrator who allowed it. Not where setup can't: see WhoStarts.
 Filename: "{app}\VibeWorkerTray.exe"; Parameters: "--open"; Description: "Open Vibe Worker"; Flags: postinstall nowait runasoriginaluser skipifsilent; Check: ForPerson
 ; A silent installation: the icon, without opening a browser.
 Filename: "{app}\VibeWorkerTray.exe"; Flags: nowait runasoriginaluser; Check: ForPerson and WizardSilent
@@ -257,7 +257,7 @@ end;
 
 procedure CurPageChanged(CurPageID: Integer);
 var
-  Mode: Cardinal;
+  InBackground: Cardinal;
 begin
   // (A silent run comes by here as well.)
   if (CurPageID = wpFinished) and not FromUpdater and (WhyNotRunning = '') and not ForPerson then
@@ -269,7 +269,7 @@ begin
   if (CurPageID <> wpSelectTasks) or TasksPagePrepared then exit;
   TasksPagePrepared := True;
   if ExpandConstant('{param:TASKS|not given}') <> 'not given' then exit;
-  if not RegQueryDWordValue(HKLM, WorkerKey, 'ServiceMode', Mode) or (Mode <> 0) then exit;
+  if not RegQueryDWordValue(HKLM, WorkerKey, 'ServiceMode', InBackground) or (InBackground <> 0) then exit;
   if StartsAtSignIn then WizardSelectTasks('tray,tray\autostart') else WizardSelectTasks('tray');
 end;
 

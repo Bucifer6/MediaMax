@@ -123,6 +123,20 @@ test('the page that asks how it runs says so in its heading, and nothing on it o
   for (const [name, text] of said) assert.doesNotMatch(text, /task|additional|Setup|service/i, name);
 });
 
+test('in the code of both setup programs each name stands for one thing, as their compiler wants it', () => {
+  for (const file of ['windows-worker/vibe-worker.iss', 'windows-installer/vibe.iss']) {
+    const its = (read(file).split(/^\[Code\]$/m)[1] ?? '').replace(/^\s*\/\/.*$/gm, '');
+    const names = (what: string) => [...what.matchAll(/([\w, ]+?)\s*:\s*\w+/g)].flatMap(([, list]) => list!.split(',').map((name) => name.trim().replace(/^(const|var) /, '').toLowerCase()));
+    const routines = [...its.matchAll(/^(?:function|procedure) (\w+)(?:\(([^)]*)\))?[^;]*;\n(?:var\n([^]*?))?begin$/gm)];
+    const global = [...routines.map(([, name]) => name!.toLowerCase()), ...names(/^var\n((?: {2}.*\n|\n)+)/m.exec(its)?.[1] ?? '')];
+    assert.ok(routines.length > 5 && new Set(global).size === global.length, file);
+    for (const [, name, given = '', own = ''] of routines) {
+      const local = [...names(given), ...names(own)];
+      assert.deepEqual(local.filter((one, i) => global.includes(one) || local.indexOf(one) !== i), [], `${file} ${name}`);
+    }
+  }
+});
+
 test('an update of a tray app by hand keeps whether it starts when its person signs in', () => {
   assert.match(body('CurPageChanged'), /if StartsAtSignIn then WizardSelectTasks\('tray,tray\\autostart'\) else WizardSelectTasks\('tray'\);/);
   // The entry of the person whom the registry names, by the name that the script knows it by. Without their part of the registry nobody can tell, and it is ticked.
