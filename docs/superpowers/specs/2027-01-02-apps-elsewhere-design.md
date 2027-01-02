@@ -1,6 +1,6 @@
 # Apps in another place: Sonarr, Radarr and the rest, wherever they stand: design
 
-Date: 2027-01-02 · Status: checked by two readers, waiting for the owner's yes · Step 3 of 4 (server fixes,
+Date: 2027-01-02 · Status: checked by two readers, approved by the owner on 2027-01-02, part 4 included · Step 3 of 4 (server fixes,
 Vibe Worker app, **apps and workers elsewhere**, copies prepared ahead)
 
 Each thing here has one of three marks. **[owner]**: decided by the owner. **[shown]**: shown to the owner, who hasn't
@@ -20,7 +20,7 @@ has four parts:
 2. **Vibe Worker passes on the apps (Windows).** A program in the other place connects out to Vibe at home. Nothing is
    opened there, and the apps' keys stay there.
 3. **The same for a NAS, Linux and Docker**, without administrator rights where the computer allows it.
-4. **Helpers elsewhere convert films too.** This changes an earlier decision and needs the owner's yes.
+4. **Helpers elsewhere convert films too.** This replaces an earlier decision of the owner's, who has agreed.
 
 They go out in five releases, each useful by itself, with the owner's case as early as possible: first the repairs of
 part 1, then the helper for Windows together with everything that follows files, then the help around direct addresses,
@@ -826,7 +826,7 @@ there, place away and back (over 30 min).
 - Updates: a container is updated by its owner. So a helper may be older than the server for months, and the server asks
   only for what its version knows (`hello` names the version of the list in 2.6).
 
-# Part 4. Helpers elsewhere convert films too **[my call], needs the owner's yes**
+# Part 4. Helpers elsewhere convert films too **[owner] that it is built, how [my call]**
 
 Since 2027-01-01 the rule is that only computers at home convert. This part would replace it:
 
@@ -964,7 +964,7 @@ S, M and L compare the steps with each other. Each step ends with working tests 
 | *Release 3* | | | |
 | **4** | Docker, NAS, portable Linux, terminal (part 3) | M | release 2 |
 | *Release 4* | | | |
-| **5** | Films elsewhere (part 4) | L | release 2, the owner's yes |
+| **5** | Films elsewhere (part 4) | L | release 2, and its details shown to the owner before it is built |
 
 **What the owner gets, and when.** Release 1 protects the folders that their sync fills: no half films, no lost marks,
 folders that match. Their apps come into Vibe with release 2. **What homes with a private network get:** an app at a
@@ -987,8 +987,3 @@ If release 2 takes too long, 2a to 2c can go out before it. They work for direct
 - All *(start)* values, after measuring. The order of looks for hundreds of files at once.
 - Sonarr 3: whether its history gives the size. The design doesn't rely on it.
 - Icons, the exact place of *Requests go here*, and the phone's layout, within the sketches.
-
-# Open for the owner
-
-1. Part 4 lets computers in another place convert films, which changes your rule of 2027-01-01. Should it be built at
-   all? Parts 1 to 3 don't need the answer.
