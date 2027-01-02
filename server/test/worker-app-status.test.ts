@@ -9,6 +9,7 @@ import { sleep, until } from './film-fake.ts';
 type WorkerPage = import('../src/worker/workerPage.ts').WorkerPage;
 
 const { approvedComputers } = await import('../src/services/workers/computers.ts');
+const { getBranding } = await import('../src/services/branding.ts');
 const { workerOnline } = await import('../src/services/workers/registry.ts');
 
 /* ---------------------------------- its speed can't be measured now ---------------------------------- */
@@ -90,7 +91,7 @@ test('"Change server" while nothing goes to the server: it hears of it all the s
       assert.equal(pc.stored().paired, null);
     }
     const heard = await Promise.all([near, far].map(({ page }) => page.is('whether the server has heard it', (p) => p.full.leaveHeard !== undefined)));
-    assert.deepEqual(heard.map(({ full }) => full.leaveHeard), [true, false]);
+    assert.deepEqual(heard.map(({ full }) => [full.leaveHeard, full.left]), [[true, undefined], [false, getBranding().serverName]]);
   } finally {
     fs.renameSync(aside, ffmpeg);
   }

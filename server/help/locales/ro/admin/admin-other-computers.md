@@ -138,7 +138,7 @@ Un PC care are puțină memorie liberă nu primește niciun film pentru care nu 
 - **Serverul are altă adresă:** PC-ul îl caută singur. Cu un server în Docker, apasă **Scrie adresa** pe PC.
 - **Serverul a fost configurat de la zero, fără copia lui de rezervă:** apasă **Cere din nou** pe fiecare PC și aprobă-l o dată. Cu copia de rezervă nu ai nimic de făcut.
 - **Două servere din aceeași copie de rezervă:** lasă să ruleze doar unul. PC-urile nu le pot deosebi.
-- **Alt server:** apasă **Schimbă serverul** pe PC.
+- **Alt server:** apasă **Schimbă serverul** pe PC. Dacă pagina spune apoi că serverul vechi nu a putut fi anunțat, apasă acolo **Elimină**.
 - **PC-ul nu mai trebuie să ajute:** dezinstalează Vibe Worker din setările Windows. Dacă îi ștergi și setările, dispare din listă. Dacă e încă acolo, apasă **Elimină**.
 
 ## Cât de sigur este? {#safe}

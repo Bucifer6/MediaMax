@@ -34,6 +34,7 @@ const CHANGE_SERVER: Button = { key: 'worker.do.changeServer', what: 'forget' };
 const WHY: Button = { key: 'worker.do.why', what: 'why' };
 const TEST_AGAIN: Button = { key: 'worker.do.testAgain', what: 'test' };
 
+const PLUG_IN: PageLine = { key: 'worker.hardware.battery', tone: 'warn' };
 /** All that is said to somebody who may only look, but for the status. */
 const ONLY_LOOKS: PageLine = { key: 'worker.page.viewOnly' };
 
@@ -110,7 +111,9 @@ export function serverLines({ full, version }: WorkerPage): PageLine[] {
     if (!search || search.sinceMs < pageLimits.searchMs) return [{ key: 'worker.server.searching' }];
     return [{ key: 'worker.server.none' }, ...hints(version)];
   };
-  return headline([...said(), ...typedLines(full, version)]);
+  // (It would stand in that list for good as one that can't be reached.)
+  const left: PageLine[] = full.left === undefined ? [] : [{ key: 'worker.server.left', vars: { server: full.left }, tone: 'warn' }];
+  return headline([...said(), ...left, ...typedLines(full, version)]);
 }
 
 /* ----------------------------- the approval ----------------------------- */
@@ -189,7 +192,7 @@ export function hardwareLines(p: WorkerPage): PageLine[] {
   const h = full.hardware;
   if (!h) return headline([testing(p)]);
   if (h.test === 'broken') return headline([cantConvert(h.error)]);
-  const plugIn: PageLine[] = h.battery ? [{ key: 'worker.hardware.battery', tone: 'warn' }] : [];
+  const plugIn = h.battery ? [PLUG_IN] : [];
   // (The processor's figure is what this page waits for. On battery that doesn't come.)
   if (h.test === 'running' && (h.processor?.fullHd ?? null) === null) return headline(h.battery ? plugIn : [testing(p)]);
 
@@ -223,8 +226,13 @@ export function doneLines(p: WorkerPage): PageLine[] {
   if (!full) return [ONLY_LOOKS];
   const server = serverOf(p);
   const broken = full.hardware?.test === 'broken' || !!status?.broken;
+  // (On battery it takes no film. A test that still runs keeps it from none.)
+  const battery = full.hardware?.battery || status?.battery;
+  const now: PageLine[] = broken ? [{ key: 'worker.done.broken', vars: { name }, tone: 'warn' }]
+    : battery ? [{ key: 'worker.done.battery', vars: { name, server } }, PLUG_IN, { key: 'worker.done.rest' }]
+    : [{ key: 'worker.done.ready', vars: { name, server }, tone: 'ok' }, { key: 'worker.done.rest' }];
   return headline([
-    ...(broken ? [{ key: 'worker.done.broken', vars: { name }, tone: 'warn' as const }] : [{ key: 'worker.done.ready', vars: { name, server }, tone: 'ok' as const }, { key: 'worker.done.rest' }]),
+    ...now,
     { key: 'worker.done.listed', vars: { server }, does: [{ key: 'worker.do.isntThere', what: 'forget' }] },
     ...askedLines(full),
     ...(full.sleepsAfterMin ? [{ key: 'worker.done.sleeps', vars: { count: full.sleepsAfterMin } }] : []),

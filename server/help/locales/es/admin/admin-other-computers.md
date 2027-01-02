@@ -138,7 +138,7 @@ Un PC al que le falta memoria no recibe ninguna película que no quepa en ella.
 - **El servidor tiene otra dirección:** el PC lo busca por sí solo. Con un servidor en Docker, pulsa **Escribir la dirección** en el PC.
 - **El servidor se ha configurado de nuevo sin su copia de seguridad:** pulsa **Pedirlo de nuevo** en cada PC y apruébalo una vez. Con la copia de seguridad no hay que hacer nada.
 - **Dos servidores de la misma copia de seguridad:** deja en marcha solo uno. Los PC no pueden distinguirlos.
-- **Otro servidor:** pulsa **Cambiar de servidor** en el PC.
+- **Otro servidor:** pulsa **Cambiar de servidor** en el PC. Si la página dice después que no se pudo avisar al servidor anterior, pulsa **Quitar** allí.
 - **El PC debe dejar de ayudar:** desinstala Vibe Worker en los ajustes de Windows. Si borras también sus ajustes, desaparece de la lista. Si sigue ahí, pulsa **Quitar**.
 
 ## ¿Es seguro? {#safe}

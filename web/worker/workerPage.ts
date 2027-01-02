@@ -60,6 +60,8 @@ export interface WorkerPage {
     onlyWhenUnused: boolean;
     /** Whether the server that was left last has heard of that. Missing: none was left since the program started. */
     leaveHeard?: boolean;
+    /** The name of that server, when it hasn't: this computer is still in its list. */
+    left?: string;
     /** After how long without use Windows puts this computer to sleep. 0: never; null: that isn't known. */
     sleepsAfterMin: number | null;
     search: { sinceMs: number; found: SeenServer[] } | null;

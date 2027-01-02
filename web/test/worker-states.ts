@@ -74,6 +74,7 @@ export const PAGES = {
   'server: not set up': foundWith('notSetUp'),
   'server: server too old': foundWith('serverTooOld'),
   'server: worker too old': foundWith('workerTooOld'),
+  'server: the one that was left couldn\'t be told': server({ left: 'Holiday house', leaveHeard: false }),
   'server: typed': typed('192.168.1.20', null),
   'server: typed, no address': typed('\\\\NAS', 'badAddress'),
   'server: typed, not at home': typed('vibe.example.com', 'notHome'),
@@ -125,6 +126,8 @@ export const PAGES = {
 
   'done': done({}),
   'done: goes to sleep': done({ sleepsAfterMin: 30 }),
+  'done: battery': done({ hardware: { ...TESTED, processor: { ...PROCESSOR, fullHd: null }, fourKHdr: null, networkMbps: null, battery: true } }),
+  'done: broken, battery': done({ hardware: { ...TESTED, test: 'broken', processor: null, battery: true } }),
   'done: broken': done({ hardware: { ...TESTED, test: 'broken', processor: null } }),
   'done: card needs somebody signed in': done({ hardware: { ...TESTED, ...DESKTOP_CARD } }),
   'done: card needs somebody signed in, and it stays in the background': done({ hardware: { ...TESTED, ...STAYS } }),

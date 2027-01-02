@@ -38,7 +38,7 @@ const parts = (more: Partial<PageParts> = {}): PageParts => ({
   version: '1.0.71', startId: 'start1', hostname: 'GARAGE', thisComputer: false,
   kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW, mode: null, stays: [] }), started: 'background', mode: () => 'background', person: () => null, guest: () => ({ state: IDLE, busy: null, rests: false, remote: false }), search: () => null, chosen: () => null, typed: () => null,
   pairing: () => null, paired: () => null, program: () => null, about: () => null, serverVersion: () => null, complete: () => true, report: () => null, detecting: () => false, testBegan: () => null, keptFromTest: () => false,
-  remote: () => false, cardsThere: () => null, sleepAfterS: () => null, leaveHeard: () => null, updateFailed: () => null, choice: () => null, ...more,
+  remote: () => false, cardsThere: () => null, sleepAfterS: () => null, left: () => null, updateFailed: () => null, choice: () => null, ...more,
 });
 const program = (link: LinkNow, more: Partial<WorkerProgram> = {}) => () => ({ link, lostMs: null, runs: [], testing: false, line: null, ...more });
 const CONNECTED = program({ state: 'connected' });
@@ -262,7 +262,12 @@ test('what an icon reports is taken field by field, and only whole', () => {
 });
 
 test('what is chosen for this computer, whether the server it has left knows that, and when it goes to sleep', () => {
-  assert.deepEqual([null, true, false].map((heard) => full(parts({ leaveHeard: () => heard })).leaveHeard), [undefined, true, false]);
+  const said = ([name, heard]: [string, boolean]) => {
+    const { leaveHeard, left } = full(parts({ left: () => ({ name, heard }) }));
+    return [leaveHeard, left];
+  };
+  assert.deepEqual([said(['Holiday house', true]), said(['Holiday house', false])], [[true, undefined], [false, 'Holiday house']]);
+  assert.ok(!('leaveHeard' in full(parts())) && !('left' in full(parts())), 'none was left');
   const p = full(helps({ guest: () => ({ state: { ...IDLE, onlyWhenUnused: true }, busy: null, rests: false, remote: false }), sleepAfterS: () => 1800 }));
   assert.deepEqual([p.mode, p.modeWaits, p.onlyWhenUnused, p.sleepsAfterMin], ['background', undefined, true, 30]);
   assert.deepEqual([null, 0, 20].map((s) => full(helps({ sleepAfterS: () => s })).sleepsAfterMin), [null, 0, 1]);

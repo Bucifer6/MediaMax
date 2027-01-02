@@ -93,8 +93,8 @@ export interface PageParts {
   remote(): boolean;
   /** Watch.sleepAfterS. */
   sleepAfterS(): number | null;
-  /** Whether the server that was left last has heard of that. null: none was left. */
-  leaveHeard(): boolean | null;
+  /** The server that was left last, and whether it has heard of that. null: none was left. */
+  left(): { name: string; heard: boolean } | null;
   /** The version to which this computer couldn't be updated. null: none, or it is being tried again. */
   updateFailed(): string | null;
 }
@@ -332,7 +332,7 @@ export function workerPage(p: PageParts, access: 'view' | 'full', now = Date.now
     serverName: pairing?.server.name ?? paired?.name ?? null, status: paired ? statusNow(p) : null,
   };
   if (access === 'view') return { ...page, full: null };
-  const [search, chosen, typed, after, heard] = [p.search(), p.chosen(), p.typed(), p.sleepAfterS(), p.leaveHeard()];
+  const [search, chosen, typed, after, left] = [p.search(), p.chosen(), p.typed(), p.sleepAfterS(), p.left()];
   const approval = pairing && approvalOf(pairing, p.version, now);
   const seen = (s: FoundServer) => seenServer(s, p.thisComputer);
   const insteadOf = pairing?.key && paired && paired.key !== pairing.key ? paired.name : null;
@@ -343,7 +343,7 @@ export function workerPage(p: PageParts, access: 'view' | 'full', now = Date.now
       ...(p.mode() !== p.started && { modeWaits: p.person() === false ? 'setup' : 'person' }),
       server: pairing ? { ...pairing.server, problem: approval!.problem } : paired ? storedServer(paired, p.serverVersion()) : chosen && seen(chosen),
       onlyWhenUnused: p.guest().state.onlyWhenUnused,
-      ...(heard !== null && { leaveHeard: heard }),
+      ...(left && { leaveHeard: left.heard, ...(!left.heard && { left: left.name }) }),
       sleepsAfterMin: after === null ? null : Math.ceil(after / 60),
       search: search && { sinceMs: search.sinceMs, found: search.found.map(seen) },
       typed: typed && typed.seen === null ? { text: typed.text, problem: typed.problem } : null,

@@ -138,7 +138,7 @@ Un PC a corto di memoria non riceve nessun film per cui non ce n'è abbastanza.
 - **Il server ha un nuovo indirizzo:** il PC lo cerca da solo. Con un server in Docker premi **Scrivi l'indirizzo** sul PC.
 - **Il server è stato configurato da zero senza il suo backup:** premi **Chiedi di nuovo** su ogni PC e approvalo una volta. Con il backup non c'è niente da fare.
 - **Due server dallo stesso backup:** lasciane acceso solo uno. I PC non possono distinguerli.
-- **Un altro server:** premi **Cambia server** sul PC.
+- **Un altro server:** premi **Cambia server** sul PC. Se poi la pagina dice che non è stato possibile avvisare il vecchio server, premi lì **Rimuovi**.
 - **Il PC non deve più aiutare:** disinstalla Vibe Worker nelle impostazioni di Windows. Se fai eliminare anche le sue impostazioni, sparisce dall'elenco. Se c'è ancora, premi **Rimuovi**.
 
 ## È sicuro? {#safe}

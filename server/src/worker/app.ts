@@ -207,7 +207,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   /** The first time. Only that one is waited for, so that the first line can already say it: Windows can take a minute. */
   let firstLook: Promise<void> | null = null;
   /** Whether the server that it left last has heard of that. */
-  let leaveHeard: boolean | null = null;
+  let left: { name: string; heard: boolean } | null = null;
   let pairing: Asking | null = null;
   let joins: { stop(): void } | null = null;
   /** How many pairings there were: after each one the line begins anew. */
@@ -618,7 +618,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       return !!its && hardware.keptFromSpeedTest(its, device);
     },
     remote: () => hardware.remoteDesktop.now() === true, cardsThere: () => cardsThere, sleepAfterS: () => watch.sleepAfterS,
-    leaveHeard: () => leaveHeard, updateFailed: () => updates.failed,
+    left: () => left, updateFailed: () => updates.failed,
   };
 
   /** The computer is about to sleep: over once the goodbye is out. The line comes back when it is awake, or by itself when nobody says that. */
@@ -721,15 +721,16 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   };
 
   const forget = async () => {
-    if (!keys.pairedServer() || forgetting) return;
-    [forgetting, leaveHeard] = [true, null];
+    const server = keys.pairedServer();
+    if (!server || forgetting) return;
+    [forgetting, left] = [true, null];
     try {
       endPairing();
       await settling;
       const was = going;
       [going, about, version, typed, chosen, testBegan, refusedAt] = [null, null, null, null, null, null, null];
       was?.follower.close();
-      leaveHeard = await parts.ways.leaveForGood(was?.program ?? null);
+      left = { name: server.name, heard: await parts.ways.leaveForGood(was?.program ?? null) };
       keep({ at: 'hardware', setupAt: Date.now() });
     } finally {
       forgetting = false;

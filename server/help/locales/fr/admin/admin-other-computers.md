@@ -138,7 +138,7 @@ Un PC qui manque de mémoire ne reçoit aucun film pour lequel il n’y en a pas
 - **Le serveur a une nouvelle adresse :** le PC le cherche de lui-même. Avec un serveur dans Docker, cliquez sur **Saisir l’adresse** sur le PC.
 - **Le serveur a été configuré à neuf sans sa sauvegarde :** cliquez sur **Redemander** sur chaque PC et approuvez-le une fois. Avec la sauvegarde, il n’y a rien à faire.
 - **Deux serveurs issus de la même sauvegarde :** n’en laissez tourner qu’un seul. Les PC ne peuvent pas les distinguer.
-- **Un autre serveur :** cliquez sur **Changer de serveur** sur le PC.
+- **Un autre serveur :** cliquez sur **Changer de serveur** sur le PC. Si la page dit ensuite que l’ancien serveur n’a pas pu être informé, cliquez là-bas sur **Supprimer**.
 - **Le PC ne doit plus aider :** désinstallez Vibe Worker dans les paramètres de Windows. Si vous supprimez aussi ses paramètres, il disparaît de la liste. S’il y est encore, cliquez sur **Supprimer**.
 
 ## Est-ce sûr ? {#safe}
