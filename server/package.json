@@ -22,7 +22,7 @@
     "fast-xml-parser": "^5.12.1",
     "fastify": "^5.12.10",
     "sax": "^2.0.0",
-    "ws": "^8.23.0"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
