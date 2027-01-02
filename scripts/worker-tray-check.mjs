@@ -994,9 +994,13 @@ async function tryIcon(folder, own, person, account) {
     powershell(`Stop-ScheduledTask -TaskName '${UPDATER}'`);
     const begun = performance.now();
     await until('the icon to come back', () => icons().length > 0, 20_000);
+    const back = Math.round(performance.now() - begun);
     const { session } = await page.report();
-    expect(session === person && icons().length === 1, `session ${session}, icons ${icons().join(', ')}`);
-    return `it is back ${Math.round(performance.now() - begun)} ms after the task has ended, not before`;
+    // (What was left looks once a second and then starts an icon each, within about a second. All but the first end at once.)
+    await sleep(5000);
+    const stay = icons();
+    expect(session === person && stay.length === 1, `session ${session} instead of ${person}, icons ${stay.join(', ')}`);
+    return `it is back ${back} ms after the task has ended, not before, and is the only one`;
   });
   await check('icon, told to quit', async () => {
     await quit();
