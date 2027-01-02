@@ -348,7 +348,7 @@ test("Vibe Worker's own workflow: both parts, each where it belongs", () => {
 });
 
 test('a pull request that changes what Vibe Worker is made of has it tried on Windows', () => {
-  const list = [.../^ {4}paths:\n((?: {6}- '.+'\n)+)/m.exec(appYml)![1]!.matchAll(/- '(.+)'/g)].map((m) => m[1]!);
+  const list = [.../^ {4}paths:\n((?: {6}(?:- '.+'|#.*)\n)+)/m.exec(appYml)![1]!.matchAll(/^ {6}- '(.+)'$/gm)].map((m) => m[1]!);
   const listed = (file: string) => list.some((one) => path.matchesGlob(file, one));
   const src = fileURLToPath(new URL('../src/', import.meta.url));
 
