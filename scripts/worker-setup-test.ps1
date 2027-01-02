@@ -1071,6 +1071,21 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
     $task = Get-ScheduledTask -TaskName $updaterTask
     Expect ($task.Principal.UserId -in 'SYSTEM', $System -and $task.Triggers[0].CimClass.CimClassName -eq 'MSFT_TaskBootTrigger' -and $task.Settings.ExecutionTimeLimit -eq 'PT1H') 'the task that updates is SYSTEM''s, starts with Windows, too, and has an hour'
 
+    # Setup has ended the worker and isn't through. What it notes beside that is gone when Windows has started again, and then it goes on.
+    $atWork = "$registryKey\At work"
+    Setup-Works $inProgramFiles @('-Stop', '-AppDir', $inProgramFiles)
+    $stays = $false
+    try { New-Item -Path "$atWork\stays" -ErrorAction Stop | Out-Null; $stays = $true } catch { }
+    Expect ((Test-Path -LiteralPath $atWork) -and -not $stays) 'setup notes that it is at work, and Windows keeps nothing of that when it starts again'
+    Start-Updater $LocalService ''
+    Wait-Updater
+    Expect-Same "$((Get-WorkerTask).State) $(@(Get-Worker).Count)" 'Disabled 0' 'while setup is at work nothing goes on'
+    Remove-Item -LiteralPath $atWork
+    Start-ScheduledTask -TaskName $updaterTask
+    Wait-Up 'background'
+    Wait-Updater
+    Expect (-not (Get-ItemProperty -LiteralPath $registryKey).Stopped) 'as after a start of Windows: the worker goes on, and nothing is left to do'
+
     # Nothing newer is asked for: nothing happens at all.
     foreach ($request in '', (Ask $old 'fetch'), (Ask '0.0.1' 'fetch'), (Ask "$new & more" 'fetch'), (Ask $new 'remove'), 'no request') {
       Start-Updater $LocalService $request

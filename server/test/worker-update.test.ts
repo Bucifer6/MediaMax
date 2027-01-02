@@ -584,6 +584,35 @@ test('a request that is written while another one is worked on is done after it'
   assert.deepEqual(it.result(), { ...fetched, ok: false, version: '1.0.72', reason: 'gone', installed: '1.0.70' });
 });
 
+test('when the PC went off while setup had the worker ended, the script has it go on, and never while setup is at it', { skip }, async () => {
+  publish('1.0.71', 'the new setup');
+  // (What setup notes until Windows starts again is a key of the registry. Here it is a file.)
+  const it = await installed(`
+    function Resume-Worker { Write-Host 'it goes on' }
+    function Test-Path($LiteralPath) { if ($LiteralPath -like 'HKLM:*') { return Microsoft.PowerShell.Management\\Test-Path -LiteralPath (Join-Path $PSScriptRoot $LiteralPath.Split([char]92)[-1]) }; Microsoft.PowerShell.Management\\Test-Path -LiteralPath $LiteralPath }
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'stopped')) { $script:values.Stopped = '1' }`);
+  const put = (name: string, what: string | null) => (what === null ? fs.rmSync(path.join(it.app, name)) : fs.writeFileSync(path.join(it.app, name), what));
+  put('vibe-worker.exe', 'the program');
+  assert.equal(await it.run(), '', 'nothing was ended');
+  put('stopped', '');
+  assert.equal(await it.run(), 'it goes on');
+  put('At work', '');
+  assert.equal(await it.run(), '', 'setup is at it');
+  put('At work', null);
+  put('vibe-worker.exe', '');
+  assert.equal(await it.run(), '', 'there is no program yet');
+  put('vibe-worker.exe', 'the program');
+  // What is half installed comes before it, and runs setup anyway. A request is done after it.
+  assert.match(await it.run({ version: '1.0.71', step: 'fetch' }), /^it goes on$/);
+  assert.equal(it.result().step, 'fetch');
+  fs.renameSync(path.join(it.updates, 'fetched.json'), path.join(it.updates, 'installing.json'));
+  assert.match(await it.run(), /^runs the new setup/);
+  // The names are those that the script of setup uses.
+  const its = read('windows-worker/vibe-worker-setup.ps1');
+  for (const script of [its, read('windows-worker/update-vibe-worker.ps1')]) assert.match(script, /"\$RegistryKey\\At work"/);
+  assert.match(its, /\$RegistryKey\.Substring\(6\)\)\\At work", \[Microsoft\.Win32\.RegistryKeyPermissionCheck\]::Default, \[Microsoft\.Win32\.RegistryOptions\]::Volatile\)/);
+});
+
 test('in the folder of the settings the script changes nothing, wherever that leads', { skip }, async () => {
   publish('1.0.71', 'the new setup');
   const it = await installed("$RequestFile = Join-Path (Join-Path $PSScriptRoot 'settings') 'update-request.json'");

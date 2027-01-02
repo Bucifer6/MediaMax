@@ -17,8 +17,9 @@
         can't be ended, a task that was on goes on, and the exit code is 2: an icon that was asked to quit is gone.
 
     vibe-worker-setup.ps1 -Resume
-        Switches the task on again that -Stop has switched off, and starts it: for when -Mode isn't reached, because copying the
-        files broke off. One that somebody else has switched off stays off.
+        Switches the task on again that -Stop or -Mode has switched off, and starts it: for when copying the files broke off, so that
+        -Mode isn't reached, and for the next start of Windows when the PC went off meanwhile (update-vibe-worker.ps1). One that
+        somebody else has switched off stays off.
 
     vibe-worker-setup.ps1 -Mode background|tray [-Person <SID>] [-Update] [-SignIn on|off]
         Sets who may open the folders, makes the task and starts it, or takes it away in tray mode. In the background the icon
@@ -97,6 +98,18 @@ function Set-Stored([string]$Name, [string]$Type, $Value) {
 }
 function Remove-Stored([string]$Name) {
   if (Get-Stored $Name) { Remove-ItemProperty -LiteralPath $RegistryKey -Name $Name }
+}
+
+# Setup has ended the worker, and isn't through. This key is only kept until Windows starts again: when the PC goes off meanwhile
+# 'Stopped' is still there then, and this isn't.
+function Set-AtWork {
+  # (Else it would take the one above with it.)
+  if (-not (Test-Path -LiteralPath $RegistryKey)) { New-Item -Path $RegistryKey | Out-Null }
+  [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey("$($RegistryKey.Substring(6))\At work", [Microsoft.Win32.RegistryKeyPermissionCheck]::Default, [Microsoft.Win32.RegistryOptions]::Volatile).Close()
+}
+function Clear-Stopped {
+  Remove-Stored 'Stopped'
+  if (Test-Path -LiteralPath "$RegistryKey\At work") { Remove-Item -LiteralPath "$RegistryKey\At work" }
 }
 
 # What Windows starts at sign-in, for everybody (HKEY_LOCAL_MACHINE) or for one person (HKEY_USERS\<their part, Use-Registry>).
@@ -375,6 +388,7 @@ function Get-RunningFrom([string]$Dir, [switch]$ButIcons) {
 function Stop-Worker([string]$Dir, [switch]$ButIcons) {
   $task = Get-WorkerTask
   $its = $task -and (Get-TaskFolder $task) -eq (Get-FullName $Dir)
+  if ($its) { Set-AtWork }
   if ($its -and $task.State -ne 'Disabled') {
     Set-Stored 'Stopped' 'DWord' 1
     Disable-ScheduledTask -TaskName $TaskName | Out-Null
@@ -400,9 +414,21 @@ function Resume-Worker {
   try {
     if (-not (Get-Stored 'Stopped') -or -not (Get-WorkerTask)) { return }
     Enable-ScheduledTask -TaskName $TaskName | Out-Null
-    Remove-Stored 'Stopped'
+    Clear-Stopped
     Start-ScheduledTask -TaskName $TaskName
   } catch { Write-Log "The task isn't started again: $($_.Exception.Message)" }
+}
+
+# The same from outside. When the PC went off in the middle of a change the folders can be for somebody else than the task runs as.
+function Resume-AsBefore {
+  $account = Get-Stored 'Account'
+  if ((Get-Stored 'Stopped') -and (Get-Stored 'ServiceMode') -eq '1' -and $account -and (Get-WorkerTask)) {
+    try {
+      Set-AllFolders $account (Get-Stored 'TrayUser')
+      if (Get-ScheduledTask -TaskName $UpdaterTaskName -TaskPath '\' -ErrorAction SilentlyContinue) { Set-UpdaterAccess $account }
+    } catch { Write-Log "Not all is as it was before: $($_.Exception.Message)" }
+  }
+  Resume-Worker
 }
 
 # The account by its number: its name is another one in each language of Windows.
@@ -424,9 +450,14 @@ function Set-TaskAccess([string]$Name, [string]$Access) {
   $tasks.GetFolder('\').GetTask($Name).SetSecurityDescriptor($Access, 0)
 }
 
-# The task that updates (update-vibe-worker.ps1): when the worker asks for it, and with Windows, for an installation that was cut
-# off. It has all rights, so only the worker's account may start it, and nobody but administrators may change it. That everybody
+# The task that updates (update-vibe-worker.ps1): when the worker asks for it, and with Windows, for an installation or a change that
+# was cut off. It has all rights, so only the worker's account may start it, and nobody but administrators may change it. That everybody
 # may see how it is the icon needs (VibeWorkerTray.cs, Updater). An update runs in it, and leaves it as it is.
+function Set-UpdaterAccess([string]$Account) {
+  $access = 'D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;GR;;;AU)'
+  if ($Account -ne $SystemSid) { $access += "(A;;GRGX;;;$Account)" }
+  Set-TaskAccess $UpdaterTaskName $access
+}
 function Register-Updater([string]$Dir, [string]$Account) {
   if ($Update -and (Get-ScheduledTask -TaskName $UpdaterTaskName -TaskPath '\' -ErrorAction SilentlyContinue)) { return }
   $action = New-ScheduledTaskAction -Execute "$([Environment]::SystemDirectory)\WindowsPowerShell\v1.0\powershell.exe" `
@@ -437,9 +468,7 @@ function Register-Updater([string]$Dir, [string]$Account) {
   $who = New-ScheduledTaskPrincipal -UserId $SystemSid -LogonType ServiceAccount -RunLevel Highest
   Register-ScheduledTask -TaskName $UpdaterTaskName -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -Settings $how `
     -Principal $who -Description 'Installs a newer version of Vibe Worker when the Vibe server at home has one.' -Force | Out-Null
-  $access = 'D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;GR;;;AU)'
-  if ($Account -ne $SystemSid) { $access += "(A;;GRGX;;;$Account)" }
-  Set-TaskAccess $UpdaterTaskName $access
+  Set-UpdaterAccess $Account
 }
 
 # ------------------------------ its graphics cards ------------------------------
@@ -693,7 +722,7 @@ function Set-Mode([string]$Dir) {
   $newKey = $who -ne $whoBefore
   $wasTray = (Get-Stored 'ServiceMode') -eq '0'
 
-  $given = $false
+  $given = $early = $false
   try {
     # (It can have been in another folder until now.)
     $task = Get-WorkerTask
@@ -701,6 +730,9 @@ function Set-Mode([string]$Dir) {
     Stop-Worker $Dir -ButIcons
 
     Protect-ProgramFolder $Dir $SettingsDir | Out-Null
+    # The cards can take two minutes, and the entry of the tray app's person is gone by then: if the PC goes off meanwhile the
+    # icon, and with it the worker, starts by this one.
+    if ($Mode -eq 'background' -and $wasTray -and -not $Update) { Set-SignIn $Dir; $early = $true }
     # (Only from a folder that is closed is anything started as SYSTEM.)
     if ($Mode -eq 'background' -and -not $Update) { $account = Find-Account $Dir }
     $given = $true
@@ -718,7 +750,7 @@ function Set-Mode([string]$Dir) {
     Set-Stored 'Account' 'String' $account
 
     if ($Mode -eq 'background') {
-      if (-not $Update) { Set-SignIn $Dir }
+      if (-not $Update -and -not $early) { Set-SignIn $Dir }
       Start-ScheduledTask -TaskName $TaskName
       # (The person of the tray app until now can be another one than whoever does this, and their own icon isn't asked.)
       if ($whoBefore -and ($wasTray -or $whoBefore -in @(Get-LoadedAccounts))) { Set-PersonSignIn $whoBefore $Dir $false }
@@ -729,10 +761,13 @@ function Set-Mode([string]$Dir) {
       if ($SignIn) { Set-PersonSignIn $who $Dir ($SignIn -eq 'on') }
       $now = "Vibe Worker runs while $(Get-AccountName $who) is signed in."
     }
-    Remove-Stored 'Stopped'
+    Clear-Stopped
     Write-Host $now
   } catch {
     $failed = $_
+    if ($early -and (Get-Stored 'ServiceMode') -eq '0') {
+      try { Remove-SignIn 'HKEY_LOCAL_MACHINE' } catch { Write-Log "The icon still starts for everybody: $($_.Exception.Message)" }
+    }
     # The PC goes on helping as before, so the folders are again for the account that it did that with. In the same order: where
     # the change came to an end, this may too, and what comes after was not changed.
     if ($given -and $before) {
@@ -788,7 +823,7 @@ try {
   if ($Check -or $Stop) {
     if (-not $AppDir) { throw '-AppDir is missing.' }
     if ($Stop) { Stop-ForFiles $AppDir } else { Assert-Usable $AppDir $Mode }
-  } elseif ($Resume) { Resume-Worker } elseif ($Uninstall) { Remove-Worker $PSScriptRoot } else { Set-Mode $PSScriptRoot }
+  } elseif ($Resume) { Resume-AsBefore } elseif ($Uninstall) { Remove-Worker $PSScriptRoot } else { Set-Mode $PSScriptRoot }
   exit 0
 } catch {
   Write-Log $_.ScriptStackTrace

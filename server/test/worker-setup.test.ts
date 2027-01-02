@@ -375,6 +375,9 @@ const TASK = `
   function Get-Stored($Name) { [string]$script:stored[$Name] }
   function Set-Stored($Name, $Type, $Value) { $script:stored[$Name] = $Value }
   function Remove-Stored($Name) { $script:stored.Remove($Name) }
+  $script:atWork = $false
+  function Set-AtWork { $script:atWork = $true }
+  function Clear-Stopped { Remove-Stored 'Stopped'; $script:atWork = $false }
   function Disable-ScheduledTask { $script:state = 'Disabled' }
   function Enable-ScheduledTask { $script:state = 'Ready'; Write-Host 'enabled' }
   function Start-ScheduledTask { if ($script:state -eq 'Disabled') { throw 'is disabled' }; Write-Host 'started' }
@@ -546,7 +549,7 @@ test('asked to, the script switches on again what it has switched off, and nothi
     ${TASK}
     function Assert-Usable { }
     function New-ProgramFolder { }
-    function Try-It($What) { Write-Host "- $What"; . "$PSScriptRoot/end.ps1"; Write-Host "$script:state, left [$(Get-Stored 'Stopped')]" }
+    function Try-It($What) { Write-Host "- $What"; . "$PSScriptRoot/end.ps1"; Write-Host "$script:state, left [$(Get-Stored 'Stopped')]$(if ($script:atWork) { ', at work' })" }
     $AppDir = 'its folder'
     $Stop = $true; Try-It 'stopped'
     $Stop = $false; $Resume = $true; Try-It 'copying broke off'; Try-It 'once more'
@@ -554,11 +557,32 @@ test('asked to, the script switches on again what it has switched off, and nothi
     $Stop = $true; Try-It 'both at once'
   `);
   assert.deepEqual(said.split('\n'), [
-    '- stopped', 'code 0', 'Disabled, left [1]',
+    '- stopped', 'code 0', 'Disabled, left [1], at work',
     '- copying broke off', 'enabled', 'started', 'code 0', 'Ready, left []',
     '- once more', 'code 0', 'Ready, left []',
     '- somebody has switched it off', 'code 0', 'Disabled, left []',
     '- both at once', 'It needs one of -Check, -Stop, -Resume, -Mode and -Uninstall.', 'code 1', 'Disabled, left []',
+  ]);
+});
+
+test('what goes on after the PC went off in the middle of a change is for the account that the task runs as', { skip }, () => {
+  const said = inSetup('cut-off', `
+    ${TASK}
+    function Get-ScheduledTask { $true }
+    function Set-AllFolders($Worker, $Who) { Write-Host "folders for $Worker and $Who"; if ($broken) { throw 'no' } }
+    function Set-UpdaterAccess($Account) { Write-Host "the task that updates for $Account" }
+    function Try-It($What, $Stored) { $script:stored = @{ TrayUser = 'S-1-5-21-1-1001'; Account = $LocalServiceSid } + $Stored; $script:state = 'Disabled'; Write-Host "- $What"; Resume-AsBefore }
+    Try-It 'in the background' @{ ServiceMode = '1'; Stopped = '1' }
+    $broken = $true; Try-It 'with folders that can not be set' @{ ServiceMode = '1'; Stopped = '1' }; $broken = $false
+    Try-It 'nothing was stopped' @{ ServiceMode = '1' }
+    Try-It 'nobody knows how it ran' @{ Stopped = '1' }
+  `);
+  const [folders, updater] = ['folders for S-1-5-19 and S-1-5-21-1-1001', 'the task that updates for S-1-5-19'];
+  assert.deepEqual(said.split('\n'), [
+    '- in the background', folders, updater, 'enabled', 'started',
+    '- with folders that can not be set', folders, 'enabled', 'started',
+    '- nothing was stopped',
+    '- nobody knows how it ran', 'enabled', 'started',
   ]);
 });
 
@@ -859,6 +883,10 @@ test('in the background the icon starts whoever signs in, as a tray app only the
     $keys["Registry::HKEY_USERS\\file of $person\\$run"]['Vibe Worker'] = 'theirs'
     $before = $person; $script:stored = @{ TrayUser = $before; ServiceMode = '0' }
     $person = 'S-1-5-21-1-1002'; Set-Mode 'its folder'; Show-It 'another person''s, without them'; "still loaded: $loaded"
+    # While the cards are tried it starts for everybody already, and no longer when the change fails then.
+    function Find-Account { $script:seen = Show-It 'while the cards are tried'; if ($broken) { throw 'no cards' }; $LocalServiceSid }
+    $Mode = 'background'; $broken = $true; try { Set-Mode 'its folder' } catch { }; $seen; Show-It 'it fails then'
+    $broken = $false; $script:stored = @{}; Set-Mode 'its folder'; $seen
     $script:stored = @{ TrayUser = 'S-1-5-21-1-1003' }; Remove-Worker 'its folder'; "for an account that is gone: nothing$loaded"
   `);
   const all = 'Registry::HKEY_LOCAL_MACHINE\\Software Other=x';
@@ -879,6 +907,10 @@ test('in the background the icon starts whoever signs in, as a tray app only the
     'still loaded: ',
     `another person's, without them: ${all}; Registry::HKEY_USERS\\file of S-1-5-21-1-1001 `,
     'still loaded: ',
+    `while the cards are tried: ${icon}; Registry::HKEY_USERS\\file of S-1-5-21-1-1001 `,
+    `it fails then: ${all}; Registry::HKEY_USERS\\file of S-1-5-21-1-1001 `,
+    // (Where no Vibe Worker was before nothing starts before all is set up.)
+    `while the cards are tried: ${all}; Registry::HKEY_USERS\\file of S-1-5-21-1-1001 `,
     'for an account that is gone: nothing',
   ]);
 });
@@ -956,8 +988,9 @@ test('with each way to run the task that updates is for the account of the worke
   assert.deepEqual(said.split('\n'), [
     ...background,
     `updater for ${person}`, `Vibe Worker runs while ${person} is signed in.`,
-    `updater for ${service}`, `updater for ${person}`, 'no new task',
-    ...background,
+    // (For everybody before the cards are tried, where the person has had an entry of their own.)
+    'starts at sign-in', `updater for ${service}`, `updater for ${person}`, 'no new task',
+    'starts at sign-in', ...background.filter((line) => line !== 'starts at sign-in'),
     ...background.filter((line) => line !== 'starts at sign-in'),
   ]);
 });
@@ -1113,8 +1146,9 @@ test('a folder that somebody else has made, or a link, gets another name, and a 
     $script:made = @('ours')
     function Test-MadeByAdmins($Item) { $script:made -contains $Item.Name }
     function New-ClosedFolder($Dir, $Rules) { New-Item -ItemType Directory -Force $Dir | Out-Null; if ($script:mine) { $script:made += Split-Path -Leaf $Dir } }
-    function Write-Host($Text) { $Text.Replace($around, 'X').Replace('\\', '/').Replace($today, 'today') }
-    function Get-All { "there: $((Get-ChildItem -LiteralPath $around | ForEach-Object { $_.Name.Replace($today, 'today') } | Sort-Object) -join ', ')" }
+    function Write-Host($Text) { $Text.Replace('\\', '/').Replace($around.Replace('\\', '/'), 'X').Replace($today, 'today') }
+    # (In the order of their letters, whatever the language of Windows.)
+    function Get-All { $names = [string[]]@(Get-ChildItem -LiteralPath $around | ForEach-Object { $_.Name.Replace($today, 'today') }); [Array]::Sort($names, [StringComparer]::Ordinal); "there: $($names -join ', ')" }
     $held = Open-OwnFolder "$around/ours"; $held.Name; Get-All
     $script:open = $true; try { Open-OwnFolder "$around/theirs" } catch { "$($_.Exception.GetBaseException().Message)" }; Get-All
     $script:open = $false; $script:mine = $true; $out = @(Open-OwnFolder "$around/theirs"); $out[0]; $out[1].Name; Get-All
@@ -1123,8 +1157,8 @@ test('a folder that somebody else has made, or a link, gets another name, and a 
   assert.deepEqual(said.split('\n'), [
     'ours', 'there: ours, theirs, theirs (before today)',
     'is open', 'there: ours, theirs, theirs (before today)',
-    'X/theirs was not made by an administrator. It is now called X/theirs (before today, 2), and Vibe Worker begins with an empty one.', 'theirs', 'there: ours, theirs, theirs (before today, 2), theirs (before today)',
-    'False', 'True', 'True', 'there: ours, theirs (before today, 2), theirs (before today)',
+    'X/theirs was not made by an administrator. It is now called X/theirs (before today, 2), and Vibe Worker begins with an empty one.', 'theirs', 'there: ours, theirs, theirs (before today), theirs (before today, 2)',
+    'False', 'True', 'True', 'there: ours, theirs (before today), theirs (before today, 2)',
   ]);
 });
 

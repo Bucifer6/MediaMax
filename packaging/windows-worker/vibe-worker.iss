@@ -23,7 +23,7 @@
 ; setup has been run again. Any other but 0 is Inno Setup's: most often the copying broke off, for a file was in use or the drive is
 ; full. What is there then is the version from before or partly the new one, and a task that was on is switched on again, unless
 ; vibe-worker.exe is still the empty file that setup itself begins with. Ended from outside or with the PC, setup can't do that:
-; then the task stays off until setup has been run again. An update does that by itself when Windows starts the next time
+; then the task stays off until Windows starts the next time, which also ends an update that was begun, or setup has been run again
 ; (update-vibe-worker.ps1). Setup's log has all that the script says.
 
 #ifndef AppVersion

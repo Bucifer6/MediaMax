@@ -15,9 +15,10 @@
   A request counts once: before anything is done its id is noted in {app}\updates\taken.json. And it counts only for a version that
   is newer than the installed one; without such a request this does nothing. One that is written while this runs is done after it, for
   Windows runs the task once more then.
-  There is one exception: when the PC went off while setup ran, or setup broke off while it copied and wasn't through after that,
+  There are two exceptions. When the PC went off while setup ran, or setup broke off while it copied and wasn't through after that,
   {app}\updates\installing.json and the setup program are still there. The task also starts with Windows, and then that installation
-  is compared again and run to its end.
+  is compared again and run to its end. And when the PC went off while setup had the worker ended for anything else, as to switch
+  how it runs, the worker's task is switched on again.
 
   Where a release comes from is fixed here. Only an administrator can set another place: UpdateBase in HKLM\SOFTWARE\Vibe Worker.
 
@@ -208,8 +209,19 @@ function Get-Request {
   return $its
 }
 
+# Setup had the worker ended when Windows was ended: 'Stopped' is still there, and what setup notes beside it until Windows starts again
+# is not. (The worker's account may start this at any time, so also while setup is at it.) Not where there is no program yet, for
+# setup begins with an empty file.
+function Test-CutOff {
+  if (-not (Get-Value $RegistryKey 'Stopped') -or (Test-Path -LiteralPath "$RegistryKey\At work")) { return $false }
+  $program = Get-Item -LiteralPath (Join-Path $AppDir 'vibe-worker.exe') -Force -ErrorAction SilentlyContinue
+  return $program -and $program.Length -gt 0
+}
+function Resume-Worker { & (Join-Path $AppDir 'vibe-worker-setup.ps1') -Resume }
+
 # What is half done is gone on with when nothing is asked for, as at a start of Windows, or just that.
 function Update-Worker {
+  if (-not (Test-Path -LiteralPath $InstallingFile) -and (Test-CutOff)) { Resume-Worker }
   $asked = Get-Request
   if ($asked.step -ceq 'fetch') { return Invoke-Fetch $asked.version }
   if ($asked -and (Read-Values $InstallingFile).version -cne $asked.version) { return Invoke-Install $asked.version }
