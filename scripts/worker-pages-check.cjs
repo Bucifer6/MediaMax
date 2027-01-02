@@ -42,7 +42,7 @@ const translators = Object.fromEntries(Object.keys(LANGUAGES).map((l) => {
 const STATES = { ...PAGES, 'welcome, only looking': looksOn(PAGES.welcome) };
 /** Where the field for an address is open by itself, and what stands in it. */
 const FIELD_OPEN = {
-  'server: none for 10 s': '', 'server: elsewhere': '', 'server: typed': '192.168.1.20', 'server: typed, no address': '\\\\NAS', 'server: typed, not at home': 'vibe.example.com',
+  'server: none for 10 s': '', 'server: the one that was left couldn\'t be told': '', 'server: elsewhere': '', 'server: typed': '192.168.1.20', 'server: typed, no address': '\\\\NAS', 'server: typed, not at home': 'vibe.example.com',
   'server: typed, certificate': 'https://192.168.1.20', 'server: typed, nothing there': '192.168.1.99', 'server: typed, blocked': '192.168.1.20:80',
   'approval: elsewhere': '', 'approval: elsewhere, asking the typed address': '192.168.1.99', 'approval: elsewhere, nothing at the typed address': '192.168.1.99',
   'status: away, typed another server': '192.168.1.30',
