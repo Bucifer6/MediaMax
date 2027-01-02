@@ -1090,6 +1090,8 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
     Wait-Up 'background'
     Wait-Updater
     Expect (-not (Get-ItemProperty -LiteralPath $registryKey).Stopped) 'as after a start of Windows: the worker goes on, and nothing is left to do'
+    # (The icon was asked to quit. Whoever signs in after that start gets a new one.)
+    Start-Process -FilePath "$inProgramFiles\VibeWorkerTray.exe"
 
     # Nothing newer is asked for: nothing happens at all.
     foreach ($request in '', (Ask $old 'fetch'), (Ask '0.0.1' 'fetch'), (Ask "$new & more" 'fetch'), (Ask $new 'remove'), 'no request') {
@@ -1273,7 +1275,7 @@ Attempt 'start it' { `$tasks.GetFolder('\').GetTask('$updaterTask').Run(`$null) 
     # The task changes nothing in the folder of the settings, wherever that leads. And what it has had it doesn't take again.
     Stop-Icon
     Wait-Until { -not @(Get-Worker).Count } 'the worker goes with its icon' 20
-    $elsewhere = "$work\elsewhere"
+    $elsewhere = "$work\another place"
     New-Item -ItemType Directory -Path $elsewhere | Out-Null
     $request = Ask $none 'fetch'
     foreach ($name in 'update-request.json', 'another') { [IO.File]::WriteAllText("$elsewhere\$name", $request) }
