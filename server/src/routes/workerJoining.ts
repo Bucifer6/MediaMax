@@ -40,7 +40,7 @@ export default async function workerJoiningRoutes(app: FastifyInstance) {
       refusedLine(req.ip, (e as Error).message);
       throw e;
     }
-    letIn.set(req, { caller, free: enter(req, caller.address) });
+    letIn.set(req, { caller, free: enter(req, caller.address, 'asks') });
   };
 
   /**

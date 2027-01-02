@@ -211,7 +211,7 @@ export default async function workerRoutes(app: FastifyInstance) {
    * The line of a worker by command. It authenticates with its pairing key in its first message (hello), not in the URL, so the key
    * never lands in proxy access logs; `?key=` is still accepted from 0.9.0/0.9.1 workers.
    */
-  app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true, preValidation: async (req) => void places.set(req, enter(req, req.ip)) }, (socket, req) => {
+  app.get<{ Querystring: { key?: string } }>('/workers/connect', { websocket: true, preValidation: async (req) => void places.set(req, enter(req, req.ip, 'command')) }, (socket, req) => {
     let w = req.query.key ? workerForKey(req.query.key) : null;
     const unknown = () => {
       socket.close(4001, 'unknown worker key');
@@ -239,7 +239,7 @@ export default async function workerRoutes(app: FastifyInstance) {
    * computer is to it, and the computer's hello has its own proof (proof.ts). Close codes: 4000 not understood, or not proven; 4001 not known, or removed; 4009
    * another start of it is there; 4010 somebody has passed the line on; 4011 it speaks another version. From the hello on it is the same line as the other one.
    */
-  app.get('/workers/link', { websocket: true, preValidation: async (req) => void places.set(req, enter(req, approvedKnocks(req))) }, (socket, req) => {
+  app.get('/workers/link', { websocket: true, preValidation: async (req) => void places.set(req, enter(req, approvedKnocks(req), 'asks')) }, (socket, req) => {
     // (Asked at once, as in `serve`.)
     const { ip, socket: { localAddress, localPort } } = req;
     const keys = serverKeys();

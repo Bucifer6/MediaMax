@@ -15,6 +15,7 @@ const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { saveNetwork } = await import('../src/services/network.ts');
 const { enter, gateLimits, refusedLine } = await import('../src/services/workers/gate.ts');
 const { throughSomebody, whoAsks } = await import('../src/services/workers/fromHome.ts');
+const { createUser } = await import('../src/services/auth.ts');
 const { createWorker, workerOnline } = await import('../src/services/workers/registry.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { sleep, until } = await import('./film-fake.ts');
@@ -40,7 +41,12 @@ app.get('/through-somebody', { websocket: true }, (socket, req) => {
 });
 await app.listen({ port: 0, host: '127.0.0.1' });
 const { port } = app.server.address() as AddressInfo;
-const CONNECT = '/api/v1/workers/connect';
+const [CONNECT, LINK, PAIR] = ['/api/v1/workers/connect', '/api/v1/workers/link', '/api/v1/workers/pair'];
+
+const usual = { ...gateLimits };
+/** As few places for the command as for the others, so that a test needs few lines. */
+const few = { commandLines: usual.lines, commandLinesPerAddress: usual.linesPerAddress };
+Object.assign(gateLimits, few);
 
 const sockets = new Set<WebSocket>();
 afterEach(async () => {
@@ -49,6 +55,7 @@ afterEach(async () => {
   await until('all lines to be gone', () => app.websocketServer.clients.size === 0);
   delete process.env.MEDIAMAX_PAIR_THIS_COMPUTER;
   saveNetwork({ mode: 'direct' });
+  Object.assign(gateLimits, few);
 });
 after(() => app.close());
 
@@ -177,14 +184,14 @@ async function knock(from: string | null, { at = port, path = CONNECT } = {}): P
     });
   });
 }
-const letIn = async (from: string | null) => {
-  const { ws, refused } = await knock(from);
-  assert.equal(refused, null, `a line from ${from}`);
+const letIn = async (from: string | null, path = CONNECT) => {
+  const { ws, refused } = await knock(from, { path });
+  assert.equal(refused, null, `a line from ${from} to ${path}`);
   return ws;
 };
-const full = async (from: string) => assert.equal((await knock(from)).refused?.error, 'too_many_lines', `a line from ${from}`);
+const full = async (from: string, path = CONNECT) => assert.equal((await knock(from, { path })).refused?.error, 'too_many_lines', `a line from ${from} to ${path}`);
 /** `n` lines from this address that say nothing. */
-const silent = (from: string, n: number) => Promise.all(Array.from({ length: n }, () => letIn(from)));
+const silent = (from: string, n: number, path = CONNECT) => Promise.all(Array.from({ length: n }, () => letIn(from, path)));
 
 const hello = (key: string, more: object = {}) => JSON.stringify({ type: 'hello', key, version: 't', host: 'h', platform: 'linux', arch: 'x64', ffmpegVersion: null, serverUrl: 'http://127.0.0.1:1', ...more });
 async function saysHello(ws: WebSocket, more?: object): Promise<string> {
@@ -262,17 +269,17 @@ test('a wrong hello frees no place, until its line has closed', async () => {
 test('a place is freed once, however often that is said, and a line that has closed already takes none', () => {
   const line = () => ({ ws: true, socket: new net.Socket() }) as any;
   const lines = Array.from({ length: 5 }, line);
-  const [free] = lines.map((req) => enter(req, HOME));
+  const [free] = lines.map((req) => enter(req, HOME, 'asks'));
   free();
   free();
   lines.push(line());
-  enter(lines[5], HOME);
-  assert.throws(() => enter(line(), HOME), { statusCode: 429, code: 'too_many_lines', retryAfter: 10 });
+  enter(lines[5], HOME, 'asks');
+  assert.throws(() => enter(line(), HOME, 'asks'), { statusCode: 429, code: 'too_many_lines', retryAfter: 10 });
   for (const { socket } of lines) socket.emit('close');
   const gone = line();
   gone.socket.destroy();
-  for (let i = 0; i < 6; i++) enter(gone, OTHER);
-  assert.doesNotThrow(() => enter(line(), OTHER)());
+  for (let i = 0; i < 6; i++) enter(gone, OTHER, 'asks');
+  assert.doesNotThrow(() => enter(line(), OTHER, 'asks')());
 });
 
 test('the 31st line in all has to wait', async () => {
@@ -283,6 +290,48 @@ test('the 31st line in all has to wait', async () => {
   await once(one, 'close');
   await letIn(HOME);
   await full(OTHER);
+});
+
+test('workers by command have places of their own, those at home and those from elsewhere, and computers that ask or were approved have theirs', async () => {
+  await createUser({ username: 'lets-them-in', password: 'pw-123456', isAdmin: true });
+  const AWAY = ['203.0.113', '100.64.1'];
+  const all = async (network: string, path?: string) => {
+    for (let i = 1; i <= 6; i++) await silent(`${network}.${i}`, 5, path);
+  };
+  const ends = async () => {
+    for (const s of sockets) s.terminate();
+    sockets.clear();
+    await until('all lines to be gone', () => app.websocketServer.clients.size === 0);
+  };
+  for (const network of AWAY) {
+    await all(network);
+    await full('198.51.100.7');
+    for (const path of [LINK, PAIR, CONNECT]) await letIn(HOME, path);
+    assert.equal(workerOnline(await saysHello(await letIn(OTHER))), true, network);
+    await ends();
+  }
+  await all('192.168.2');
+  await full(HOME);
+  for (const path of [LINK, PAIR]) await letIn(HOME, path);
+  await letIn('203.0.113.7');
+  await ends();
+  for (const path of [LINK, PAIR]) {
+    await all('192.168.3', path);
+    for (const each of [LINK, PAIR]) await full(HOME, each);
+    for (const from of [HOME, '203.0.113.7', null]) assert.equal(workerOnline(await saysHello(await letIn(from))), true, `${from} beside ${path}`);
+    await ends();
+  }
+});
+
+test('many workers by command behind one address all come in at once, as after a restart of the server', async () => {
+  Object.assign(gateLimits, usual);
+  assert.deepEqual(usual, { lines: 30, linesPerAddress: 5, commandLines: 100, commandLinesPerAddress: 50, logMs: 60_000 });
+  for (const from of ['192.168.1.1', '203.0.113.7']) {
+    const lines = await silent(from, 50);
+    await full(from);
+    for (const id of await Promise.all(lines.map((ws) => saysHello(ws)))) assert.ok(workerOnline(id));
+    await letIn(from);
+  }
 });
 
 test('the IPv6 addresses of one network count as one', async () => {
