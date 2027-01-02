@@ -759,7 +759,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       }
       case 'mode':
         if (body.mode !== 'background' && body.mode !== 'tray') return;
-        keep({ mode: body.mode === started ? null : body.mode });
+        keep({ mode: body.mode === started ? null : body.mode, ...(body.mode === 'background' && body.stays === true && { stays: data.cardsThatStay(source) }) });
         choice = parts.ids.newId();
         return;
       case 'forget': return forget();

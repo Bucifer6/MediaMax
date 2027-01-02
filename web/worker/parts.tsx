@@ -91,7 +91,7 @@ export function Lines({ lines, onAction, main, children }: LinesProps) {
       {lines.map((line, i) => (
         <div key={`${i} ${line.key}`} className="worker-of-line">
           <Words line={line} />
-          {!line.strong && (line.picked
+          {!line.strong && (line.picked !== undefined
             ? <ModeChoice label={wordsOf(line)} of={line.does as ModeButton[]} picked={line.picked} press={onAction} />
             : <LineButtons line={line} onAction={onAction} main={main} />)}
         </div>
@@ -135,10 +135,10 @@ export function useChosen<T>(is: T, choose: (value: T) => Promise<void> | void):
 }
 
 /** In the background, or beside the clock of somebody who is signed in: with the words of the place where it is asked. */
-export function ModeChoice({ label, of, picked, press }: { label: string; of: ModeButton[]; picked: Mode; press: Press }) {
+export function ModeChoice({ label, of, picked, press }: { label: string; of: ModeButton[]; picked: Mode | null; press: Press }) {
   // (It can be asked at two places of a page.)
   const name = useId();
-  const [now, pick] = useChosen(picked, (to) => press('mode', of.find(({ body }) => body.mode === to)!.body));
+  const [now, pick] = useChosen(picked, (to) => press('mode', of.find(({ body }) => body.mode === to)?.body));
   return (
     <div role="radiogroup" aria-label={label} className="worker-choice">
       {of.map(({ key, body: { mode } }) => (

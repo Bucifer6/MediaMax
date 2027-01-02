@@ -36,7 +36,7 @@ export function Status({ page, press, pause }: StepProps) {
           <OnlyWhenUnused on={full.onlyWhenUnused} press={press} />
           <h2>{t('worker.mode.title')}</h2>
           <ModeChoice label={t('worker.mode.title')} of={MODES} picked={full.mode} press={press} />
-          <Lines lines={modeLines(full)} onAction={press} />
+          {!has('mode') && <Lines lines={modeLines(full)} onAction={press} />}
         </div>
       )}
     </>

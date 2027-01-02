@@ -13,6 +13,9 @@ const HOLIDAY: SeenServer = { ...HOME, key: 'srv2@192.168.1.30:8484', id: 'srv2'
 export const PROCESSOR = { name: 'Intel Core i5-8500', fullHd: 3 };
 export const CARD = { name: 'NVIDIA GeForce RTX 4070', works: true, error: null, fullHd: 9.5, fourKHdr: 3 };
 export const BROKEN_CARD = { name: 'Intel UHD Graphics 630', works: false, error: 'No capable devices found', fullHd: null, fourKHdr: null };
+/** One that works only while somebody is signed in. "stays": somebody has chosen to stay in the background. */
+const DESKTOP_CARD = { cards: [BROKEN_CARD], cardNeedsDesktop: BROKEN_CARD.name };
+const STAYS = { cards: [{ ...BROKEN_CARD, stays: true as const }], cardNeedsDesktop: BROKEN_CARD.name };
 
 const FULL: Full = {
   mode: 'background', server: null, onlyWhenUnused: false, sleepsAfterMin: 0, search: null, typed: null, confirm: null, pairing: null, hardware: null,
@@ -110,9 +113,10 @@ export const PAGES = {
   'hardware: card fails': hardware({ cards: [BROKEN_CARD] }),
   'hardware: card fails, and nobody knows why': hardware({ cards: [{ ...BROKEN_CARD, error: null }] }),
   'hardware: card over Remote Desktop': hardware({ cards: [BROKEN_CARD], remote: true }, { mode: 'tray' }),
-  'hardware: card needs somebody signed in': hardware({ cards: [BROKEN_CARD], cardNeedsDesktop: BROKEN_CARD.name }),
-  'hardware: the card is to be used, which waits for somebody': hardware({ cards: [BROKEN_CARD], cardNeedsDesktop: BROKEN_CARD.name }, { modeWaits: 'person' }),
-  'hardware: the card is to be used, and nobody is known for that': hardware({ cards: [BROKEN_CARD], cardNeedsDesktop: BROKEN_CARD.name }, { modeWaits: 'setup' }),
+  'hardware: card needs somebody signed in': hardware(DESKTOP_CARD),
+  'hardware: card needs somebody signed in, and it stays in the background': hardware(STAYS),
+  'hardware: the card is to be used, which waits for somebody': hardware(DESKTOP_CARD, { modeWaits: 'person' }),
+  'hardware: the card is to be used, and nobody is known for that': hardware(DESKTOP_CARD, { modeWaits: 'setup' }),
   'hardware: slow network': withCard({}, { networkMbps: 149 }),
   'hardware: battery': hardware({ test: 'running', processor: { ...PROCESSOR, fullHd: null }, fourKHdr: null, networkMbps: null, battery: true }),
   'hardware: unfinished': hardware({ test: 'unfinished', againInMs: 600_000, processor: { ...PROCESSOR, fullHd: null }, fourKHdr: null, networkMbps: null }),
@@ -122,6 +126,9 @@ export const PAGES = {
   'done': done({}),
   'done: goes to sleep': done({ sleepsAfterMin: 30 }),
   'done: broken': done({ hardware: { ...TESTED, test: 'broken', processor: null } }),
+  'done: card needs somebody signed in': done({ hardware: { ...TESTED, ...DESKTOP_CARD } }),
+  'done: card needs somebody signed in, and it stays in the background': done({ hardware: { ...TESTED, ...STAYS } }),
+  'done: card fails': done({ hardware: { ...TESTED, cards: [BROKEN_CARD] } }),
 
   'status: ready': status({}),
   'status: ready without a card': status({ hasCard: false }),
@@ -154,6 +161,12 @@ export const PAGES = {
   'status: update ready': status({ update: { to: '1.0.72', waits: null } }),
   'status: update failed': status({ update: { to: '1.0.72', waits: null, failed: true } }),
 
+  'status: card needs somebody signed in': status({ hasCard: false }, { hardware: { ...TESTED, ...DESKTOP_CARD } }),
+  'status: the card is to be used, which waits for somebody': status({}, { hardware: { ...TESTED, ...DESKTOP_CARD }, modeWaits: 'person' }),
+  'status: card needs somebody signed in, and it stays in the background': status({}, { hardware: { ...TESTED, ...STAYS } }),
+  'status: card fails': status({}, { hardware: { ...TESTED, cards: [BROKEN_CARD] } }),
+  'status: card fails, and it is tested again': status({ testing: true }, { hardware: { ...TESTED, cards: [BROKEN_CARD] } }),
+  'status: card over Remote Desktop': status({}, { mode: 'tray', hardware: { ...TESTED, cards: [BROKEN_CARD], remote: true } }),
   'status: the other way to run waits for somebody': status({}, { modeWaits: 'person' }),
   'status: the other way to run, and nobody is known for that': status({}, { mode: 'tray', modeWaits: 'setup' }),
 

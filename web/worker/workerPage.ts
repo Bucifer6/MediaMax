@@ -77,10 +77,11 @@ export interface WorkerPage {
       againInMs: number | null;
       /** The figures: how many times as fast as it plays such a film is converted there. */
       processor: { name: string; fullHd: number | null } | null;
-      cards: { name: string; works: boolean; error: string | null; fullHd: number | null; fourKHdr: number | null }[];
+      /** `stays`: one that works only while somebody is signed in, and somebody has chosen to stay in the background. */
+      cards: { name: string; works: boolean; error: string | null; fullHd: number | null; fourKHdr: number | null; stays?: true }[];
       /** Of the best device. */
       fourKHdr: number | null;
-      /** The name of a card that works only while somebody is signed in. */
+      /** The name of a card that works only while somebody is signed in: of several the first one without `stays`. */
       cardNeedsDesktop: string | null;
       /** Somebody uses this computer over Remote Desktop. */
       remote: boolean;
@@ -90,5 +91,5 @@ export interface WorkerPage {
   };
 }
 
-/** goOn, stop: after `confirm`; stop also ends a pairing. continue: with the `step` at which it was pressed. mode: `{ mode }`. onlyWhenUnused: `{ on }`. forget: leaves the server for good. */
+/** goOn, stop: after `confirm`; stop also ends a pairing. continue: with the `step` at which it was pressed. mode: `{ mode }`, and `stays` where that is the answer about a card that works only while somebody is signed in. onlyWhenUnused: `{ on }`. forget: leaves the server for good. */
 export type PageAction = 'name' | 'search' | 'address' | 'connect' | 'goOn' | 'stop' | 'askAgain' | 'test' | 'onlyWhenUnused' | 'continue' | 'mode' | 'forget';

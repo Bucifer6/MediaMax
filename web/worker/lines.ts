@@ -16,9 +16,9 @@ type Hardware = NonNullable<Full['hardware']>;
 /** `why`: shows what the line has as its `error`. `details`: shows the hardware report. Everything else is asked of the program behind the page. */
 interface Button { key: string; what: PageAction | 'why' | 'details'; body?: object }
 export type Mode = Full['mode'];
-export interface ModeButton extends Button { body: { mode: Mode } }
-/** With `picked` its buttons are those of a choice between the ways to run, and this one is picked now. */
-export interface PageLine extends Line { does?: Button[]; picked?: Mode; strong?: true }
+export interface ModeButton extends Button { body: { mode: Mode; stays?: true } }
+/** With `picked` its buttons are those of a choice between the ways to run, and this one is picked now; null: nobody has chosen yet. */
+export interface PageLine extends Line { does?: Button[]; picked?: Mode | null; strong?: true }
 
 /**
  * searchMs, awayMs: after so long without a server the page says what may be the cause. fourKHdr: a computer that converts such a film less than so many times as
@@ -153,25 +153,31 @@ function cardLine({ name: card, fullHd, fourKHdr }: Hardware['cards'][number]): 
 
 /* ----------------------------- how it runs ----------------------------- */
 
-const modeButton = (key: string, mode: Mode): ModeButton => ({ key, what: 'mode', body: { mode } });
+const modeButton = (key: string, mode: Mode, stays = false): ModeButton => ({ key, what: 'mode', body: { mode, ...(stays && { stays }) } });
 /** The choice in the settings. */
 export const MODES: ModeButton[] = [modeButton('worker.mode.background', 'background'), modeButton('worker.mode.tray', 'tray')];
-/** What stands beside a choice of that: the other way was chosen, and isn't so yet. */
-export const modeLines = ({ mode, modeWaits }: Full): PageLine[] =>
-  (modeWaits ? [{ key: modeWaits === 'setup' ? 'worker.mode.waitsSetup' : 'worker.mode.waitsPerson', does: [modeButton('worker.do.leaveMode', mode)] }] : []);
+/** What stands beside a choice of that: the other way was chosen, and isn't so yet. `stays`: the choice is about a card. */
+export const modeLines = ({ mode, modeWaits }: Full, stays = false): PageLine[] =>
+  (modeWaits ? [{ key: modeWaits === 'setup' ? 'worker.mode.waitsSetup' : 'worker.mode.waitsPerson', does: [modeButton('worker.do.leaveMode', mode, stays)] }] : []);
+
+/** A card works only while somebody is signed in, and somebody is to choose. Nothing is picked before that, for it is a question. */
+function desktopLines({ cards, cardNeedsDesktop: card }: Hardware, full: Full): PageLine[] {
+  if (card === null) return [];
+  const [stay, use] = [modeButton('worker.do.stayBackground', 'background', true), modeButton('worker.do.useCard', 'tray')];
+  return [{ key: 'worker.hardware.cardNeedsDesktop', vars: { card }, does: [stay, use], picked: isAsked(cards, card, full) ? null : full.mode }, ...modeLines(full, true)];
+}
+/** In the background: nobody has chosen yet what is to become of this card. */
+const isAsked = (cards: Hardware['cards'], card: string | null, { mode }: Full) => mode === 'background' && cards.some(({ name, works, stays }) => name === card && !works && !stays);
+/** After the hardware test it is asked for as long as nobody has chosen: the test can end long after somebody has gone on, and a new card can come at any time. */
+const askedLines = (full: Full): PageLine[] => (full.hardware && isAsked(full.hardware.cards, full.hardware.cardNeedsDesktop, full) ? desktopLines(full.hardware, full) : []);
 
 /** What is said of the cards that don't work. */
-function failingLines({ cards, cardNeedsDesktop, remote }: Hardware, full: Full): PageLine[] {
-  const { mode } = full;
+function failingLines({ cards, cardNeedsDesktop, remote }: Pick<Hardware, 'cards' | 'cardNeedsDesktop' | 'remote'>, mode: Mode): PageLine[] {
   const failing = cards.filter(({ works, name }) => !works && name !== cardNeedsDesktop);
-  const needsDesktop: PageLine[] = cardNeedsDesktop === null ? [] : [{
-    key: 'worker.hardware.cardNeedsDesktop', vars: { card: cardNeedsDesktop },
-    does: [modeButton('worker.do.stayBackground', 'background'), modeButton('worker.do.useCard', 'tray')], picked: mode,
-  }, ...modeLines(full)];
   // (In the background it runs outside of what somebody sees over Remote Desktop, so there the test counts.)
   const untested = remote && mode === 'tray' && failing.length > 0;
-  if (untested) return cards.some(({ works }) => works) ? needsDesktop : [...needsDesktop, { key: 'worker.hardware.remote' }];
-  return [...needsDesktop, ...failing.map(({ name: card, error }) => fails({ key: 'worker.hardware.cardFails', vars: { card } }, error))];
+  if (untested) return cards.some(({ works }) => works) ? [] : [{ key: 'worker.hardware.remote' }];
+  return failing.map(({ name: card, error }) => fails({ key: 'worker.hardware.cardFails', vars: { card } }, error));
 }
 
 const testing = (p: WorkerPage): PageLine => ({ key: 'worker.hardware.testing', vars: { name: p.name, server: serverOf(p) } });
@@ -194,7 +200,8 @@ export function hardwareLines(p: WorkerPage): PageLine[] {
     { key: unfinished ? 'worker.hardware.unfinished' : 'worker.hardware.ready', vars: { name } },
     ...works.map(cardLine),
     ...(h.processor && !works.length ? [processorLine(h.processor.fullHd)] : []),
-    ...failingLines(h, full),
+    ...desktopLines(h, full),
+    ...failingLines(h, full.mode),
     ...(fourKHdr !== null && !manages4k ? [{ key: 'worker.hardware.hdrElsewhere' }] : []),
     ...(networkMbps === null ? [] : [{ key: 'worker.hardware.network', vars: { server: serverOf(p), mbps: Math.round(networkMbps) } }]),
     ...(networkMbps !== null && networkMbps < pageLimits.networkMbps && manages4k ? [{ key: 'worker.hardware.slowNetwork' }] : []),
@@ -219,6 +226,7 @@ export function doneLines(p: WorkerPage): PageLine[] {
   return headline([
     ...(broken ? [{ key: 'worker.done.broken', vars: { name }, tone: 'warn' as const }] : [{ key: 'worker.done.ready', vars: { name, server }, tone: 'ok' as const }, { key: 'worker.done.rest' }]),
     { key: 'worker.done.listed', vars: { server }, does: [{ key: 'worker.do.isntThere', what: 'forget' }] },
+    ...askedLines(full),
     ...(full.sleepsAfterMin ? [{ key: 'worker.done.sleeps', vars: { count: full.sleepsAfterMin } }] : []),
   ]);
 }
@@ -275,9 +283,17 @@ function updateLines(update: PageStatus['update']): PageLine[] {
 export const filledOnStatus = (p: WorkerPage): 'askAgain' | undefined =>
   p.status?.link !== 'posing' && statusLines(p).some(({ does }) => does?.some(({ what }) => what === 'askAgain')) ? 'askAgain' : undefined;
 
+/** What is to be said of its cards on the status page: when none of its devices works, the headline says it. */
+function cardLines(s: PageStatus, full: Full | null): PageLine[] {
+  const h = full?.hardware;
+  if (!full || !h || s.broken) return [];
+  // (Those for which somebody has chosen are no news any more. And while it is tested, nobody knows.)
+  return [...askedLines(full), ...(s.testing ? [] : failingLines({ ...h, cards: h.cards.filter(({ stays }) => !stays) }, full.mode))];
+}
+
 export function statusLines(p: WorkerPage): PageLine[] {
   const { status, full, version } = p;
-  const now = status ? headline([...nowLines(p, status), ...(full?.confirm ? confirmLines(full.confirm) : full ? typedLines(full, version) : []), ...updateLines(status.update)]) : [];
+  const now = status ? headline([...nowLines(p, status), ...(full?.confirm ? confirmLines(full.confirm) : full ? typedLines(full, version) : []), ...cardLines(status, full), ...updateLines(status.update)]) : [];
   // (Pause is for everybody, and it isn't in these lines.)
   return full ? now : [...now.map(({ does: _does, ...line }) => line), ONLY_LOOKS];
 }

@@ -12,7 +12,8 @@ type WorkerPage = import('../src/worker/workerPage.ts').WorkerPage;
 const { config } = await import('../src/config.ts');
 const { serverId } = await import('../src/services/settings.ts');
 const { deleteWorker, listWorkers, workerOnline } = await import('../src/services/workers/registry.ts');
-const { softwareTarget } = await import('../src/services/gpuSelect.ts');
+const { methodDeviceKey, softwareTarget } = await import('../src/services/gpuSelect.ts');
+const { makeTicket } = await import('../src/worker/pageKeys.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 
 /** The program beside a worker on Windows, as far as these tests need it: it says what a test writes into `says.txt`, and writes what it hears into `heard.txt`. */
@@ -139,6 +140,30 @@ if (!windows) test('as a tray app it tests no card before its icon has said whet
   await pc.page.is('the card', (p) => p.full.hardware?.cards.length);
   const { cards: [card], remote } = await hardware();
   assert.deepEqual([card!.name, card!.works, remote], ['NVIDIA GeForce RTX 3060', false, true]);
+});
+
+test('a card works only while somebody is signed in: who stays in the background has said so for good, also after a start', async () => {
+  const its = newHome();
+  let pc = await helper(its, { first: withCard(its) });
+  /** The icon says that the card works in its session, as it is asked to. */
+  const iconTries = async () => {
+    await until('the icon to be asked', async () => (await icon(pc, quiet)).tryCards, 40_000);
+    const { methods, platform } = await pc.page.report();
+    const { port, startId } = pc.where;
+    const ticket = makeTicket(fs.readFileSync(path.join(pc.its.key, 'page.key')), { startId, port });
+    const cards = [{ key: methodDeviceKey(methods.find((m) => m.hwAccel === 'nvenc')!, platform), name: 'NVIDIA GeForce RTX 3060', works: true, error: null }];
+    assert.equal((await fetch(`http://127.0.0.1:${port}/local/cards`, { method: 'POST', headers: { 'x-vibe-worker': '1', 'x-vibe-ticket': ticket }, body: JSON.stringify({ cards }) })).status, 204);
+    return pc.page.is('that it needs somebody signed in', (p) => p.full.hardware?.cardNeedsDesktop === 'NVIDIA GeForce RTX 3060');
+  };
+  const stays = (p: { full: NonNullable<WorkerPage['full']> }) => p.full.hardware!.cards.map((card) => card.stays);
+  assert.deepEqual(stays(await iconTries()), [undefined]);
+  // (Windows was told no: that is no answer to this.)
+  await pc.page.press('mode', { mode: 'background' });
+  assert.deepEqual(stays(await pc.page.is('the same', (p) => p.full.hardware)), [undefined]);
+  await pc.page.press('mode', { mode: 'background', stays: true });
+  await pc.page.is('that it stays', (p) => stays(p)[0]);
+  pc = await pc.again();
+  assert.deepEqual(stays(await iconTries()), [true]);
 });
 
 test('as a tray app it knows what its icon has said before the pairing, and says goodbye and ends when its input ends, however the icon has gone', async () => {

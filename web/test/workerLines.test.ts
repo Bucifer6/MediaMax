@@ -50,6 +50,8 @@ const TESTING = 'Testing Garage PC. It converts a short test picture and measure
 const PLUG_IN = 'Plug it in: on battery Vibe Worker neither tests its speed nor converts.';
 const CANT = 'Vibe Worker can\'t convert on this computer yet.';
 const REST = 'Live TV and some other films are still converted on the server.';
+const ALL_SET = 'You\'re all set. Garage PC now converts films for Vibe at home when it is needed.';
+const CARD_FAILS = 'Its graphics card (Intel UHD Graphics 630) can\'t convert films. [Why?] [Test again]';
 const LISTED = 'Vibe at home lists this computer under Other computers. [It isn\'t there]';
 const AWAY = 'Can\'t reach the server';
 const ANEW = '[Ask again] [Change server]';
@@ -126,6 +128,7 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'hardware: card needs somebody signed in': [
     READY, BY_PROCESSOR, USE_CARD, OTHERS_4K, NETWORK,
   ],
+  'hardware: card needs somebody signed in, and it stays in the background': [READY, BY_PROCESSOR, USE_CARD, OTHERS_4K, NETWORK],
   'hardware: the card is to be used, which waits for somebody': [READY, BY_PROCESSOR, USE_CARD, WAITS, OTHERS_4K, NETWORK],
   'hardware: the card is to be used, and nobody is known for that': [READY, BY_PROCESSOR, USE_CARD, RUN_SETUP, OTHERS_4K, NETWORK],
   'hardware: slow network': [READY, CARD_4K, 'Network to Vibe at home: 149 Mbit/s.', 'Large 4K films go to other computers or stay on the server. A cable helps.'],
@@ -140,6 +143,9 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
     'Windows puts this computer to sleep after 30 minutes without use. It helps only while it is awake.',
   ],
   'done: broken': ['Garage PC is approved, but can\'t convert films yet.', LISTED],
+  'done: card needs somebody signed in': [ALL_SET, REST, LISTED, USE_CARD],
+  'done: card needs somebody signed in, and it stays in the background': [ALL_SET, REST, LISTED],
+  'done: card fails': [ALL_SET, REST, LISTED],
 
   'status: ready': ['Ready'],
   'status: ready without a card': ['Ready', 'Helps when the other computers are busy.'],
@@ -174,6 +180,12 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'status: update waits for an admin': ['Ready', 'Update ready · An admin can update it under Other computers.'],
   'status: update ready': ['Ready', 'Update ready'],
   'status: update failed': ['Ready', 'The update to 1.0.72 didn\'t work. It is tried again tomorrow.'],
+  'status: card needs somebody signed in': ['Ready', 'Helps when the other computers are busy.', USE_CARD],
+  'status: the card is to be used, which waits for somebody': ['Ready', USE_CARD, WAITS],
+  'status: card needs somebody signed in, and it stays in the background': ['Ready'],
+  'status: card fails': ['Ready', CARD_FAILS],
+  'status: card fails, and it is tested again': [TESTING],
+  'status: card over Remote Desktop': ['Ready', 'The graphics card can\'t be tested over Remote Desktop. Vibe Worker tests it when you sign in at the computer. Until then it converts with its processor.'],
   // (That stands under "Settings", beside the choice.)
   'status: the other way to run waits for somebody': ['Ready'],
   'status: the other way to run, and nobody is known for that': ['Ready'],
@@ -215,7 +227,9 @@ test('what a button does goes with it', () => {
   assert.deepEqual(does('approval: elsewhere'), ['address', 'stop']);
   assert.deepEqual(does('approval: proxied'), ['address', 'askAgain', 'stop']);
   assert.deepEqual(does('hardware: broken'), ['why', 'test']);
-  assert.deepEqual(does('hardware: card needs somebody signed in'), [['mode', { mode: 'background' }], ['mode', { mode: 'tray' }]]);
+  for (const step of ['hardware', 'done', 'status'] as const) assert.deepEqual(does(`${step}: card needs somebody signed in`).filter((what) => what !== 'forget'), [['mode', { mode: 'background', stays: true }], ['mode', { mode: 'tray' }]], step);
+  // Taken back beside the card it is the answer about the card.
+  assert.deepEqual(does('status: the card is to be used, which waits for somebody').at(-1), ['mode', { mode: 'background', stays: true }]);
   assert.deepEqual(does('done'), ['forget']);
   for (const name of ['status: removed', 'status: unknown', 'status: posing', 'status: twice'] as const) assert.deepEqual(does(name), ['askAgain', 'forget'], name);
 });
@@ -224,6 +238,12 @@ test('"Ask again" is the filled button where nothing speaks against it, and not 
   const filled = (name: keyof typeof PAGES) => filledOnStatus(PAGES[name]);
   for (const name of ['status: removed', 'status: unknown', 'status: twice'] as const) assert.equal(filled(name), 'askAgain', name);
   for (const name of ['status: posing', 'status: ready', 'status: away', 'status: removed, only looking'] as const) assert.equal(filled(name), undefined, name);
+});
+
+test('nothing is picked about a card before somebody has chosen', () => {
+  const picked = (name: keyof typeof PAGES) => linesOf(PAGES[name]).flatMap((line) => (line.picked === undefined ? [] : [line.picked]));
+  for (const step of ['hardware', 'done', 'status'] as const) assert.deepEqual(picked(`${step}: card needs somebody signed in`), [null], step);
+  assert.deepEqual(picked('hardware: card needs somebody signed in, and it stays in the background'), ['background']);
 });
 
 test('beside the choice of how it runs stands what the other way waits for, and the button that takes it back', () => {

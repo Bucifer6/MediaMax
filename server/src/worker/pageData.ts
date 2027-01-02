@@ -26,15 +26,16 @@ export const testLimits = { mostMs: 180_000, againMs: 600_000 };
 
 /**
  * What the program keeps of its page. `name`: '' until somebody has given it one. `at`: how far setup has come once a server is paired. `setupAt`: when it began. `mode`: the
- * other way to run that somebody has chosen, until it is so or somebody takes that back.
+ * other way to run that somebody has chosen, until it is so or somebody takes that back. `stays`: the cards for which somebody has chosen to stay in the background
+ * though they work only while somebody is signed in (cardsThatStay).
  */
-export interface KeptPage { name: string; at: 'hardware' | 'done' | 'status'; setupAt: number | null; mode: Full['mode'] | null }
-export const KEPT: KeptPage = { name: '', at: 'hardware', setupAt: null, mode: null };
+export interface KeptPage { name: string; at: 'hardware' | 'done' | 'status'; setupAt: number | null; mode: Full['mode'] | null; stays: string[] }
+export const KEPT: KeptPage = { name: '', at: 'hardware', setupAt: null, mode: null, stays: [] };
 export function readKept(row: unknown): KeptPage {
-  const { name, at, setupAt, mode }: { [member in keyof KeptPage]?: unknown } = objectOr(row);
+  const { name, at, setupAt, mode, stays }: { [member in keyof KeptPage]?: unknown } = objectOr(row);
   return {
     name: typeof name === 'string' ? name : KEPT.name, at: at === 'done' || at === 'status' ? at : KEPT.at, setupAt: typeof setupAt === 'number' ? setupAt : KEPT.setupAt,
-    mode: mode === 'background' || mode === 'tray' ? mode : KEPT.mode,
+    mode: mode === 'background' || mode === 'tray' ? mode : KEPT.mode, stays: Array.isArray(stays) && stays.every((card) => typeof card === 'string') ? stays : KEPT.stays,
   };
 }
 
@@ -256,6 +257,14 @@ function failingCards(report: HwDetectReport | null): Map<string, string> {
 }
 export const cardsThere = (work: string[], report: HwDetectReport | null): CardsThere => ({ work, failedHere: [...failingCards(report).keys()] });
 
+/** A card by its key and its name: another one, or this one at another place, is a new one. */
+const cardId = (key: string, name: string) => `${key} ${name}`;
+/** What is kept when somebody has chosen to stay in the background: the cards that are there now and work only while somebody is signed in, also those of an earlier answer. */
+export function cardsThatStay(p: Pick<PageParts, 'kept' | 'report' | 'cardsThere'>): string[] {
+  const { stays } = p.kept();
+  return [...failingCards(p.report())].filter(([key, name]) => p.cardsThere()?.work.includes(key) || stays.includes(cardId(key, name))).map(([key, name]) => cardId(key, name));
+}
+
 /** The most that somebody can say of the cards, and how long the key of one can be. */
 const MOST_CARDS = 100;
 const LONGEST_KEY = 1000;
@@ -276,7 +285,10 @@ function hardwareOf(p: PageParts, now: number): Hardware {
   const report = p.report();
   const its = processorIn(report);
   const processor = its?.works ? { name: nameOfProcessor(its), fullHd: its.speed?.fullHd?.times ?? null } : null;
-  const cards = report ? [...cardsByKey(report).values()] : [];
+  const { stays } = p.kept();
+  const isSettled = (key: string, name: string) => p.started === 'background' && stays.includes(cardId(key, name));
+  const cards = report ? [...cardsByKey(report)].map(([key, card]): Hardware['cards'][number] => (!card.works && isSettled(key, card.name) ? { ...card, stays: true } : card)) : [];
+  const needDesktop = [...failingCards(report)].filter(([key]) => p.cardsThere()?.work.includes(key));
   const figures = [...cards.map(({ fourKHdr }) => fourKHdr), processor?.fullHd ? processor.fullHd * speedFactors.processor.above1080Hdr : null].filter((times) => times !== null);
   const test = (): Pick<Hardware, 'test' | 'error' | 'againInMs'> => {
     const is = (state: Hardware['test'], error: string | null = null, againInMs: number | null = null) => ({ test: state, error, againInMs });
@@ -291,7 +303,7 @@ function hardwareOf(p: PageParts, now: number): Hardware {
   };
   return {
     ...test(), processor, cards, fourKHdr: figures.length ? Math.max(...figures) : null,
-    cardNeedsDesktop: [...failingCards(report)].find(([key]) => p.cardsThere()?.work.includes(key))?.[1] ?? null,
+    cardNeedsDesktop: (needDesktop.find((card) => !isSettled(...card)) ?? needDesktop[0])?.[1] ?? null,
     remote: p.remote(), battery: p.guest().state.battery, networkMbps: lineMbps(p.program()?.line ? { ...p.program()!.line!, at: null } : undefined),
   };
 }

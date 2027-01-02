@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HwDetectReport, HwMethodResult } from '@mediamax/shared';
-import { cardsThere, goesOnTo, isUntested, KEPT, readCards, readKept, readSession, seenServer, sessionAnswer, startsAgain, testLimits, testsAgain, workerPage, type PageParts, type Pairing } from '../src/worker/pageData.ts';
+import { cardsThatStay, cardsThere, goesOnTo, isUntested, KEPT, readCards, readKept, readSession, seenServer, sessionAnswer, startsAgain, testLimits, testsAgain, workerPage, type PageParts, type Pairing } from '../src/worker/pageData.ts';
 import { nameOfProcessor, plainName } from '../src/util/deviceName.ts';
 import { Guest } from '../src/worker/guest.ts';
 type FoundServer = import('../src/worker/search.ts').FoundServer;
@@ -36,14 +36,14 @@ const report = (methods: HwMethodResult[], more: Partial<HwDetectReport> = {}) =
 /** A program that knows nothing yet, but for what a test says. */
 const parts = (more: Partial<PageParts> = {}): PageParts => ({
   version: '1.0.71', startId: 'start1', hostname: 'GARAGE', thisComputer: false,
-  kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW, mode: null }), started: 'background', mode: () => 'background', person: () => null, guest: () => ({ state: IDLE, busy: null, rests: false, remote: false }), search: () => null, chosen: () => null, typed: () => null,
+  kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW, mode: null, stays: [] }), started: 'background', mode: () => 'background', person: () => null, guest: () => ({ state: IDLE, busy: null, rests: false, remote: false }), search: () => null, chosen: () => null, typed: () => null,
   pairing: () => null, paired: () => null, program: () => null, about: () => null, serverVersion: () => null, complete: () => true, report: () => null, detecting: () => false, testBegan: () => null, keptFromTest: () => false,
   remote: () => false, cardsThere: () => null, sleepAfterS: () => null, leaveHeard: () => null, updateFailed: () => null, choice: () => null, ...more,
 });
 const program = (link: LinkNow, more: Partial<WorkerProgram> = {}) => () => ({ link, lostMs: null, runs: [], testing: false, line: null, ...more });
 const CONNECTED = program({ state: 'connected' });
 /** One that is through with everything. */
-const helps = (more: Partial<PageParts> = {}) => parts({ kept: () => ({ name: 'Garage PC', at: 'status', setupAt: NOW, mode: null }), paired: () => PAIRED, program: CONNECTED, report: () => report([processor(), CARD]), ...more });
+const helps = (more: Partial<PageParts> = {}) => parts({ kept: () => ({ name: 'Garage PC', at: 'status', setupAt: NOW, mode: null, stays: [] }), paired: () => PAIRED, program: CONNECTED, report: () => report([processor(), CARD]), ...more });
 const pairing = (now: Pairing['now'], more: Partial<Pairing> = {}): (() => Pairing) => () => ({ server: SEEN, at: { url: SEEN.url, found: true }, typed: null, key: null, since: NOW, now, ...more });
 
 const full = (p: PageParts, now = NOW) => workerPage(p, 'full', now).full!;
@@ -53,7 +53,7 @@ const statusOf = (more: Partial<PageParts>) => workerPage(helps(more), 'full', N
 
 test('the steps, in their order: a name, a server, its yes, the test, done, and the status from then on', () => {
   const step = (more: Partial<PageParts>) => workerPage(parts(more), 'full', NOW).step;
-  const nobody = () => ({ name: '', at: 'hardware' as const, setupAt: NOW, mode: null });
+  const nobody = () => ({ name: '', at: 'hardware' as const, setupAt: NOW, mode: null, stays: [] });
   assert.equal(step({ kept: nobody }), 'welcome');
   assert.equal(step({ kept: nobody, pairing: pairing({ state: 'asking' }), paired: () => PAIRED }), 'welcome', 'nothing goes before the name');
   assert.equal(step({}), 'server');
@@ -61,8 +61,8 @@ test('the steps, in their order: a name, a server, its yes, the test, done, and 
   assert.equal(step({ pairing: pairing({ state: 'declined' }) }), 'approval', 'until somebody has seen it');
   assert.equal(step({ pairing: pairing({ state: 'trying' }) }), 'approval');
   assert.equal(step({ paired: () => PAIRED }), 'hardware');
-  for (const at of ['done', 'status'] as const) assert.equal(step({ paired: () => PAIRED, kept: () => ({ name: 'Garage PC', at, setupAt: NOW, mode: null }) }), at);
-  assert.equal(step({ paired: () => PAIRED, kept: () => ({ name: 'Garage PC', at: 'status', setupAt: NOW, mode: null }), pairing: pairing({ state: 'waiting', code: '123456', until: NOW + MINUTE }) }), 'approval', 'it asks its server again');
+  for (const at of ['done', 'status'] as const) assert.equal(step({ paired: () => PAIRED, kept: () => ({ name: 'Garage PC', at, setupAt: NOW, mode: null, stays: [] }) }), at);
+  assert.equal(step({ paired: () => PAIRED, kept: () => ({ name: 'Garage PC', at: 'status', setupAt: NOW, mode: null, stays: [] }), pairing: pairing({ state: 'waiting', code: '123456', until: NOW + MINUTE }) }), 'approval', 'it asks its server again');
 });
 
 test('"Continue" leads from the test to the status, and only from the step at which it was pressed', () => {
@@ -75,8 +75,8 @@ test('"Continue" leads from the test to the status, and only from the step at wh
 
 test('what is kept of the page is read as it was written, and something else counts as nothing', () => {
   assert.deepEqual(readKept(null), KEPT);
-  assert.deepEqual(readKept({ format: 1, name: 'Garage PC', at: 'done', setupAt: 5, mode: 'tray', later: true }), { name: 'Garage PC', at: 'done', setupAt: 5, mode: 'tray' });
-  assert.deepEqual(readKept({ format: 1, name: 7, at: 'elsewhere', setupAt: 'yesterday', mode: 'both' }), KEPT);
+  assert.deepEqual(readKept({ format: 1, name: 'Garage PC', at: 'done', setupAt: 5, mode: 'tray', stays: ['a card'], later: true }), { name: 'Garage PC', at: 'done', setupAt: 5, mode: 'tray', stays: ['a card'] });
+  assert.deepEqual(readKept({ format: 1, name: 7, at: 'elsewhere', setupAt: 'yesterday', mode: 'both', stays: ['a card', 7] }), KEPT);
 });
 
 test('the name is the computer\'s own until somebody gives it one', () => {
@@ -430,6 +430,26 @@ test('a card that fails in the background is tried in the session of the person 
   assert.equal(needs([{ ...its, works: false }]), null);
   assert.equal(needs([{ ...its, key: 'pci:0000:09:00.0' }]), null, 'one that nobody here knows');
   assert.equal(needs([its], { report: () => report([processor(), { ...FAILS, works: true }]) }), null, 'by now it works in the background as well');
+});
+
+test('whoever has chosen to stay in the background is asked about that card once, and about every new one', () => {
+  const at = (n: number, more: Partial<HwMethodResult> = {}) => ({ ...FAILS, id: `qsv:${n}`, deviceKey: `pci:0000:0${n}:00.0`, ...more });
+  const shown = (stays: string[], failing: HwMethodResult[], more: Partial<PageParts> = {}) => {
+    const now = report([processor(), ...failing]);
+    const its = { report: () => now, cardsThere: () => cardsThere(failing.map(({ deviceKey }) => deviceKey!), now), ...more };
+    const p = helps({ ...its, kept: () => ({ ...KEPT, name: 'Garage PC', at: 'status' as const, stays }) });
+    const { cards, cardNeedsDesktop } = full(p).hardware!;
+    return { needs: cardNeedsDesktop, stay: cards.map(({ stays: is }) => is), answer: cardsThatStay(p) };
+  };
+  const first = shown([], [at(1)]);
+  assert.deepEqual([first.needs, first.stay, first.answer.length], ['Intel UHD Graphics 630', [undefined], 1]);
+  assert.deepEqual(shown(first.answer, [at(1)]), { ...first, stay: [true] });
+  assert.deepEqual(shown(first.answer, [at(1)], { cardsThere: () => null }), { needs: null, stay: [true], answer: first.answer }, 'also until its icon has said it again, after a start');
+  for (const [what, card] of [['another name', at(1, { deviceName: 'Intel(R) Arc(TM) A380' })], ['another number', at(2)]] as const) assert.deepEqual(shown(first.answer, [card]).stay, [undefined], what);
+  const both = shown(first.answer, [at(1), at(2, { deviceName: 'AMD Radeon RX 6600' })]);
+  assert.deepEqual([both.needs, both.stay], ['AMD Radeon RX 6600', [true, undefined]], 'the one that nobody has been asked about');
+  assert.equal(both.answer.length, 2);
+  assert.deepEqual(shown(first.answer, [at(1)], { started: 'tray', cardsThere: () => null }).stay, [undefined], 'it is about the background');
 });
 
 test('what an icon says of the cards is looked at field by field', () => {

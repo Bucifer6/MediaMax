@@ -5,6 +5,7 @@ import { after, afterEach, mock, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import type { HwDetectReport } from '@mediamax/shared';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 type WorkerPage = import('../src/worker/workerPage.ts').WorkerPage;
@@ -142,6 +143,7 @@ export async function tab(its: Home, { port, startId }: { port: number; startId:
   const page = {
     state: async (secretOf: string | null = secret) => (await (await ask('state', secretOf === null ? {} : { 'x-vibe-tab': secretOf })).json()) as WorkerPage,
     press: async (what: PageAction, body: object = {}) => assert.equal((await ask(`do/${what}`, { 'x-vibe-tab': secret }, body)).status, 204, what),
+    report: async () => (await (await ask('report', { 'x-vibe-tab': secret })).json()) as HwDetectReport,
     pause: async (on: boolean) => assert.equal((await ask('pause', {}, { on })).status, 204),
     /** The page, once it is like that. */
     is: async (what: string, ok: (p: WorkerPage & { full: NonNullable<WorkerPage['full']> }) => unknown, ms = 40_000) => {

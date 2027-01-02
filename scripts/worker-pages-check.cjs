@@ -152,7 +152,7 @@ function expected(name, state, language) {
   const open = name in FIELD_OPEN;
   const does = lines.flatMap(({ does = [] }) => does);
   // (Those of a choice are no buttons.)
-  const ofLines = lines.flatMap(({ does = [], picked }) => (picked ? [] : does)).filter(({ what }) => !(open && what === 'address')).map(({ key }) => key);
+  const ofLines = lines.flatMap(({ does = [], picked }) => (picked === undefined ? does : [])).filter(({ what }) => !(open && what === 'address')).map(({ key }) => key);
   /** One button for each thing: where a line has it, the page has no second one. */
   const further = (what, key) => (does.some((button) => button.what === what) ? [] : [key]);
   const connects = ofLines.filter((key) => key === 'app.connect.connect');
@@ -184,7 +184,7 @@ function expected(name, state, language) {
   }
   const fields = state.step === 'welcome' && state.full ? [{ label: t('admin.workers.pairName'), value: state.name }] : open ? [{ label: t('worker.server.address'), value: FIELD_OPEN[name] }] : [];
   const choices = [
-    ...lines.filter(({ picked }) => picked).flatMap(({ does, picked }) => does.map(({ key, body }) => ({ label: t(key), on: body.mode === picked }))),
+    ...lines.filter(({ picked }) => picked !== undefined).flatMap(({ does, picked }) => does.map(({ key, body }) => ({ label: t(key), on: body.mode === picked }))),
     ...(state.step === 'hardware' && state.full ? [{ label: t('worker.hardware.onlyWhenUnused'), on: state.full.onlyWhenUnused }] : []),
     ...(ofLines.length && connects.length > 1 ? lines.filter(({ does }) => does?.some(({ what }) => what === 'connect')).map((line) => ({ label: lineText(line, t, String), on: false })) : []),
   ];
@@ -440,7 +440,11 @@ async function laterByKeyboard(browser) {
   const change = (more) => { p.now.page = { ...p.now.page, full: { ...p.now.page.full, ...more } }; };
   const next = {
     test: () => { p.now.page = p.now.page.step === 'status' ? PAGES['status: testing'] : PAGES['hardware: testing']; },
-    onlyWhenUnused: ({ on }) => change({ onlyWhenUnused: on }), mode: ({ mode }) => change({ mode }),
+    onlyWhenUnused: ({ on }) => change({ onlyWhenUnused: on }),
+    mode: ({ mode, stays }) => {
+      const { hardware } = p.now.page.full;
+      change({ mode, ...(stays && { hardware: { ...hardware, cards: hardware.cards.map((card) => ({ ...card, stays })) } }) });
+    },
     continue: ({ step }) => { p.now.page = PAGES[step === 'hardware' ? 'done' : 'status: ready']; }, forget: () => { p.now.page = PAGES['server: searching']; },
     askAgain: () => { p.now.page = PAGES['approval: asking']; }, address: ({ text }) => change({ typed: { text, problem: null } }),
   };
@@ -462,10 +466,13 @@ async function laterByKeyboard(browser) {
 
   await becomes('hardware: card needs somebody signed in', 'works only while you are signed in to Windows.');
   const [stay, use] = ['Stay in the background', 'Use the card'].map((name) => page.getByRole('radio', { name }));
-  assert.deepEqual([await stay.isChecked(), await use.isChecked()], [true, false], 'the processor is picked');
+  assert.deepEqual([await stay.isChecked(), await use.isChecked()], [false, false], 'nobody has chosen yet');
   await tabTo(page, 'Stay in the background');
+  await key('Space');
+  await until('the answer', () => last()[0] === 'mode');
+  assert.deepEqual([last(), await stay.isChecked()], [['mode', { mode: 'background', stays: true }], true]);
   await key('ArrowDown');
-  await until('its other choice', () => last()[0] === 'mode');
+  await until('its other choice', () => last()[1].mode === 'tray');
   assert.deepEqual([last(), await use.isChecked()], [['mode', { mode: 'tray' }], true]);
 
   const unused = page.getByRole('checkbox', { name: 'Convert only when nobody uses this computer' });
