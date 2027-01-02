@@ -1,5 +1,5 @@
 /**
- * What conversion-rig.mjs, worker-drops.mjs and sharing-evening.mjs share: starting Vibe from a checkout or a release, talking to its
+ * What conversion-rig.mjs, worker-drops.mjs, sharing-evening.mjs and worker-whole-way.mjs share: starting Vibe from a checkout or a release, talking to its
  * server, and ending everything again, however the script itself ends.
  */
 import { spawn } from 'node:child_process';
@@ -209,12 +209,12 @@ export class VibeServer {
 
 /* ------------------------------- the script ------------------------------- */
 
-/** Runs a script to its end. Nothing of it stays, also when it is broken off or crashes: all that runs is stopped, then comes `cleanUp`. */
+/** Runs a script to its end. Nothing of it stays, also when it is broken off or crashes: all that runs is stopped, then comes `cleanUp`, which is waited for. (It can come twice.) */
 export async function runScript(main, cleanUp) {
   let exitCode = null;
   const end = async () => {
     while (running.size) await Promise.all([...running].map((one) => one.stop()));
-    cleanUp();
+    await cleanUp();
   };
   const breakOff = (why, code) => {
     Object.assign(halt, { why, forGood: true });

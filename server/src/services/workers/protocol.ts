@@ -12,6 +12,7 @@
 import path from 'node:path';
 import type { HwAccel, HwDetectReport } from '@mediamax/shared';
 import { trimTrailingSlashes } from '../../util/misc.js';
+import type { UpdateState } from '../../worker/update.js';
 import { vendorFromName } from '../hwaccel.js';
 
 /** What becomes of a run that a worker still had when it came back: it goes on, stands still (its film has enough for now) or ends. */
@@ -35,10 +36,25 @@ export interface GuestState {
   freeMemory: number | null;
 }
 
+/**
+ * What an approved computer is told of itself and of this server, for the page there: right after the welcome, and whenever something of it is new.
+ * `name`: its own, as it is called here; `server` and `version`: the server's. `films`: how many it has to convert. `othersHaveCard`: another machine has a
+ * graphics card that converts films. `update`: the version that it is to have, and what that waits for; null: there is none for it.
+ */
+export interface About {
+  type: 'about'; name: string; server: string; version: string; films: number; othersHaveCard: boolean; update: { to: string; waits: 'films' | 'admin' | null } | null;
+}
+
 /** Server → worker. */
 export type ServerToWorker =
   /**
-   * The first message on every line. `partReports`: this server takes reports from the middle of a hardware test. Older ones
+   * The answer to `link`, on the line of an approved computer (proof.ts). `address`: where the worker has reached this server (addressOf). `state`: what the
+   * worker's key is to it. `proof`: the server has signed all that the two have said, and this with it (serverSays). After any other state than `known` the
+   * line ends.
+   */
+  | { type: 'server'; v: number; id: string; key: string; nonce: string; address: string; state: 'known' | 'unknown' | 'removed'; proof: string }
+  /**
+   * The answer to the hello on every line. `partReports`: this server takes reports from the middle of a hardware test. Older ones
    * don't say, and don't. `runs`: an answer for each run that the hello has named, so an empty list for an empty one. Missing: an
    * older server, for which every run ends with the line, or a hello without `runs`, or with a list that isn't taken (WorkerToServer).
    */
@@ -54,7 +70,7 @@ export type ServerToWorker =
   /** Somebody has paused this worker in Admin, or lets it go on. It keeps that and answers with `guest`. (Older ones don't know it, and don't.) */
   | { type: 'pause'; on: boolean }
   /** The ticket that the worker has asked for. */
-  | { type: 'ticket'; for: 'network'; ticket: string }
+  | { type: 'ticket'; for: TicketFor; ticket: string }
   /**
    * Test how fast this line is (line.ts), unless something is converted there just now, and answer with `line.tested`. (Older ones don't know it, and
    * don't.)
@@ -65,11 +81,30 @@ export type ServerToWorker =
    * ones don't know it, and don't.)
    */
   | { type: 'speeds.test'; devices: string[] }
+  /**
+   * An administrator has removed this computer, and its line is about to be cut. Only for one that was approved. (This word isn't signed, so it is only a
+   * reason to ask this server again at once: what it answers then is.)
+   */
+  | { type: 'removed' }
+  /** Only for an approved computer. */
+  | About
+  /**
+   * Only for Vibe Worker, and after its `about`: it is to come to this version, which is the server's own. `install`: now, for nothing is converted there; else it
+   * is only fetched. `byHand`: somebody has pressed it, so an earlier failure doesn't count. (worker/update.ts)
+   */
+  | { type: 'update'; version: string; install: boolean; byHand?: true }
   | { type: 'ping' };
+
+/** What a ticket is for: a test of the network between the two, or a hardware report from a worker that has no key for that. */
+export type TicketFor = 'network' | 'report';
 
 /** Worker → server. The detect report is large, so it goes by HTTP POST (/workers/report), not over the socket. */
 export type WorkerToServer =
+  /** The first word of an approved computer (WORKER_API.link), before its hello: its public key and a new random number (proof.ts). */
+  | { type: 'link'; v: number; key: string; nonce: string }
   /**
+   * `key`: of a worker by command. `proof`: of an approved computer instead, which has signed what the two have said, and its `startId` (workerSays). That one
+   * has to say `startId`, `oneAddress` and `port`.
    * `runs`: this worker's runs go on while its line is gone, and these (their `jobId`) it still has, also those whose converter has
    * ended meanwhile. Missing: an older worker, whose runs all end with the line.
    * `startId`: another one at each start of the program, the same when it only connects again. `cardTests`: it can test a single card.
@@ -79,8 +114,9 @@ export type WorkerToServer =
    * When this line comes from the home network, the server gives a run's film to that address only, and takes its uploads only from there
    * (registry.ts jobAccess). To any other one it says "not now", so that a run gets over those seconds.
    * `port`: the one that this line has at its computer. When the server sees another one, somebody stands between them (routes/workers.ts).
+   * `selfUpdate`: it comes to another version by itself when it is asked to (`update`). Only Vibe Worker says so, and only where its task that updates is there.
    */
-  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: true; port?: number }
+  | { type: 'hello'; version: string; host: string; platform: string; arch: string; ffmpegVersion: string | null; serverUrl: string; detecting?: boolean; key?: string; runs?: string[]; startId?: string; cardTests?: boolean; guest?: GuestState; oneAddress?: true; port?: number; proof?: string; selfUpdate?: true }
   | { type: 'job.started'; jobId: string }
   /**
    * What its converter says. After `keep` and `pause` its last words come once more, since nobody knows what of them has arrived: always
@@ -103,14 +139,22 @@ export type WorkerToServer =
    * down, or the worker is updated or stopped. Missing: an older worker.
    */
   | { type: 'goodbye'; why?: 'sleep' | 'shutdown' | 'update' | 'stop' }
+  /**
+   * How far it is with the version that `update` has asked for. `offline`: it couldn't fetch it, and tries again by itself: it can't reach the
+   * place of the release, or the task on that computer that updates didn't start or said nothing. (Older servers don't take that word, and show it as still at it.)
+   * `message`: what went wrong, for the log, and with `offline` for Admin: it tells which of these it was.
+   */
+  | { type: 'update.state'; state: UpdateState; message?: string }
+  /** An approved computer leaves for good: the server forgets it, as if an administrator had removed it. */
+  | { type: 'leaves' }
   | { type: 'detecting'; running: boolean }
   /** What has come of the test of one card. 'busy': it couldn't be tried just now. */
   | { type: 'card.tested'; card: NamedCard; result: 'works' | 'fails' | 'busy'; error: string | null }
   /**
-   * It wants a ticket (tickets.ts) for one request that is no run's: a test of the network between the two. The answer is a `ticket` too, and
+   * It wants a ticket (tickets.ts) for one request that is no run's (TicketFor). The answer is a `ticket` too, for the same, and
    * the worker sends that in the header `x-worker-ticket`, never in an address. Older servers don't answer.
    */
-  | { type: 'ticket'; for: 'network' }
+  | { type: 'ticket'; for: TicketFor }
   /**
    * What has come of the test of its line, in Mbit/s: `down` from the server, as this worker has counted it, `up` to it, as the server has. null: that
    * way couldn't be measured. Both null: the test was broken off by a run, or couldn't be just now.
@@ -118,9 +162,15 @@ export type WorkerToServer =
   | { type: 'line.tested'; down: number | null; up: number | null }
   | { type: 'pong' };
 
+export type Hello = Extract<WorkerToServer, { type: 'hello' }>;
+
 /** API paths under the server's base URL. */
 export const WORKER_API = {
+  /** The line of a worker that was paired by the command, and that of an approved computer. */
   connect: '/api/v1/workers/connect',
+  link: '/api/v1/workers/link',
+  /** Where a computer asks to join (routes/workerJoining.ts). */
+  pair: '/api/v1/workers/pair',
   report: '/api/v1/workers/report',
   media: (token: string) => `/api/v1/workers/media/${token}`,
   out: (token: string) => `/api/v1/workers/out/${token}`,

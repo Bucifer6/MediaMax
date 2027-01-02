@@ -49,13 +49,18 @@ const MIRRORED = [['aiDj', 'llm'], ['openSubtitles', 'autoLanguages']] as const;
 /**
  * What a save sends: the changed parts whole, except
  * - of `transcoding` only its changed settings, because others of them can change while the page is open (the server fills in the
- *   hardware it finds);
+ *   hardware it finds), and with a changed list of entries its number (`targetsRev`): by that the server keeps those that it has
+ *   added since;
  * - without a mirrored setting that wasn't changed itself.
  * Empty when nothing was changed.
  */
 export function settingsToSave<T extends { transcoding: object }>(loaded: T, draft: T): Partial<T> {
   const changed = topLevelPatch(loaded, draft) as Obj;
-  if (changed.transcoding) changed.transcoding = topLevelPatch(loaded.transcoding, draft.transcoding);
+  if (changed.transcoding) {
+    const { targetsRev } = draft.transcoding as Listed;
+    const settings = topLevelPatch(loaded.transcoding, draft.transcoding);
+    changed.transcoding = 'targets' in settings && targetsRev !== undefined ? { ...settings, targetsRev } : settings;
+  }
   for (const [part, setting] of MIRRORED) {
     const now = changed[part] as Obj | undefined;
     if (!now || !sameValue(now[setting], ((loaded as Obj)[part] as Obj | undefined)?.[setting])) continue;
@@ -63,6 +68,25 @@ export function settingsToSave<T extends { transcoding: object }>(loaded: T, dra
     changed[part] = rest;
   }
   return changed as Partial<T>;
+}
+
+/** The list of transcoding entries, with its number and those with which the server has added some (TranscodeTarget.added). */
+type Listed = { targets?: { id: string; added?: number }[]; targetsRev?: number };
+
+/**
+ * The server has added entries to the list while a page was open (`now`: its settings as they are). They go to the end of the list both in
+ * what the page has loaded and in what is edited there, so that they are no change of this page. Everything else on it stays as it is.
+ */
+export function withAdded<T extends { transcoding: object }>(loaded: T, draft: T, now: T): { loaded: T; draft: T } {
+  const { targetsRev: known = 0 } = loaded.transcoding as Listed;
+  const { targets = [], targetsRev = 0 } = now.transcoding as Listed;
+  if (targetsRev <= known) return { loaded, draft };
+  const taken = (s: T): T => {
+    const { targets: its = [] } = s.transcoding as Listed;
+    const added = targets.filter((x) => (x.added ?? 0) > known && !its.some((y) => y.id === x.id));
+    return { ...s, transcoding: { ...s.transcoding, targets: [...its, ...added], targetsRev } };
+  };
+  return { loaded: taken(loaded), draft: taken(draft) };
 }
 
 /**

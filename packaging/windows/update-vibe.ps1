@@ -9,7 +9,12 @@
 #   update-vibe.ps1 -Unregister    remove it (the uninstaller does this)
 #   update-vibe.ps1                what the task runs: install the release asked for, if it is newer
 #
-# What a user can influence is only WHICH version to install: the version in <data folder>\update-request.json.
+# What a user can influence is only WHICH version to install: <data folder>\update-request.json, { "version", "id" }.
+# That folder belongs to the account that the server runs as, so this script only reads there and changes nothing: the
+# server clears away its request itself. The version is used when it is a version number, else not at all, and only then
+# repeated. The id, 32 digits from 0 to f, says whether the request is a new one; a server of an older version gives none,
+# and then the time of the file says it. Each request counts once: before anything is done it is noted in updates\taken.json.
+# One that is written while this runs is done after it. Without a new request the newest release is meant.
 # This script fetches that release from the GitHub repository (HKLM\SOFTWARE\Vibe UpdateRepo, which only an
 # administrator can set, else Bucifer6/MediaMax), downloads its setup program, only from that release's own download
 # links, into this program folder (writable by administrators only), checks it against the release's SHA256SUMS.txt
@@ -27,6 +32,7 @@ $AppId = '{6F1C3B52-8E4A-4C1D-9B7E-2A5D0C9E4F17}_is1'
 $AppDir = $PSScriptRoot
 $WorkDir = Join-Path $AppDir 'updates'
 $ResultFile = Join-Path $WorkDir 'result.json'
+$TakenFile = Join-Path $WorkDir 'taken.json'
 
 if ($Unregister) {
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
@@ -57,6 +63,38 @@ function Write-Result([bool]$Ok, [string]$Version, [string]$Message) {
   New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
   [pscustomobject]@{ ok = $Ok; version = $Version; message = $Message; at = (Get-Date).ToUniversalTime().ToString('o') } |
     ConvertTo-Json -Compress | Set-Content -LiteralPath $ResultFile -Encoding UTF8
+}
+
+# A small file with a few values. $null: it isn't there, or is nothing of that kind. It is opened once, and nobody is kept from
+# replacing or deleting it meanwhile.
+function Read-Values([string]$File) {
+  try {
+    $stream = New-Object IO.FileStream $File, 'Open', 'Read', 'ReadWrite, Delete'
+    try {
+      $bytes = New-Object byte[] (4KB + 1)
+      for ($length = 0; ($more = $stream.Read($bytes, $length, $bytes.Length - $length)) -gt 0; $length += $more) { }
+    } finally { $stream.Dispose() }
+    if ($length -gt 4KB) { return $null }
+    return ConvertFrom-Json ([Text.Encoding]::UTF8.GetString($bytes, 0, $length))
+  } catch { return $null }
+}
+
+function Test-Version($Version) { return $Version -is [string] -and $Version -match '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]{1,40})?\z' }
+
+# Fetches a file to exactly that path, which can have [ ] in it. What goes wrong with the web is thrown as a WebException.
+function Save-File([string]$Url, [string]$To, [string]$Agent) {
+  $ask = [Net.WebRequest]::Create($Url)
+  $ask.UserAgent = $Agent
+  $ask.Timeout = 1800000
+  try { $answer = $ask.GetResponse() } catch {
+    $its = $_.Exception
+    while ($its -isnot [Net.WebException] -and $its.InnerException) { $its = $its.InnerException }
+    throw $its
+  }
+  try {
+    $file = New-Object IO.FileStream $To, 'Create', 'Write'
+    try { $answer.GetResponseStream().CopyTo($file) } finally { $file.Dispose() }
+  } finally { $answer.Close() }
 }
 
 # Semantic version order, as the server's compareSemver: 1.10.0 > 1.9.3 and 1.2.0-beta.1 < 1.2.0.
@@ -105,11 +143,36 @@ function Get-DataDir {
   Join-Path $env:ProgramData 'Vibe'
 }
 
-$requested = ''
-try {
-  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+function Get-Installed {
+  return (Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$AppId" -Name DisplayVersion -ErrorAction SilentlyContinue).DisplayVersion
+}
 
-  $installed = (Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$AppId" -Name DisplayVersion -ErrorAction SilentlyContinue).DisplayVersion
+# What the server asks for: once, by the note that is made here. $null: no new request. An empty version: one that is no version number.
+function Get-Request {
+  $file = Join-Path (Get-DataDir) 'update-request.json'
+  $its = Read-Values $file
+  if ($null -eq $its.version -or '' -eq $its.version) { return $null }
+  $version = if (Test-Version $its.version) { $its.version } else { '' }
+  $id = if ($its.id -is [string] -and $its.id -cmatch '^[0-9a-f]{32}\z') { $its.id } else { "$version $([IO.File]::GetLastWriteTimeUtc($file).Ticks)".Trim() }
+  if ($id -ceq (Read-Values $TakenFile).id) { return $null }
+  New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
+  [IO.File]::WriteAllText("$TakenFile.part", (ConvertTo-Json @{ id = $id } -Compress))
+  Move-Item -LiteralPath "$TakenFile.part" -Destination $TakenFile -Force
+  return [pscustomobject]@{ version = $version }
+}
+
+# /FROMUPDATER=1: setup leaves this task alone and does not start the tray app as SYSTEM (the server's helper starts
+# it again for the signed-in user). Setup stops Vibe, upgrades it in place and, in service mode, starts it again.
+# Gives its exit code.
+function Start-Setup([string]$File, [string]$Log) {
+  $p = Start-Process -FilePath $File -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$Log`"", '/FROMUPDATER=1' -PassThru -WindowStyle Hidden
+  $p.WaitForExit()
+  return $p.ExitCode
+}
+
+# Installs the release asked for ('': the newest one) if it is newer, and says so in result.json. Throws when it can't.
+function Install-Release([string]$Requested) {
+  $installed = Get-Installed
   if (-not $installed) { throw 'Vibe is not installed by the setup program on this computer.' }
 
   $repo = $null
@@ -118,31 +181,23 @@ try {
   }
   if (-not $repo -or $repo -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { $repo = 'Bucifer6/MediaMax' }
 
-  # The version the server asked for (only a version number is taken from this user-writable file).
-  $requestFile = Join-Path (Get-DataDir) 'update-request.json'
-  if (Test-Path -LiteralPath $requestFile) {
-    try { $requested = [string]((Get-Content -LiteralPath $requestFile -Raw -ErrorAction Stop | ConvertFrom-Json).version) } catch { $requested = '' }
-    Remove-Item -LiteralPath $requestFile -Force -ErrorAction SilentlyContinue
-  }
-  if ($requested -and $requested -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Not a version number: $requested" }
-
   $headers = @{ 'Accept' = 'application/vnd.github+json'; 'User-Agent' = "VibeUpdater/$installed" }
   $api = "https://api.github.com/repos/$repo/releases"
   $release = $null
-  if ($requested) {
-    foreach ($tag in "v$requested", $requested) {
+  if ($Requested) {
+    foreach ($tag in "v$Requested", $Requested) {
       try { $release = Invoke-RestMethod -UseBasicParsing -Headers $headers -Uri "$api/tags/$tag" -TimeoutSec 60; break } catch { }
     }
-    if (-not $release) { throw "Release $requested was not found in $repo." }
+    if (-not $release) { throw "Release $Requested was not found in $repo." }
   } else {
     $release = Invoke-RestMethod -UseBasicParsing -Headers $headers -Uri "$api/latest" -TimeoutSec 60
   }
   if ($release.draft) { throw 'That release is a draft.' }
   $version = ([string]$release.tag_name) -replace '^[vV]', ''
-  if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Unexpected release tag $($release.tag_name)." }
+  if (-not (Test-Version $version)) { throw "Unexpected release tag $($release.tag_name)." }
   if ((Compare-Semver $version $installed) -le 0) {
     Write-Result $true $installed "Vibe $installed is already up to date (newest asked for: $version)."
-    exit 0
+    return
   }
 
   $setupName = "vibe-$version-windows-x64-setup.exe"
@@ -171,24 +226,45 @@ try {
   if (-not $expected) { throw "SHA256SUMS.txt has no checksum for $setupName." }
 
   $setup = Join-Path $WorkDir $setupName
-  Invoke-WebRequest -UseBasicParsing -Headers @{ 'User-Agent' = $headers['User-Agent'] } -Uri $setupAsset.browser_download_url -OutFile $setup -TimeoutSec 1800
+  Save-File $setupAsset.browser_download_url $setup $headers['User-Agent']
   $got = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
   if ($got -ne $expected) {
     Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
     throw 'Checksum mismatch: the downloaded setup program does not match SHA256SUMS.txt. Nothing was installed.'
   }
 
-  # /FROMUPDATER=1: setup leaves this task alone and does not start the tray app as SYSTEM (the server's helper starts
-  # it again for the signed-in user). Setup stops Vibe, upgrades it in place and, in service mode, starts it again.
   $log = Join-Path $WorkDir 'setup.log'
-  $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"", '/FROMUPDATER=1' -PassThru -WindowStyle Hidden
-  $p.WaitForExit()
+  $code = Start-Setup $setup $log
   Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
-  if ($p.ExitCode -ne 0) { throw "The setup program for $version stopped with exit code $($p.ExitCode). See $log." }
+  if ($code -ne 0) { throw "The setup program for $version stopped with exit code $code. See $log." }
   Write-Result $true $version "Installed Vibe $version."
-  exit 0
-} catch {
-  $msg = $_.Exception.Message
-  try { Write-Result $false $requested $msg } catch { }
-  exit 1
 }
+
+# What is asked for, or the newest release. A request that comes meanwhile is done after it: Windows doesn't start the task
+# once more while it runs. $ExitCode is that of the last one.
+function Invoke-Updates {
+  $asked = Get-Request
+  do {
+    $script:ExitCode = 0
+    try {
+      if ($asked -and -not $asked.version) { throw 'What was asked for is not a version number.' }
+      Install-Release $asked.version
+    } catch {
+      $script:ExitCode = 1
+      $said = $_.Exception.Message
+      try { Write-Result $false $asked.version $said } catch { }
+    }
+    $asked = Get-Request
+  } while ($asked)
+}
+
+$ExitCode = 0
+try {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  Invoke-Updates
+} catch {
+  $ExitCode = 1
+  $said = $_.Exception.Message
+  try { Write-Result $false '' $said } catch { }
+}
+exit $ExitCode

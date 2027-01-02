@@ -97,10 +97,11 @@ export async function begins(what: string, fake: { begun: number; runs: Line[] }
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-export async function until(what: string, ok: () => boolean, ms = 10_000) {
+/** `what`: for the message when it doesn't come. A function says how things are by then. */
+export async function until(what: string | (() => string), ok: () => boolean, ms = 10_000) {
   const t = Date.now();
   while (!ok()) {
-    if (Date.now() - t > ms) assert.fail(`Waited ${ms} ms: ${what}`);
+    if (Date.now() - t > ms) assert.fail(`Waited ${ms} ms: ${typeof what === 'string' ? what : what()}`);
     await sleep(20);
   }
 }

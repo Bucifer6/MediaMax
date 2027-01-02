@@ -67,8 +67,9 @@ const PUBLIC = new Set([
   'POST /api/v1/arr/webhook/:token', // the random token in the path is the secret
   'GET /api/v1/renderers/stream/:key/:file', // HMAC-signed, expiring, LAN only
   'GET /api/v1/stems/ort/:file', // public onnxruntime-web files
-  // Remote transcoding workers: the socket checks the worker's pairing key; media and uploads need a live job's random token
-  'GET /api/v1/workers/connect', 'GET /api/v1/workers/media/:token',
+  // Remote transcoding workers: the socket checks the worker's pairing key, or its proof (worker-link.test.ts); media and uploads need a live job's random token
+  'GET /api/v1/workers/connect', 'GET /api/v1/workers/link', 'GET /api/v1/workers/media/:token',
+  'GET /api/v1/workers/pair', // a computer asks to join: only from the home network, only while that is allowed, and an administrator decides (worker-joining.test.ts)
   'GET /api/v1/internal/remote-media/:mediaId', // loopback peers with a per-process HMAC only (untrusted-media.test.ts)
   'PUT /api/v1/workers/out/:token/:file', 'POST /api/v1/workers/out/:token/:file', 'DELETE /api/v1/workers/out/:token/:file',
   // plugin namespace: each plugin route declares public/user/admin, enforced by the dispatcher
@@ -109,8 +110,10 @@ test('remote worker endpoints refuse unknown keys and job tokens', async () => {
     assert.equal((await call(method, url)).statusCode, 404, `${method} ${url}`);
   }
   assert.equal((await call('POST', '/api/v1/workers/report', { 'x-worker-key': 'vw_wrong' })).statusCode, 401);
-  // Without the WebSocket upgrade the socket route is not served at all.
-  assert.notEqual((await call('GET', '/api/v1/workers/connect?key=vw_wrong')).statusCode, 200);
+  // Without the WebSocket upgrade the socket routes are not served at all. (Asked from the home network: `link` refuses this computer itself before that.)
+  for (const way of ['connect?key=vw_wrong', 'link']) {
+    assert.equal((await app.inject({ url: `/api/v1/workers/${way}`, remoteAddress: '192.168.1.5' })).statusCode, 404, way);
+  }
 });
 
 test('whether a computer is to help convert is chosen by an admin alone', async () => {

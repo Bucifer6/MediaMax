@@ -1,9 +1,13 @@
 /**
  * Remote transcoding workers on the server side: paired workers (stored), their live connections, and the jobs they run.
  *
- * A worker is created in the admin UI, which shows its pairing key once (only a SHA-256 of it is stored). The worker
+ * There are two kinds, the same for whoever asks here: those that were paired by the command, with a key, and computers that an administrator has approved,
+ * which prove who they are (computers.ts, proof.ts).
+ *
+ * A worker by command is created in the admin UI, which shows its pairing key once (only a SHA-256 of it is stored). The worker
  * program connects to /api/v1/workers/connect with the key and says hello (version, platform, ffmpeg, the URL it uses for
- * this server); it posts its Detect hardware report to /api/v1/workers/report. A TranscodeJob on a worker entry calls
+ * this server); it posts its Detect hardware report to /api/v1/workers/report. (An approved computer connects to /api/v1/workers/link, where both sides prove
+ * who they are before the hello, and its report comes with a ticket.) A TranscodeJob on a worker entry calls
  * startRemoteJob(): the command is rewritten to HTTP input/output (protocol.ts) with a per-job token, and a
  * RemoteProcess stands in for the ffmpeg child process (stderr, exit, kill/SIGSTOP/SIGCONT relayed to the worker).
  *
@@ -24,29 +28,34 @@ import { EventEmitter } from 'node:events';
 import type { Readable } from 'node:stream';
 import { isDeepStrictEqual } from 'node:util';
 import type { HwAccel, HwDetectReport, HwMethodResult, HwSpeed, SpeedFigure, TranscodeWorkerInfo } from '@mediamax/shared';
+import { logActivity } from '../activity.js';
 import { cardTester, forgetCards, reportArrived, startedOn, type CardRecord, type CardTest } from '../cardsAside.js';
 import { forgetFigures } from '../deviceSpeed.js';
 import { filmsAt, methodDeviceKey, untilTested } from '../gpuSelect.js';
 import { speedMemory } from '../keepUp.js';
-import { getKv, setKv } from '../settings.js';
+import { changeTargets, getKv, setKv } from '../settings.js';
+import { db } from '../../db.js';
 import { HttpError } from '../../util/errors.js';
 import { objectOr } from '../../util/misc.js';
 import { noRoom } from '../../util/freeSpace.js';
 import { newId } from '../../util/ids.js';
 import { logger } from '../../util/log.js';
 import { isLocalAddress, plainAddress } from '../../util/net.js';
-import { forgetHelper, helperNow, noteLoss, speaksAgainst } from './helpers.js';
+import { shownName } from '../../util/shownName.js';
+import { approvedComputers, saveApproved, type ApprovedComputer } from './computers.js';
+import { forgetLosses, helperNow, lookForChanges, noteLoss, speaksAgainst, storeUse, useOf } from './helpers.js';
 import { forgetLine, forgetSource, lineIsGone, lineIsNeeded, lineIsNew, lineMbps, lineTested, waitsForLine, type HelperLine } from './line.js';
-import { rewriteArgsForWorker, type GuestState, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
+import { rewriteArgsForWorker, type GuestState, type Hello, type RunAnswer, type ServerToWorker, type WorkerToServer } from './protocol.js';
 import { endTickets, giveTicket } from './tickets.js';
+import { forgetUpdate, updateLineEnds, updateOf, updateReason, updateState } from './updates.js';
 
 const log = logger('workers');
 const KV = 'transcodeWorkers';
 
-type Hello = Extract<WorkerToServer, { type: 'hello' }>;
 type Goodbye = Extract<WorkerToServer, { type: 'goodbye' }>;
 
-interface WorkerRecord {
+/** What is stored of a computer that was paired by the command. (Of one that is approved: ApprovedComputer.) */
+export interface WorkerRecord {
   id: string;
   name: string;
   keyHash: string;
@@ -89,15 +98,27 @@ let runSeq = 0;
 const jobTokens = new Map<string, { jobId: string; workerId: string; input: string; outDir: string; run: RemoteProcess }>();
 
 const hashKey = (key: string) => crypto.createHash('sha256').update(key).digest('hex');
-const records = (): WorkerRecord[] => getKv<WorkerRecord[]>(KV, []);
+const byCommand = (): WorkerRecord[] => getKv<WorkerRecord[]>(KV, []);
 const save = (list: WorkerRecord[]) => setKv(KV, list);
-const update = (id: string, patch: Partial<WorkerRecord>) => save(records().map((r) => (r.id === id ? { ...r, ...patch } : r)));
+/** Both kinds. */
+const records = (): (WorkerRecord | ApprovedComputer)[] => [...byCommand(), ...approvedComputers()];
+const isApproved = (r: WorkerRecord | ApprovedComputer): r is ApprovedComputer => 'publicKey' in r;
+/** What can be new of a computer of either kind. */
+type News = Partial<Omit<WorkerRecord, 'id' | 'keyHash'>>;
+/** Only the row that has the computer is written. */
+function update(id: string, patch: News): void {
+  const withNews = <T extends { id: string }>(list: T[]): T[] | null => (list.some((r) => r.id === id) ? list.map((r) => (r.id === id ? { ...r, ...patch } : r)) : null);
+  const commands = withNews(byCommand());
+  if (commands) return save(commands);
+  const approved = withNews(approvedComputers());
+  if (approved) saveApproved(approved);
+}
 /**
  * The same for what this server notes by itself: that a line comes or goes, how fast it is, what a worker says about its computer. When it can't be written, as
  * on a full disk, only the log says so: it counts all the same, the films there hear of the line, and what waits for it ends. (An error in the middle of a
  * worker's message would also leave its line dead: nothing more is read from it, until it is cut because it is silent.)
  */
-function note(id: string, patch: Partial<WorkerRecord>): void {
+function note(id: string, patch: News): void {
   try {
     update(id, patch);
   } catch (e) {
@@ -106,9 +127,11 @@ function note(id: string, patch: Partial<WorkerRecord>): void {
 }
 
 /** What a computer is doing, as Admin says it: the first that holds. `films`: how many are there. */
-function stateOf({ id, lastSeenAt, gone, report }: WorkerRecord, films: number): Pick<TranscodeWorkerInfo, 'state' | 'since'> {
+function stateOf(r: WorkerRecord | ApprovedComputer, films: number): Pick<TranscodeWorkerInfo, 'state' | 'since'> {
+  const { id, lastSeenAt, gone, report } = r;
   if (!workerOnline(id)) {
-    if (!lastSeenAt) return { state: 'new' };
+    // (The pages say of a new one that the command is to be run there. An approved one comes by itself.)
+    if (!lastSeenAt) return { state: isApproved(r) ? 'testing' : 'new' };
     // (`lastSeenAt` is no answer: after a sudden end of this server it is when the worker came, not when it went.)
     return { state: gone?.why === 'sleep' ? 'asleep' : 'away', ...(gone ? { since: gone.at } : {}) };
   }
@@ -118,11 +141,12 @@ function stateOf({ id, lastSeenAt, gone, report }: WorkerRecord, films: number):
   return { state: films ? 'converting' : 'ready' };
 }
 
-function info(r: WorkerRecord): TranscodeWorkerInfo {
+function info(r: WorkerRecord | ApprovedComputer): TranscodeWorkerInfo {
   const c = connections.get(r.id);
   const h = c?.hello ?? r.hello;
   const { use, onlyWhenBusy } = helperNow(r.id);
   const films = filmsAt(r.id);
+  const [updates, why] = [updateOf(r.id), updateReason(r.id)];
   return {
     id: r.id, name: r.name, online: workerOnline(r.id), createdAt: r.createdAt, lastSeenAt: c ? new Date().toISOString() : r.lastSeenAt,
     host: h?.host || null, platform: h?.platform || null, arch: h?.arch || null, version: h?.version || null, ffmpegVersion: h?.ffmpegVersion ?? null,
@@ -130,6 +154,7 @@ function info(r: WorkerRecord): TranscodeWorkerInfo {
     activeJobs: [...remoteJobs.values()].filter((j) => j.workerId === r.id && !j.exited).length,
     ...(h?.guest ? { paused: h.guest.paused } : {}), ...(r.gone ? { gone: r.gone } : {}),
     use, last: onlyWhenBusy === 'chosen' ? null : onlyWhenBusy, networkMbps: lineMbps(r.line), ...stateOf(r, films), films,
+    paired: isApproved(r) ? 'approved' : 'command', address: lineAddresses.get(r.id)?.address ?? null, ...(updates ? { update: updates } : {}), ...(why ? { updateReason: why } : {}),
   };
 }
 
@@ -139,7 +164,17 @@ export const workerIds = (): string[] => records().map((r) => r.id);
 export const workerReport = (id: string): HwDetectReport | null => normaliseReport(records().find((r) => r.id === id)?.report ?? null);
 /** The FFmpeg that a worker has, in the words in which ffmpegVersionString says it here (its report has the number alone). null: unknown. */
 export const workerFfmpegVersion = (id: string): string | null => (connections.get(id)?.hello ?? records().find((r) => r.id === id)?.hello)?.ffmpegVersion ?? null;
-export const workerName = (id: string): string => records().find((r) => r.id === id)?.name ?? 'Worker';
+/**
+ * By id, the names that somebody has asked for. An approved computer is told its name at every look at its line (about.ts), and the rows hold every computer's
+ * whole report. Whatever changes a name, or removes a computer, takes it out here once that is stored.
+ */
+const names = new Map<string, string>();
+export function workerName(id: string): string {
+  const name = names.get(id) ?? records().find((r) => r.id === id)?.name;
+  if (name === undefined) return 'Worker';
+  names.set(id, name);
+  return name;
+}
 /** The connection of a worker that takes jobs: it has said how it reaches this server, and no goodbye. */
 const readyConnection = (id: string): Connection | null => {
   const c = connections.get(id);
@@ -180,19 +215,65 @@ export const storeLine = (id: string, line: HelperLine): void => note(id, { line
 export const requestLineTest = (id: string): void => readyConnection(id)?.send({ type: 'line.test' });
 /** Ask a worker to measure anew how fast these devices are (their keys there). Its next report says it. */
 export const requestSpeedTest = (id: string, devices: string[]): void => readyConnection(id)?.send({ type: 'speeds.test', devices });
+/** The version of a worker that is there and can come to another one by itself. null: it can't, or isn't there. */
+export function updatesFrom(id: string): string | null {
+  const hello = readyConnection(id)?.hello;
+  return hello?.selfUpdate ? hello.version : null;
+}
+/** Ask such a worker to fetch this version, or to install it. It answers with `update.state`. */
+export const requestUpdate = (id: string, version: string, install: boolean, byHand: boolean): void =>
+  readyConnection(id)?.send({ type: 'update', version, install, ...(byHand ? { byHand } : {}) });
 /** The runs that a worker has now. */
 export const runsAt = (id: string): RemoteProcess[] => [...remoteJobs.values()].filter((run) => run.workerId === id && !run.exited);
+
+/** The name of a computer as it is stored, whoever has thought of it. */
+const nameFrom = (wanted: string, most?: number): string => shownName(wanted, most) || 'Worker';
 
 /** Pair a new worker: returns its key (shown once). */
 export function createWorker(name: string): { worker: TranscodeWorkerInfo; key: string } {
   const key = `vw_${crypto.randomBytes(24).toString('base64url')}`;
-  const r: WorkerRecord = { id: newId(), name: name.trim().slice(0, 60) || 'Worker', keyHash: hashKey(key), createdAt: new Date().toISOString(), lastSeenAt: null, hello: null, report: null };
-  save([...records(), r]);
+  const r: WorkerRecord = { id: newId(), name: nameFrom(name), keyHash: hashKey(key), createdAt: new Date().toISOString(), lastSeenAt: null, hello: null, report: null };
+  save([...byCommand(), r]);
   return { worker: info(r), key };
 }
 
+/** This name, or with a number behind it when another computer than this one has it: two of the same name could only be told apart by trying. */
+function freeName(wanted: string, id?: string): string {
+  const others = new Set(records().filter((r) => r.id !== id).map((r) => r.name.toLowerCase()));
+  for (let n = 1; ; n++) {
+    const number = n === 1 ? '' : ` (${n})`;
+    const name = nameFrom(wanted, 60 - number.length) + number;
+    if (!others.has(name.toLowerCase())) return name;
+  }
+}
+
+/**
+ * An administrator has approved the computer with this key (proof.ts). One that is known already stays the same computer under its new name. It is to help from
+ * now on, whatever was chosen before, but for "only when the server is busy". When it can't be stored this throws, and nothing has changed.
+ * `insteadOf`: the entries by which the same computer has helped so far. They are never to help any more, or it would get twice the films that it can
+ * carry, and a new one goes by what was chosen for them.
+ */
+export function approveComputer({ name, publicKey, approvedBy, insteadOf = [] }: { name: string; publicKey: string; approvedBy: string; insteadOf?: string[] }): TranscodeWorkerInfo {
+  const before = approvedComputers();
+  const known = before.find((r) => r.publicKey === publicKey);
+  const r: ApprovedComputer = {
+    ...(known ?? { id: newId(), publicKey, createdAt: new Date().toISOString(), lastSeenAt: null, hello: null, report: null, offered: [] }),
+    name: freeName(name, known?.id), approvedBy,
+  };
+  const use = (known ? [known.id] : insteadOf).some((id) => useOf(id) === 'busy') ? 'busy' : 'auto';
+  db.tx(() => {
+    saveApproved(known ? before.map((x) => (x === known ? r : x)) : [...before, r]);
+    storeUse(r.id, use);
+    for (const id of insteadOf) storeUse(id, 'never');
+  });
+  names.delete(r.id);
+  lookForChanges();
+  return info(r);
+}
+
 export function renameWorker(id: string, name: string): TranscodeWorkerInfo | null {
-  update(id, { name: name.trim().slice(0, 60) || 'Worker' });
+  update(id, { name: nameFrom(name) });
+  names.delete(id);
   const r = records().find((x) => x.id === id);
   return r ? info(r) : null;
 }
@@ -217,15 +298,23 @@ export const workerPaired = (id: string): boolean => records().some((r) => r.id 
 
 /**
  * Forget a worker, at once and whatever it does: its key stops working, its connection is cut, its runs end, and their
- * addresses give and take nothing more. When its films look for their next machine it is already gone.
+ * addresses give and take nothing more. When its films look for their next machine it is already gone. (Of an approved one it stays known for a while
+ * that it was removed: computers.ts. And its entries go from the list of Advanced mode, where they came in by themselves; those of one by command were
+ * made by hand, and stay.) When that can't be stored this throws, and nothing has changed: it goes on helping, and can be removed later.
  */
 export function deleteWorker(id: string): boolean {
-  const before = records();
-  const worker = before.find((r) => r.id === id);
+  const worker = records().find((r) => r.id === id);
   if (!worker) return false;
-  save(before.filter((r) => r !== worker));
+  db.tx(() => {
+    if (isApproved(worker)) saveApproved(approvedComputers().filter((r) => r.id !== id), worker);
+    else save(byCommand().filter((r) => r.id !== id));
+    storeUse(id, null);
+    if (isApproved(worker)) changeTargets((list) => list.filter((x) => x.workerId !== id));
+  });
+  names.delete(id);
   forgetCards(`worker:${id}:`);
-  forgetHelper(id);
+  forgetLosses(id);
+  forgetUpdate(id);
   const c = connections.get(id);
   connections.delete(id);
   lineAddresses.delete(id);
@@ -247,20 +336,40 @@ export function deleteWorker(id: string): boolean {
   forgetFigures(`worker:${id}:`);
   // (Only now nothing comes in any more that would be counted.)
   forgetLine(id);
+  if (isApproved(worker)) c?.send({ type: 'removed' });
   c?.close(true);
   if (c) log.info(`Worker ${worker.name} disconnected: it was removed`);
   tellWatchers();
   return true;
 }
 
-/** The worker a pairing key belongs to (constant-time comparison of the hashes). */
+/** The worker by command that a pairing key belongs to (constant-time comparison of the hashes). An approved computer has none. */
 export function workerForKey(key: string | null | undefined): WorkerRecord | null {
   if (!key || typeof key !== 'string' || key.length > 200) return null;
   const h = Buffer.from(hashKey(key), 'hex');
-  return records().find((r) => {
+  return byCommand().find((r) => {
     const s = Buffer.from(r.keyHash, 'hex');
     return s.length === h.length && crypto.timingSafeEqual(s, h);
   }) ?? null;
+}
+
+/**
+ * An approved computer leaves for good. It is forgotten as if an administrator had removed it, and Activity says that it went by itself. When it can't be
+ * forgotten it stays, and so does its line. When only Activity can't say so, it is gone all the same.
+ */
+function leavesForGood(id: string): void {
+  const name = workerName(id);
+  try {
+    deleteWorker(id);
+  } catch (e) {
+    log.warn(`Worker ${name} wants to leave, and that could not be stored: ${(e as Error).message}`);
+    return;
+  }
+  try {
+    logActivity('worker.leave', `${name} has left`);
+  } catch (e) {
+    log.warn(`Worker ${name} has left for good, and Activity could not say so: ${(e as Error).message}`);
+  }
 }
 
 /* ----------------------------- connections ---------------------------- */
@@ -328,7 +437,7 @@ function guestIsNow(c: Connection, guest: GuestState): void {
 const helloOf = (m: Hello): Hello => ({
   type: 'hello', version: str(m.version) ?? '', host: str(m.host) ?? '', platform: str(m.platform) ?? '', arch: str(m.arch) ?? '',
   ffmpegVersion: str(m.ffmpegVersion), serverUrl: m.serverUrl, detecting: m.detecting === true, startId: str(m.startId) ?? undefined, cardTests: m.cardTests === true,
-  guest: guestOf(m.guest), oneAddress: m.oneAddress === true || undefined,
+  guest: guestOf(m.guest), oneAddress: m.oneAddress === true || undefined, selfUpdate: m.selfUpdate === true || undefined,
 });
 
 /**
@@ -356,9 +465,19 @@ function lineGone(id: string, goodbye?: Goodbye): void {
   note(id, { gone: { why: REASONS.find((r) => r === goodbye?.why) ?? null, at: new Date().toISOString() } });
   endCardQuestions(id);
   endTickets(id);
+  updateLineEnds(id);
   lineIsGone(id);
   tellRunsOf(id, (run) => (run.outlivesLine ? run.goesAway(goodbye ? 'goodbye' : 'line') : run.finish(1, null, DISCONNECTED, true)));
   tellWatchers();
+}
+
+/**
+ * Whether another start of this computer's program has its line, and hasn't said goodbye: two computers can have the same key when one is a copy of the other.
+ * Asked before `attach`, which closes the present line.
+ */
+export function isTaken(id: string, startId: string): boolean {
+  const c = connections.get(id);
+  return !!c && !c.leaving && c.hello.startId !== startId;
 }
 
 /**
@@ -379,6 +498,7 @@ export function attach(id: string, said: Hello, send: Connection['send'], close:
   old?.close();
   endCardQuestions(id);
   endTickets(id);
+  updateLineEnds(id);
   connections.set(id, { send, close, hello, detecting: !!hello.detecting, keepsRuns: !!named, leaving: false });
   lineAddresses.set(id, { address: plainAddress(address), silentProxy });
   lineIsNew(id, here);
@@ -438,8 +558,12 @@ export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection
     const guest = guestOf(m.guest);
     if (guest) hearsOfGuest(id, c, guest);
   }
-  if (m.type === 'ticket' && m.for === 'network' && c && !c.leaving) c.send({ type: 'ticket', for: m.for, ticket: giveTicket(id, m.for) });
+  /** (A worker by command has its key for a report.) */
+  const approved = () => approvedComputers().some((r) => r.id === id);
+  if (m.type === 'ticket' && c && !c.leaving && (m.for === 'network' || (m.for === 'report' && approved()))) c.send({ type: 'ticket', for: m.for, ticket: giveTicket(id, m.for) });
+  if (m.type === 'leaves' && c && approved()) leavesForGood(id);
   if (m.type === 'line.tested' && c) lineTested(id, m);
+  if (m.type === 'update.state' && c) updateState(id, m.state, m.message);
   if (m.type === 'goodbye' && c && !c.leaving) {
     c.leaving = true;
     log.info(`Worker ${workerName(id)} says goodbye`);
@@ -466,7 +590,9 @@ export function onWorkerMessage(id: string, m: WorkerToServer, line?: Connection
 const HW = ['none', 'vaapi', 'nvenc', 'qsv', 'videotoolbox', 'v4l2m2m', 'amf', 'rkmpp'];
 const TONEMAP_PATHS = ['software', 'libplacebo', 'vaapi', 'opencl', 'qsv', 'cuda'];
 const strs = (v: unknown, max = 500): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 200)).slice(0, max) : []);
-const str = (v: unknown): string | null => (typeof v === 'string' ? v.slice(0, 300) : null);
+/** So much of each text that a worker says is kept. */
+export const LONGEST_TEXT = 300;
+const str = (v: unknown): string | null => (typeof v === 'string' ? v.slice(0, LONGEST_TEXT) : null);
 const test = (v: unknown) => {
   const t = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   return { works: t.works === true, error: str(t.error), fps: typeof t.fps === 'number' && Number.isFinite(t.fps) ? t.fps : null, ...(t.skipped === true ? { skipped: true } : {}) };
@@ -523,7 +649,7 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
       toneMapping: { path: TONEMAP_PATHS.includes(tm.path as string) ? (tm.path as HwDetectReport['methods'][number]['toneMapping']['path']) : null, tried },
       fps: typeof m.fps === 'number' ? m.fps : null, ...(speed ? { speed } : {}), ...(Number.isInteger(m.cores) && within(m.cores, 1, 1024) ? { cores: m.cores } : {}),
       recommended: m.recommended === true, notes: strs(m.notes, 20),
-      ...(incomplete ? { incomplete } : {}),
+      ...(incomplete ? { incomplete } : {}), ...(m.failedOverRemote === true ? { failedOverRemote: true } : {}),
     }];
   });
   const f = r.ffmpeg as Record<string, unknown>;
@@ -536,7 +662,7 @@ export function normaliseReport(raw: unknown): HwDetectReport | null {
       { features: { openclBt2390: feats.openclBt2390 === true, subtitlesAlpha: feats.subtitlesAlpha === true } }),
     devices: [], ...(r.runsIn === 'background' || r.runsIn === 'desktop' ? { runsIn: r.runsIn } : {}), methods,
     recommendation: { id: str(rec.id) ?? 'none', hwAccel: HW.includes(rec.hwAccel as string) ? (rec.hwAccel as HwDetectReport['recommendation']['hwAccel']) : 'none', device: str(rec.device), gpuIndex: Number.isInteger(rec.gpuIndex) ? (rec.gpuIndex as number) : null, reason: str(rec.reason) ?? '' },
-    ...(r.incomplete === true ? { incomplete: true } : {}),
+    ...(r.incomplete === true ? { incomplete: true } : {}), ...(r.part === true ? { part: true } : {}),
   };
 }
 

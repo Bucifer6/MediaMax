@@ -1,12 +1,12 @@
 # Remote transcoding workers
 
-Another computer, with a graphics card or without one, can convert films for a Vibe server. It runs the same Vibe program in
-**worker mode**; it needs no access to the library and no open ports. The pages call it one of the *Other computers*; here it is
-a worker, or a helper.
+Another computer, with a graphics card or without one, can convert films for a Vibe server. A Windows PC at home runs **Vibe
+Worker**, a program of its own; any other computer runs Vibe itself in **worker mode**, by a command. Either way it needs no access
+to the library and no open ports. The pages call it one of the *Other computers*; here it is a worker, or a helper.
 
 ```
 server ── WebSocket (worker connects out) ── worker
-   ▲  welcome, job.start {args}, job.signal, detect, pause, … │
+   ▲  welcome, job.start {args}, job.signal, detect, update, …│
    │  hello, guest, job.stderr, job.exit, job.alive,          │
    │  detecting, card.tested, goodbye, …                      │
    │                                                          ▼
@@ -16,12 +16,59 @@ server ── WebSocket (worker connects out) ── worker
 
 The relay is a part of the worker program (from 1.0.64 on) and listens on 127.0.0.1 there, see *The relay*.
 
-## Setting one up
+## Vibe Worker: a Windows PC at home
 
-1. **Admin → Server settings → Transcoding → Other computers → Add another computer**, in Basic or Advanced mode. The server
-   shows a key once (only its SHA-256 is stored) and the command to run.
+The help has it step by step for people (*Let other computers help*); [INSTALL.md](INSTALL.md#vibe-worker-another-windows-pc) has the
+setup program. What happens underneath:
+
+- **Finding each other.** The PC asks its home network by UDP broadcast on port 8484, whatever the web port is. A server answers with its
+  id, name, version and web port, to home addresses only and with less than `/system/info` says to everybody. `VIBE_WORKER_SEARCH=0`
+  switches that off. An address can also be typed: without a port 8484 is tried, then 80. The server's `/system/info` is read then, which
+  shows that it can be reached. Only addresses at home are ever dialled.
+- **Asking** (`/api/v1/workers/pair`). Each side has a pair of keys of its own (Ed25519), and no secret goes over the line. The PC
+  says who it is and promises a random number, the server says who it is and its own number, then the PC keeps its promise and
+  signs all of that, which shows that its key is its own. From
+  both keys, both numbers and the server's address as the PC has reached it, both work out six digits. An administrator who is signed in
+  on a device compares them and presses *Approve*. Only then the server stores the PC's public key.
+- **Who may ask**: another computer on the home network that comes by itself or through a proxy that the server trusts, as long as
+  *New computers may ask to join* is on (it is from the first day). Tailscale's addresses don't count as home, in a pairing as later. 20 may
+  begin in 10 minutes, 5 of one address (10 in a container, where a whole house can have one); 10 requests may wait, 3 of one
+  address, each for 10 minutes.
+- **Every later line** (`/api/v1/workers/link`). The server proves itself first and says, signed, what that PC is to it: known, unknown or
+  removed. Then the PC proves itself. New random numbers each time, so nothing said on one line is good on another. A server with
+  another key is never taken for the old one: after it was set up anew without its backup each PC shows *Ask again*, and needs one more
+  *Approve*. Of two servers from one backup only one may run, for both have the same key.
+- **Approve** sets the PC to *Automatically*, or leaves it at *Only when the server is busy* if that was chosen for it before. When the same
+  PC helped by the command until now, its old entry is set to *Never*, and what was chosen there counts for the new one. In Advanced mode its
+  devices come onto the end of the list by themselves, cards before the processor, and go with *Remove*. Settings that were made by hand on the
+  entries of the old one aren't taken over.
+- **A new address of the server** is found by the same search after 30 s, by the server's id; where that doesn't get through, as with many
+  containers, it is typed on the status page. A server that was typed with https is never looked for at a plain address.
+- **A guest on that PC.** Converters run at a lower priority. No new films while it is paused, on battery, or in use if *Convert only when
+  nobody uses this computer* is on: a key or the mouse in the last 5 minutes, a full-screen program, or other programs that leave less
+  than half of the processor. Without that switch a full-screen program makes it wait until nobody else is comfortable. Windows stays awake
+  while a film counts there, and for 30 minutes at most while its viewer has paused it.
+- **Updates.** The server names its own version and nothing else, and helpers never go back. The PC fetches that release from GitHub,
+  compares it with `SHA256SUMS.txt` and installs it once the server says that no film is there. It follows *Install updates
+  automatically* on a server that updates itself (while that looks for new versions), else *Update the other computers automatically*;
+  with either off an administrator presses *Update*. When the server's version is no longer on GitHub and a newer one is, Admin
+  says "Update this server first", and the PC goes on with the version that it has.
+- **On the PC** the settings with its private key lie in `%ProgramData%\Vibe Worker`, which opens only for administrators, SYSTEM and the
+  account that it runs as; the page's port and the logs in `%ProgramData%\Vibe Worker Page`. Its page listens on 127.0.0.1:8485, or the next
+  free port. Everybody at the PC can see its state there and pause it; only the person who set it up and an administrator
+  (*Change settings…* in the icon's menu) can change more. It may run as a background task (LOCAL SERVICE, or SYSTEM where only that makes
+  a graphics card work) or as a tray app.
+- **Leaving.** *Change server*, *It isn't there*, and uninstalling with its settings say goodbye for good, and the server forgets the PC. An
+  uninstalled one that couldn't say so goes with *Remove*.
+
+One PC runs either Vibe Worker or the command, never both: each would get the films for the whole PC.
+
+## By a command: Linux, a Mac, Docker
+
+1. **Admin → Server settings → Transcoding → Other computers → Add another computer → Linux, Mac or Docker: pair with a command**, in
+   Basic or Advanced mode. The server shows a key once (only its SHA-256 is stored) and the command to run.
 2. On the other computer, install Vibe (it brings ffmpeg) and run
-   `vibe worker --server http://<server>:<port> --key vw_…` (`vibe.exe` on Windows). The worker sends the key in its
+   `vibe worker --server http://<server>:<port> --key vw_…` (`vibe.exe` on Windows, where this goes on working too). The worker sends the key in its
    first message on the socket, never in a URL (0.9.0/0.9.1 workers sent `?key=`, which is still accepted). Pair each computer by
    itself, and run the worker once on it: a key is good for one program at a time. Options: `--ffmpeg <path>`
    (an FFmpeg of your own, 5.0 or newer), `--data <folder>` (default `~/.vibe-worker`), or the environment variables
@@ -38,7 +85,7 @@ The relay is a part of the worker program (from 1.0.64 on) and listens on 127.0.
 
 The worker keeps its own data folder, so it never opens the database of a Vibe server on the same computer.
 
-**Update the server first, then the workers.** Old and new versions work together, but a conversion only goes on through a broken
+**Update the server first, then the workers that run by the command.** (Vibe Worker follows its server by itself.) Old and new versions work together, but a conversion only goes on through a broken
 connection when both are 1.0.64 or later. With an older one on either side it ends with the connection, and the film moves or starts
 again. A new worker also needs a new server on a PC that lists a virtual display before its NVIDIA card: a server of 1.0.58 to 1.0.63
 can leave that card out until it is updated.
@@ -55,13 +102,19 @@ has the exact shape of each message.
 | `guest` | The same `guest` again when something in it has changed, or as the answer to `pause`: `paused`, `battery`, `inUse`, `onlyWhenUnused`, `fullScreen` (yes or no), `free` (what other programs leave of the processor, 0 to 1) and `freeMemory` (in bytes). null: it can't tell |
 | `job.started`, `job.stderr`, `job.exit`, `job.error`, `job.alive` | How a run is getting on, and what it waits for (`waitsFor`) |
 | `detecting`, `card.tested` | Its hardware test, and the test of one card. The report itself is large and goes by `POST /api/v1/workers/report` |
-| `ticket` | It wants a ticket (see *Security*): `for: 'network'`, to test its line |
+| `ticket` | It wants a ticket (see *Security*): `for: 'network'`, to test its line, or `for: 'report'`, for the hardware report of Vibe Worker |
 | `line.tested` | How fast the line is, in Mbit/s: `down` to the worker and `up` to the server. null: that way couldn't be measured. Both null: the test was broken off, or couldn't be just now |
+| `link`, and `proof` in its `hello` | Only Vibe Worker, instead of a key: who it is, and that it is that one (see above). Its `hello` also has `selfUpdate` when it can update itself |
+| `update.state` | How far it is with the version that `update` has named: `fetching`, `fetched`, `installing`, `gone` (not to be had), `offline` (couldn't fetch it, tries again) or `failed` |
+| `leaves` | Vibe Worker leaves for good: the server forgets it, as with *Remove* |
 | `goodbye` | It leaves on purpose. `why`: `sleep`, `shutdown`, `update` or `stop` (after 1.0.66) |
 
 | From the server | What it says |
 |---|---|
 | `welcome` | The first message on every line: the worker's name, and what becomes of the runs that it has named |
+| `server` | Only to Vibe Worker, before its `hello`: who the server is, its proof, and what this PC is to it |
+| `about` | Only to Vibe Worker, after the `welcome` and whenever it changes: its name here, the server's name and version, how many films count there, and what its page says of an update |
+| `update` | Only to Vibe Worker: come to this version, the server's own. `install`: now; else it is only fetched |
 | `job.start`, `job.signal` | Start this command; pause it, let it go on, end it |
 | `detect` | Test the hardware, or only one card (`card`) |
 | `pause` | `on`: take no new films from now on, or take some again. The worker keeps that over a restart. While it is paused it tests neither its speed nor its line |
@@ -70,8 +123,11 @@ has the exact shape of each message.
 | `speeds.test` | Measure anew how fast these devices are (`devices`: their keys in the worker's report) as soon as nothing is converted there |
 
 The program for the command line knows two things about its computer: whether it is paused, and how much memory is free (not on
-macOS). It looks at the memory every 30 s and says it again when it has changed by a quarter. The server understands the others
-already.
+macOS). It looks at the memory every 30 s and says it again when it has changed by a quarter. Vibe Worker knows all of them.
+
+Search and pairing, and the first words on a line of Vibe Worker, have a number of their own, `v: 1`. Every later version of the app goes
+on speaking it, and every later server lets a helper that says `v: 1` in far enough to hear `update`: so a PC that was off for months
+comes to the new version by itself.
 
 ## What runs remotely
 
@@ -93,8 +149,8 @@ In Basic mode as soon as a computer that is to help can be reached, and in Advan
 (`placing.ts usesRule`). (In Basic mode a film that a helper has converted goes on by it also when no helper is there any more.)
 Everywhere else the list decides, or this server's one method, as before.
 
-*Use it* says when a computer is to help. A new one is "not chosen yet". That and *Never* mean no films in Basic mode; in
-Advanced mode only *Never* does, whatever is in the list.
+*Use it* says when a computer is to help. One that has just been approved begins as *Automatically*, one that was paired by a command as
+"not chosen yet". That and *Never* mean no films in Basic mode; in Advanced mode only *Never* does, whatever is in the list.
 
 The rule is only for films that a worker could convert (see *What runs remotely*). Everything else goes by the order of the list
 and never leaves this server.
@@ -409,8 +465,14 @@ Where the rule decides, "the next entry" is whoever has most to spare at that mo
 
 ## Security
 
-- Pairing a worker takes an administrator signed in on a device (an API key gets 403 `api_key_not_allowed`). Activity says
-  who paired which worker, never the key. Listing, renaming and removing workers and their hardware test need an administrator,
+- Pairing or approving a worker takes an administrator signed in on a device (an API key gets 403 `api_key_not_allowed`). Activity says
+  who let which worker in, never a key or a code.
+- **What an approved computer can do, and what it can't.** It reads the films that it converts and decides their picture. It gets no
+  accounts, library or settings, and never a film's title or a viewer's name. That is why the six digits are compared each time. A
+  false server could approve a PC itself and use its computing power, but gets nothing from the real one; the last page of the setup sends people to
+  look whether their server lists the PC. Somebody who can redirect traffic inside the home network can get in between on plain HTTP; only https
+  prevents that.
+- A helper checks each command with the same strict list, whoever its server is, and takes no address for an update from it. Listing, renaming and removing workers and their hardware test need an administrator,
   whose API key will do.
 - A request that is no run's, the test of the line, needs a **ticket** instead of the key: the worker asks for one on its line
   and shows it in the header `x-worker-ticket`, never in an address. A ticket is good once, for 30 s, for this worker, this
@@ -420,7 +482,7 @@ Where the rule decides, "the next entry" is whoever has most to spare at that mo
   it makes of them, only from the address that its line comes from, or came from last. Any other address hears 503 `not_now`,
   not 404, since that would end the run. From 1.0.67 on this is checked at each request for a worker at home, behind a trusted
   proxy by the address that the proxy names.
-- The worker connects with its key. **Remove** works at once, whatever the worker does: its key stops working, its connection
+- A worker by the command connects with its key, Vibe Worker with its proof. **Remove** works at once, whatever the worker does: its key stops working, its connection
   is cut, its conversions end and their addresses go. Its films go on elsewhere as after a goodbye (see *When the line to a worker
   is gone*). A removed worker that connects again is refused (code 4001): the program exits and asks to be paired again.
 - The media and upload endpoints accept only a live job's token (uploads also a film's last segments, see *How a job runs*);
@@ -437,12 +499,14 @@ Where the rule decides, "the next entry" is whoever has most to spare at that mo
   path and audio filter) through the check.
 - The worker's relay can only be reached from its own computer, and answers only for the addresses of the runs that are at work there.
   It passes on nothing but their film and their uploads, follows no redirect, and names no address in the log.
+- A connection that hasn't said `hello` after 10 s is closed, and at most 5 of one address and 30 in all may be open without one; the next one
+  gets 429 with `Retry-After`, and the worker tries again.
 - A worker that sends nothing for 60 s (the server pings every 20 s) is dropped, and its running jobs are lost (see *Failures*).
   One that keeps its conversions while its line is gone is asked every 5 s and dropped after 10 s. Time in which the
   server itself stood still doesn't count.
 - Each restart of a job (a seek, a fallback) is a new run id on the worker, so the exit of a killed run can't end the
   run that replaced it.
-- Use HTTPS (or a private network) between server and worker: media and keys travel over this connection.
+- Use HTTPS (or a private network) between server and worker: films travel over this connection, and the key of one that runs by the command.
 
 ## Verified
 

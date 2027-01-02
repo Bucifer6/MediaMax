@@ -352,13 +352,17 @@ interface ConfirmOpts {
 }
 const ConfirmCtx = createContext<(o: ConfirmOpts) => Promise<boolean>>(async () => false);
 
-export function ConfirmProvider({ children }: { children: ReactNode }) {
+/** `covered`: the page that a question is about can't be seen now. The question goes too, as by Cancel. */
+export function ConfirmProvider({ covered = false, children }: { covered?: boolean; children: ReactNode }) {
   const [state, setState] = useState<(ConfirmOpts & { resolve: (v: boolean) => void }) | null>(null);
   const confirm = useCallback((o: ConfirmOpts) => new Promise<boolean>((resolve) => setState({ ...o, resolve })), []);
   const done = (v: boolean) => {
     state?.resolve(v);
     setState(null);
   };
+  useEffect(() => {
+    if (covered && state) done(false);
+  }, [covered, state]);
   return (
     <ConfirmCtx.Provider value={confirm}>
       {children}

@@ -3,7 +3,7 @@
 // kind per scan, and not for a library's first scan.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_NOTIFICATION_PREFS, NOTIFICATION_TOPIC, NOTIFICATION_TOPICS } from '@mediamax/shared';
+import { DEFAULT_NOTIFICATION_PREFS, NOTIFICATION_TOPIC, NOTIFICATION_TOPICS, type NotificationKind } from '@mediamax/shared';
 
 const { db } = await import('../src/db.ts');
 const { createUser, getUser, updateMe, mergePrefs } = await import('../src/services/auth.ts');
@@ -26,7 +26,10 @@ const cat = await createUser({ username: 'nt-cat', password: 'pass1234' });
 const mine = (u: { id: string }) => notes.listNotifications(getUser(u.id)).items;
 const clear = () => db.run('DELETE FROM notifications');
 
-test('every kind has a topic, and the defaults: new music and books are opt-in', () => {
+test('every kind has a topic, but for a computer that asks to join, and the defaults: new music and books are opt-in', () => {
+  const kinds: NotificationKind[] = ['new-episode', 'new-movie', 'new-show', 'new-album', 'new-book', 'request', 'issue', 'computer'];
+  assert.deepEqual(kinds.filter((kind) => !NOTIFICATION_TOPIC[kind]), ['computer']);
+  assert.deepEqual(Object.keys(NOTIFICATION_TOPIC).filter((kind) => !kinds.includes(kind as NotificationKind)), []);
   for (const t of Object.values(NOTIFICATION_TOPIC)) assert.ok(NOTIFICATION_TOPICS.includes(t));
   assert.deepEqual(Object.keys(DEFAULT_NOTIFICATION_PREFS).sort(), [...NOTIFICATION_TOPICS].sort());
   assert.equal(DEFAULT_NOTIFICATION_PREFS.newMovies, true);
@@ -111,6 +114,16 @@ test('a topic turned off silences every notification of that kind (requests, pro
   assert.equal(notes.notifyNewEpisodes(['nt-ep']), 0);
   await updateMe(ben.id, { preferences: { notifications: { newEpisodes: true } } });
   assert.equal(notes.notifyNewEpisodes(['nt-ep']), 1);
+});
+
+test('that a computer asks to join reaches somebody who has switched all topics off', async () => {
+  clear();
+  const off = Object.fromEntries(NOTIFICATION_TOPICS.map((topic) => [topic, false]));
+  const dan = await createUser({ username: 'nt-dan', password: 'pass1234' });
+  await updateMe(dan.id, { preferences: { notifications: off } });
+  assert.equal(notes.notify(dan.id, { kind: 'request', itemId: null, title: 'Approved' }), null);
+  assert.ok(notes.notify(dan.id, { kind: 'computer', itemId: null, title: 'Garage PC' }));
+  assert.deepEqual(mine(dan).map((n) => n.kind), ['computer']);
 });
 
 test('parental limits apply to new-title notifications', async () => {

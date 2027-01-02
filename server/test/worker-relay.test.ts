@@ -24,6 +24,7 @@ const { MAX_UPLOAD, throughRelay, validateWorkerArgs } = await import('../src/se
 const { config } = await import('../src/config.ts');
 const { recentLogLines } = await import('../src/util/log.ts');
 const { lacking, removeAll, sleep, until } = await import('./film-fake.ts');
+const { certificateFor } = await import('./certificate.ts');
 
 const usual = { ...relayTiming };
 /** Short pauses. Nothing counts as standing still, unless a test shortens that as well. */
@@ -597,6 +598,32 @@ test('with a new control connection, or none any more, what is under way begins 
   assert.deepEqual(server.asked, ['all', 'bytes=1000- if', 'bytes=2000- if']);
 });
 
+test('nobody is to be asked for a while: the film stands still at its byte and a finished part waits, and with the next control connection both go on', async () => {
+  relayTiming.stillMs = 300;
+  const server = await serverWith();
+  server.onFilm = (n) => (n ? 'answers' : { line: 'silent', after: 1000 });
+  server.onUpload = (n) => (n ? 'answers' : { line: 'silent' });
+  const { relay, get, put, run, over } = await relayTo(server.url);
+  const film = get();
+  assert.equal(await put('seg0.ts', 'x'), 200);
+  await until('both', () => server.underWay.film === 1 && server.underWay.uploads === 1);
+  await sleep(50);
+  relay.askNobody();
+  await until('both lines to be gone', () => server.underWay.film === 0 && server.underWay.uploads === 0);
+  const asked = server.requests.length;
+  // What the converter begins or finishes meanwhile waits as well.
+  const later = get('bytes=5000-5999');
+  assert.equal(await put('seg1.ts', 'y'), 200);
+  await sleep(1000);
+  assert.deepEqual([server.requests.length, over()], [asked, []]);
+
+  relay.newLine('127.0.0.1');
+  assert.ok((await film).body.equals(FILM));
+  assert.ok((await later).body.equals(FILM.subarray(5000, 6000)));
+  await run.sent();
+  assert.deepEqual([names(server.uploads), server.asked.sort()], [['seg0.ts 200', 'seg1.ts 200'], ['all', 'bytes=1000- if', 'bytes=5000-5999']]);
+});
+
 test('the control connection changes all the time while the film is on its way: it arrives whole', async () => {
   relayTiming.againMs = 1;
   const server = await serverWith(LONG_FILM);
@@ -674,6 +701,31 @@ test('it goes to the address of the control connection, under the server\'s own 
   relay.newLine(null);
   assert.equal(String((await get()).body), 'the film');
   assert.deepEqual(asked, Array(2).fill(`a-name-nobody-knows.invalid:${port}/vibe${API}/media/${MEDIA}`));
+});
+
+test('the server is at another port from now on: the film is whole and the upload arrives', async () => {
+  const [before, now] = [await serverWith(), await serverWith()];
+  before.onFilm = () => ({ line: 'silent', after: 700_000 });
+  before.onUpload = () => ({ line: 'silent' });
+  const { relay, run, get, put, over } = await relayTo(before.url);
+  let film: Got | null = null;
+  void get().then((got) => (film = got));
+  await put('seg0.ts', 'the first part');
+  await until('both to be under way', () => before.underWay.film === 1 && before.underWay.uploads === 1);
+  await sleep(100);
+  before.cut();
+  const { length } = before.requests;
+  relay.newLine('127.0.0.1', null, `${now.url}/`);
+  await until('all of the film', () => !!film);
+  assert.ok(film!.body.equals(FILM));
+  await run.sent();
+  assert.deepEqual([starts(now.asked).map((byte) => byte > 0 && byte <= 700_000), now.uploads.map((u) => `${u.name}: ${u.body}`)], [[true], ['seg0.ts: the first part']]);
+  assert.deepEqual([before.requests.length, over()], [length, []]);
+  // Without a word about it, it stays there.
+  relay.newLine(null);
+  relay.newLine('127.0.0.1');
+  assert.ok((await get()).body.equals(FILM));
+  assert.equal(now.asked.length, 2);
 });
 
 /** A second address of this computer. */
@@ -991,24 +1043,3 @@ test('the log names no address of a run, whatever happened to it', () => {
   assert.ok(lines.length > 50, `${lines.length} lines`);
   assert.deepEqual(lines.filter((l) => l.includes(MEDIA) || l.includes(OUT)), []);
 });
-
-/** A certificate for this name that vouches for itself (the parts of X.509 that are needed for it), and its key. */
-function certificateFor(name: string): { key: string; cert: string } {
-  const der = (tag: number, ...parts: Buffer[]) => {
-    const body = Buffer.concat(parts);
-    const size = body.length < 128 ? [body.length] : [0x82, body.length >> 8, body.length & 255];
-    return Buffer.concat([Buffer.from([tag, ...size]), body]);
-  };
-  const SEQUENCE = 0x30;
-  const hex = (s: string) => Buffer.from(s, 'hex');
-  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const signedWith = der(SEQUENCE, hex('06082a8648ce3d040302')); // ECDSA with SHA-256
-  const who = der(SEQUENCE, der(0x31, der(SEQUENCE, hex('0603550403'), der(0x0c, Buffer.from(name))))); // CN
-  const year = (y: number) => der(0x17, Buffer.from(`${y}0101000000Z`));
-  const alsoNamed = der(SEQUENCE, hex('0603551d11'), der(0x04, der(SEQUENCE, der(0x82, Buffer.from(name))))); // subjectAltName
-  const body = der(SEQUENCE, der(0xa0, hex('020102')), hex('020101'), signedWith, who, der(SEQUENCE, year(20), year(49)), who,
-    publicKey.export({ type: 'spki', format: 'der' }), der(0xa3, der(SEQUENCE, alsoNamed)));
-  const signature = der(0x03, Buffer.from([0]), crypto.sign('sha256', body, privateKey));
-  const cert = der(SEQUENCE, body, signedWith, signature).toString('base64').replace(/.{64}/g, '$&\n');
-  return { key: privateKey.export({ type: 'pkcs8', format: 'pem' }) as string, cert: `-----BEGIN CERTIFICATE-----\n${cert}\n-----END CERTIFICATE-----\n` };
-}

@@ -44,6 +44,8 @@ jobs:
       VIBE_BUILD_NUMBER: ${{ github.run_number }}
       CI: '1'
       NODE_OPTIONS: --max-old-space-size=6144
+      # Maven Central refuses for a while when too much is asked of it (429). Gradle gives up after 3 seconds; this way after 2 minutes. (release.yml has the same.)
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=8 -Dorg.gradle.internal.repository.initial.backoff=1000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7

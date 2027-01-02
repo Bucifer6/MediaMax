@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { DjAnalysisSettings, ArrInstance, ArrKind, ArrService, ServerSettings, RatingPosterSettings, SignInScreenSettings, SkipSegmentSettings, SubtitleOcrSettings, SubtitleSettings, ToneMapAlgorithm, ToneMapFormat, TranscodeBalancing, TranscodeTarget, TranscodeTargetConditions } from '@mediamax/shared';
 import { db } from '../db.js';
 import { config } from '../config.js';
@@ -64,6 +65,7 @@ export const DEFAULT_SETTINGS: ServerSettings = {
     toneMapImages: true,
     mode: 'basic',
     targets: [],
+    targetsRev: 0,
     balancing: 'priority',
     softwareFallback: true,
   },
@@ -300,14 +302,73 @@ export const isWebUrl = (u: string) => /^https?:$/.test(URL.parse(u)?.protocol ?
 /** Where plugins may come from: https, or plain http on this computer only (for testing). */
 export const isPluginRepository = (u: string) => /^https:\/\//i.test(u) || /^http:\/\/(127\.0\.0\.1|localhost)[:/]/i.test(u);
 
-/** Whether these are still the transcoding settings, by their contents: each save makes a new object. (Stored ones may date from before a field existed.) */
-export function transcodingUnchanged(t: ServerSettings['transcoding'], now = getSettings().transcoding): boolean {
-  return t === now || JSON.stringify(normaliseTranscoding(t)) === JSON.stringify(normaliseTranscoding(now));
+let changes = 0;
+/** How often the transcoding settings have been saved with other contents since this server began. What it does itself to the list (changeTargets) doesn't count. */
+export const transcodingChanges = (): number => changes;
+/**
+ * Whether these are still the transcoding settings, by their contents: each save makes a new object. (Stored ones may date from before a field existed.) The
+ * number of the list is no setting: it also goes up when a device came in and is gone again. `since`: transcodingChanges() as it was when they were the
+ * settings. Then they also are as long as only this server itself has changed the list.
+ */
+export function transcodingUnchanged(t: ServerSettings['transcoding'], since?: number): boolean {
+  const now = getSettings().transcoding;
+  const contents = (x: ServerSettings['transcoding']) => JSON.stringify({ ...normaliseTranscoding(x), targetsRev: undefined });
+  return t === now || since === changes || contents(t) === contents(now);
 }
 const transcodingListeners: (() => void)[] = [];
 /** Called when the transcoding settings were saved with other contents. */
 export function onTranscodingChange(fn: () => void): void {
   transcodingListeners.push(fn);
+}
+
+/** The number of an Advanced list. 0: none. */
+const revOf = (v: unknown): number => (Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : 0);
+/**
+ * The number with which this server has put an entry on the list by itself. 0: somebody has made it, or has given it to another computer than the one that it came
+ * in for (this one counts as another, too): then it is his own.
+ */
+const addedAt = (x: Partial<TranscodeTarget> | null | undefined): number => (x?.workerId && x.workerId === x.addedFor ? revOf(x.added) : 0);
+
+/**
+ * This server itself changes the list of Advanced mode: devices of a computer come in, or go with it. Nobody has set anything else for those that were there, so
+ * what films have shown about speed stays (onTranscodingChange isn't told). The list has a new number after it, and each entry that has come in has it too: by that a page
+ * which was opened before doesn't take them out when it is saved (listFrom).
+ */
+export function changeTargets(change: (list: TranscodeTarget[]) => TranscodeTarget[]): void {
+  const cur = getSettings();
+  const before = cur.transcoding.targets ?? [];
+  const targetsRev = revOf(cur.transcoding.targetsRev) + 1;
+  const there = new Set(before.map((x) => x.id));
+  const targets = normaliseTargets(change(before)).map((x) => (there.has(x.id) ? x : { ...x, added: targetsRev, addedFor: x.workerId ?? undefined }));
+  if (isDeepStrictEqual(targets, before)) return;
+  setKv('server', { ...cur, transcoding: { ...cur.transcoding, targets, targetsRev } });
+  // (Read again when it is needed next: whoever stores this together with something else can still fail, and then the list is as before.)
+  cache = null;
+}
+
+/**
+ * The list that a page has sent, with its number: what has come in since that number is at its end. And what this server had put on the list stays out when it
+ * is no longer there: its computer was removed, or somebody has taken it out on another page. (Entries that somebody has made, or has given to another computer,
+ * always count: addedAt.) Without a number, as older phone apps send it, it counts as it is. The number that is stored is this server's own, whatever a page says.
+ */
+function listFrom(sent: Partial<ServerSettings['transcoding']> | undefined, stored: ServerSettings['transcoding']): Pick<ServerSettings['transcoding'], 'targets' | 'targetsRev'> {
+  const targetsRev = revOf(stored.targetsRev);
+  if (!sent || !('targets' in sent)) return { targets: stored.targets, targetsRev };
+  const { targets, targetsRev: known } = sent;
+  if (!Array.isArray(targets) || typeof known !== 'number') return { targets, targetsRev };
+  const its = new Set(targets.map((x) => x?.id));
+  const now = stored.targets ?? [];
+  const there = new Set(now.map((x) => x.id));
+  return { targets: [...targets.filter((x) => !addedAt(x) || there.has(x.id)), ...now.filter((x) => addedAt(x) > known && !its.has(x.id))], targetsRev };
+}
+
+const cutListeners: ((cut: TranscodeTarget[], list: TranscodeTarget[]) => void)[] = [];
+/**
+ * Called when a page's list is stored and entries that this server had put there have found no room on it (MOST_TARGETS), with those and with the list as it is
+ * then. It is in the same `db.tx`: when this fails, nothing is stored.
+ */
+export function onTargetsCut(fn: (cut: TranscodeTarget[], list: TranscodeTarget[]) => void): void {
+  cutListeners.push(fn);
 }
 
 export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
@@ -369,10 +430,11 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
       patch = { ...patch, requests: { ...patch.requests!, [k]: { ...svc, apiKey: keptSecret(before?.apiKey ?? '', svc.url === undefined ? before?.url : svc.url, before?.url, `${k === 'radarr' ? 'Radarr' : 'Sonarr'} API key`) } } };
     }
   }
+  const list = listFrom(patch.transcoding, cur.transcoding);
   const next: ServerSettings = {
     ...cur,
     ...patch,
-    transcoding: normaliseTranscoding({ ...cur.transcoding, ...(patch.transcoding ?? {}) }),
+    transcoding: normaliseTranscoding({ ...cur.transcoding, ...(patch.transcoding ?? {}), ...list }),
     dvr: { ...cur.dvr, ...(patch.dvr ?? {}) },
     cinema: { ...cur.cinema, ...(patch.cinema ?? {}) },
     aiDj: { ...cur.aiDj, ...(patch.aiDj ?? {}), llm: { ...cur.aiDj.llm, ...(patch.aiDj?.llm ?? {}) }, tts: { ...cur.aiDj.tts, ...(patch.aiDj?.tts ?? {}) } },
@@ -414,10 +476,19 @@ export function updateSettings(patch: Partial<ServerSettings>): ServerSettings {
   if (patch.subtitles?.languages) next.openSubtitles = { ...next.openSubtitles, autoLanguages: next.subtitles!.languages };
   else if (patch.openSubtitles?.autoLanguages && !patch.subtitles) next.subtitles = { ...next.subtitles!, languages: next.openSubtitles.autoLanguages };
   normaliseNumbers(next);
-  setKv('server', next);
+  const targets = next.transcoding.targets ?? [];
+  const noRoom = new Set((Array.isArray(list.targets) ? list.targets : []).slice(MOST_TARGETS).map((x) => x?.id));
+  const cut = (cur.transcoding.targets ?? []).filter((x) => addedAt(x) && noRoom.has(x.id) && !targets.some((y) => y.id === x.id));
+  db.tx(() => {
+    setKv('server', next);
+    if (cut.length) for (const hears of cutListeners) hears(cut, targets);
+  });
   cache = next;
   // (Older settings pages send every field on each save.)
-  if (!transcodingUnchanged(cur.transcoding)) for (const changed of transcodingListeners) changed();
+  if (!transcodingUnchanged(cur.transcoding)) {
+    changes++;
+    for (const changed of transcodingListeners) changed();
+  }
   return next;
 }
 
@@ -554,12 +625,15 @@ function normaliseConditions(c: unknown): TranscodeTargetConditions | undefined 
   return Object.keys(out).length ? out : undefined;
 }
 
-/** Advanced-mode entries: known accelerators only, unique ids, bounded strings and numbers, at most 32 entries. */
+/** The list of Advanced mode holds so many entries. */
+export const MOST_TARGETS = 32;
+
+/** Advanced-mode entries: known accelerators only, unique ids, bounded strings and numbers, at most MOST_TARGETS entries. */
 export function normaliseTargets(list: unknown): TranscodeTarget[] {
   if (!Array.isArray(list)) return [];
   const seen = new Set<string>();
   const out: TranscodeTarget[] = [];
-  for (const raw of list.slice(0, 32)) {
+  for (const raw of list.slice(0, MOST_TARGETS)) {
     if (!raw || typeof raw !== 'object') continue;
     const x = raw as Record<string, unknown>;
     if (!HW_ACCELS.includes(x.hwAccel as string)) continue;
@@ -583,6 +657,8 @@ export function normaliseTargets(list: unknown): TranscodeTarget[] {
     t.onFailure = x.onFailure === 'stop' ? 'stop' : 'next';
     const cond = normaliseConditions(x.conditions);
     if (cond) t.conditions = cond;
+    const added = addedAt(x);
+    if (added) Object.assign(t, { added, addedFor: worker });
     out.push(t);
   }
   return out;

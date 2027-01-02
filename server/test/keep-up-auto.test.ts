@@ -21,7 +21,7 @@ const { createUser, issueToken } = await import('../src/services/auth.ts');
 const { RenditionManager, createRenditionManager } = await import('../src/services/abr.ts');
 const { conversionTest } = await import('../src/services/pauseControl.ts');
 const { getSession, stopAllSessions, warmTuning } = await import('../src/services/playback.ts');
-const { getSettings, updateSettings } = await import('../src/services/settings.ts');
+const { changeTargets, getSettings, updateSettings } = await import('../src/services/settings.ts');
 const { disk } = await import('../src/services/readTest.ts');
 const { littleInHand } = await import('../src/services/room.ts');
 const { filmTiming } = await import('../src/services/transcoder.ts');
@@ -269,6 +269,63 @@ test('the transcoding settings have changed since the film began: nothing is lea
   await it.gets(1, 1, 2);
   await answered();
   assert.deepEqual(known(), NOTHING);
+});
+
+test('the transcoding settings have changed since the film began, but before this size did: nothing is learned from that either', async () => {
+  sharedDisk();
+  const it = auto();
+  await it.gets(0, 1, 2);
+  const { transcoding } = getSettings();
+  cleanup.push(() => updateSettings({ transcoding }));
+  updateSettings({ transcoding: { ...transcoding, preset: 'fast' } });
+  await it.gets(1, 3, 0.9);
+  const left = it.job();
+  await it.gets(2, 1, 2);
+  await answered();
+  assert.deepEqual([known(), said(left, /not passed on to the next films: the transcoding settings have changed since it began/).length], [NOTHING, 1]);
+});
+
+/** This server itself changes the list of Advanced mode: a computer's device comes in. */
+function deviceComesIn() {
+  changeTargets((list) => [...list, { id: 'its-card', enabled: true, hwAccel: 'nvenc', deviceKey: 'pci:1', workerId: 'garage' }]);
+  assert.equal(getSettings().transcoding.targets!.length, 1);
+  cleanup.push(() => changeTargets(() => []));
+}
+
+test('a computer\'s device has come onto the list of Advanced mode since the film began: the next films learn from it as ever', async () => {
+  sharedDisk();
+  const it = auto();
+  await it.gets(0, 3, 0.9);
+  const left = it.job();
+  deviceComesIn();
+  await it.gets(1, 1, 2);
+  await answered();
+  assert.deepEqual([known(), said(left, LEARNED).length, said(left, /not passed on to the next films/).length], [ON_720, 1, 0]);
+});
+
+test('the same with a size that began only after the device had come in', async () => {
+  sharedDisk();
+  const it = auto();
+  await it.gets(0, 1, 2);
+  deviceComesIn();
+  await it.gets(1, 3, 0.9);
+  const left = it.job();
+  await it.gets(2, 1, 2);
+  await answered();
+  assert.deepEqual([known(), said(left, LEARNED).length, said(left, /not passed on to the next films/).length], [{ faster: false, height: 480 }, 1, 0]);
+});
+
+test('a computer\'s device has come in, and the smaller size has plenty to spare: the next films may begin larger again', async () => {
+  sharedDisk();
+  const it = auto();
+  await it.gets(0, 3, 0.9);
+  deviceComesIn();
+  await it.gets(1, 1, 3);
+  await answered();
+  assert.deepEqual(known(), ON_720);
+  // (A run's first part isn't measured.)
+  await it.gets(1, PLENTY_S / 4 + 1, 3);
+  assert.deepEqual([known(), said(it.job(), /plenty to spare/).length], [{ faster: false, height: 1080 }, 1]);
 });
 
 test('on a worker that doesn\'t say what it waits for nothing is learned, since the connection to it can be slow', async () => {

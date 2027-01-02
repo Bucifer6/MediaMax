@@ -178,11 +178,12 @@ test('a slow disk, a fast line: the figure stays, and the disk is asked once for
   const asked = diskOf(6);
   const pc = computer({ reaches: (await lineOf(40)).url });
   pc.wasTested(1000);
-  reads(pc, filmAt(pc.id, largeFilm()));
+  const end = reads(pc, filmAt(pc.id, largeFilm()));
   await until('the disk to be asked', () => asked() === 1);
   await sleep(2500);
   assert.deepEqual([helperLineMbps(pc.id), stored(pc.id)!.seen, asked()], [1000, undefined, 1]);
-  // Another film, on a disk that is fast enough.
+  // Another film, on a disk that is fast enough. (By itself: two at once go out in so few and large pieces that a sample of one second shows 50 as often as 25.)
+  end();
   const askedToo = diskOf(200);
   reads(pc, filmAt(pc.id, largeFilm()));
   await until('the figure', () => near(helperLineMbps(pc.id), 40), 20_000);

@@ -1,4 +1,5 @@
-import { Text as RNText, StyleSheet, type TextProps, type TextStyle } from 'react-native';
+import type { Ref } from 'react';
+import { Text as RNText, StyleSheet, type HostInstance, type TextProps, type TextStyle } from 'react-native';
 import { AA_LARGE_TEXT, inkOn, lineHeightOf, textContrastMin, useTheme, type AppTheme } from '@/theme';
 import { DISPLAY_WEIGHT, displayTracking, isDisplayVariant, vibeFont, type Face } from '@/theme/fontPlan';
 
@@ -18,6 +19,7 @@ export interface TProps extends TextProps {
    * - `false`: use `color` exactly as given (no brand-colour remapping).
    */
   on?: string | readonly string[] | false;
+  ref?: Ref<HostInstance>;
 }
 
 const WEIGHTS: Record<Variant, TextStyle['fontWeight']> = {

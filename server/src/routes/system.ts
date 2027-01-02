@@ -21,6 +21,7 @@ import { oidcEnabled } from '../services/oidc.js';
 import * as backup from '../services/backup.js';
 import * as remote from '../services/remote.js';
 import * as updates from '../services/updates.js';
+import { offerAll } from '../services/workers/entries.js';
 import { mappedDrives, networkPathHint, serverAccount, statWithin } from '../util/winpaths.js';
 import { recentLogLines } from '../util/log.js';
 import { badRequest, forbidden, notFound } from '../util/errors.js';
@@ -144,13 +145,16 @@ export default async function systemRoutes(app: FastifyInstance) {
     // the account settings: a leaked API key or media-URL token must not be able to mint itself an admin account.
     const body = (req.body ?? {}) as Record<string, unknown>;
     const a = ACCESS_SETTINGS.some((k) => body[k] !== undefined) ? requireAdminDevice(req) : requireAdmin(req);
+    const { mode } = getSettings().transcoding;
     const s = updateSettings(req.body ?? {});
+    // (Basic mode has no list, so what has come meanwhile comes in now.)
+    if (mode !== 'advanced' && s.transcoding.mode === 'advanced') offerAll();
     syncDlna();
     if (req.body?.remoteAccess) void remote.refreshMapping();
     if (typeof req.body?.serverName === 'string') updateBranding({ serverName: s.serverName });
     logActivity('settings', 'Server settings updated', { userId: a.user.id, userName: a.user.displayName });
     reply.header('Content-Type', 'application/json; charset=utf-8');
-    return publicSettings(s);
+    return publicSettings();
   });
   app.post<{ Body: { url: string } }>('/settings/webhooks/test', async (req) => {
     requireAdmin(req);

@@ -19,15 +19,14 @@ export const workerOption = (name: string): string | undefined => {
 
 if (WORKER_MODE) {
   const data = path.resolve(workerOption('data') ?? process.env.VIBE_WORKER_DATA ?? path.join(os.homedir(), '.vibe-worker'));
+  // The server's own places, under each name that a setting can have.
+  for (const p of ['VIBE_', 'KINORA_', 'MEDIAMAX_']) for (const place of ['DATA', 'DB', 'TRANSCODE_DIR', 'LOG_DIR']) delete process.env[p + place];
   // VIBE_* wins over KINORA_* and MEDIAMAX_* (env.ts): set the newest name, and the old one the rest of the code reads.
   for (const p of ['VIBE_', 'MEDIAMAX_']) {
     process.env[`${p}DATA`] = data;
     // Only the server's own background detection is off (autoDetectEnabled): a worker looks at its cards by itself (main.ts).
     process.env[`${p}NO_HWDETECT`] = '1';
-    delete process.env[`${p}DB`];
-    delete process.env[`${p}TRANSCODE_DIR`];
   }
-  delete process.env.KINORA_DATA;
   const ffmpeg = workerOption('ffmpeg');
   if (ffmpeg) for (const p of ['VIBE_', 'MEDIAMAX_']) process.env[`${p}FFMPEG`] = ffmpeg;
 }

@@ -218,7 +218,7 @@ FFmpeg is included in every option except macOS (one `brew install ffmpeg`). The
 | **Linux server, secure & public** | `curl -fsSL https://raw.githubusercontent.com/Bucifer6/MediaMax/main/deploy/install.sh \| sudo bash` sets up Docker, **CrowdSec** and/or **fail2ban**, your media folders read-only, hardware transcoding and hardened defaults. It installs **no reverse proxy by default** (`--proxy none`), so it fits behind the one you already run; add `--proxy caddy` or `--proxy nginx` for HTTPS with a free certificate, `--proxy tunnel` for Cloudflare Tunnel, or `--builtin-https` to turn on Vibe's own HTTPS later from **Admin → Network**. See [docs/DEPLOY.md](docs/DEPLOY.md) |
 | **Docker** (amd64, arm64) | `docker run -d -p 8484:8484 -v "$PWD/config:/config" -v "$PWD/recordings:/recordings" -v /path/to/media:/media:ro ghcr.io/bucifer6/vibe` |
 | **NAS**: Synology, QNAP, Unraid, TrueNAS SCALE, OpenMediaVault | ready-made templates in [`nas/`](nas) |
-| **Windows** x64 | `vibe-<version>-windows-x64-setup.exe` from [Releases](https://github.com/Bucifer6/MediaMax/releases/latest): a setup wizard that runs Vibe as a tray app or as a background service (a portable zip is there too) |
+| **Windows** x64 | `vibe-<version>-windows-x64-setup.exe` from [Releases](https://github.com/Bucifer6/MediaMax/releases/latest): a setup wizard that runs Vibe as a tray app or as a background service (a portable zip is there too). A second Windows PC at home can help convert films: `vibe-worker-<version>-windows-x64-setup.exe` ([how](docs/INSTALL.md#vibe-worker-another-windows-pc)) |
 | **Linux** x64 / arm64 | `vibe-<version>-linux-<arch>.tar.gz`: run `./vibe`, or install the included systemd unit |
 | **macOS** 13+ (Apple Silicon or Intel) | `vibe-<version>-macos-<arch>.tar.gz`: `brew install ffmpeg`, then `./install.sh` runs Vibe in the background whenever you're signed in. New Mac downloads are paused: the latest is in [1.0.56](https://github.com/Bucifer6/MediaMax/releases/tag/v1.0.56) |
 
@@ -250,6 +250,7 @@ The server listens on port **8484** and serves the web app and API. For developm
 |---|---|---|
 | `VIBE_PORT` | `8484` | HTTP port |
 | `VIBE_HOST` | `0.0.0.0` | Address to listen on (`127.0.0.1` behind a local reverse proxy) |
+| `VIBE_WORKER_SEARCH` | on | `0` closes UDP 8484, by which computers that are to help with converting find this server on the home network |
 | `VIBE_DATA` | `./data` ([binaries and Docker](docs/INSTALL.md#where-your-data-lives-and-backups) differ) | Database, caches, branding assets, logs |
 | `VIBE_TRANSCODE_DIR` | `$DATA/transcodes` | HLS segment scratch space (a RAM disk is ideal) |
 | `VIBE_RECORDINGS` | `$DATA/recordings` | DVR output folder |

@@ -35,7 +35,7 @@ by hand, and the former names keep working where something outside Vibe may stil
 | Windows executable | `vibe.exe` (with `VibeTray.exe`) | Setup and `install-service.ps1` remove the old `kinora.exe`. |
 | Windows service task | `Vibe` (boot-time service mode) | The old `Kinora` / `MediaMax` task is removed and the `Vibe` task registered with the same account. A task that ran as a Windows account needs that account's password once (`install-service.ps1 -User …`). |
 | Windows registry | `HKLM\SOFTWARE\Vibe` (`ServiceMode`, `ServiceUser`, `UpdateRepo`) | Setup copies the values from `SOFTWARE\Kinora` and deletes that key. The server, tray app and updater also read the old key. |
-| Windows firewall rules | `Vibe (HTTP <port>)`, `Vibe (DLNA discovery)` | The `Kinora*` / `MediaMax*` rules are replaced. |
+| Windows firewall rules | `Vibe (HTTP <port>)`, `Vibe (DLNA discovery)`, `Vibe (worker discovery)` | The `Kinora*` / `MediaMax*` rules are replaced. |
 | Windows program folder | `C:\Program Files\Vibe`; an install in `C:\Program Files\Kinora` is upgraded where it is | Not moved: the uninstaller and updater are registered for that folder. |
 | Windows data | `%ProgramData%\Vibe` | With Vibe stopped, setup and `install-service.ps1` rename `%ProgramData%\Kinora` (or `\MediaMax`). If Windows refuses, the old folder stays and is used. |
 | Linux standalone | executable `vibe`, unit `vibe.service`, user `vibe`, `/opt/vibe`, `/var/lib/vibe`, `~/.local/share/vibe` | An unmoved `kinora` / `mediamax` folder is used until it is moved; see `packaging/linux/README.txt`. |

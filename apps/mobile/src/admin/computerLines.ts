@@ -1,7 +1,7 @@
 /**
  * What Admin says of another computer that helps convert films, line by line, the same on the web and in the phone app: what it is doing
- * just now, what it converts with and how much of that it manages, its network, and what holds it back. The words are in the catalogues; a page
- * reads a line with `lineText`.
+ * just now, what it converts with and how much of that it manages, its network, and what holds it back. And where one that asks to help comes from. The words
+ * are in the catalogues; a page reads a line with `lineText`.
  *
  * A computer without a graphics card helps as well as any other: nothing here says "only" or "no" about its processor.
  * (Tests: web/test/computerLines.test.ts.)
@@ -26,6 +26,16 @@ export interface ComputerFacts {
   /** UseIt: what somebody has chosen for it. */
   use?: string | null;
   last?: 'lostOften' | 'fullScreen' | null;
+  /** What it calls itself, and its system. */
+  host?: string | null;
+  platform?: string | null;
+  /** How it came to help: 'approved', or by the 'command'. */
+  paired?: string;
+  /** How its update to this server's version stands. Missing: there is none for it. */
+  update?: string;
+  updateReason?: string;
+  /** That version. A page adds it: it isn't in what the server says of a computer. */
+  serverVersion?: string;
 }
 
 export interface Line {
@@ -42,6 +52,21 @@ export interface Line {
 export const lineText = (line: Line, say: (key: string, vars?: Line['vars']) => string, because: (error: string) => string): string =>
   [line, ...(line.more ?? [])].map(({ key, vars }) => say(key, vars)).join(' · ') + (line.error ? ` ${because(line.error)}` : '');
 
+/** The code that two people compare, in two halves that stay on one line: 482 913. */
+export const codeText = (code: string): string => `${code.slice(0, 3)}\u00a0${code.slice(3)}`;
+
+const SYSTEMS = new Map([['win32', 'Windows'], ['darwin', 'macOS'], ['linux', 'Linux']]);
+
+/**
+ * Where a computer that asks to help comes from, and when it asked (JoinRequest). That it is at home is only said where the server has seen that itself: not in a
+ * container, and not of one that a proxy has passed on (`via`). `ago`: how the page says how long ago a time is.
+ */
+export function requestLine(r: { platform: string; address: string; via: string | null; place: string; askedAt: string }, page: { ago: (iso: string) => string }): Line {
+  const vars = { system: SYSTEMS.get(r.platform) ?? r.platform, address: r.address, ago: page.ago(r.askedAt) };
+  if (r.via) return { key: 'admin.workers.asks.passedOn', vars: { ...vars, via: r.via } };
+  return { key: r.place === 'home' ? 'admin.workers.asks.home' : 'admin.workers.asks.somewhere', vars };
+}
+
 /** With so much a device converts a film comfortably: as share.ts of the server has it (shareLimits). */
 const COMFORTABLE = 1.5;
 
@@ -56,7 +81,9 @@ function manages(fullHd: number | null): Pick<Line, 'key' | 'vars'>[] {
   return [{ key: fullHd >= 1 ? 'admin.workers.filmWhenBusy' : 'admin.workers.smallerFilms' }];
 }
 
-function stateLine({ online, state, since, films, processor, cards = [] }: ComputerFacts, time: (iso: string) => string): Line {
+function stateLine({ online, state, since, films, processor, cards = [], paired }: ComputerFacts, time: (iso: string) => string): Line {
+  // (Its first test begins once it is there, and then it is no longer new: see `state` in the server's answer.)
+  if (paired === 'approved' && !online && state === 'testing') return { key: 'admin.workers.state.approved' };
   // (Where nothing can convert, the lines below say why: a green tick above them would say that all is well.)
   if (state === 'ready') return { key: 'admin.workers.state.ready', ...(processor?.works === false && !cards.some((card) => card.works) ? {} : { tone: 'ok' }) };
   if (state === 'converting' && films) return { key: 'admin.workers.state.converting', vars: { count: films }, tone: 'ok' };
@@ -103,6 +130,40 @@ export function waitsFor({ id, use }: { id: string; use?: string | null }, { mod
  */
 export const listDecides = ({ use }: { use?: string | null }, { mode, balancing }: { mode?: string; balancing?: string }): string | null =>
   (mode === 'advanced' && balancing !== 'automatic' && use === 'busy' ? 'admin.workers.listDecides' : null);
+
+/**
+ * What is said of a computer with an older version than this server's, or one that is only half updated. It goes on converting meanwhile, so this is no state.
+ * null: there is nothing to say.
+ */
+export function updateLine({ update, updateReason, serverVersion = '' }: ComputerFacts): Line | null {
+  const vars = { version: serverVersion };
+  if (update === 'wanted' || update === 'running') return { key: `admin.workers.update.${update}`, vars };
+  if (update === 'notYet') return { key: 'admin.workers.update.notYet', vars, ...(updateReason ? { error: updateReason } : {}) };
+  if (update === 'serverFirst') return { key: 'admin.workers.update.serverFirst', tone: 'warn' };
+  if (update === 'failed') return { key: 'admin.workers.update.failed', vars, tone: 'warn' };
+  return null;
+}
+
+/** Whether somebody can press Update for it. Else there is nothing to update, or it goes on by itself, or this server has to come first. */
+export const canUpdate = ({ update }: ComputerFacts): boolean => update === 'wanted' || update === 'failed';
+
+/**
+ * Whether the same computer is in the list a second time, and both are there: it was approved, and its worker by command still runs.
+ * (Two that were approved are two computers, whatever they are called.)
+ */
+export const twiceHere = (c: ComputerFacts, all: ComputerFacts[]): boolean =>
+  c.online && all.some((x) => x.online && isSame(c, x) && [c.paired, x.paired].sort().join() === 'approved,command');
+const isSame = (a: ComputerFacts, b: ComputerFacts): boolean => !!a.host && a.host === b.host && a.platform === b.platform;
+
+/**
+ * What is said before a computer is removed. An approved one can be in the list by its command as well, which was set to "Never" when it was approved: it stays so, and
+ * whoever goes back to the command has to know that.
+ */
+export function removeLines(c: ComputerFacts, all: (ComputerFacts & { name: string })[]): Line[] {
+  if (c.paired !== 'approved') return [{ key: 'admin.workers.removeMessage' }];
+  const command = all.find((x) => x.paired === 'command' && x.use === 'never' && isSame(c, x));
+  return [{ key: 'admin.workers.removeApproved' }, ...(command ? [{ key: 'admin.workers.removeCommand', vars: { name: command.name } }] : [])];
+}
 
 /**
  * What is said of a computer: its state first, then what it converts with, then its network, then what holds it back. `time`: how the page writes a time.

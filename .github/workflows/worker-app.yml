@@ -1,0 +1,238 @@
+name: Vibe Worker app
+
+# Vibe Worker, the program for another Windows PC: packed, set up and tried on a real Windows, and then beside a Vibe server on the same PC. For pull
+# requests that change something of it, and for release.yml, which calls it with a version, once for each part.
+on:
+  pull_request:
+    # (labeled: the part beside a server runs only while the pull request has the label "beside". Any other label begins nothing, by the jobs' conditions.)
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - 'packaging/windows*/**'
+      - 'server/src/worker/**'
+      - 'server/src/worker-entry.ts'
+      # What the program has in common with the server and does its work with on that PC. (release-files.test.ts knows why the rest of what it has from
+      # there isn't here: each pull request on this list takes a Windows machine for about 18 minutes.)
+      - 'server/src/services/hwdetect.ts'
+      - 'server/src/services/pauseControl.ts'
+      - 'server/src/services/speedTest.ts'
+      - 'server/src/services/workers/line.ts'
+      - 'server/src/services/workers/proof.ts'
+      - 'server/src/services/workers/protocol.ts'
+      - 'server/src/services/workers/searchFormat.ts'
+      - 'server/src/util/lowPriority.ts'
+      - 'web/worker/**'
+      - 'web/vite.worker.config.ts'
+      - 'scripts/*worker*'
+      - 'scripts/fetch-ffmpeg.mjs'
+      - 'scripts/ffmpeg.json'
+      - 'scripts/lib/broadcast.mjs'
+      - 'scripts/lib/sea.mjs'
+      - 'scripts/lib/shared-ps1.mjs'
+      - 'scripts/lib/wholeWay.mjs'
+      - 'scripts/lib/windows-setup.mjs'
+      - 'scripts/lib/worker-trial.ps1'
+      - '.github/workflows/worker-app.yml'
+  workflow_call:
+    inputs:
+      version:
+        description: What the program says of itself (1.0.70)
+        type: string
+        required: true
+      part:
+        description: 'Which of the jobs: "app" builds the setup program and tries it, "beside" tries it beside the server''s, out of the same run'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# In a pull request a newer push ends the run before it, and so does the label "beside". Any other label has a group of its own, or it would end
+# a run for nothing. So has a call: the same workflow can call this one for each part.
+concurrency:
+  group: worker-app-${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'beside') && github.ref || format('{0}-{1}', github.run_id, inputs.part) }}
+  cancel-in-progress: true
+
+jobs:
+  # The token is for the GitHub API's rate limit (fetch-ffmpeg.mjs).
+  app:
+    name: Vibe Worker (Windows)
+    if: (github.event.action != 'labeled' || github.event.label.name == 'beside') && (github.event_name == 'pull_request' || inputs.part == 'app')
+    runs-on: windows-latest
+    # A pull request tries each thing in one way (--short). A call for a release also tries the others, and what takes long and seldom changes.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 25 || 40 }}
+    env:
+      VERSION: ${{ inputs.version || '9.9.9' }}
+      GITHUB_TOKEN: ${{ github.token }}
+      SHORT: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build -w shared
+      # (The program's page. The packer stops without it.)
+      - run: npm run build:worker -w web
+      - run: node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg
+      # (The version of Inno Setup is release.yml's.)
+      - run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version=6.7.1 -y --no-progress }
+      # And the version after it, to try an update: not in release/, for it is none that anybody gets. Both at the same time.
+      - name: Build the setup program
+        # (In bash the first command that fails ends the step, and "wait" fails as the one that it waits for.)
+        shell: bash
+        run: |
+          build() {
+            node scripts/package-worker.mjs --target windows-x64 --version "$1" --ffmpeg-dir build/ffmpeg --out "$2" &&
+              node scripts/build-worker-installer.mjs --version "$1" --out "$2" "${@:3}"
+          }
+          numbers="${VERSION#v}"
+          numbers="${numbers%%[-+]*}"
+          build "${numbers%.*}.$((${numbers##*.} + 1))" build/next --fast &
+          next=$!
+          build "$VERSION" release
+          wait "$next"
+      # In Windows PowerShell 5.1, which every Windows has. Not in bash: what is started from there opens files that are closed to it.
+      - name: Try the setup
+        shell: powershell
+        run: |
+          $next = (Get-Item build\next\vibe-worker-*-windows-x64-setup.exe).FullName
+          scripts\worker-setup-test.ps1 -Setup "release\vibe-worker-$env:VERSION-windows-x64-setup.exe" -Package release\.worker-app-windows-x64 -Next $next -Short:($env:SHORT -eq 'true')
+      # Also after a red step before it: one run says everything. The last one that tries something, because it locks the screen.
+      - name: Try the icon's program
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          $short = @(if ($env:SHORT -eq 'true') { '--short' })
+          node scripts\worker-tray-check.mjs --program build\VibeWorkerTray.exe @short
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: vibe-worker-windows-x64
+          path: |
+            release/vibe-worker-${{ env.VERSION }}-windows-x64-setup.exe
+            release/vibe-worker-${{ env.VERSION }}-windows-x64-setup.exe.sha256
+          if-no-files-found: error
+
+  # Both products on one PC: each is installed, updated and uninstalled while the other one runs, and that one must not notice. In a pull request
+  # both setup programs are made here; a release tries the ones that people get.
+  beside:
+    name: Vibe Worker beside a server
+    if: (github.event.action != 'labeled' || github.event.label.name == 'beside') && (inputs.part == 'beside' || contains(github.event.pull_request.labels.*.name, 'beside'))
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ inputs.version || '9.9.9' }}
+      GITHUB_TOKEN: ${{ github.token }}
+      SETUPS: ${{ inputs.part == 'beside' && 'build/setups' || 'release' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+      # (Also for the server out of this folder's code to which Vibe Worker belongs here.)
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build -w shared
+      # Not into release/: what lies there can be taken for something to publish.
+      - if: inputs.part == 'beside'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: vibe-windows-x64
+          path: build/setups
+      - if: inputs.part == 'beside'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: vibe-worker-windows-x64
+          path: build/setups
+      # (The version of Inno Setup is release.yml's.)
+      - if: github.event_name == 'pull_request'
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version=6.7.1 -y --no-progress }
+      - name: Build both setup programs
+        if: github.event_name == 'pull_request'
+        # (In bash the first command that fails ends the step.)
+        shell: bash
+        run: |
+          node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg
+          npm run build
+          node scripts/package.mjs --target windows-x64 --version "$VERSION" --ffmpeg-dir build/ffmpeg
+          node scripts/build-installer.mjs --version "$VERSION"
+          npm run build:worker -w web
+          node scripts/package-worker.mjs --target windows-x64 --version "$VERSION" --ffmpeg-dir build/ffmpeg
+          node scripts/build-worker-installer.mjs --version "$VERSION" --fast
+      # In Windows PowerShell 5.1, and not in bash, as above.
+      - name: Try both on one PC
+        shell: powershell
+        run: scripts\worker-beside-server-test.ps1 -VibeSetup "$env:SETUPS\vibe-$env:VERSION-windows-x64-setup.exe" -WorkerSetup "$env:SETUPS\vibe-worker-$env:VERSION-windows-x64-setup.exe"
+
+  # The whole way as people have it: the server's setup, a film, Vibe Worker's setup, Approve in the browser, films that the computer converts, Pause in
+  # its icon, another address in the middle of a film, both of the next version, and goodbye. It runs where the job before this one does.
+  whole-way:
+    name: Vibe Worker, the whole way
+    if: (github.event.action != 'labeled' || github.event.label.name == 'beside') && (inputs.part == 'beside' || contains(github.event.pull_request.labels.*.name, 'beside'))
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ inputs.version || '9.9.9' }}
+      GITHUB_TOKEN: ${{ github.token }}
+      SETUPS: ${{ inputs.part == 'beside' && 'build/setups' || 'release' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # Not into release/: what lies there can be taken for something to publish.
+      - if: inputs.part == 'beside'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: vibe-windows-x64
+          path: build/setups
+      - if: inputs.part == 'beside'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: vibe-worker-windows-x64
+          path: build/setups
+      # (The version of Inno Setup is release.yml's.)
+      - run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version=6.7.1 -y --no-progress }
+      # The next version of both is made here in any case, for there is none yet. All of them at the same time.
+      - name: Build the setup programs
+        # (In bash the first command that fails ends the step, and "wait" fails as the one that it waits for.)
+        shell: bash
+        run: |
+          node scripts/fetch-ffmpeg.mjs --target windows-x64 --out build/ffmpeg
+          npm run build
+          npm run build:worker -w web
+          server() {
+            node scripts/package.mjs --target windows-x64 --version "$1" --ffmpeg-dir build/ffmpeg --out "$2" &&
+              node scripts/build-installer.mjs --version "$1" --zip "$2/vibe-$1-windows-x64.zip" --out "$2"
+          }
+          worker() {
+            node scripts/package-worker.mjs --target windows-x64 --version "$1" --ffmpeg-dir build/ffmpeg --out "$2" &&
+              node scripts/build-worker-installer.mjs --version "$1" --out "$2" --fast
+          }
+          made=()
+          both() {
+            server "$1" "$2" &
+            made+=($!)
+            worker "$1" "$2" &
+            made+=($!)
+          }
+          numbers="${VERSION#v}"
+          numbers="${numbers%%[-+]*}"
+          both "${numbers%.*}.$((${numbers##*.} + 1))" build/next
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then both "$VERSION" release; fi
+          for one in "${made[@]}"; do wait "$one"; done
+      # (With the Edge that this Windows has.)
+      - run: npm install --no-save --no-audit --no-fund playwright@1.63.0
+      # In Windows PowerShell 5.1, and not in bash, as above.
+      - name: The whole way
+        shell: powershell
+        run: node scripts\worker-whole-way.mjs --setups $env:SETUPS --next build\next --out build\whole-way
+      # (A job that reaches its time limit is cancelled, and hasn't failed.)
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: worker-whole-way
+          path: build/whole-way
+          if-no-files-found: ignore

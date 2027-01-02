@@ -5,7 +5,7 @@
  * previews and admin dashboards that poll, and low enough to stop a runaway client or someone hammering file and
  * stream endpoints. Counted per signed-in device (its token) or, without one, per address, so a household behind one
  * router isn't one bucket. Requests from this computer itself (the tray app, a worker on the same machine, a local
- * reverse proxy without a trusted-proxy entry) and remote workers' media and upload requests are not limited.
+ * reverse proxy without a trusted-proxy entry) and what remote workers do for their films are not limited.
  * MEDIAMAX_RATE_LIMIT sets requests per minute (0 = off).
  */
 import crypto from 'node:crypto';
@@ -34,6 +34,9 @@ export const isLoopback = (ip: string | undefined | null) => !!ip && LOOPBACK.te
  * folder that reads a token (token guesses there must count).
  */
 const JELLYFIN_WEB_PATH = /^\/jellyfin\/web\/(?!configurationpages?(?:[/?]|$))/i;
+
+/** A worker's line, report, line test, films and uploads. All else there counts, as a computer that asks to join. */
+const WORKER_AT_WORK = /^\/api\/v1\/workers\/(?:connect|report|line|media|out)(?:[/?]|$)/;
 
 const tokenHash = (token: string) => crypto.createHash('sha256').update(token).digest('base64url').slice(0, 22);
 
@@ -65,7 +68,7 @@ export function rateLimitOptions(max = rateLimitPerMinute()): RateLimitPluginOpt
     keyGenerator: clientKey,
     // Workers stream a film in and upload its segments with an unguessable per-run token; several jobs at a worker's
     // full speed can reach the ceiling on their own.
-    allowList: (req) => isLoopback(req.ip) || req.url.startsWith('/api/v1/workers/') || (JELLYFIN_WEB_PATH.test(req.url) && jellyfinEnabled()),
+    allowList: (req) => isLoopback(req.ip) || WORKER_AT_WORK.test(req.url) || (JELLYFIN_WEB_PATH.test(req.url) && jellyfinEnabled()),
     errorResponseBuilder: (_req, ctx) => new HttpError(429, `Too many requests: try again in ${ctx.after}`, 'rate_limited'),
   };
 }

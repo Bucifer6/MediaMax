@@ -14,7 +14,7 @@ const { buildApp } = await import('../src/app.ts');
 const { workerSocketTiming } = await import('../src/routes/workers.ts');
 const { attach, createWorker, deleteWorker } = await import('../src/services/workers/registry.ts');
 const { softwareTarget } = await import('../src/services/gpuSelect.ts');
-const { pauseBefore } = await import('../src/worker/main.ts');
+const { pauseBefore, workerTiming } = await import('../src/worker/main.ts');
 const { FAKE, removeAll, sleep, until } = await import('./film-fake.ts');
 const { ask, body, filmJob } = await import('./film-jobs.ts');
 const {
@@ -301,6 +301,189 @@ test('what a run waits for: the worker says it again when it is back, for a conv
   await w.until('the end of the other', () => ends(third).length === 1);
   assert.deepEqual(third.heard.filter((m) => m.jobId).map((m) => [m.jobId, m.type, m.again]), [['job-0', 'job.alive', true], ['job-1', 'job.exit', undefined]]);
   await endAll(w, third, 0);
+});
+
+test('`tryNow` doesn\'t wait for the pause, whatever that is for, nor for a try that nobody answers; while there is a line it changes nothing', async () => {
+  // Such a program says a word of its own before each hello (worker-program.ts).
+  const w = await program({ ...upToDate(), timing: { silenceMs: 60_000 }, way: { refuses: { 1: ['version', 60_000], 2: ['removed', null] } }, handshake: (n) => n !== 3 });
+  letIn(await hello(w, 0));
+  await w.until('the word that it is let in', () => w.own.now?.link.state === 'connected');
+  w.tell({ tryNow: true });
+  /** How long after a press the next try comes. */
+  const pressed = async (state: string) => {
+    await w.until(`it to be ${state}`, () => w.own.now?.link.state === state);
+    const [n, t] = [w.links.length, Date.now()];
+    w.tell({ tryNow: true });
+    await w.until('the next try', () => w.links.length > n);
+    return w.links[n].at - t;
+  };
+  await sleep(300);
+  assert.equal(w.links.length, 1);
+  w.links[0].raw.destroy();
+  // It would wait for 1 s, for 60 s, and for ever.
+  const waited = [await pressed('lost'), await pressed('refused')];
+  await w.until('the word that it is removed', () => JSON.stringify(w.own.now?.link) === JSON.stringify({ state: 'refused', why: 'removed' }));
+  await sleep(1500);
+  assert.equal(w.links.length, 3, 'not by itself');
+  waited.push(await pressed('refused'));
+  // To this one nobody gives an answer.
+  assert.equal(w.links.length, 4);
+  waited.push(await pressed('refused'));
+  assert.ok(waited.every((ms) => ms < 600), `${waited} ms`);
+  // (Its end is seen only when somebody reads there, and nobody closes this side.)
+  const { raw } = w.links[3];
+  raw.resume();
+  await w.until('that one to be given up', () => raw.readableEnded || raw.destroyed);
+  letIn(await hello(w, 4));
+  await w.until('it to be let in again', () => w.own.now?.link.state === 'connected');
+  await sleep(1500);
+  assert.equal(w.links.length, 5, 'no other try is left over');
+});
+
+/* ------------------------- its computer goes to sleep ------------------------- */
+
+/** Such a program says a word of its own before each hello (worker-program.ts). */
+const itsHello = async (w: Program, n: number) => {
+  await w.until(`hello on connection ${n}`, () => !!w.links[n]?.heard.some((m) => m.type === 'hello'), 15_000);
+  return w.links[n].heard.find((m) => m.type === 'hello')!;
+};
+
+test('leaves before sleep: the goodbye is its last word, its converter goes on, and nothing connects by itself; when it comes back it names the run', async () => {
+  const { w, link } = await converting({ ...upToDate(), fake: WORKS, way: {} });
+  letIn(link);
+  await goesOn(w);
+  w.tell({ leave: 'sleep' });
+  await w.until('that to be over', () => w.own.leftAfter.length === 1);
+  // (The server has closed the line by then, and does that when it has read all that came before.)
+  assert.deepEqual(link.heard.at(-1), { type: 'goodbye', why: 'sleep' });
+  assert.ok(w.own.leftAfter[0] < 900, `after ${w.own.leftAfter[0]} ms`);
+  await goesOn(w);
+  await sleep(3000);
+  assert.deepEqual([w.links.length, link.heard.at(-1)!.type, w.own.now!.link], [1, 'goodbye', { state: 'lost' }]);
+  // (That it comes back by itself after this time: the next test, with a shorter one.)
+  assert.equal(workerTiming.asleepMs, 20_000);
+
+  const t = Date.now();
+  w.tell({ comeBack: true });
+  assert.deepEqual((await itsHello(w, 1)).runs, ['job-0']);
+  assert.ok(w.links[1].at - t < 1000, `after ${w.links[1].at - t} ms`);
+  letIn(w.links[1], { 0: 'keep' });
+  await goesOn(w);
+  assert.deepEqual([w.started.length, ended(w)], [1, 0]);
+  // It is as on every other line: also the next loss, and the next sleep.
+  w.links[1].raw.destroy();
+  assert.deepEqual((await itsHello(w, 2)).runs, ['job-0']);
+  letIn(w.links[2], { 0: 'keep' });
+  w.tell({ leave: 'sleep' });
+  await w.until('the second goodbye', () => w.links[2].heard.at(-1)!.type === 'goodbye');
+});
+
+test('the computer stays awake after all: the worker is back by itself after its time, which doesn\'t begin anew when it is told of the sleep once more', async () => {
+  const { w, link } = await converting({ ...upToDate(), fake: WORKS, way: {}, timing: { silenceMs: 60_000, asleepMs: 3000 } });
+  letIn(link);
+  await goesOn(w);
+  const t = Date.now();
+  w.tell({ leave: 'sleep' });
+  await sleep(1500);
+  w.tell({ leave: 'sleep' });
+  await w.until('both to be over', () => w.own.leftAfter.length === 2);
+  assert.deepEqual((await itsHello(w, 1)).runs, ['job-0']);
+  const ms = w.links[1].at - t;
+  assert.ok(ms > 2900 && ms < 4300, `after ${ms} ms`);
+  letIn(w.links[1], { 0: 'keep' });
+  await goesOn(w);
+});
+
+test('told of a shutdown while it is away for a sleep, it stays away for as long as that takes, and a sleep after that makes it no shorter', async () => {
+  const { w, link } = await converting({ ...upToDate(), fake: WORKS, way: {}, timing: { silenceMs: 60_000, asleepMs: 1500 } });
+  letIn(link);
+  await goesOn(w);
+  w.tell({ leave: 'sleep' });
+  await sleep(500);
+  const t = Date.now();
+  w.tell({ leave: 'sleep', leaveMs: 5000 });
+  await sleep(500);
+  w.tell({ leave: 'sleep' });
+  await w.until('all to be over', () => w.own.leftAfter.length === 3);
+  assert.deepEqual((await itsHello(w, 1)).runs, ['job-0']);
+  const ms = w.links[1].at - t;
+  assert.ok(ms > 4900 && ms < 6300, `after ${ms} ms`);
+  letIn(w.links[1], { 0: 'keep' });
+  await goesOn(w);
+});
+
+test('asleep for longer than converters go on without their server: they end; when it wakes up the network may not be there at once, and the worker doesn\'t wait for long', async () => {
+  const { w, link } = await converting({ ...upToDate(), fake: WORKS, way: {}, onHello: (l, n) => n === 1 && l.raw.destroy() });
+  letIn(link);
+  await goesOn(w);
+  const pid = await converter(w);
+  w.tell({ leave: 'sleep' });
+  await w.until('that to be over', () => w.own.leftAfter.length === 1);
+  w.sleep(121_000);
+  await w.until('the converter to be gone', () => !there(pid));
+  assert.equal(w.links.length, 1);
+  w.tell({ comeBack: true });
+  assert.deepEqual((await itsHello(w, 1)).runs, []);
+  await itsHello(w, 2);
+  const ms = w.links[2].at - w.links[1].at;
+  assert.ok(ms > 900 && ms < 2500, `the next try after ${ms} ms`);
+});
+
+test('nobody takes the goodbye: after a second that is over all the same, and the worker can be stopped then as ever', async () => {
+  const w = await program({ ...upToDate(), way: {}, timing: { silenceMs: 60_000 } });
+  await itsHello(w, 0);
+  letIn(w.links[0]);
+  await w.until('the word that it is let in', () => w.own.now?.link.state === 'connected');
+  unplug(w.links[0]);
+  w.tell({ leave: 'sleep' });
+  await w.until('that to be over', () => w.own.leftAfter.length === 1);
+  assert.ok(w.own.leftAfter[0] > 900 && w.own.leftAfter[0] < 1400, `after ${w.own.leftAfter[0]} ms`);
+  w.tell({ stop: 'shutdown' });
+  await w.until('its end', () => w.own.stopped === 1);
+  await sleep(1500);
+  assert.deepEqual([w.links.length, w.own.now!.link], [1, { state: 'left' }]);
+});
+
+test('sleep changes nothing for a worker that isn\'t to try again by itself; and one that has said that it leaves for good is over', async () => {
+  const w = await program({ ...upToDate(), way: { codes: { 4001: ['removed', null] } }, timing: { silenceMs: 60_000, asleepMs: 300 } });
+  await itsHello(w, 0);
+  w.links[0].ws!.close(4001);
+  const REMOVED = { state: 'refused', why: 'removed' };
+  await w.until('the word that it is removed', () => w.own.now?.link.state === 'refused');
+  w.tell({ leave: 'sleep' });
+  await w.until('that to be over', () => w.own.leftAfter.length === 1);
+  await sleep(1000);
+  w.tell({ comeBack: true });
+  await sleep(500);
+  assert.deepEqual([w.links.length, w.own.now!.link], [1, REMOVED]);
+
+  w.tell({ tryNow: true });
+  await itsHello(w, 1);
+  letIn(w.links[1]);
+  await w.until('the word that it is let in', () => w.own.now!.link.state === 'connected');
+  w.tell({ say: { type: 'leaves' }, leave: 'sleep' });
+  await w.until('that to be over', () => w.own.leftAfter.length === 2);
+  assert.deepEqual([w.links[1].heard.at(-1), w.own.now!.link], [{ type: 'goodbye', why: 'sleep' }, { state: 'left' }]);
+});
+
+test('when its computer has slept the worker looks at its graphics cards again, for one can have been changed meanwhile; a line that is still there stays', async () => {
+  const w = await program({ ...upToDate(), way: {}, timing: { silenceMs: 60_000 } });
+  const looks = () => w.said().split('Asked for its cards').length - 1;
+  await itsHello(w, 0);
+  letIn(w.links[0]);
+  await w.until('its first look', () => looks() === 1);
+  w.tell({ leave: 'sleep' });
+  await w.until('that to be over', () => w.own.leftAfter.length === 1);
+  w.tell({ comeBack: true });
+  await itsHello(w, 1);
+  letIn(w.links[1]);
+  await w.until('its second look', () => looks() === 2);
+  await w.until('the word that it is let in', () => w.own.now!.link.state === 'connected');
+  // Windows doesn't always tell that it goes to sleep.
+  w.tell({ comeBack: true });
+  await w.until('its third look', () => looks() === 3);
+  await sleep(1500);
+  assert.deepEqual([looks(), w.links.length], [3, 2]);
 });
 
 for (const platform of process.platform === 'win32' ? ['win32'] : ['win32', 'linux']) {

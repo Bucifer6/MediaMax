@@ -62,18 +62,19 @@ function ipv4ToInt(ip: string) {
   return ip.split('.').reduce((a, b) => ((a << 8) | Number(b)) >>> 0, 0);
 }
 
+const sameNetwork = (a: string, b: string, mask: number) => (ipv4ToInt(a) & mask) === (ipv4ToInt(b) & mask);
+
+/** Whether an IPv4 address is in the network of the card with this address of this server. */
+export const inNetworkOf = (address: string, ip: string): boolean =>
+  Object.values(os.networkInterfaces()).flat().some((a) => a?.address === address && sameNetwork(address, ip, ipv4ToInt(a.netmask)));
+
 /** This server's address on the same subnet as `host` (so the device can reach our stream URLs). */
 export function localAddressFor(host: string): string {
   const target = host.replace(/^::ffff:/i, '');
   const ifs = Object.values(os.networkInterfaces()).flat().filter((a): a is os.NetworkInterfaceInfo => !!a && a.family === 'IPv4');
   if (net.isIPv4(target)) {
     if (isLoopback(target)) return '127.0.0.1';
-    const t = ipv4ToInt(target);
-    for (const a of ifs) {
-      if (a.internal) continue;
-      const mask = ipv4ToInt(a.netmask);
-      if ((ipv4ToInt(a.address) & mask) === (t & mask)) return a.address;
-    }
+    for (const a of ifs) if (!a.internal && sameNetwork(a.address, target, ipv4ToInt(a.netmask))) return a.address;
   }
   return ifs.find((a) => !a.internal)?.address ?? '127.0.0.1';
 }

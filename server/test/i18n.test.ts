@@ -69,10 +69,17 @@ const IN_EVERY_CATALOGUE = [
   'admin.workers.title', 'admin.workers.intro', 'admin.workers.none', 'admin.workers.add', 'admin.workers.pair', 'admin.workers.removeMessage', 'admin.targets.modeBasicHint',
   'admin.workers.use', ...['none', 'auto', 'busy', 'never'].map((use) => `admin.workers.use.${use}`), 'admin.workers.chooseFirst', 'admin.workers.listFirst', 'admin.workers.listDecides', 'admin.workers.advancedOnly',
   'admin.workers.pause', 'admin.workers.goOn', 'admin.workers.testAgain', 'admin.workers.notConnected', 'admin.workers.tooOldToPause', 'admin.workers.notPaired', 'admin.workers.noAnswer', 'admin.workers.defaultName',
+  'admin.workers.introApp', 'admin.workers.state.approved', 'admin.workers.removeApproved', 'admin.workers.removeCommand', 'admin.workers.twice', 'admin.workers.update', ...['wanted', 'running', 'notYet', 'serverFirst', 'failed', 'started', 'cant'].map((state) => `admin.workers.update.${state}`),
+  ...['install', 'connect', 'download', 'downloadPage', 'byCommand', 'mayAsk', 'mayAskHint', 'updates', 'updatesHint', 'seen', 'limited'].map((text) => `admin.workers.join.${text}`),
+  ...['home', 'somewhere', 'passedOn', 'before', 'helpsAlready', 'namesake', 'sameCode', 'code', 'approved', 'declined', 'gone', 'approvedAlready'].map((text) => `admin.workers.asks.${text}`),
+  'server.notif.computerAsks', 'server.notif.computerAsksWhere',
   ...Object.keys(en).filter((k) => k.startsWith('player.reason.')),
+  // The page of Vibe Worker, all of it.
+  ...Object.keys(en).filter((k) => k.startsWith('worker.')),
 ];
 test('texts that must be in every catalogue', () => {
   for (const key of ['bitrate', 'startsSmallerOn']) assert.ok(IN_EVERY_CATALOGUE.includes(`player.reason.${key}`), `found the reasons: ${key}`);
+  for (const key of ['welcome.text', 'problem.blocked', 'status.away']) assert.ok(IN_EVERY_CATALOGUE.includes(`worker.${key}`), `found the page of Vibe Worker: ${key}`);
   for (const [code, cat] of Object.entries({ en, ...CATALOGS })) {
     const missing = IN_EVERY_CATALOGUE.filter((k) => !(k in cat));
     assert.deepEqual(missing, [], `${code}: texts missing`);
@@ -122,11 +129,61 @@ test('where the list decides, the hint under a computer\'s choice names the sett
   }
 });
 
+test('what is said of a computer that asks names the button, the choice and the section by the names that these have in each language', () => {
+  const names = { sameCode: ['web.requests.approve'], helpsAlready: ['web.requests.approve'], namesake: ['web.requests.approve', 'admin.workers.use.never'], approved: ['admin.workers.title'], gone: ['admin.workers.title'] };
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    for (const [text, keys] of Object.entries(names)) {
+      const said = cat[`admin.workers.asks.${text}`] as string;
+      for (const key of keys) assert.ok(said?.includes(cat[key] as string), `${code}: "${cat[key]}" in "${said}"`);
+    }
+  }
+});
+
+test('how another computer is added and updated names the buttons, there and here, by the names that these have in each language', () => {
+  const names = { 'join.connect': ['app.connect.connect', 'web.requests.approve'], 'join.seen': ['app.connect.connect'], 'update.failed': ['admin.workers.update'] };
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    for (const [text, keys] of Object.entries(names)) {
+      const said = cat[`admin.workers.${text}`] as string;
+      for (const key of keys) assert.ok(said?.includes(cat[key] as string), `${code}: "${cat[key]}" in "${said}"`);
+    }
+  }
+});
+
 test('a computer that gets no name is called what the field for it calls it, in every language', () => {
   for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
     const [field, name] = ['admin.workers.pairName', 'admin.workers.defaultName'].map((key) => String(cat[key]));
     assert.ok(field!.toLowerCase().includes(name!.toLowerCase()), `${code}: "${name}" for "${field}"`);
   }
+});
+
+test('the line in the bell about a computer that asks to join names the page where it is approved as each language calls it', () => {
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    assert.ok(String(cat['server.notif.computerAsks']).includes('{name}'), code);
+    const where = String(cat['server.notif.computerAsksWhere']);
+    assert.ok(where.includes(`${cat['nav.admin'] as string} → ${cat['admin.overview.overview'] as string}`), `${code}: ${where}`);
+  }
+});
+
+test('the page of Vibe Worker names the pages of Admin, and its own button, as each language calls them', () => {
+  const named: Record<string, string[]> = {
+    'nav.admin': ['worker.approval.how'], 'admin.overview.overview': ['worker.approval.how'], 'worker.do.changeServer': ['worker.problem.another'],
+    'worker.do.askAgain': ['worker.status.posingAsk'], 'worker.do.back': ['worker.approval.another'],
+  };
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    for (const [name, texts] of Object.entries(named)) for (const key of texts) assert.ok(String(cat[key]).includes(cat[name] as string), `${code}: ${cat[key] as string}`);
+  }
+});
+
+test('every text that sends somebody to "Other computers" names the whole way there, as each language calls it', () => {
+  const texts = ['worker.problem.workerTooOld', 'worker.approval.off', 'worker.done.listed', 'worker.status.updateAdmin', 'worker.server.left', 'admin.workers.asks.approved', 'admin.workers.asks.gone'];
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {
+    const way = ['nav.admin', 'player.method.transcode', 'admin.workers.title'].map((key) => String(cat[key])).join(' → ');
+    for (const key of texts) assert.ok(String(cat[key]).includes(way), `${code}: ${cat[key] as string}`);
+  }
+});
+
+test('a worker by command is for Linux, for a Mac and for Docker', () => {
+  for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) for (const name of ['Linux', 'Mac', 'Docker']) assert.ok(String(cat['admin.workers.join.byCommand']).includes(name), `${code}: ${name}`);
 });
 
 test('Romanian uses comma-below ș ț, never cedilla ş ţ', () => {

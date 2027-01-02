@@ -28,6 +28,23 @@ test('this computer and worker media/upload requests are never limited', async (
   for (let i = 0; i < 12; i++) assert.notEqual((await get('/api/v1/workers/media/not-a-token', '192.168.1.60')).statusCode, 429);
 });
 
+test('what a worker does for its films is never limited; asking to join, and the line of a computer that was approved, count', async () => {
+  const { default: Fastify } = await import('fastify');
+  const { default: rateLimit } = await import('@fastify/rate-limit');
+  const { rateLimitOptions } = await import('../src/util/rateLimit.ts');
+  const only = Fastify();
+  await only.register(rateLimit, rateLimitOptions(5));
+  only.all('/api/v1/workers/*', async () => ({ ok: true }));
+  /** What the 6th request there hears. */
+  const sixth = async (path: string, remoteAddress: string) => {
+    for (let i = 0; i < 5; i++) assert.equal((await only.inject({ url: `/api/v1/workers/${path}`, remoteAddress })).statusCode, 200);
+    return (await only.inject({ url: `/api/v1/workers/${path}`, remoteAddress })).statusCode;
+  };
+  for (const [n, path] of ['connect', 'connect?key=vw_x', 'report', 'line', 'media/token', 'out/token/seg0.ts'].entries()) assert.equal(await sixth(path, `192.168.2.${n}`), 200, path);
+  for (const [n, path] of ['pair', 'link', 'pair?x=/connect', 'lines', 'connected'].entries()) assert.equal(await sixth(path, `192.168.3.${n}`), 429, path);
+  await only.close();
+});
+
 test("Jellyfin's website files are not limited while it is on; its ConfigurationPages API and the switched-off site are", async () => {
   const { createUser } = await import('../src/services/auth.ts');
   const { setJellyfinEnabled } = await import('../src/services/jellyfin/settings.ts');

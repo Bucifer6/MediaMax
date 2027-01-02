@@ -8,8 +8,9 @@
  * setup program updates itself. Setup stops Vibe, upgrades it in the folder it is in (keeping tray or service mode,
  * the port and the data) and starts it again. Three ways to run setup, best first:
  *   - the "Vibe updater" scheduled task that setup registers (update-vibe.ps1, running as SYSTEM, startable by any
- *     signed-in user): the server only writes the version wanted to <data>/update-request.json and starts the task,
- *     which downloads the release from GitHub itself, checks it against SHA256SUMS.txt and runs setup. No Windows
+ *     signed-in user): the server only writes the version wanted to <data>/update-request.json and starts the task.
+ *     That only reads the file, knows by its id whether it is a new request, and leaves it to the server to clear it
+ *     away. It downloads the release from GitHub itself, checks it against SHA256SUMS.txt and runs setup. No Windows
  *     permission prompt and nobody at the server. In tray mode a small helper, running as the signed-in user, waits
  *     for the task and starts the tray app again (setup can't: it runs as SYSTEM there);
  *   - background service without that task (installs made before it existed): the server downloads and checks
@@ -35,6 +36,7 @@ import { logger } from '../util/log.js';
 import { HttpError, conflict } from '../util/errors.js';
 import { runningAsSystem } from '../util/winpaths.js';
 import { trimTrailingSlashes } from '../util/misc.js';
+import { compareSemver } from '../util/semver.js';
 
 const log = logger('updates');
 
@@ -46,26 +48,7 @@ const UPDATER_TASK = 'Vibe updater';
 
 /* ------------------------------ versions ------------------------------ */
 
-/** Semantic version order: 1.10.0 > 1.9.3, and a pre-release sorts before its release (1.2.0-beta.1 < 1.2.0). */
-export function compareSemver(a: string, b: string): number {
-  const split = (v: string) => {
-    const [core, pre = ''] = v.trim().replace(/^v/i, '').split('+')[0].split(/-(.*)/s);
-    return { core: core.split('.').map((x) => parseInt(x, 10) || 0), pre: pre ? pre.split('.') : [] };
-  };
-  const x = split(a), y = split(b);
-  for (let i = 0; i < 3; i++) if ((x.core[i] ?? 0) !== (y.core[i] ?? 0)) return (x.core[i] ?? 0) - (y.core[i] ?? 0);
-  if (!x.pre.length || !y.pre.length) return (x.pre.length ? -1 : 0) + (y.pre.length ? 1 : 0);
-  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
-    const p = x.pre[i], q = y.pre[i];
-    if (p === undefined) return -1;
-    if (q === undefined) return 1;
-    const pn = /^\d+$/.test(p), qn = /^\d+$/.test(q);
-    if (pn && qn && +p !== +q) return +p - +q;
-    if (pn !== qn) return pn ? -1 : 1;
-    if (!pn && p !== q) return p < q ? -1 : 1;
-  }
-  return 0;
-}
+export { compareSemver };
 
 /* ------------------------------ install kind ------------------------------ */
 
@@ -180,6 +163,14 @@ function toRelease(r: GhRelease): UpdateRelease {
   };
 }
 
+/** The releases that count, the newest first. `pre`: pre-releases, too. `first`: one that counts in any case, and comes before all others. */
+function usable(list: GhRelease[], pre: boolean, first?: (r: GhRelease) => boolean): GhRelease[] {
+  const isFirst = (r: GhRelease) => first?.(r) ?? false;
+  return list
+    .filter((r) => !r.draft && /^v?\d+\.\d+\.\d+/.test(r.tag_name) && (isFirst(r) || pre || !r.prerelease))
+    .sort((a, b) => Number(isFirst(b)) - Number(isFirst(a)) || compareSemver(b.tag_name, a.tag_name));
+}
+
 /** Ask GitHub for the newest release (pre-releases too when the setting is on). */
 export async function checkForUpdates(): Promise<UpdateStatus> {
   if (state !== 'idle') return updateStatus();
@@ -191,8 +182,7 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
     const res = await fetch(url, { headers: headers(), signal: AbortSignal.timeout(30000) });
     if (!res.ok) throw new Error(res.status === 404 ? 'No releases found' : `GitHub answered HTTP ${res.status}`);
     const body = (await res.json()) as GhRelease | GhRelease[];
-    const list = (Array.isArray(body) ? body : [body]).filter((r) => !r.draft && /^v?\d+\.\d+\.\d+/.test(r.tag_name) && (pre || !r.prerelease));
-    const newest = list.sort((a, b) => compareSemver(b.tag_name, a.tag_name))[0];
+    const newest = usable(Array.isArray(body) ? body : [body], pre)[0];
     if (!newest) throw new Error('No releases found');
     assets = newest.assets ?? [];
     assetsAt = Date.now();
@@ -346,9 +336,22 @@ export function helperStartArgs(powershellExe: string, encodedScript: string): s
   return ['start', '""', '/min', powershellExe, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encodedScript];
 }
 
+const requestFile = () => path.join(config.dataDir, 'update-request.json');
+
+/** What the updater task was asked for is done, or isn't to be done any more: the task itself leaves it there. */
+function clearRequest() {
+  try {
+    fs.rmSync(requestFile(), { force: true });
+  } catch (e) {
+    log.warn(`The request to the updater task can't be taken back: ${(e as Error).message}`);
+  }
+}
+
 /** Ask the "Vibe updater" task to install `version` (see update-vibe.ps1). */
 async function startUpdaterTask(version: string) {
-  fs.writeFileSync(path.join(config.dataDir, 'update-request.json'), JSON.stringify({ version }));
+  // (Whole or not at all: the task can look at any time.)
+  fs.writeFileSync(`${requestFile()}.part`, JSON.stringify({ version, id: crypto.randomUUID().replaceAll('-', '') }));
+  fs.renameSync(`${requestFile()}.part`, requestFile());
   if (serviceMode) {
     // Setup ends the server's own task (and what it started), but not this separate one.
     const started = await run(schtasksExe(), ['/Run', '/TN', UPDATER_TASK]);
@@ -416,7 +419,8 @@ export function readUpdaterResult(file = path.join(updaterDir(), 'result.json'))
 /** Windows setup installs: is the updater task there, does Vibe run as the service, and how did the last update go. */
 export async function initUpdates() {
   cleanupAfterUpdate();
-  if (detectInstall() !== 'windows-setup') return;
+  if ((pretended ?? detectInstall()) !== 'windows-setup') return;
+  clearRequest();
   const [task, service] = await Promise.all([run(schtasksExe(), ['/Query', '/TN', UPDATER_TASK]), isServiceMode()]);
   updaterTask = task.code === 0;
   serviceMode = service;
@@ -480,6 +484,7 @@ export async function installUpdate(actor: { id: string; displayName: string } |
         if (state !== 'installing') return clearInterval(watch);
         if (!r || !(Date.parse(r.at) > Date.parse(startedAt)) || r.ok) return;
         clearInterval(watch);
+        clearRequest();
         state = 'idle';
         save({ resultSeen: r.at, lastError: `The update did not install: ${r.message}` });
         logActivity('server', `Updating Vibe to ${version} failed: ${r.message}`, { severity: 'error' });
@@ -505,6 +510,7 @@ export async function installUpdate(actor: { id: string; displayName: string } |
     // Still running long after that: setup failed or was cancelled, so allow another try.
     setTimeout(() => {
       if (state !== 'installing') return;
+      clearRequest();
       state = 'idle';
       const r = updaterTask ? readUpdaterResult() : null;
       save({
@@ -518,6 +524,7 @@ export async function installUpdate(actor: { id: string; displayName: string } |
     }, 10 * 60000).unref();
     return updateStatus();
   } catch (e) {
+    clearRequest();
     state = 'idle';
     progress = null;
     const msg = (e as Error).message;
@@ -572,13 +579,25 @@ export function pickAppAsset(list: Asset[], flavor: 'phone' | 'tv', version: str
   return list.find((a) => a.name.toLowerCase() === want && trustedDownloadUrl(a.browser_download_url)) ?? null;
 }
 
-const appCache = new Map<string, { at: number; info: AppUpdateInfo | null }>();
-const APP_CACHE_MS = 3600000;
+/** The setup program of Vibe Worker, from the same place only. */
+function pickWorkerSetup(list: Asset[], version: string): Asset | null {
+  return list.find((a) => a.name === `vibe-worker-${version}-windows-x64-setup.exe` && trustedDownloadUrl(a.browser_download_url)) ?? null;
+}
 
-/**
- * The newest Android app build in the releases (stable, or beta = pre-releases too). Cached an hour per channel so a
- * houseful of TVs checking at start-up asks GitHub once. null when no release carries that build.
- */
+/** What was found in the releases, by what was looked for. null: none of them has it. */
+type Found<K, T> = Map<K, { at: number; info: T | null }>;
+const FOUND_COUNTS_MS = 3600000;
+
+/** What `its` finds in the first of the releases that has it. Remembered for an hour, so that a houseful of TVs checking at start-up asks GitHub once. */
+async function findIn<K, T>(found: Found<K, T>, key: K, releases: (all: GhRelease[]) => GhRelease[], its: (r: GhRelease) => T | null): Promise<T | null> {
+  const hit = found.get(key);
+  if (hit && Date.now() - hit.at < FOUND_COUNTS_MS) return hit.info;
+  let info: T | null = null;
+  for (const r of releases(await fetchReleases())) if ((info = its(r))) break;
+  found.set(key, { at: Date.now(), info });
+  return info;
+}
+
 let releasesInFlight: Promise<GhRelease[]> | null = null;
 let releasesFailedAt = 0;
 const FAILURE_BACKOFF_MS = 10 * 60000;
@@ -601,26 +620,49 @@ async function fetchReleases(): Promise<GhRelease[]> {
   return releasesInFlight;
 }
 
+const appCache: Found<string, AppUpdateInfo> = new Map();
+
+/** The newest Android app build in the releases (stable, or beta = pre-releases too). null when no release carries that build. */
 export async function latestAppBuild(flavor: 'phone' | 'tv', beta: boolean): Promise<AppUpdateInfo | null> {
   // The admin turned update checks off (Admin → Updates): the server doesn't contact GitHub for anyone.
   if (!getSettings().updates.autoCheck) return null;
-  const key = `${flavor}:${beta}`;
-  const hit = appCache.get(key);
-  if (hit && Date.now() - hit.at < APP_CACHE_MS) return hit.info;
-  const list = (await fetchReleases()).filter((r) => !r.draft && /^v?\d+\.\d+\.\d+/.test(r.tag_name) && (beta || !r.prerelease));
-  list.sort((a, b) => compareSemver(b.tag_name, a.tag_name));
-  let info: AppUpdateInfo | null = null;
-  for (const r of list) {
+  return findIn(appCache, `${flavor}:${beta}`, (all) => usable(all, beta), (r) => {
     const asset = pickAppAsset(r.assets ?? [], flavor, r.tag_name);
-    if (!asset) continue;
+    if (!asset) return null;
     const rel = toRelease(r);
-    info = { version: rel.version, prerelease: rel.prerelease, url: asset.browser_download_url, sizeBytes: asset.size ?? null, notes: rel.notes.slice(0, 4000), releaseUrl: rel.url };
-    break;
-  }
-  appCache.set(key, { at: Date.now(), info });
-  return info;
+    return { version: rel.version, prerelease: rel.prerelease, url: asset.browser_download_url, sizeBytes: asset.size ?? null, notes: rel.notes.slice(0, 4000), releaseUrl: rel.url };
+  });
 }
+
+/** Where Vibe Worker can be had, by whether trial versions are wanted. */
+const workerCache: Found<boolean, { version: string; url: string }> = new Map();
+
+/**
+ * The setup program of Vibe Worker: this server's version, for that is the one it is to have; when GitHub has it no more, the newest one that is there. null: there is none, or
+ * the admin turned update checks off, and then nobody is asked.
+ */
+export async function workerDownload(): Promise<{ version: string; url: string } | null> {
+  const { autoCheck, includePrereleases } = getSettings().updates;
+  if (!autoCheck) return null;
+  const isOurs = (r: GhRelease) => compareSemver(r.tag_name, config.version) === 0;
+  return findIn(workerCache, includePrereleases, (all) => usable(all, includePrereleases, isOurs), (r) => {
+    const version = r.tag_name.replace(/^v/, '');
+    const setup = pickWorkerSetup(r.assets ?? [], version);
+    return setup && { version, url: setup.browser_download_url };
+  });
+}
+
+/** What is known of that, at once. The rest is looked up meanwhile, for the next time. */
+export function knownWorkerDownload(): { version: string; url: string } | null {
+  const { autoCheck, includePrereleases } = getSettings().updates;
+  if (!autoCheck) return null;
+  // (When GitHub can't be reached it is left alone for a while, and the pages link to the releases page.)
+  workerDownload().catch(() => {});
+  return workerCache.get(includePrereleases)?.info ?? null;
+}
+
 export const clearAppBuildCache = () => {
   appCache.clear();
+  workerCache.clear();
   releasesFailedAt = 0;
 };

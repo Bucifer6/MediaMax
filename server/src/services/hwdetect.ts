@@ -73,12 +73,35 @@ export interface CardList {
   runsIn: 'background' | 'desktop' | null;
   /** The processor's cores. Absent: not known. */
   cores?: number;
+  /** Vibe runs as another account than at its last hardware test (runsAs). */
+  otherAccount?: boolean;
 }
 type Cards = HwDevice[] | CardList | Promise<HwDevice[] | CardList>;
 const cardList = (cards: HwDevice[] | CardList): CardList => (Array.isArray(cards) ? { devices: cards, unanswered: [], runsIn: null } : cards);
 
 /** What the hardware tests run, and the devices they are for (tests give others). `speed` and `picture`: for how fast those are. */
 export const hardwareTest = { run: runFfmpeg, cards: (): Cards => askCards(), speed: runSpeed, picture: speedPicture };
+
+/**
+ * Whether somebody uses this computer over Remote Desktop, where Windows may keep the cards from Vibe. null: that isn't known yet, and no card is tested until it
+ * is, or until that has taken too long: what fails then counts as if it were on. (Only a worker that runs on somebody's desktop puts its own answer here. Once that is yes or no it is never null again.)
+ */
+export const remoteDesktop = { now: (): boolean | null => false };
+/** How often it is asked again while that isn't known, and for how long at most: whoever would say it may never do so. (Tests shorten it.) */
+export const desktopTiming = { askMs: 250, longestMs: 60_000 };
+
+/**
+ * As which account Vibe runs, for one that can be given another: Windows can let that one have cards that it kept from the first, or the other way round. null: nobody
+ * says it. (Only Vibe Worker as an app puts its answer here.)
+ */
+export const runsAs = { now: (): string | null => null };
+/** As which account the last hardware test was made. (In this computer's own database, and not in the report, which a worker's server gets as well.) */
+const TESTED_AS_KEY = 'hardwareTestedAs';
+/** (What isn't known says nothing.) */
+function hasOtherAccount(): boolean {
+  const [now, before] = [runsAs.now(), getKv<string | null>(TESTED_AS_KEY, null)];
+  return !!now && !!before && now !== before;
+}
 
 /** What a program says; null when it can't be started, fails or isn't done in time. Exported for tests. */
 export async function cmd(bin: string, args: string[], timeout = 5000): Promise<string | null> {
@@ -262,7 +285,7 @@ let cores: number | null = null;
 async function askedFor(cards: () => Cards): Promise<CardList> {
   const list = cardList(await cards());
   cores = list.cores ?? cores;
-  return list;
+  return { ...list, otherAccount: hasOtherAccount() };
 }
 export const findDevices = async (platform = process.platform): Promise<HwDevice[]> => (await askCards(platform)).devices;
 
@@ -278,7 +301,7 @@ const stillKnown = (now: HwDevice, before: HwDevice): HwDevice => ({
 /**
  * What is different now from the cards that a report is about. `devices` and `runsIn`: what is known now, the new answers with those
  * from before where there is none. `test`: a card that wasn't there, is another model than the one in its place before, or has another driver;
- * all of them when Vibe runs in another way, in which Windows may keep them from it. Its name alone says nothing. Pure.
+ * all of them when Vibe runs in another way or as another account, in which Windows may keep them from it. Its name alone says nothing. Pure.
  */
 export function compareCards(before: Pick<HwDetectReport, 'devices' | 'runsIn'>, now: CardList): {
   devices: HwDevice[]; runsIn: CardList['runsIn'];
@@ -309,7 +332,7 @@ export function compareCards(before: Pick<HwDetectReport, 'devices' | 'runsIn'>,
     return card;
   });
   devices.push(...last.filter((d) => !answered(d)));
-  const otherWay = !!before.runsIn && !!now.runsIn && before.runsIn !== now.runsIn;
+  const otherWay = !!now.otherAccount || (!!before.runsIn && !!now.runsIn && before.runsIn !== now.runsIn);
   const keys = (list: HwDevice[]) => [...new Set(list.flatMap((d) => deviceKeyOf(d) ?? []))];
   return { devices, runsIn: now.runsIn ?? before.runsIn ?? null, test: keys(otherWay ? devices : changed), gone: keys(left) };
 }
@@ -543,8 +566,13 @@ function untried(cand: Candidate): HwMethodResult {
 
 /** A result of which a test ran into its time limit. */
 const timedOut = (m: HwMethodResult, at = new Date().toISOString()) => Object.assign(m, { incomplete: true, timedOutAt: at });
-/** What these tests have shown. It isn't complete when one of them wasn't done in time or had no free place on the card. */
-const shownBy = (tests: MethodTests, m: HwMethodResult) => (tests.late ? timedOut(m) : tests.noPlace ? Object.assign(m, { incomplete: true }) : m);
+/** A result of which something has failed over Remote Desktop. */
+const overRemote = (m: HwMethodResult) => Object.assign(m, { failedOverRemote: true });
+/** What these tests have shown. It isn't complete when one of them wasn't done in time, or had no free place on the card. */
+const shownBy = (tests: MethodTests, m: HwMethodResult) => {
+  if (tests.remote) overRemote(m);
+  return tests.late ? timedOut(m) : tests.noPlace ? Object.assign(m, { incomplete: true }) : m;
+};
 
 /** Where a method converts on this computer. */
 const targetOf = (m: Pick<Candidate, 'hwAccel' | 'device' | 'gpuIndex' | 'cudaIndex' | 'qsvApi'>, platform: string): HwTarget =>
@@ -562,6 +590,8 @@ class MethodTests {
   late = false;
   /** NVIDIA had no free place for one of them: that says nothing about the card, which doesn't hang either. */
   noPlace = false;
+  /** One of them has failed over Remote Desktop: that can be the only reason, and says nothing about the card. */
+  remote = false;
 
   constructor(readonly cand: Candidate, readonly build: Build) {
     this.sw = cand.hwAccel === 'none';
@@ -582,6 +612,7 @@ class MethodTests {
     const r = await (!this.sw ? testOn(cardOf(this.cand), args, this.cand) : toneMap === 'libplacebo' ? testOn(ANY_CARD, args, this.cand) : hardwareTest.run(args));
     this.late ||= r.timedOut;
     this.noPlace ||= !r.ok && noFreePlace(r.stderr ?? '');
+    this.remote ||= !r.ok && !this.sw && remoteDesktop.now() !== false;
     return r;
   }
 }
@@ -677,14 +708,46 @@ async function testMethod(cand: Candidate, build: Build, samples: Samples): Prom
  * left alone. Exported for tests.
  */
 export async function withQsvFallback(first: HwMethodResult, cand: Candidate, test: (c: Candidate) => Promise<HwMethodResult>): Promise<HwMethodResult> {
-  if (cand.hwAccel !== 'qsv' || cand.qsvApi !== 'd3d11' || !first.available || first.works || first.incomplete) return first;
+  if (cand.hwAccel !== 'qsv' || cand.qsvApi !== 'd3d11' || !first.available || first.works || first.timedOutAt) return first;
   const second = await test({ ...cand, qsvApi: 'dxva2' });
+  // (Also when this one works: a newer card is to go back to D3D11.)
+  if (first.failedOverRemote || second.failedOverRemote) [first, second].forEach(overRemote);
   if (second.works) {
     second.notes.unshift(`Runs over DXVA2: the D3D11 test failed (${first.error ?? 'unknown error'}). This is normal for 6th–10th gen Intel graphics.`);
     return second;
   }
   first.notes.push(`Also tried over DXVA2: ${second.error ?? 'failed'}.`);
-  return second.incomplete ? timedOut(first, second.timedOutAt) : first;
+  return second.timedOutAt ? timedOut(first, second.timedOutAt) : first;
+}
+
+/** A graphics card (its key as in a report), whether one of its methods works here, and else why the first that was tested doesn't. */
+export interface TriedCard { key: string; name: string; works: boolean; error: string | null }
+
+/**
+ * Only whether the graphics cards of this computer work for the account and in the session in which this runs. No report is read, and none is stored. Neither the
+ * processor nor, on Windows, an adapter of a maker that nobody knows is named: most likely that is no card at all. It throws when ffmpeg doesn't say what it can do.
+ */
+export function tryCards(): Promise<TriedCard[]> {
+  return inQueue(async () => {
+    const { platform } = process;
+    const devices = cardList(await hardwareTest.cards()).devices.filter(({ vendor }) => platform !== 'win32' || vendor !== 'unknown');
+    if (!devices.length) return [];
+    const [encoders, filters] = [await ffmpegCaps('-encoders'), await ffmpegCaps('-filters')];
+    if (!encoders.whole || !filters.whole) throw new Error(`${path.basename(config.ffmpeg)} hasn't said what it can do`);
+    const cards = planCandidates(platform, devices, encoders.list).filter(({ hwAccel, deviceName }) => hwAccel !== 'none' && deviceName);
+    // (These tests map no tones.)
+    const features: FfmpegFeatures = { openclBt2390: false, hasFilter: (f) => filters.list.has(f) };
+    const build: Build = { platform, encoders: encoders.list, filters: filters.list, pixFmts: new Set(), features };
+    const tests = (cand: Candidate) => testEncoders(new MethodTests(cand, build));
+    const tried = new Map<string, TriedCard>();
+    for (const cand of cards) {
+      const key = cardOf(cand);
+      if (tried.get(key)?.works) continue;
+      const { works, error } = await withQsvFallback(await tests(cand), cand, tests);
+      if (works || !tried.has(key)) tried.set(key, { key, name: cand.deviceName!, works, error: works ? null : error });
+    }
+    return [...tried.values()];
+  });
 }
 
 /* ------------------------------ public ------------------------------- */
@@ -769,6 +832,9 @@ let line: Promise<boolean> = Promise.resolve(false);
 interface WholeTest { report: Promise<HwDetectReport>; begun: boolean; asked: boolean }
 /** The one that runs or waits. */
 let whole: WholeTest | null = null;
+
+/** Hardware tests run or wait: what the listeners were told last. */
+export const hardwareTestRunning = (): boolean => inLine > 0;
 
 /** For a test that is no hardware test: it waits for its turn as well. */
 function inQueue<T>(test: () => Promise<T>): Promise<T> {
@@ -1029,6 +1095,9 @@ function dueTests(quiet: boolean): SpeedTest[] {
   });
 }
 
+/** A note keeps this device from its speed test (speedNote.ts): that isn't measured again by itself. */
+export const keptFromSpeedTest = (report: HwDetectReport, device: string): boolean => speedTestsOf(report).some((t) => t.device === device && wentDownWith(notedAs(t)));
+
 /**
  * Measure these devices (their keys) anew as soon as nothing is converted, also where the last test has failed; all of them when none is
  * named. Until then their figures count. (Not one that a note keeps from its test: only somebody can want that again, runDetection.)
@@ -1107,13 +1176,27 @@ function storeFigure(t: SpeedTest, made: SpeedFigure | null) {
   store({ ...report, methods: report.methods.map((m) => (m === method ? measured : m)) }, []);
 }
 
+/** Looks at once whether there is something to measure. null: nobody measures here. */
+let lookNow: (() => void) | null = null;
+
+/**
+ * Somebody waits for the figures: what has none is measured now instead of after the next look, also where the last test has failed. While that can't be (a film is
+ * converted) it waits as ever, and what has a figure keeps its time. `anew`: false when only something was in the way of a look, and that is over. Then all keep
+ * their time, also one that is to be tried again later (laterAgain).
+ */
+export function lookAtSpeeds({ anew = true } = {}): void {
+  const report = anew ? getDetectReport(false) : null;
+  for (const { id, figure } of report ? speedTestsOf(report) : []) if (!figure) nextAt.delete(id);
+  lookNow?.();
+}
+
 /** A speed test runs just now, or its picture is being made. */
 let measuring = false;
 export const speedTestRunning = (): boolean => measuring;
 
 /**
  * From now on measure how fast the devices are that work here, one after the other, whenever a figure is missing or is to be measured
- * again. Only while `idle` (no conversion is at work on this computer, and nobody has paused it) and `wanted`; one that begins ends the test. `below`: at the
+ * again. Only while `idle` (no conversion is at work on this computer, and it isn't to have its rest) and `wanted`; one that begins ends the test. `below`: at the
  * priority of a worker's films, and with all threads: the setting for those is about the server's processor. Call what this answers to
  * end it.
  */
@@ -1190,12 +1273,20 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
   };
 
   let looking = false;
-  const look = async () => {
-    if (looking) return;
+  /** Somebody has asked for a look during this one, which may be past a device that is to be measured since then. */
+  let onceMore = false;
+  /** `inTime`: it has come after its pause. One that hasn't knows too little to call the computer quiet, and leaves that to the next one. */
+  const look = async (inTime: boolean) => {
+    if (looking) {
+      onceMore ||= !inTime;
+      return;
+    }
     looking = true;
-    const { ms, others } = used();
-    quiet = others <= speedWatch.quiet && ms < speedWatch.lookMs + LATE_MS;
-    used = watchOthers();
+    if (inTime) {
+      const { ms, others } = used();
+      quiet = others <= speedWatch.quiet && ms < speedWatch.lookMs + LATE_MS;
+      used = watchOthers();
+    } else quiet = false;
     try {
       for (const { id } of goesOn() ? dueTests(quiet) : []) {
         const picture = await inItsTurn(id, false, pictureFor);
@@ -1206,11 +1297,17 @@ export function measureSpeeds({ idle, wanted, below }: { idle: () => boolean; wa
     } finally {
       looking = false;
     }
+    if (!onceMore) return;
+    onceMore = false;
+    void look(false);
   };
-  const timer = setInterval(() => void look(), speedWatch.lookMs).unref();
+  const timer = setInterval(() => void look(true), speedWatch.lookMs).unref();
+  const atOnce = () => void look(false);
+  lookNow = atOnce;
   return () => {
     clearInterval(timer);
     end.abort();
+    if (lookNow === atOnce) lookNow = null;
   };
 }
 
@@ -1332,6 +1429,9 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   };
   const progressAfter = (done: number) => progress?.(Math.round(5 + (done / (1 + cards.length)) * 95));
   progressAfter(1);
+  // (What failed on a card before that is known would count as broken. This alone doesn't keep the program going.)
+  const waitsUntil = performance.now() + desktopTiming.longestMs;
+  while (cards.length && remoteDesktop.now() === null && performance.now() < waitsUntil) await sleep(desktopTiming.askMs, undefined, { ref: false });
   for (const [done, i] of cards.entries()) {
     if (await hangs(i)) {
       methods[i] = { ...methods[i], incomplete: true };
@@ -1348,6 +1448,9 @@ async function runDetection(progress?: Progress, { these, asked = () => false }:
   const when = only ? { ranAt: last!.ranAt, durationMs: last!.durationMs } : { ranAt: new Date().toISOString(), durationMs };
   const report = reportOf({ ...when, ...listed({ devices, runsIn }), ...(methods.some((m) => m.incomplete) ? { incomplete: true } : {}) });
   store(report, only ? [...only, ...gone] : undefined);
+  const account = runsAs.now();
+  // (Also after a test of single cards: with another account that was one of all cards.)
+  if (account) setKv(TESTED_AS_KEY, account);
   if (asked()) forgetNotes();
   if (only) measureMissing(report, only);
   else measureAgain();

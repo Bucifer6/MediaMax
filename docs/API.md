@@ -336,8 +336,20 @@ the hardware path) and `toneMap`.
 | GET | `/admin/workers` | | `TranscodeWorkerInfo[]` |
 | POST | `/admin/workers` | `{ name }` | `{ worker, key }`: pairs one. The key is only shown here. An administrator signed in on a device: an API key gets 403 `api_key_not_allowed` |
 | PATCH | `/admin/workers/:id` | `{ name?, use?, paused? }` | `TranscodeWorkerInfo`. What isn't given stays as it is. `use`: `auto`, `busy` (only when the server is busy) or `never`. `paused`: 409 `worker_offline` while it isn't connected, 409 `worker_too_old` up to 1.0.66 |
-| DELETE | `/admin/workers/:id` | | `{ ok: true }`: its key stops working at once |
+| DELETE | `/admin/workers/:id` | | `{ ok: true }`: it isn't let in any more, at once |
 | POST | `/admin/workers/:id/detect` | | `{ ok: true }`: its hardware test begins, and its report comes about a minute later. 400 `worker_offline` |
+| POST | `/admin/workers/:id/update` | | `{ ok: true }`: it is asked to come to this server's version. 409 `worker_offline`, or `worker_cant_update` when it has that already or can't update itself |
+| GET | `/admin/workers/asking` | | `ComputersAsking`: computers that ask to join, see below |
+| PUT | `/admin/workers/asking` | `{ mayAsk }` | `ComputersAsking`. Whether new computers may ask to join. `false` also ends the requests that wait |
+| POST | `/admin/workers/asking/:id/approve` | | `TranscodeWorkerInfo`: from now on it helps. An administrator signed in on a device: an API key gets 403 `api_key_not_allowed`. Compare the code first |
+| POST | `/admin/workers/asking/:id/decline` | | `{ ok: true }`. It can ask again |
+
+`ComputersAsking` is new after 1.0.68: `{ out, mayAsk, requests, seen, limited, download }`. `requests`: who waits, the oldest first, with `id` (of
+the request), `name`, `address`, `version`, the six digits `code` that the computer shows as well, `expiresAt` (10 minutes after it has asked), and
+`before`, `helpsAlready` and `namesake` when a computer that is known already could be the same. `seen`: who looks for a server and hasn't asked
+yet. `limited`: who has asked too often in the last 10 minutes. `out`: Vibe Worker can be had; `download { version, url }`, null when it isn't
+known. To approve or decline a request that isn't there gets 404 `request_unknown`, 409 `request_approved` (somebody was faster) or 410
+`request_gone` (that computer no longer asks).
 
 An unknown id gets 404 `worker_unknown`. `PATCH` with `use` or `paused` is new after 1.0.66: an older server takes such a
 request for a new name. So send them only when its answer has the field.
@@ -354,6 +366,13 @@ request for a new name. So send them only when its answer has the field.
   plays such a film is converted there; null: not known. Divided by 1.5 and rounded down that is the number of films side by side
   that the pages show.
 - `networkMbps`: how fast the line between the two is, the slower of its two ways; null: not measured.
+
+After 1.0.68 also:
+
+- `paired`: `command`, or `approved` for Vibe Worker. `address`: where its line comes from, or came from last.
+- `update`: it has an older version than this server. `wanted`: it waits for `POST …/update`, or hasn't begun; `running`; `notYet`: the version can't be
+  had yet or couldn't be fetched, and it tries again by itself (`updateReason`: why, in that computer's own words); `serverFirst`: only a newer one
+  can be had, so update this server; `failed`. Missing: it has this version, isn't there, or can't update itself.
 
 ## Discovery: recommendations, My List, calendar, notifications
 | Method | Path | Body / Query | Returns |

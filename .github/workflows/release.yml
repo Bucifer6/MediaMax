@@ -4,6 +4,8 @@ name: Release
 # smoke-tested on their own OS, attached to a GitHub Release; and a multi-arch Docker image on GHCR.
 # The releases page keeps the five latest releases and 1.0.56 (Mac downloads): the last job removes the other older ones.
 # Manual runs build and test everything; they publish only when "publish" is ticked.
+# Vibe Worker, the program for another Windows PC, goes along once it is out (APP_IS_OUT, scripts/app-is-out.mjs). Its two jobs are
+# worker-app.yml, called twice; then neither the image nor the release goes out before both are green.
 on:
   push:
     tags: ['v*']
@@ -13,6 +15,10 @@ on:
         description: Publish the GitHub Release and push the Docker image
         type: boolean
         default: false
+      with_app:
+        description: With the app (Vibe Worker). Only for a run that doesn't publish; one that does goes by whether the app is out
+        type: boolean
+        default: true
 
 concurrency:
   group: release-${{ github.ref }}
@@ -29,9 +35,12 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
       publish: ${{ steps.v.outputs.publish }}
+      app: ${{ steps.v.outputs.app }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           pkg=$(node -p "require('./package.json').version")
@@ -55,19 +64,27 @@ jobs:
             echo "::error::Version $version: the minor and patch numbers must stay below 100 (app build codes). Release the next minor version instead."
             exit 1
           fi
-          # A manual run publishes only a version that isn't released yet, or again from the commit it was released from.
+          # A manual run publishes only a version that has no tag yet, or from the commit of its tag.
           if [[ "$publish" == true && "$GITHUB_REF" != refs/tags/v* ]]; then
             tagged=$(git ls-remote --tags origin "refs/tags/v$version" "refs/tags/v$version^{}" | tail -n 1 | cut -f1)
             if [[ -n "$tagged" && "$tagged" != "$GITHUB_SHA" ]]; then
-              echo "::error::v$version is already released from commit $tagged. Bump the version to publish this commit."
+              # (The tag comes before the trials: when one of them is red it is there without a release.)
+              if said=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" 2>&1); then released="and released"
+              elif [[ "$said" == *"HTTP 404"* ]]; then released="but not released"
+              else released="and GitHub doesn't say whether it is released"
+              fi
+              echo "::error::v$version is already tagged at commit $tagged, $released. Bump the version to publish this commit."
               exit 1
             fi
           fi
           [[ "$version" == *-* ]] && prerelease=true || prerelease=false
+          app=$(node scripts/app-is-out.mjs)
+          if [[ "$publish" != true ]]; then app="${{ inputs.with_app && 'true' || 'false' }}"; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
-          echo "Version $version (prerelease: $prerelease, publish: $publish)"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "Version $version (prerelease: $prerelease, publish: $publish, with the app: $app)"
 
   binaries:
     name: Binary (${{ matrix.target }})
@@ -217,23 +234,43 @@ jobs:
             Get-ChildItem "$env:ProgramData\Vibe\logs" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
               Select-Object -Last 2 | ForEach-Object { "--- $($_.Name)"; Get-Content $_.FullName -Tail 40 -ErrorAction Continue }
           }
-          & powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install-service.ps1"
-          if ($LASTEXITCODE) { throw "install failed ($LASTEXITCODE)" }
-          $task = Get-ScheduledTask -TaskName Vibe
-          $task.Principal | Format-List UserId, LogonType, RunLevel
-          if ($task.Principal.UserId -notmatch 'SYSTEM') { throw 'task should run as SYSTEM' }
-          if (-not (Get-NetFirewallRule -DisplayName 'Vibe (HTTP 8484)')) { throw 'firewall rule missing' }
-          $info = $null
-          for ($i = 0; $i -lt 30 -and -not $info; $i++) {
-            try { $info = Invoke-RestMethod http://127.0.0.1:8484/api/v1/system/info } catch { Start-Sleep 1 }
+          # Vibe's firewall rules: exactly these three, for the program in $app. The next step uses this too.
+          @'
+          function AssertRules([int]$port) {
+            $want = "Vibe (HTTP $port): TCP $port", 'Vibe (DLNA discovery): UDP 1900', 'Vibe (worker discovery): UDP 8484' |
+              ForEach-Object { "$_ for $app\vibe.exe, Domain,Private, Inbound Allow, on: True" }
+            $is = Get-NetFirewallRule -DisplayName 'Vibe (*' -ErrorAction SilentlyContinue | ForEach-Object {
+              $on = $_ | Get-NetFirewallPortFilter
+              $for = $_ | Get-NetFirewallApplicationFilter
+              "$($_.DisplayName): $($on.Protocol) $($on.LocalPort) for $($for.Program), $("$($_.Profile)" -replace ' '), $($_.Direction) $($_.Action), on: $($_.Enabled)"
+            }
+            $want, $is = (($want | Sort-Object) -join "`n"), (($is | Sort-Object) -join "`n")
+            if ($is -ne $want) { throw "the firewall rules are`n$is`nexpected`n$want" }
+            Write-Host "Firewall rules:`n$is"
           }
-          if (-not $info) { Show-TaskDiagnostics; throw 'scheduled task did not start Vibe' }
-          (Get-Process vibe).Path
-          & powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\install-service.ps1" -Uninstall
-          if ($LASTEXITCODE) { throw "uninstall failed ($LASTEXITCODE)" }
-          if (Get-ScheduledTask -TaskName Vibe -ErrorAction SilentlyContinue) { throw 'task still registered' }
-          if (Get-NetFirewallRule -DisplayName 'Vibe (*' -ErrorAction SilentlyContinue) { throw 'firewall rules left behind' }
-          if (Test-Path "$env:ProgramFiles\Vibe") { throw 'install folder left behind' }
+          '@ | Set-Content "$env:RUNNER_TEMP\assert-rules.ps1"
+          . "$env:RUNNER_TEMP\assert-rules.ps1"
+          $app = Join-Path $env:ProgramFiles 'Vibe'
+          # The script is started by hand, in Windows PowerShell or in PowerShell 7.
+          foreach ($shell in 'powershell', 'pwsh') {
+            & $shell -NoProfile -ExecutionPolicy Bypass -File "$dir\install-service.ps1"
+            if ($LASTEXITCODE) { throw "install with $shell failed ($LASTEXITCODE)" }
+            $task = Get-ScheduledTask -TaskName Vibe
+            $task.Principal | Format-List UserId, LogonType, RunLevel
+            if ($task.Principal.UserId -notmatch 'SYSTEM') { throw "with $shell the task should run as SYSTEM" }
+            AssertRules 8484
+            $info = $null
+            for ($i = 0; $i -lt 30 -and -not $info; $i++) {
+              try { $info = Invoke-RestMethod http://127.0.0.1:8484/api/v1/system/info } catch { Start-Sleep 1 }
+            }
+            if (-not $info) { Show-TaskDiagnostics; throw "scheduled task did not start Vibe ($shell)" }
+            (Get-Process vibe).Path
+            & $shell -NoProfile -ExecutionPolicy Bypass -File "$dir\install-service.ps1" -Uninstall
+            if ($LASTEXITCODE) { throw "uninstall with $shell failed ($LASTEXITCODE)" }
+            if (Get-ScheduledTask -TaskName Vibe -ErrorAction SilentlyContinue) { throw "task still registered ($shell)" }
+            if (Get-NetFirewallRule -DisplayName 'Vibe (*' -ErrorAction SilentlyContinue) { throw "firewall rules left behind ($shell)" }
+            if (Test-Path "$env:ProgramFiles\Vibe") { throw "install folder left behind ($shell)" }
+          }
 
           # Service as a Windows account (network shares that need a password): runs as it, keeps it on upgrade,
           # refuses a wrong password with exit code 2.
@@ -312,6 +349,7 @@ jobs:
           Remove-Item Env:\MEDIAMAX_PORT -ErrorAction SilentlyContinue
           $setup = (Resolve-Path "release/vibe-$env:VERSION-windows-x64-setup.exe").Path
           $app = Join-Path $env:ProgramFiles 'Vibe'
+          . "$env:RUNNER_TEMP\assert-rules.ps1"
           $envKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
           function Install([string[]]$extra, [string]$name) {
             $log = Join-Path $env:RUNNER_TEMP "setup-$name.log"
@@ -319,6 +357,7 @@ jobs:
             $p = Start-Process $setup -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"") + $extra) -PassThru
             if (-not $p.WaitForExit(300000)) { Get-Content $log | Select-Object -Last 40; throw "setup ($name) timed out" }
             if ($p.ExitCode) { Get-Content $log | Select-Object -Last 40; throw "setup ($name) exited with $($p.ExitCode)" }
+            if (-not (Select-String -LiteralPath $log -SimpleMatch 'RedirectionGuard status for current process: Enabled')) { throw "setup ($name): its log doesn't say that Windows' protection from links is on" }
             Select-String -LiteralPath $log -Pattern 'tray-data-access: ' | ForEach-Object { $_.Line }
           }
           # As the "Vibe updater" task runs it: as SYSTEM, with /FROMUPDATER=1.
@@ -340,6 +379,18 @@ jobs:
             & (Join-Path $app 'VibeTray.exe') --quit
             for ($i = 0; $i -lt 20 -and (Get-Process vibe, VibeTray -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
             Get-Process vibe, VibeTray -ErrorAction SilentlyContinue | Stop-Process -Force
+          }
+
+          # What setup's log says of the folders above the program folder, in one line: that the other user can change $open or,
+          # without one, that nobody can but administrators.
+          function AssertAbove([string]$name, [string]$open) {
+            $about = "tray-data-access: The folders above ${app}: "
+            $said = @(Select-String -LiteralPath (Join-Path $env:RUNNER_TEMP "setup-$name.log") -SimpleMatch $about |
+              ForEach-Object { $_.Line.Substring($_.Line.IndexOf($about) + $about.Length) }) -join '; '
+            $want = 'only administrators and Windows can change them.'
+            if ($open) { $want = "$open can also be changed by $env:COMPUTERNAME\vibeother. Choose $env:SystemDrive\Vibe or a folder in $env:ProgramFiles." }
+            if ($said -ne $want) { throw "${name}: setup's log says of the folders above $app '$said', expected '$want'" }
+            Write-Host "${name}: the folders above ${app}: $said"
           }
 
           # Who may open the data folder: exactly SYSTEM, Administrators and $sids, on the folder (no access inherited
@@ -457,11 +508,12 @@ jobs:
           foreach ($f in 'vibe.exe', 'VibeTray.exe', 'ffmpeg.exe', 'web\index.html', 'unins000.exe') {
             if (-not (Test-Path (Join-Path $app $f))) { throw "$f not installed" }
           }
+          AssertAbove 'tray'
           $info = WaitUp 8484
           if ($info.version -ne $env:VERSION) { throw "version $($info.version) != $env:VERSION" }
           if (-not (Get-Process VibeTray -ErrorAction SilentlyContinue)) { throw 'tray app not running' }
           if (-not (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Vibe -ErrorAction SilentlyContinue)) { throw 'sign-in start not set' }
-          if (-not (Get-NetFirewallRule -DisplayName 'Vibe (HTTP 8484)' -ErrorAction SilentlyContinue)) { throw 'firewall rule missing' }
+          AssertRules 8484
           if (Get-ScheduledTask -TaskName Vibe -ErrorAction SilentlyContinue) { throw 'tray mode must not register the task' }
           if (-not (Test-Path "$env:ProgramData\Vibe\vibe.db")) { throw 'database not created' }
           Set-Content "$env:RUNNER_TEMP\server-id.txt" $info.id
@@ -511,7 +563,7 @@ jobs:
           if ((Get-ItemProperty $envKey).VIBE_PORT -ne '18486') { throw 'port not stored' }
           if ((Get-ItemProperty 'HKLM:\SOFTWARE\Vibe').ServiceMode -ne 1) { throw 'service mode not recorded' }
           if (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name Vibe -ErrorAction SilentlyContinue) { throw 'sign-in start left on' }
-          if (-not (Get-NetFirewallRule -DisplayName 'Vibe (HTTP 18486)' -ErrorAction SilentlyContinue)) { throw 'firewall rule missing' }
+          AssertRules 18486
           if (TrayUser) { throw 'TrayUser left behind in service mode' }
           AssertDataAccess 'tray to service' @()
           if ((Probe 'tray to service') -ne 'noread,nowrite') { throw 'another Windows user can open the data folder' }
@@ -602,6 +654,7 @@ jobs:
 
             Install @("/DIR=`"$app`"") 'elsewhere-tray'
             WaitUp 8484 | Out-Null
+            AssertAbove 'elsewhere-tray'
             AssertAppAccess 'tray app elsewhere'
             if ((ProbeApp 'tray app elsewhere') -ne $locked) { throw 'tray app elsewhere: not as protected as it should be, or not usable' }
             if (-not (Test-Path "$data\vibe.db")) { throw 'the data folder in the program folder is not used' }
@@ -654,6 +707,50 @@ jobs:
             $data = Join-Path $env:ProgramData 'Vibe'
           }
 
+          # What setup looks at on its page, before the folder above the program is there: that folder is named because of what new
+          # ones are handed down, and named again once it is there. Where no folder is missing, nothing is said.
+          $on = 'C:\Vibe setup later'
+          function LookAbove([string]$dir) {
+            $answer = Join-Path $env:RUNNER_TEMP 'open-place.txt'
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging\windows-installer\tray-data-access.ps1 -LookAbove -AppDir $dir -ResultFile $answer
+            if ($LASTEXITCODE) { throw "looking above $dir ended with $LASTEXITCODE" }
+            Get-Content -LiteralPath "$answer.log" | Write-Host
+            return @(Get-Content -LiteralPath $answer)[0]
+          }
+          try {
+            New-Item -ItemType Directory -Force $on | Out-Null
+            & icacls.exe $on /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-3-0:(OI)(CI)(IO)F' "*${other}:(OI)(CI)(IO)M" /Q | Out-Null
+            if ($LASTEXITCODE) { throw "could not set who may change what is made in $on" }
+            if ($said = LookAbove "$on\Vibe") { throw "above $on\Vibe setup names '$said', expected nothing" }
+            foreach ($there in $false, $true) {
+              if ($there) { New-Item -ItemType Directory "$on\Games" | Out-Null }
+              if (($said = LookAbove "$on\Games\Vibe") -ne "$on\Games") { throw "above $on\Games\Vibe setup names '$said', expected $on\Games (there: $there)" }
+            }
+          } finally { Remove-Item -LiteralPath $on -Recurse -Force -ErrorAction SilentlyContinue }
+
+          # 3c. A program folder below one that the other user can change: Vibe is installed and updated there all the same (Install
+          #     and InstallAsSystem look at the exit code), its own folder is locked, and setup's log has the line.
+          $above = 'C:\Vibe setup above'
+          $app = "$above\Vibe"
+          try {
+            New-Item -ItemType Directory -Force $above | Out-Null
+            & icacls.exe $above /grant "*${other}:(OI)(CI)M" /Q | Out-Null
+            if ($LASTEXITCODE) { throw "could not give the other user access to $above" }
+            Install @("/DIR=`"$app`"") 'above-tray'
+            WaitUp 8484 | Out-Null
+            AssertAbove 'above-tray' $above
+            AssertAppAccess 'below a folder of others'
+            InstallAsSystem @() 'above-update'
+            AssertAbove 'above-update' $above
+            AssertAppAccess 'update below a folder of others'
+            (Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru).WaitForExit(120000) | Out-Null
+            for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $app 'vibe.exe')); $i++) { Start-Sleep 1 }
+            if (Test-Path (Join-Path $app 'vibe.exe')) { throw 'program files left behind below a folder of others' }
+          } finally {
+            Remove-Item -LiteralPath $above -Recurse -Force -ErrorAction SilentlyContinue
+            $app = $usual
+          }
+
           # 4. Upgrade of an install made before the rename to Vibe: data in %ProgramData%\Kinora with mediamax.db (and
           #    its write-ahead log), SOFTWARE\Kinora, KINORA_PORT, a "Kinora" firewall rule and kinora.exe.
           $data = Join-Path $env:ProgramData 'Vibe'
@@ -682,7 +779,7 @@ jobs:
           $machineEnv = Get-ItemProperty $envKey
           if ($machineEnv.KINORA_PORT -or $machineEnv.VIBE_PORT -ne '18487') { throw 'port not moved to VIBE_PORT' }
           if (Get-NetFirewallRule -DisplayName 'Kinora*' -ErrorAction SilentlyContinue) { throw 'old firewall rules left behind' }
-          if (-not (Get-NetFirewallRule -DisplayName 'Vibe (HTTP 18487)' -ErrorAction SilentlyContinue)) { throw 'firewall rule missing' }
+          AssertRules 18487
           (Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru).WaitForExit(120000) | Out-Null
           for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $app 'vibe.exe')); $i++) { Start-Sleep 1 }
           net user vibeother /delete | Out-Null
@@ -718,6 +815,26 @@ jobs:
           path: release/vibe-*
           if-no-files-found: error
 
+  # Vibe Worker's setup program, beside the server's.
+  worker-app:
+    name: Vibe Worker
+    needs: version
+    if: needs.version.outputs.app == 'true'
+    uses: ./.github/workflows/worker-app.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      part: app
+
+  # Then both setup programs on one PC, the very files that people get.
+  worker-beside:
+    name: Vibe Worker and server
+    needs: [version, binaries, worker-app]
+    if: needs.version.outputs.app == 'true'
+    uses: ./.github/workflows/worker-app.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      part: beside
+
   # Android phone and TV apps for sideloading (Fire TV, Android TV boxes) and in-app updates. Only with a stable
   # signing key (repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
   # ANDROID_KEY_PASSWORD): an APK signed with CI's throwaway debug key could never update an installed app.
@@ -744,6 +861,8 @@ jobs:
       EXPO_PUBLIC_VIBE_UPDATE_REPO: ${{ github.repository }}
       # Sideloaded APKs: the in-app updater, IPTV accounts and plugins stay in (without this it is a store build, src/storeBuild.ts).
       EXPO_PUBLIC_VIBE_SIDELOAD: '1'
+      # Waits up to 2 minutes for a Maven Central that has too much to do (see apps.yml).
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=8 -Dorg.gradle.internal.repository.initial.backoff=1000
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
     steps:
       - name: Signing key
@@ -839,9 +958,10 @@ jobs:
 
   github-release:
     name: GitHub Release
-    needs: [version, binaries, docker, android-apps, webos]
-    # The apps are optional (no signing key → none attached): only the server builds must have succeeded.
-    if: ${{ !cancelled() && needs.version.outputs.publish == 'true' && needs.binaries.result == 'success' && needs.docker.result == 'success' }}
+    needs: [version, binaries, worker-app, worker-beside, docker, android-apps, webos]
+    # The apps for phones and TVs are optional (no signing key → none attached): only the server builds must have succeeded, and Vibe
+    # Worker's two jobs when it goes along.
+    if: ${{ !cancelled() && needs.version.outputs.publish == 'true' && needs.binaries.result == 'success' && needs.docker.result == 'success' && (needs.version.outputs.app != 'true' || (needs.worker-app.result == 'success' && needs.worker-beside.result == 'success')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -849,6 +969,8 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # For the check below, which is a script of this repository. First, since a checkout empties the folder.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: release
@@ -860,9 +982,11 @@ jobs:
           cat *.sha256 > SHA256SUMS.txt
           cat SHA256SUMS.txt
       # Before publishing: fail_on_unmatched_files is off (the apps are optional), so this is what stops a release
-      # going out without the server builds.
-      - name: The server builds are all attached
-        run: ls release/*.exe release/*.zip release/*.tar.gz release/SHA256SUMS.txt
+      # going out without one of the server builds, or without Vibe Worker when it goes along. It asks for each by its exact name.
+      - name: The server builds are all there
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: node scripts/release-files.mjs release "$VERSION" ${{ needs.version.outputs.app == 'true' && '--with-app' || '' }}
       # Signed SLSA build provenance for every file attached below: `gh attestation verify <file> -R <this repo>`
       # proves it was built by this workflow from this commit. Before publishing, so a failure stops the release.
       - name: Attest build provenance
@@ -895,7 +1019,7 @@ jobs:
             ## Downloads
             | Platform | File |
             |---|---|
-            | Windows 10/11, Server 2019+ (x64): **installer** (recommended) | `vibe-${{ needs.version.outputs.version }}-windows-x64-setup.exe` |
+            | Windows 10/11, Server 2019+ (x64)${{ needs.version.outputs.app == 'true' && ', the computer with your films' || '' }}: **installer** (recommended) | `vibe-${{ needs.version.outputs.version }}-windows-x64-setup.exe` |
             | Windows 10/11, Server 2019+ (x64): portable zip | `vibe-${{ needs.version.outputs.version }}-windows-x64.zip` |
             | Linux x64 (glibc 2.28+) | `vibe-${{ needs.version.outputs.version }}-linux-x64.tar.gz` |
             | Linux arm64 (Raspberry Pi 4/5 64-bit, ARM servers) | `vibe-${{ needs.version.outputs.version }}-linux-arm64.tar.gz` |
@@ -904,6 +1028,7 @@ jobs:
             | Android TV / Google TV / Fire TV (sideload; updates itself) | `vibe-android-tv-${{ needs.version.outputs.version }}.apk` (when attached) |
             | LG webOS (developer mode / Homebrew Channel) | `vibe-webos-${{ needs.version.outputs.version }}.ipk`, repository manifest `vibe-webos.manifest.json` |
             | Docker / NAS (amd64, arm64) | `docker pull ghcr.io/${{ github.repository_owner }}/vibe:${{ needs.version.outputs.version }}` (lower-case the owner; `…/kinora` is still published too) |
+            ${{ needs.version.outputs.app == 'true' && format('| Vibe Worker: lets **another** Windows PC help convert films | `vibe-worker-{0}-windows-x64-setup.exe` |', needs.version.outputs.version) || '' }}
 
             The Windows and Linux downloads include FFmpeg. The Windows installer runs Vibe as a tray app (starts when you sign in) or as a
             background service (starts with Windows), and adds Start menu shortcuts and an uninstaller. Install guides for Windows, Linux, Docker, Synology, QNAP, Unraid, TrueNAS SCALE
@@ -944,8 +1069,10 @@ jobs:
   docker:
     name: Docker image (amd64 + arm64)
     # After the binaries: the image (and "latest") is pushed only for a release whose downloads were built and tested,
-    # a few minutes before the GitHub Release itself.
-    needs: [version, binaries]
+    # a few minutes before the GitHub Release itself. Without the app Vibe Worker's two jobs are skipped, and GitHub would leave out
+    # what needs them: so this says itself what must have succeeded.
+    needs: [version, binaries, worker-app, worker-beside]
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.binaries.result == 'success' && (needs.version.outputs.app != 'true' || (needs.worker-app.result == 'success' && needs.worker-beside.result == 'success')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

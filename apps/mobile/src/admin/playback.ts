@@ -9,20 +9,25 @@ import type {
   AiProviderHealth,
   AiTtsProvider,
   CardAsideInfo,
+  ComputersAsking,
   HwMethodResult,
   HwDetectReport,
+  JoinRequest,
   ServerSettings,
   TranscodeBalancing,
   TranscodeTarget,
   TranscodeTargetConditions,
   TranscodeVideoCodec,
   TranscodeWorkerInfo,
+  UpdateStatus,
   UseIt,
 } from '@/api/types';
 import { ApiError } from '@/api/client';
 import { t as tr, type MessageKey } from '@/i18n';
 import { formatDate, formatTime } from '@/utils/format';
-import { computerLines, lineText, listDecides, waitsFor } from './computerLines';
+import { RELEASES_URL } from './askToHelp';
+import { canUpdate, codeText, computerLines, lineText, listDecides, removeLines, requestLine, twiceHere, updateLine, waitsFor, type Line } from './computerLines';
+import { relativeTime } from './format';
 
 type Transcoding = ServerSettings['transcoding'];
 type Vars = Record<string, string | number>;
@@ -212,21 +217,70 @@ export const codecOrderValue = (c: TranscodeVideoCodec[] | undefined) => [...(c 
 /* ------------------------------------------------------------------ */
 
 const USES: UseIt[] = ['auto', 'busy', 'never'];
+const said = (line: Line) => ({ text: lineText(line, k, hwText), tone: line.tone });
 
 /**
- * What the card of another computer says and offers. `transcoding`: as it is set on the page. `hint`: what is missing before it gets films at all, or that its
- * choice doesn't count because the list decides.
+ * What the card of another computer says and offers. `transcoding`: as it is set on the page. `page`: this server's version, and all the computers in the list.
+ * `hint`: what is missing before it gets films at all, or that its choice doesn't count because the list decides.
+ * `notes`: how its update stands, and that it is in the list twice. `update`: whether somebody can press *Update*.
  * `uses` and `pause` come with what is sent for them, and only when the server's answer has `use` and `paused`: an older one doesn't know them, and takes a change
  * without a name for a new name, so the computer would be called "Worker". (A newer one leaves out `paused` when that computer can't be paused.)
  */
-export function aboutComputer(c: TranscodeWorkerInfo, transcoding: Pick<Transcoding, 'mode' | 'targets' | 'balancing'>) {
+export function aboutComputer(c: TranscodeWorkerInfo, transcoding: Pick<Transcoding, 'mode' | 'targets' | 'balancing'>, page: { version?: string; all?: TranscodeWorkerInfo[] } = {}) {
   const waits = waitsFor(c, transcoding);
   const hint = waits ?? listDecides(c, transcoding);
+  const update = updateLine({ ...c, serverVersion: page.version });
   return {
-    lines: computerLines(c, { time: asideSince, waits }).map((line) => ({ text: lineText(line, k, hwText), tone: line.tone })),
+    lines: computerLines(c, { time: asideSince, waits }).map(said),
+    notes: [...(update ? [update] : []), ...(twiceHere(c, page.all ?? []) ? [{ key: 'admin.workers.twice' }] : [])].map(said),
+    update: canUpdate(c),
     hint: hint && k(hint),
     uses: c.use === undefined ? [] : USES.map((use) => ({ value: use, label: k(`admin.workers.use.${use}`), sends: { use } })),
     pause: c.paused === undefined ? null : { label: tr(c.paused ? 'admin.workers.goOn' : 'admin.workers.pause'), sends: { paused: !c.paused } },
+    removeQuestion: removeLines(c, page.all ?? []).map((line) => said(line).text).join(' '),
+  };
+}
+
+/** Another text when a computer or its hardware report is new: then the server may have put its devices on the list of Advanced mode. */
+export const reportsOf = (computers: Pick<TranscodeWorkerInfo, 'id' | 'report'>[]): string => JSON.stringify(computers.map(({ id, report }) => [id, report]));
+
+/** What the card of a computer says that asks to help. (This phone's clock can be behind the server's: what has just been asked for isn't asked for "soon".) */
+export function aboutRequest(r: JoinRequest) {
+  const ago = (iso: string) => relativeTime(new Date(Math.min(Date.parse(iso), Date.now())).toISOString());
+  return {
+    title: tr('server.notif.computerAsks', { name: r.name }),
+    from: said(requestLine(r, { ago })).text,
+    lines: [
+      ...(r.before ? [tr('admin.workers.asks.before', { name: r.before })] : []),
+      ...(r.helpsAlready ? [tr('admin.workers.asks.helpsAlready', { name: r.helpsAlready })] : []),
+      ...(r.namesake ? [tr('admin.workers.asks.namesake')] : []),
+      tr('admin.workers.asks.sameCode'),
+    ],
+    code: codeText(r.code),
+  };
+}
+
+/**
+ * What the page has for adding another computer. `asking`: what the server says of new computers, null: nothing yet; `askingFailed`: it hasn't answered a
+ * question about them. `server`: what it says of its own updates, undefined: nothing yet.
+ * `program`: Vibe Worker can be had, so this is how it is added, with `updatesAlone`, whether the others are updated by themselves: null where the page has no
+ * switch for it, for a server that updates itself has that one on its Updates page. `command`: there is only the command.
+ */
+export function waysToAdd(asking: ComputersAsking | null, askingFailed: boolean, server: Pick<UpdateStatus, 'canSelfUpdate' | 'autoInstall'> | undefined) {
+  if (asking?.out) return { program: { asking, updatesAlone: server && !server.canSelfUpdate ? server.autoInstall : null }, command: false };
+  return { program: null, command: !!asking || askingFailed };
+}
+
+/** How another computer is added, once Vibe Worker can be had. `download`: it is installed on that computer, so here is its address. `lines`: who hasn't pressed Connect there yet, and who met a limit. */
+export function addingComputer({ download, seen, limited }: ComputersAsking) {
+  return {
+    download: download
+      ? { label: tr('admin.workers.join.download', { version: download.version }), url: download.url }
+      : { label: tr('admin.workers.join.downloadPage'), url: RELEASES_URL },
+    lines: [
+      ...seen.map(({ name }): Line => ({ key: 'admin.workers.join.seen', vars: { name } })),
+      ...limited.map(({ address }): Line => ({ key: 'admin.workers.join.limited', vars: { address }, tone: 'warn' })),
+    ].map(said),
   };
 }
 
@@ -234,9 +288,11 @@ const COMPUTER_ERRORS = new Map<string, MessageKey>([
   ['worker_offline', 'admin.workers.notConnected'],
   ['worker_too_old', 'admin.workers.tooOldToPause'],
   ['worker_unknown', 'admin.workers.notPaired'],
+  ['worker_cant_update', 'admin.workers.update.cant'],
+  ['request_approved', 'admin.workers.asks.approvedAlready'],
 ]);
 
-/** Why another computer can't do what was asked of it, or isn't one any more, by the server's code. null: another error, which keeps its own words. */
+/** Why another computer can't do what was asked of it, or isn't one any more, or can't be answered, by the server's code. null: another error, which keeps its own words. */
 export function computerErrorText(e: unknown): string | null {
   const key = e instanceof ApiError ? COMPUTER_ERRORS.get(e.code) : undefined;
   return key ? tr(key) : null;

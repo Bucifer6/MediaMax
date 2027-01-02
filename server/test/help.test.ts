@@ -217,6 +217,97 @@ test('the help calls the other computers that convert films, and what can be cho
   assert.deepEqual(said, said.map(({ code }) => ({ code, missing: [] })));
 });
 
+test('the article about Vibe Worker calls everything what Admin and the program itself call it, in every language', async () => {
+  const keys = [
+    'admin.workers.title', 'admin.workers.add', 'admin.workers.use', 'admin.workers.use.auto', 'admin.workers.use.busy', 'admin.workers.use.never',
+    'admin.workers.pause', 'admin.workers.goOn', 'admin.workers.update', 'admin.workers.testAgain', 'admin.targets.remove', 'web.playlist.rename',
+    'web.requests.approve', 'web.requests.decline', 'app.connect.connect', 'admin.workers.join.mayAsk', 'admin.workers.join.updates', 'admin.updates.installUpdatesAutomatically', 'admin.updates.checkForNewVersions',
+    'worker.mode.background', 'worker.mode.tray', 'worker.hardware.onlyWhenUnused',
+    'worker.do.askAgain', 'worker.do.pairAnew', 'worker.do.typeAddress', 'worker.do.isntThere', 'worker.do.changeServer', 'worker.do.searchAgain',
+  ] as const;
+  const missing = (await inEveryLanguage('admin-other-computers')).flatMap(({ code, body, t }) => keys.filter((key) => !body.includes(`**${t(key)}**`)).map((key) => `${code}: ${key}`));
+  assert.deepEqual(missing, []);
+});
+
+test('every state of another computer has a row in that article, as Admin or the page on that computer writes it, in every language', async () => {
+  const missing = (await inEveryLanguage('admin-other-computers')).flatMap(({ code, body, t }) => {
+    const states = [
+      t('server.notif.computerAsks', { name: 'Garage PC' }), t('admin.workers.state.approved'), t('admin.workers.state.testing'), t('admin.workers.state.ready'),
+      t('admin.workers.state.converting', { count: 2 }), t('admin.workers.state.paused'), t('admin.workers.state.battery'), t('admin.workers.state.inUse'),
+      t('admin.workers.state.asleep', { time: '21:40' }), t('admin.workers.state.away', { time: '21:40' }), t('admin.workers.lostOften'), t('admin.workers.fullScreen'),
+      t('admin.workers.twice'), t('admin.workers.update.serverFirst'), t('admin.workers.update.failed', { version: '1.0.70' }),
+      t('worker.status.removed'), t('worker.status.posing', { server: 'Vibe' }), t('worker.status.unknown', { server: 'Vibe' }), t('worker.status.twice'),
+    ];
+    return states.filter((state) => !body.split('\n').some((line) => line.startsWith(`| *${state}* | `))).map((state) => `${code}: ${state}`);
+  });
+  assert.deepEqual(missing, []);
+});
+
+test('that article names each cause of "waiting" and "not reachable", and what helps when an icon was closed, in every language', async () => {
+  // `both`: words that the program's own texts have too.
+  const words: Record<string, { both: [fullScreen: string, startMenu: string]; inUse: string[]; away: string[] }> = {
+    en: { both: ['full-screen program', 'from the Start menu'], inUse: ['the mouse', 'other programs'], away: ['switched off', 'installing an update', 'network broke', 'signed out'] },
+    es: { both: ['a pantalla completa', 'desde el menú Inicio'], inUse: ['el ratón', 'otros programas'], away: ['apagado', 'instalando una actualización', 'cortado su red', 'no tengas la sesión iniciada'] },
+    fr: { both: ['en plein écran', 'depuis le menu Démarrer'], inUse: ['la souris', 'd’autres programmes'], away: ['éteint', 'installe une mise à jour', 'réseau est interrompu', 'votre session n’y est pas ouverte'] },
+    it: { both: ['a schermo intero', 'dal menu Start'], inUse: ['il mouse', 'altri programmi'], away: ['spento', 'installando un aggiornamento', 'rete si è interrotta', 'non hai effettuato l\'accesso'] },
+    ro: { both: ['pe tot ecranul', 'din meniul Start'], inUse: ['mouse-ul', 'alte programe'], away: ['oprit', 'instalează o actualizare', 'întrerupt rețeaua', 'nu ești conectat'] },
+  };
+  const missing = (await inEveryLanguage('admin-other-computers')).flatMap(({ code, body, t }) => {
+    const row = (state: string) => body.split('\n').find((line) => line.startsWith(`| *${state}* | `)) ?? '';
+    const { both: [fullScreen, startMenu], inUse, away } = words[code];
+    const said: [string, string[]][] = [
+      [t('admin.workers.fullScreen'), [fullScreen]], [t('worker.status.noIcon'), [startMenu]],
+      [row(t('admin.workers.state.inUse')), [fullScreen, startMenu, ...inUse]],
+      // (The menu of the icon is in English everywhere.)
+      [row(t('admin.workers.state.away', { time: '21:40' })), [...away, '*Exit*', startMenu]],
+    ];
+    return said.flatMap(([text, its]) => its.filter((word) => !text.includes(word)).map((word) => `${code}: no "${word}" in "${text}"`));
+  });
+  assert.deepEqual(missing, []);
+});
+
+test('that article says what a double click and a right click on the icon do, and that its menu is in English, in every language', async () => {
+  const program = fs.readFileSync(new URL('../../packaging/windows-worker/VibeWorkerTray.cs', import.meta.url), 'utf8');
+  assert.match(program, /\bicon\.DoubleClick \+= delegate \{ Open\(\); \};/);
+  for (const item of ['Pause', 'Go on']) assert.ok(program.includes(`"${item}"`), `${item} is in the icon's menu`);
+
+  const words: Record<string, string[]> = {
+    en: ['Double-click it to open the page', 'right-click', 'in English'], es: ['doble clic en él para abrir la página', 'botón derecho', 'en inglés'],
+    fr: ['Double-cliquez dessus pour ouvrir la page', 'clic droit', 'en anglais'], it: ['doppio clic sull\'icona per aprire la pagina', 'tasto destro', 'in inglese'],
+    ro: ['dublu clic pe ea ca să deschizi pagina', 'clic dreapta', 'în engleză'],
+  };
+  const missing = (await inEveryLanguage('admin-other-computers')).flatMap(({ code, body }) => {
+    const section = body.split(/^## .*\{#background\}$/m)[1]?.split(/^## /m)[0] ?? '';
+    return [...words[code], '*Pause*', '*Go on*'].filter((word) => !section.includes(word)).map((word) => `${code}: no "${word}"`);
+  });
+  assert.deepEqual(missing, []);
+});
+
+test('that article says of a full-screen program what it says of "Only when the server is busy", and with which choice a new computer begins, in every language', async () => {
+  const words: Record<string, string> = {
+    en: 'only when nobody else does it comfortably', es: 'solo cuando nadie más la convierte con holgura', fr: 'que si personne d’autre ne le convertit à l’aise',
+    it: 'solo quando nessun altro lo converte con un buon margine', ro: 'doar când nimeni altcineva nu îl convertește lejer',
+  };
+  const wrong = (await inEveryLanguage('admin-other-computers')).flatMap(({ code, body, t }) => {
+    const lines = body.split('\n');
+    const [busy, fullScreen, ...more] = lines.filter((line) => line.includes(words[code]));
+    const auto = lines.find((line) => line.startsWith(`| **${t('admin.workers.use.auto')}** | `));
+    return Object.entries({
+      'Only when the server is busy': busy?.startsWith(`| **${t('admin.workers.use.busy')}** | `),
+      'a full-screen program': fullScreen?.startsWith('- **') && !more.length,
+      Automatically: auto?.includes(`**${t('admin.workers.use.busy')}**`),
+    }).filter(([, right]) => !right).map(([what]) => `${code}: ${what}`);
+  });
+  assert.deepEqual(wrong, []);
+});
+
+test('whoever reads about other computers under transcoding finds the article about Vibe Worker, in every language', async () => {
+  for (const slug of ['admin-transcoding', 'buffering']) {
+    const without = (await inEveryLanguage(slug)).filter(({ body }) => !body.includes('(help:admin-other-computers)')).map(({ code }) => `${code}/${slug}`);
+    assert.deepEqual(without, []);
+  }
+});
+
 test('the help says of a computer that is lost often what it says of "Only when the server is busy", in every language: the rule treats both alike', async () => {
   const words: Record<string, string> = {
     en: 'only when nobody else does it comfortably', es: 'solo cuando nadie más la convierte con holgura', fr: 'que si personne d’autre ne le convertit à l’aise',

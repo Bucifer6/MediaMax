@@ -62,8 +62,9 @@ export function markRead(user: User, ids?: string[] | null): { unread: number } 
 export type NotifyText = I18nText | string;
 export interface NewNotification { kind: NotificationKind; itemId: string | null; title: NotifyText; body?: NotifyText | null; link?: string | null }
 
-/** Does this person want notifications of this topic (their choice, else the default)? */
-export function wantsTopic(user: Pick<User, 'preferences'> | null, topic: NotificationTopic): boolean {
+/** Does this person want notifications of this topic (their choice, else the default)? What has none reaches everybody. */
+export function wantsTopic(user: Pick<User, 'preferences'> | null, topic: NotificationTopic | undefined): boolean {
+  if (!topic) return true;
   const v = user?.preferences?.notifications?.[topic];
   return typeof v === 'boolean' ? v : DEFAULT_NOTIFICATION_PREFS[topic];
 }

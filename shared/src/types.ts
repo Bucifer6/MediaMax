@@ -2059,6 +2059,11 @@ export interface HwMethodResult {
   incomplete?: boolean;
   /** When one of its tests last ran into its time limit. The next test of the same card begins with its other methods. */
   timedOutAt?: string;
+  /**
+   * Something in its test has failed while somebody used that computer over Remote Desktop, which can be the only reason. So its cards are tested once more when that
+   * has ended. What works counts: this alone doesn't make it `incomplete`. (Older versions don't know it, and go by the rest.)
+   */
+  failedOverRemote?: boolean;
 }
 
 export interface HwDetectReport {
@@ -2093,9 +2098,9 @@ export interface CardAsideInfo {
 export type UseIt = 'auto' | 'busy' | 'never';
 
 /**
- * What another computer that helps convert is doing, the first of these that holds. It was never connected (`new`); it isn't there (`asleep`: it said that it
- * goes to sleep; `away`); it is paused, on battery, or somebody uses it while it is to help only when nobody does: then it takes no new films; its first
- * hardware report isn't there yet (`testing`); it converts films; it is ready for them.
+ * What another computer that helps convert is doing, the first of these that holds. It was never connected (`new`; one that was approved is `testing` then);
+ * it isn't there (`asleep`: it said that it goes to sleep; `away`); it is paused, on battery, or somebody uses it while it is to help only when nobody does:
+ * then it takes no new films; its first hardware report isn't there yet (`testing`); it converts films; it is ready for them.
  */
 export type ComputerState = 'new' | 'ready' | 'converting' | 'paused' | 'battery' | 'inUse' | 'testing' | 'asleep' | 'away';
 
@@ -2142,6 +2147,20 @@ export interface TranscodeWorkerInfo {
   since?: string;
   /** How many films it has to convert, one for each viewer whatever the number of its qualities. (`activeJobs` counts converters.) */
   films?: number;
+  /** How it came to help: by the command, with the key that was shown for it, or because an administrator has approved it. */
+  paired?: 'command' | 'approved';
+  /** Where its line comes from, as the server sees it, or its last one if that is gone. null: it wasn't there since this server started. */
+  address?: string | null;
+  /**
+   * It has an older version than this server and can come to this one by itself. `wanted`: it hasn't begun yet, or has fetched it and waits for an administrator.
+   * `running`: it fetches it, waits until no film is there, or installs it. `notYet`: this server's version can't be had yet, or that computer couldn't
+   * fetch it: it can't reach the place where it is, or its own task that updates didn't start or said nothing. It tries again by itself.
+   * `serverFirst`: it can't be had any more, and there is a newer one for this server. `failed`: it has gone wrong, also when it has this version by now, but
+   * not all of it. Missing: it has this version, isn't there, or can't be updated from here.
+   */
+  update?: 'wanted' | 'running' | 'notYet' | 'serverFirst' | 'failed';
+  /** With `notYet`: why that computer couldn't fetch it, in its own words, for only they tell whether it is its way there or its own task. Missing: it isn't that, or it gives no reason. (Older servers don't say.) */
+  updateReason?: string;
   /**
    * Its processor. `cores`: real ones, not threads. `fullHd`, here and below: how many times as fast as it plays a Full HD film is converted there, by which
    * films are given to it. null: not known, or it doesn't work. `works`, `error`: as for a card, below; `works` is missing while it hasn't been tried yet.
@@ -2159,6 +2178,50 @@ export interface TranscodeWorkerInfo {
 export interface CreatedTranscodeWorker {
   worker: TranscodeWorkerInfo;
   key: string;
+}
+
+/** A computer on the home network that asks to join, and waits for an administrator. */
+export interface JoinRequest {
+  /** Of the request, not of the computer. */
+  id: string;
+  name: string;
+  /** What its system calls it. '' when it hasn't said that. */
+  host: string;
+  platform: string;
+  arch: string;
+  /** The version of its program. */
+  version: string;
+  address: string;
+  /** The proxy that has passed it on, and is believed. */
+  via: string | null;
+  /** `unknown`: the server runs in a container, and doesn't see for sure where somebody comes from. */
+  place: 'home' | 'unknown';
+  /** The six digits that the computer shows as well. */
+  code: string;
+  askedAt: string;
+  expiresAt: string;
+  /** Its name here when it was approved before. */
+  before: string | null;
+  /** The name by which this same computer is known already, started by the command. Approve sets that entry to *Never*, and what was chosen for it counts for the new one. */
+  helpsAlready: string | null;
+  /** A computer that is started by the command says the same of its system, but isn't known to be this one. Approve changes nothing there. */
+  namesake: boolean;
+}
+
+/** GET /admin/workers/asking: new computers that want to help convert films. */
+export interface ComputersAsking {
+  /** Vibe Worker, the program that asks, can be had. */
+  out: boolean;
+  /** New computers may ask to join. */
+  mayAsk: boolean;
+  /** The oldest first. */
+  requests: JoinRequest[];
+  /** Those that look for a server and haven't asked yet, the one that was heard last first. */
+  seen: { name: string; address: string; at: string }[];
+  /** Who has asked too often in the last 10 minutes: how many times, and when last. The last one first. */
+  limited: { address: string; count: number; at: string }[];
+  /** Where Vibe Worker can be had. null: not known. */
+  download: { version: string; url: string } | null;
 }
 
 /** What a transcode is for (TranscodeTarget conditions). */
@@ -2214,6 +2277,10 @@ export interface TranscodeTarget {
   /** After this entry fails to start a transcode: try the next entries (default), or stop (no further attempts). */
   onFailure?: 'next' | 'stop';
   conditions?: TranscodeTargetConditions;
+  /** The server has put it on the list by itself, and that was the number of the list then (`targetsRev`). */
+  added?: number;
+  /** And that was the worker for whose device it did. Once the entry is for another one it is somebody's own: the server drops both. */
+  addedFor?: string;
 }
 
 export interface ServerSettings {
@@ -2261,6 +2328,11 @@ export interface ServerSettings {
     mode?: 'basic' | 'advanced';
     /** Advanced mode: transcoding entries, best first. */
     targets?: TranscodeTarget[];
+    /**
+     * Goes up each time the server itself changes `targets`; only the server sets it. A page sends the one that it has loaded along with a changed list: then
+     * the entries that have come in since stay, and those that it had put there and that are gone since stay out. (Missing: an older server.)
+     */
+    targetsRev?: number;
     /** Advanced mode: how new transcodes are spread over the entries that may take them. */
     balancing?: TranscodeBalancing;
     /** Advanced mode: when no entry can take a transcode (all full, failed or excluded), encode on the CPU. */
@@ -3850,7 +3922,7 @@ export interface CalendarResponse {
   entries: CalendarEntry[];
 }
 
-export type NotificationKind = 'new-episode' | 'new-movie' | 'new-show' | 'new-album' | 'new-book' | 'request' | 'issue';
+export type NotificationKind = 'new-episode' | 'new-movie' | 'new-show' | 'new-album' | 'new-book' | 'request' | 'issue' | 'computer';
 
 /**
  * What a person chooses to hear about (Settings → Notifications). New episodes are of shows they watch or have on
@@ -3861,8 +3933,8 @@ export type NotificationPrefs = Record<NotificationTopic, boolean>;
 export const NOTIFICATION_TOPICS: readonly NotificationTopic[] = ['newEpisodes', 'newMovies', 'newShows', 'newMusic', 'newBooks', 'requests', 'issues'];
 /** On unless turned off: new episodes, movies and series, requests and issues; new music and books are opt-in. */
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = { newEpisodes: true, newMovies: true, newShows: true, newMusic: false, newBooks: false, requests: true, issues: true };
-/** The topic a notification belongs to. */
-export const NOTIFICATION_TOPIC: Record<NotificationKind, NotificationTopic> = {
+/** The topic a notification belongs to. None: it can't be switched off (that a computer asks to join: an administrator lets it read films). */
+export const NOTIFICATION_TOPIC: Partial<Record<NotificationKind, NotificationTopic>> = {
   'new-episode': 'newEpisodes', 'new-movie': 'newMovies', 'new-show': 'newShows', 'new-album': 'newMusic', 'new-book': 'newBooks', request: 'requests', issue: 'issues',
 };
 

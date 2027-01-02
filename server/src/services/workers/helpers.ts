@@ -7,36 +7,39 @@
 import type { ComputerState, UseIt } from '@mediamax/shared';
 import { logger } from '../../util/log.js';
 import { objectOr } from '../../util/misc.js';
-import { getKv, setKv } from '../settings.js';
+import { computersRow, storeInRow } from './asking.js';
 import { onWorkerChange, workerGuest, workerIds, workerOnline, workerPaired } from './registry.js';
+import { installsUpdate } from './updates.js';
 
 const log = logger('workers');
 
 /* ----------------------------- what is chosen ---------------------------- */
 
-const KV = 'workerComputers';
-/** By worker id. (A later version can have stored more there, and it stays.) */
-interface Stored { format: 1; choices: Record<string, { use?: unknown }> }
-/** Always in this shape: what a damaged row has instead isn't carried on. */
-const stored = (): Stored => {
-  const row: { choices?: unknown } = objectOr(getKv<unknown>(KV, null));
-  return { ...row, format: 1, choices: Object.fromEntries(Object.entries(objectOr(row.choices)).map(([id, choice]) => [id, objectOr(choice)])) };
-};
+/** By worker id, in the row that asking.ts reads and writes. Always in this shape: what a damaged row has instead isn't carried on. (A later version can have stored more for a computer, and it stays.) */
+const stored = (): Record<string, { use?: unknown }> => Object.fromEntries(Object.entries(objectOr(computersRow().choices)).map(([id, choice]) => [id, objectOr(choice)]));
 
 const USES: readonly unknown[] = ['auto', 'busy', 'never'] satisfies UseIt[];
 export const isUse = (v: unknown): v is UseIt => USES.includes(v);
 
 /** When a computer is to help, as somebody has chosen it. null: not chosen yet. */
 export function useOf(id: string): UseIt | null {
-  const use = stored().choices[id]?.use;
+  const use = stored()[id]?.use;
   return isUse(use) ? use : null;
+}
+
+/** Only the row, for who stores more than this in one go and calls lookForChanges once all of it is there. null: nothing is chosen for it any more. */
+export function storeUse(id: string, use: UseIt | null): void {
+  const choices = stored();
+  if (!use && !choices[id]) return;
+  if (use) choices[id] = { ...choices[id], use };
+  else delete choices[id];
+  storeInRow({ choices });
 }
 
 /** false: no such computer. */
 export function setUse(id: string, use: UseIt): boolean {
   if (!workerPaired(id)) return false;
-  const now = stored();
-  setKv(KV, { ...now, choices: { ...now.choices, [id]: { ...now.choices[id], use } } });
+  storeUse(id, use);
   lookForChanges();
   return true;
 }
@@ -68,14 +71,10 @@ export function noteLoss(id: string): void {
   losses.set(id, { at, often });
 }
 
-/** A computer was removed: what was chosen for it goes, and so do its losses. (registry.ts tells of the change.) */
-export function forgetHelper(id: string): void {
+/** A computer was removed. (registry.ts, which has also taken away what was chosen for it, tells of the change.) */
+export function forgetLosses(id: string): void {
   clearTimeout(losses.get(id)?.often);
   losses.delete(id);
-  const now = stored();
-  if (!Object.hasOwn(now.choices, id)) return;
-  const { [id]: _removed, ...choices } = now.choices;
-  setKv(KV, { ...now, choices });
 }
 
 /* ------------------------------ how it is now ----------------------------- */
@@ -83,7 +82,7 @@ export function forgetHelper(id: string): void {
 export interface HelperNow {
   use: UseIt | null;
   reachable: boolean;
-  /** It is there, and nothing at that computer speaks against a new film (speaksAgainst). Whether it is to help at all is `use`. */
+  /** It is there and isn't about to go for its update, and nothing at that computer speaks against a new film (speaksAgainst). Whether it is to help at all is `use`. */
   takesNew: boolean;
   /** Why it gets a film only when nobody else does it comfortably: the first of these that holds. null: it needn't wait for that. */
   onlyWhenBusy: 'lostOften' | 'fullScreen' | 'chosen' | null;
@@ -110,14 +109,14 @@ export function helperNow(id: string): HelperNow {
   const guest = workerGuest(id);
   return {
     use, reachable,
-    takesNew: reachable && speaksAgainst(id) === null,
+    takesNew: reachable && !installsUpdate(id) && speaksAgainst(id) === null,
     onlyWhenBusy: losses.get(id)?.often ? 'lostOften' : guest?.fullScreen ? 'fullScreen' : use === 'busy' ? 'chosen' : null,
     free: guest?.free ?? 1, freeMemory: guest?.freeMemory ?? null,
   };
 }
 
 /** The computers for which somebody has chosen that they are to help, whether they are there or not. */
-export const chosenToHelp = (): string[] => Object.keys(stored().choices).filter((id) => {
+export const chosenToHelp = (): string[] => Object.keys(stored()).filter((id) => {
   const use = useOf(id);
   return use === 'auto' || use === 'busy';
 });
@@ -151,7 +150,7 @@ export function onHelperChange(fn: () => void): () => void {
 }
 
 /** What goes wrong when one of them hears it is its own affair: the others hear it as well. */
-function lookForChanges(): void {
+export function lookForChanges(): void {
   if (told === null) return;
   const now = known();
   if (now === told) return;

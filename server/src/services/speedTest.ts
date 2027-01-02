@@ -38,7 +38,9 @@ const ownMs = () => {
   return (user + system) / 1000;
 };
 /** (Also where the system tells no times: then it is 0.) */
-const fraction = (n: number) => Math.min(1, Math.max(0, n || 0));
+export const fraction = (n: number) => Math.min(1, Math.max(0, n || 0));
+/** How much of the processor other programs have used, 0 to 1. `all`: what it could do in that time, `busyMs`: what it has done, `ownMs` and `converterMs`: this program's part of it, and its converters'. */
+export const othersPart = (all: number, busyMs: number, ownMs: number, converterMs: number): number => fraction((busyMs - ownMs - converterMs) / all);
 /**
  * Watches the processor from now on. Call what this gives to hear for how long that has been, in ms, and how much of the processor other programs have used in
  * that time, 0 to 1. `converterMs`: what a converter of this one has used of it.
@@ -47,7 +49,7 @@ export function watchOthers(): (converterMs?: number) => { ms: number; others: n
   const [begun, busy, own] = [performance.now(), cpuTimes.busy(), ownMs()];
   return (converterMs = 0) => {
     const ms = performance.now() - begun;
-    return { ms, others: fraction((cpuTimes.busy() - busy - (ownMs() - own) - converterMs) / (ms * cpuTimes.threads())) };
+    return { ms, others: othersPart(ms * cpuTimes.threads(), cpuTimes.busy() - busy, ownMs() - own, converterMs) };
   };
 }
 
@@ -63,7 +65,7 @@ interface Options {
 /** Aborted by the next conversion that begins. */
 let untilConversion = new AbortController();
 
-/** A film's conversion begins on this computer, one that stood still goes on, or somebody pauses the computer: a test that is running, or the making of its picture, ends without a figure. */
+/** A film's conversion begins on this computer, one that stood still goes on, or the computer is to have its rest (worker/guest.ts rests): a test that is running, or the making of its picture, ends without a figure. */
 export function conversionBegins(): void {
   untilConversion.abort();
   untilConversion = new AbortController();

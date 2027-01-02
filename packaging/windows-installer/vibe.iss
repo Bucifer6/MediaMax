@@ -16,7 +16,9 @@
 ; Data lives in %ProgramData%\Vibe in both modes. Only SYSTEM, Administrators and the account Vibe runs as may open it:
 ; in tray mode the Windows user who ran setup (tray-data-access.ps1, stored as HKLM\SOFTWARE\Vibe TrayUser), in service
 ; mode the service account (install-service.ps1). Other Windows users of the PC have no access to the data folder.
-; The program folder can be changed by administrators only, in both modes and wherever it is (tray-data-access.ps1).
+; The program folder can be changed by administrators only, in both modes and wherever it is (tray-data-access.ps1). Where
+; others can change a folder above it, setup says so and names a better place, and installs there all the same: on the page
+; for the folder, or at the end of an update, which doesn't show that page. In a silent run only its log has it.
 ;
 ; Upgrading an install from before the rename to Vibe (kinora.exe, the "Kinora" task, SOFTWARE\Kinora,
 ; %ProgramData%\Kinora or \MediaMax, KINORA_PORT): with Vibe stopped, setup moves the registry settings to
@@ -72,6 +74,9 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
+; Setup and the uninstaller follow no link that was made without an administrator's rights (Windows 11, and Windows 10 from 22H2 on).
+; Inno Setup does that by itself since 6.7.0. Written here, an older one refuses to build.
+RedirectionGuard=yes
 WizardStyle=modern
 SetupIconFile=vibe.ico
 UninstallDisplayIcon={app}\VibeTray.exe
@@ -109,13 +114,14 @@ Type: files; Name: "{app}\kinora.exe"
 Type: filesandordirs; Name: "{app}\updates"
 
 [Files]
+; Run from setup's temp folder only (ExtractTemporaryFile): sets who may change the program folder and, in tray app mode,
+; who may open the data folder; and looks at the folders above. The first one here: all that comes before it would have to be
+; unpacked, too, when the page for the folder needs it.
+Source: "tray-data-access.ps1"; Flags: dontcopy
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; The last of the files: right after it the program folder is protected (CurStepChanged would be too late, it comes after
 ; [Run]).
 Source: "{#TrayExe}"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: ProtectProgramFolder
-; Run from setup's temp folder only (ExtractTemporaryFile): sets who may change the program folder and, in tray app mode,
-; who may open the data folder.
-Source: "tray-data-access.ps1"; Flags: dontcopy
 
 [Icons]
 Name: "{autoprograms}\Vibe"; Filename: "{app}\VibeTray.exe"; Parameters: "--open"; WorkingDir: "{app}"; Comment: "Start Vibe and open it in your browser"
@@ -150,6 +156,8 @@ var
   ServerOwnerSid: String;
   // Only administrators may change the program folder (ProtectProgramFolder).
   FolderLocked: Boolean;
+  // Others can change a folder above the one that was chosen, and the answer was to install there all the same.
+  OpenPlaceTaken: Boolean;
 
 function PowerShell: String;
 begin
@@ -266,11 +274,80 @@ begin
   end;
 end;
 
+// A folder in quotes for a command line: a backslash before the closing quote (D:\) is doubled, or it would undo the quote.
+function QuotedFolder(const Dir: String): String;
+var
+  I: Integer;
+begin
+  Result := '"' + Dir;
+  I := Length(Dir);
+  while (I > 0) and (Copy(Dir, I, 1) = '\') do
+  begin
+    Result := Result + '\';
+    I := I - 1;
+  end;
+  Result := Result + '"';
+end;
+
+function TrayAccessScript(const Args: String; const ResultFile: String): String;
+var
+  Code, I: Integer;
+  Lines: TArrayOfString;
+  S: AnsiString;
+begin
+  Result := '';
+  DeleteFile(ResultFile);
+  // Also what an earlier look left there: else setup's log would have it once more when PowerShell can't be started.
+  DeleteFile(ResultFile + '.log');
+  Code := RunHidden(PowerShell, '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\tray-data-access.ps1') +
+    '" ' + Args + ' -ResultFile "' + ResultFile + '"');
+  if LoadStringsFromFile(ResultFile + '.log', Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do Log('tray-data-access: ' + Lines[I]);
+  if Code <> 0 then Result := '!'
+  else if LoadStringFromFile(ResultFile, S) then Result := Trim(String(S));
+end;
+
+// Whether others than administrators and Windows can change a folder above the program folder: which one, and a sentence that
+// names a place that works. A folder that isn't there yet counts, too, when they could change it once setup has made it. Setup's
+// log has it as well. When that can't be told, the log says why, and nothing is stopped by it.
+function OpenPlaceAbove(const AppDir: String; var Folder, Places: String): Boolean;
+var
+  ResultFile: String;
+  Lines: TArrayOfString;
+begin
+  Result := False;
+  try
+    ExtractTemporaryFile('tray-data-access.ps1');
+    ResultFile := ExpandConstant('{tmp}\open-place.txt');
+    if TrayAccessScript('-LookAbove -AppDir ' + QuotedFolder(AppDir), ResultFile) = '!' then exit;
+    if not LoadStringsFromFile(ResultFile, Lines) or (GetArrayLength(Lines) < 2) then exit;
+    Folder := Lines[0];
+    Places := Lines[1];
+    Result := True;
+  except
+    Log('The folders above ' + AppDir + ' were not looked at: ' + GetExceptionMessage);
+  end;
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
   P: Integer;
+  OpenFolder, Places, Said: String;
 begin
   Result := True;
+  // While another folder can still be chosen. (A silent run comes by here as well.)
+  if (CurPageID = wpSelectDir) and not WizardSilent and not OpenPlaceTaken then
+    if OpenPlaceAbove(WizardDirValue, OpenFolder, Places) then
+    begin
+      if DirExists(OpenFolder) then
+        Said := ' can be changed without an administrator''s permission. '
+      else
+        Said := ' isn''t there yet, and a new folder there can be changed without an administrator''s permission. ';
+      Result := MsgBox('The folder ' + OpenFolder + Said +
+        'Vibe is safer in a place that only administrators can change.' + #13#10#13#10 + Places + #13#10#13#10 +
+        'Install Vibe in ' + WizardDirValue + ' all the same?', mbError, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+      OpenPlaceTaken := Result;
+    end;
   if (PortPage <> nil) and (CurPageID = PortPage.ID) then
   begin
     P := StrToIntDef(Trim(PortPage.Values[0]), 0);
@@ -398,37 +475,6 @@ begin
   DeleteFile(ExpandConstant('{app}\kinora.exe'));
 end;
 
-// A folder in quotes for a command line: a backslash before the closing quote (D:\) is doubled, or it would undo the quote.
-function QuotedFolder(const Dir: String): String;
-var
-  I: Integer;
-begin
-  Result := '"' + Dir;
-  I := Length(Dir);
-  while (I > 0) and (Copy(Dir, I, 1) = '\') do
-  begin
-    Result := Result + '\';
-    I := I - 1;
-  end;
-  Result := Result + '"';
-end;
-
-function TrayAccessScript(const Args: String; const ResultFile: String): String;
-var
-  Code, I: Integer;
-  Lines: TArrayOfString;
-  S: AnsiString;
-begin
-  Result := '';
-  DeleteFile(ResultFile);
-  Code := RunHidden(PowerShell, '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\tray-data-access.ps1') +
-    '" ' + Args + ' -ResultFile "' + ResultFile + '"');
-  if LoadStringsFromFile(ResultFile + '.log', Lines) then
-    for I := 0 to GetArrayLength(Lines) - 1 do Log('tray-data-access: ' + Lines[I]);
-  if Code <> 0 then Result := '!'
-  else if LoadStringFromFile(ResultFile, S) then Result := Trim(String(S));
-end;
-
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   // Tray app mode: note which account runs Vibe now, before stopping it. The "Vibe updater" task runs setup as SYSTEM,
@@ -477,6 +523,14 @@ begin
     'The setup log says what went wrong.', mbError, MB_OK, IDOK);
 end;
 
+// Both modes: others can change a folder above, and nobody was asked about it on the page for the folder.
+procedure TellOpenPlace(const Folder, Places: String);
+begin
+  MsgBox('Vibe was installed, but the folder ' + Folder + ', which it is in, can be changed without an administrator''s permission. ' +
+    'Vibe is safer in a place that only administrators can change.' + #13#10#13#10 +
+    'To move it, uninstall Vibe, keep your data, and run setup again. ' + Places, mbError, MB_OK);
+end;
+
 procedure SetupTrayMode(const Port: String);
 var
   Dir, Profiles, Exe, Args, Stored, Sid: String;
@@ -520,6 +574,8 @@ begin
     'New-NetFirewallRule -DisplayName ''Vibe (HTTP ' + Port + ')'' -Direction Inbound -Action Allow -Protocol TCP -LocalPort ' + Port +
     ' -Program ''' + Exe + ''' -Profile ' + Profiles + ' | Out-Null; ' +
     'New-NetFirewallRule -DisplayName ''Vibe (DLNA discovery)'' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 1900' +
+    ' -Program ''' + Exe + ''' -Profile ' + Profiles + ' | Out-Null; ' +
+    'New-NetFirewallRule -DisplayName ''Vibe (worker discovery)'' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 8484' +
     ' -Program ''' + Exe + ''' -Profile ' + Profiles + ' | Out-Null');
 end;
 
@@ -585,8 +641,8 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Port: String;
-  Service: Boolean;
+  Port, OpenFolder, Places: String;
+  Service, Open: Boolean;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -600,6 +656,8 @@ begin
     end
     else
       SetupTrayMode(Port);
+    // Unless the answer was given already. In a silent run, too: setup's log has it then.
+    Open := not OpenPlaceTaken and OpenPlaceAbove(ExpandConstant('{app}'), OpenFolder, Places);
     // Updates without a permission prompt (Admin > Updates): registered only when the program folder is protected. Left
     // alone while that task is the one running setup.
     if FolderLocked then
@@ -607,6 +665,7 @@ begin
       if not FromUpdater then
         if UpdaterScript('-Register') <> 0 then
           Log('Registering the Vibe updater task failed: Update now will ask for permission in tray app mode.');
+      if Open and not WizardSilent then TellOpenPlace(OpenFolder, Places);
     end
     else
     begin

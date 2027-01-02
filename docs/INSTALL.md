@@ -12,6 +12,7 @@ setup wizard creates the first administrator.
 | A Windows PC or server | the Windows installer | [Windows](#windows) |
 | Linux without Docker (x64, or arm64 such as a Raspberry Pi 4/5 with a 64-bit OS) | the Linux archive | [Linux](#linux) |
 | A Mac (macOS 13+, Apple Silicon or Intel) | the macOS archive | [macOS](#macos) |
+| A second Windows PC at home that is to help the server convert films | Vibe Worker | [Vibe Worker](#vibe-worker-another-windows-pc) |
 
 Downloads are on the [Releases page](https://github.com/Bucifer6/MediaMax/releases/latest). The Windows and
 Linux archives and the Docker image all include [jellyfin-ffmpeg](https://github.com/jellyfin/jellyfin-ffmpeg)
@@ -21,7 +22,7 @@ Intel/AMD GPU drivers. The image is
 `ghcr.io/bucifer6/vibe` for both `linux/amd64` and `linux/arm64`, tagged `latest` and with each version
 (for example `0.2.0`).
 
-Contents: [Docker](#docker) · [Windows](#windows) · [Linux](#linux) · [macOS](#macos) · [Synology](#synology) · [QNAP](#qnap) ·
+Contents: [Docker](#docker) · [Windows](#windows) · [Vibe Worker](#vibe-worker-another-windows-pc) · [Linux](#linux) · [macOS](#macos) · [Synology](#synology) · [QNAP](#qnap) ·
 [Unraid](#unraid) · [TrueNAS SCALE](#truenas-scale) · [OpenMediaVault](#openmediavault) ·
 [Hardware transcoding](#hardware-transcoding) · [Where your data lives and backups](#where-your-data-lives-and-backups) ·
 [Settings](#settings)
@@ -85,7 +86,8 @@ hardware transcoding keeps working. Add more groups (for example a group that ma
 `user: "1000:1000"` also works; then `/config` must already be writable by that user.
 
 **DLNA.** Smart TVs find DLNA servers by multicast, which does not cross Docker's bridge network. If you want
-DLNA, replace `ports:` with `network_mode: host`.
+DLNA, replace `ports:` with `network_mode: host`. The search by which computers that are to help with converting find the
+server (UDP 8484) doesn't normally reach a container either: type the server's address there.
 
 **Upgrade.** Take a backup (Admin → Backups), then:
 
@@ -119,7 +121,8 @@ Windows 10/11 or Server 2019+ (x64).
      follows: SYSTEM is usually refused by those shares and has no mapped drive letters. Add the share to a library by
      its network path (`\\nas\media`). Unattended: `/SERVICEUSER=nasuser /SERVICEPASSWORDFILE=C:\pw.txt` (the file is
      deleted).
-3. Pick the port (default 8484). Setup opens it in Windows Firewall for Private/Domain networks (tick *Also allow
+3. Pick the port (default 8484). Setup opens it in Windows Firewall, with UDP 1900 for DLNA and UDP 8484 for the search
+   by which computers that are to help with converting find the server, for Private/Domain networks (tick *Also allow
    connections on Public networks* to open it everywhere), adds a **Vibe** Start menu shortcut, and on the last page
    starts Vibe and opens the setup wizard in your browser.
 
@@ -152,6 +155,9 @@ drive, a person's folder in `C:\Users`, a folder such as `C:\Program Files` itse
 in it. When the folder can't be locked, setup says so (`install-service.ps1` does too): Vibe runs, but other accounts can
 change its program folder, and the tray app's updates from **Admin → Updates** ask for permission on that PC. Put it in a
 folder of its own on an NTFS drive, best under `Program Files`: uninstall Vibe (keep your data) and install it there.
+Setup never changes who may do what with the folders above. When other accounts can change one of them, or could change one
+that setup has to make, it says so, names a safer place (such as `D:\Vibe`, straight on the drive) and installs where you want
+it all the same.
 
 **Several Windows accounts on one PC.** A tray app install belongs to one Windows account: the server runs as that
 account, while it is signed in, with its mapped drives and saved network passwords. Everyone else uses Vibe in a browser
@@ -177,7 +183,8 @@ with `"C:\Program Files\Vibe\unins000.exe" /VERYSILENT` (keeps the data; older i
    This copies Vibe to `C:\Program Files\Vibe` (a folder only administrators can change; an earlier install in
    `C:\Program Files\Kinora` is updated where it is), registers a
    **Vibe** task in Task Scheduler that starts at boot as SYSTEM without anyone signing in, opens TCP 8484 (and
-   UDP 1900 for DLNA) in Windows Firewall for Private/Domain networks, and starts it. If Vibe ever exits,
+   UDP 1900 for DLNA, and UDP 8484 for the search by which computers that are to help with converting find the server)
+   in Windows Firewall for Private/Domain networks, and starts it. If Vibe ever exits,
    the task starts it again within 5 minutes. Options: `-Port 9000`, `-AllNetworkProfiles` (also open the
    firewall on networks Windows calls Public).
 
@@ -199,6 +206,39 @@ stops Vibe, replaces the program files and starts it. Without the task, close Vi
 **Data:** `C:\ProgramData\Vibe` (`%ProgramData%\Vibe`), whether started by hand or by the task. `install-service.ps1`
 lets only SYSTEM, Administrators and the `-User` account into it. Started by hand with `Vibe.cmd`, the folder keeps
 the permissions Windows gives new folders in ProgramData, which let other users of the PC read it.
+
+### Vibe Worker: another Windows PC
+
+**Vibe Worker** lets a second PC at home convert films for your server, with or without a graphics card. It is a program of its own, not a
+server: on the PC that runs Vibe it is of no use, and setup asks there before it goes on. Windows 10/11 (x64).
+
+1. Download `vibe-worker-<version>-windows-x64-setup.exe` from [Releases](https://github.com/Bucifer6/MediaMax/releases/latest), or with the button under
+   **Admin → Server settings → Transcoding → Other computers**, and run it on the other PC. As with the server's setup, Windows may warn about an
+   unknown publisher: **More info → Run anyway**. Where Windows 11's *Smart App Control* is on, Windows can refuse programs without a signature
+   altogether, so this can't be promised for every PC. Don't switch it off just for this: Windows may not let you switch it on again.
+2. Choose how it is to run: **As a background service** (from the moment Windows starts; the right choice for most) or **As a tray app** (only while
+   you are signed in). Both show an icon next to the clock, which Windows may hide behind the small arrow there.
+3. Its page opens in the browser. Give the PC a name, press **Connect**, and approve it on your server under **Admin → Overview** when both show the same
+   code. It then tests its hardware and begins to help. A request counts for 10 minutes; after that press **Ask again** and approve once more.
+
+When the server isn't found, type its address on that page. With a server in Docker that is the usual way, for the search doesn't reach into a container; the page then
+asks once about two addresses, which is normal there. Behind a reverse proxy type the server's own address. When the proxy runs in a container on the
+server's own PC, other computers can be refused all the same: add it as a trusted proxy in **Admin → Network & HTTPS**.
+
+**Its folder.** Only administrators may change it and every folder above it, or setup refuses it and names one that works. (The server's setup only warns.) The
+settings are in `%ProgramData%\Vibe Worker`, the logs in `%ProgramData%\Vibe Worker Page\logs`. It opens no port and no firewall rule: its page is for that
+PC alone, at `http://127.0.0.1:8485` or the next free port. When setup asks for the password of another account, the tray app is still for the person who is signed in.
+Started by another administrator with *Run as administrator*, setup can't start it for that person and says so: it comes at the next sign-in, or from the Start menu.
+
+**Updates** come by themselves after each update of the server; see the help, *Let other computers help*. On a very slow PC the icon can stay away after one until
+the next sign-in. Opening **Vibe Worker** from the Start menu brings it back.
+
+**A PC that helped by the command before** gets an entry of its own. In Advanced mode that stands at the end of the list, and settings that were made by hand on
+the old entry aren't taken over. Stop the command there, and remove the old entry.
+
+Unattended: `vibe-worker-<version>-windows-x64-setup.exe /VERYSILENT [/TASKS="background" | /TASKS="tray,tray\autostart"]`. Exit code 7: refused, nothing was
+changed. 9: the files are there, but setting them up failed; run setup again. **Uninstall:** Settings → Apps → Vibe Worker. It asks whether to delete its settings and its
+key as well; with **Yes** the PC also disappears from the server's list, else press **Remove** there.
 
 ---
 
@@ -234,6 +274,8 @@ with `StateDirectory=vibe`) and restarts on failure. Then:
 - logs: `journalctl -u vibe -f`;
 - other settings: `sudo systemctl edit vibe` and add `Environment=VIBE_PORT=9000` under `[Service]`;
 - firewall: `sudo ufw allow 8484/tcp` (or `firewall-cmd --add-port=8484/tcp --permanent && firewall-cmd --reload`).
+  Open 8484/udp the same way if computers that are to help with converting should find the server by themselves; else
+  type its address there.
 
 **Upgrade:**
 
@@ -302,7 +344,8 @@ transcode in software. If FFmpeg reports `permission denied` on `/dev/dri/render
 `sudo chmod 666 /dev/dri/renderD128` (add it as a **Triggered Task** at boot in Task Scheduler, as root, since
 DSM resets it on reboot).
 
-Firewall: if the DSM firewall is on, allow TCP 8484. Reverse proxy / HTTPS: **Control Panel → Login Portal →
+Firewall: if the DSM firewall is on, allow TCP 8484 (computers that are to help with converting get the server's address
+typed in). Reverse proxy / HTTPS: **Control Panel → Login Portal →
 Advanced → Reverse Proxy** to `localhost:8484` (enable WebSocket headers under Custom Header), and set **Public
 URL** in Admin → Settings.
 
@@ -443,11 +486,11 @@ step and logs why: CPU tone mapping instead of GPU tone mapping; CPU decoding wi
 instead of HEVC/AV1 on the same GPU, whose decoder is tried again then (only before anything was sent to the player);
 and finally the next device in the list, or software. The admin dashboard shows the reason on the session.
 
-**Other computers.** Any other PC can convert films for Vibe too, with or without a graphics card. Install Vibe on it as on a
-server, then open **Admin → Server settings → Transcoding → Other computers** on your server, pair the PC and run the command
-that is shown there. It needs no shared folders and no open port. Connect it by cable if you can: a line of 100 Mbit/s carries
-about three Full HD films at once. Update the server first, then the other computers. Everything else is in
-[REMOTE_TRANSCODING.md](REMOTE_TRANSCODING.md).
+**Other computers.** Any other computer can convert films for Vibe too, with or without a graphics card. On a Windows PC at home install
+[Vibe Worker](#vibe-worker-another-windows-pc), press *Connect* there and approve it in Admin. On Linux, a Mac or in Docker install Vibe as on a server,
+then open **Admin → Server settings → Transcoding → Other computers → Linux, Mac or Docker: pair with a command** on your server and run the command
+that is shown there; update the server first, then these. Either needs no shared folders and no open port. Connect it by cable if you can: a line of
+100 Mbit/s carries about three Full HD films at once. Everything else is in [REMOTE_TRANSCODING.md](REMOTE_TRANSCODING.md).
 
 ### Docker (Intel / AMD)
 

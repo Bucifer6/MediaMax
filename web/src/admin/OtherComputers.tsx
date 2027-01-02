@@ -1,18 +1,25 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { CreatedTranscodeWorker, ServerSettings, TranscodeWorkerInfo, UseIt } from '@mediamax/shared';
+import type { ComputersAsking, CreatedTranscodeWorker, ServerSettings, TranscodeWorkerInfo, UseIt } from '@mediamax/shared';
 import { ApiRequestError, errorMessage } from '../api/client';
 import { api } from '../api/endpoints';
 import { copyText } from '../pages/SecuritySettings';
+import { useAsync } from '../hooks';
+import { useApp } from '../state/app';
 import { useToast } from '../state/toast';
-import { useConfirm, Badge, ErrorState, Field, Spinner } from '../components/ui';
+import { useConfirm, Badge, ErrorState, Field, Spinner, Switch } from '../components/ui';
 import { Icon, type IconName } from '../components/Icon';
 import { t as tr, type MessageKey } from '../i18n';
 import { asideSince, hwText } from '../utils/hwText';
 import { askAgain, type AskAgain } from './askAgain';
+import { RELEASES_URL } from './askToHelp';
 import { CardsAside } from './CardsAside';
 import { changedElsewhere } from './computerCards';
-import { computerLines, lineText, listDecides, waitsFor, type Line } from './computerLines';
+import { ComputerRequests } from './ComputerRequests';
+import { canUpdate, computerLines, lineText, listDecides, removeLines, twiceHere, updateLine, waitsFor, type Line } from './computerLines';
 import { oneAtATime } from './oneAtATime';
+
+/** How often the server is asked for what changes by itself here, and again for what it hasn't answered. */
+const ASK_MS = 5000;
 
 const LOOPBACK = /^(localhost|127(\.\d+){3}|\[?::1\]?)$/i;
 
@@ -27,18 +34,19 @@ function workerCommand(serverUrl: string, key: string, windows = false): string 
   return `${windows ? 'vibe.exe' : 'vibe'} worker --server ${serverUrl} --key ${key}`;
 }
 
+const wordsOf = (line: Line) => lineText(line, (key, vars) => tr(key as MessageKey, vars), hwText);
 function LineOf({ line }: { line: Line }) {
   return (
     <p className={`oc-line${line.tone ? ` oc-${line.tone}` : ''}`}>
       {line.tone && <Icon name={line.tone === 'ok' ? 'check' : 'alert'} size={14} />}
-      <span>{lineText(line, (key, vars) => tr(key as MessageKey, vars), hwText)}</span>
+      <span>{wordsOf(line)}</span>
     </p>
   );
 }
 
 /** What the server has been asked for about a computer. `use`: what was chosen. */
 interface Asked {
-  what: 'use' | 'pause' | 'rename' | 'test' | 'remove';
+  what: 'use' | 'pause' | 'rename' | 'test' | 'update' | 'remove';
   use?: UseIt;
 }
 
@@ -48,13 +56,15 @@ const lastChoice = (now: Asked, onItsWay: Asked) => now.what === 'use' && onItsW
 /**
  * One computer. Everything here is a request of its own and saved at once; an error is about that request alone. While one is on its way, nothing else
  * can be pressed here, but a choice can be changed, and what was chosen is shown. (That is said with aria-disabled: an element that is really disabled loses the focus.)
- * `onGone`: it isn't paired any more. `focusLost`: with its card the focus goes, or it is nowhere already, as after the question whether to remove it.
+ * `twice`: it is in the list a second time. `onGone`: it isn't paired any more. `focusLost`: with its card the focus goes, or it is nowhere already, as after
+ * the question whether to remove it.
  */
-function Computer({ c, transcoding, onChanged, onGone, reload }: {
-  c: TranscodeWorkerInfo; transcoding: ServerSettings['transcoding']; onChanged: (c: TranscodeWorkerInfo) => void; onGone: (id: string, focusLost: boolean) => void; reload: () => void;
+function Computer({ c, twice, removeQuestion, transcoding, onChanged, onGone, reload }: {
+  c: TranscodeWorkerInfo; twice: boolean; removeQuestion: string; transcoding: ServerSettings['transcoding']; onChanged: (c: TranscodeWorkerInfo) => void; onGone: (id: string, focusLost: boolean) => void; reload: () => void;
 }) {
   const toast = useToast();
   const confirm = useConfirm();
+  const { system } = useApp();
   const [asked, setAsked] = useState<Asked | null>(null);
   const [one] = useState(() => oneAtATime<Asked>(setAsked, lastChoice));
   /** The new name while somebody writes it; null: nobody does. */
@@ -62,10 +72,12 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: {
   const card = useRef<HTMLDivElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
+  const updateButton = useRef<HTMLButtonElement>(null);
 
   const waits = waitsFor(c, transcoding);
   const hint = waits ?? listDecides(c, transcoding);
   const [state, ...rest] = computerLines(c, { time: asideSince, waits });
+  const update = updateLine({ ...c, serverVersion: system?.version });
 
   const gone = () => onGone(c.id, document.activeElement === document.body || !!card.current?.contains(document.activeElement));
   const ask = (what: Asked, request: () => Promise<void>) => one(what, async () => {
@@ -100,8 +112,15 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: {
     toast.success(tr('admin.workers.detectStarted', { name: c.name }));
     reload();
   });
+  const bringUpToDate = () => void ask({ what: 'update' }, async () => {
+    await api.admin.bringUpToDate(c.id);
+    toast.success(tr('admin.workers.update.started', { name: c.name }));
+    // (The button goes as soon as that computer has heard of it. Whoever has gone on to something else meanwhile stays there.)
+    if (document.activeElement === document.body || document.activeElement === updateButton.current) card.current?.focus({ preventScroll: true });
+    reload();
+  });
   const remove = async () => {
-    if (asked || !(await confirm({ title: tr('admin.workers.removeTitle', { name: c.name }), message: tr('admin.workers.removeMessage'), confirmLabel: tr('admin.targets.remove'), danger: true }))) return;
+    if (asked || !(await confirm({ title: tr('admin.workers.removeTitle', { name: c.name }), message: removeQuestion, confirmLabel: tr('admin.targets.remove'), danger: true }))) return;
     void ask({ what: 'remove' }, async () => {
       await api.admin.removeWorker(c.id);
       gone();
@@ -113,7 +132,7 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: {
   const about = [c.host, c.platform && `${c.platform}/${c.arch}`, c.version && `Vibe ${c.version}`, c.ffmpegVersion?.replace(/^ffmpeg version (\S+).*/, 'ffmpeg $1')].filter(Boolean).join(' · ');
   const use = asked?.use ?? c.use ?? '';
   return (
-    <div ref={card} className="oc-card" role="group" aria-label={c.name}>
+    <div ref={card} className="oc-card" role="group" aria-label={c.name} tabIndex={-1}>
       <div className="oc-head">
         <strong className="oc-name">{c.name}</strong>
         <LineOf line={state} />
@@ -122,6 +141,8 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: {
       <div className="oc-lines">
         {rest.map((line, i) => <LineOf key={i} line={line} />)}
         <CardsAside cards={c.cardsAside} where="computer" />
+        {update && <LineOf line={update} />}
+        {twice && <LineOf line={{ key: 'admin.workers.twice' }} />}
         {about && <p className="oc-line muted">{about}</p>}
       </div>
       {newName !== null && (
@@ -142,6 +163,7 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: {
         </select>
       </Field>
       <div className="oc-actions">
+        {canUpdate(c) && <button ref={updateButton} type="button" className="btn" aria-disabled={waiting} onClick={bringUpToDate}>{icon('update', 'download')} {tr('admin.workers.update')}</button>}
         {c.paused !== undefined && (
           <button type="button" className="btn" disabled={!c.online} aria-disabled={waiting} onClick={() => change({ what: 'pause' }, { paused: !c.paused })}>
             {icon('pause', c.paused ? 'play' : 'pause')} {c.paused ? tr('admin.workers.goOn') : tr('admin.workers.pause')}
@@ -159,46 +181,15 @@ function Computer({ c, transcoding, onChanged, onGone, reload }: {
 const whyNot = (error: unknown) => (error instanceof ApiRequestError && error.code === 'network' ? tr('admin.workers.noAnswer') : errorMessage(error));
 
 /**
- * Server settings → Transcoding → Other computers, in both modes: which other computers convert films for this server, what each is doing
- * and what it manages, whether it is to help, and how another one is paired. Nothing here waits for "Save changes".
- * `transcoding`: as it is set on the page. `onComputers`: what the rest of the page shows of them has changed.
+ * What belongs to pairing by a command, which is made here and shown once. It stays with the section, and not with the form: that gets another place
+ * when the server says that Vibe Worker is out, also while somebody is at it. `focused`: whether something in the form has the focus.
  */
-export function OtherComputers({ transcoding, onComputers }: { transcoding: ServerSettings['transcoding']; onComputers: (computers: TranscodeWorkerInfo[]) => void }) {
+function usePairing(reload: () => void) {
   const toast = useToast();
-  const [computers, setComputers] = useState<TranscodeWorkerInfo[] | null>(null);
   const [name, setName] = useState('');
   const [created, setCreated] = useState<CreatedTranscodeWorker | null>(null);
   const [busy, setBusy] = useState(false);
-  /** The server hasn't answered the last questions: so many, and why. */
-  const [failing, setFailing] = useState<{ times: number; error: unknown } | null>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const nameField = useRef<HTMLInputElement>(null);
-  const asks = useRef<AskAgain<TranscodeWorkerInfo[]> | null>(null);
-  const shown = useRef<TranscodeWorkerInfo[] | null>(null);
-
-  const show = (now: TranscodeWorkerInfo[]) => {
-    const before = shown.current;
-    shown.current = now;
-    setComputers(now);
-    setFailing(null);
-    if (changedElsewhere(before, now)) onComputers(now);
-  };
-  useEffect(() => {
-    asks.current = askAgain(api.admin.workers, show, 5000, (times, error) => setFailing({ times, error }));
-    return asks.current.stop;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const reload = () => asks.current?.again();
-  const changed = (c: TranscodeWorkerInfo) => asks.current?.newest((shown.current ?? []).map((x) => (x.id === c.id ? c : x)));
-  const gone = (id: string, focusLost: boolean) => {
-    asks.current?.newest((shown.current ?? []).filter((x) => x.id !== id));
-    // (Or the next Tab would begin at the top of the page.)
-    if (focusLost) heading.current?.focus({ preventScroll: true });
-  };
-  const done = () => {
-    setCreated(null);
-    nameField.current?.focus();
-  };
+  const focused = useRef(false);
 
   const pair = async (e: FormEvent) => {
     e.preventDefault();
@@ -213,10 +204,6 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
       setBusy(false);
     }
   };
-  // copyText falls back to a hidden textarea where the clipboard API is missing (plain http on the LAN).
-  const copy = (text: string) => {
-    void copyText(text).then((ok) => (ok ? toast.success(tr('admin.workers.copied')) : toast.show(tr('settings.security.copyFailedSelectThe'), 'error')));
-  };
   // The command runs on another computer: a dashboard opened as localhost (the Windows tray app, the installer) must not
   // put "localhost" in it. Use this server's LAN address instead.
   const [serverUrl, setServerUrl] = useState(window.location.origin);
@@ -228,20 +215,34 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
     }, () => {});
     return () => { alive = false; };
   }, []);
+  return { name, setName, created, setCreated, busy, focused, pair, serverUrl };
+}
+type Pairing = ReturnType<typeof usePairing>;
+
+/** A computer is paired by a command. `title`: what stands above it. */
+function PairByCommand({ title, pairing }: { title?: string; pairing: Pairing }) {
+  const toast = useToast();
+  const { name, setName, created, setCreated, busy, focused, pair, serverUrl } = pairing;
+  const nameField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // (The form has got another place while somebody was at it. What goes from the page tells nobody that it has lost the focus.)
+    if (focused.current) nameField.current?.focus();
+  }, [focused]);
+
+  const done = () => {
+    setCreated(null);
+    nameField.current?.focus();
+  };
+  // copyText falls back to a hidden textarea where the clipboard API is missing (plain http on the LAN).
+  const copy = (text: string) => {
+    void copyText(text).then((ok) => (ok ? toast.success(tr('admin.workers.copied')) : toast.show(tr('settings.security.copyFailedSelectThe'), 'error')));
+  };
+  const note = { onFocus: () => { focused.current = true; }, onBlur: () => { focused.current = false; } };
 
   return (
-    <section className="oc">
-      <div>
-        <h3 ref={heading} tabIndex={-1} className="section-title">{tr('admin.workers.title')}</h3>
-        <p className="muted oc-intro">{tr('admin.workers.intro')}</p>
-      </div>
-      {computers !== null && failing && failing.times > 1 && (
-        <p className="oc-line oc-warn" role="status"><Icon name="alert" size={14} /> <span>{tr('admin.workers.noAnswer')}</span></p>
-      )}
-      {computers === null ? (failing ? <ErrorState message={whyNot(failing.error)} /> : <Spinner size={18} />) : computers.length === 0 ? <p className="muted">{tr('admin.workers.none')}</p>
-        : computers.map((c) => <Computer key={c.id} c={c} transcoding={transcoding} onChanged={changed} onGone={gone} reload={reload} />)}
-      <form className="oc-form" onSubmit={(e) => void pair(e)}>
-        <h4 className="oc-add">{tr('admin.workers.add')}</h4>
+    <>
+      <form className="oc-form" onSubmit={(e) => void pair(e)} {...note}>
+        {title && <h4 className="oc-add">{title}</h4>}
         <Field label={tr('admin.workers.pairName')}>
           <input ref={nameField} className="input" value={name} placeholder={tr('admin.workers.defaultName')} onChange={(e) => setName(e.target.value)} maxLength={60} />
         </Field>
@@ -250,7 +251,7 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
         </div>
       </form>
       {created && (
-        <div className="oc-card oc-created">
+        <div className="oc-card oc-created" {...note}>
           <p><strong>{tr('admin.workers.pairedTitle', { name: created.worker.name })}</strong> {tr('admin.workers.pairedHint')}</p>
           <pre className="mono oc-command">{workerCommand(serverUrl, created.key)}</pre>
           <p className="muted">{tr('admin.workers.onWindows')}</p>
@@ -262,6 +263,128 @@ export function OtherComputers({ transcoding, onComputers }: { transcoding: Serv
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+/** A switch that is saved at once. What was chosen last is shown meanwhile, and is what counts. `save` has to end. */
+function SavedSwitch({ on, save, label, hint }: { on: boolean; save: (on: boolean) => Promise<void>; label: string; hint: string }) {
+  const toast = useToast();
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const [one] = useState(() => oneAtATime<boolean>(setChosen, () => true));
+  return <Switch checked={chosen ?? on} onChange={(now) => void one(now, () => save(now).catch(toast.error))} label={label} hint={hint} />;
+}
+
+/**
+ * How another computer comes to help, once Vibe Worker can be had: two steps, and a command for those that it isn't made for. `asking`: what the server says of new
+ * computers; `onAsking`: a newer answer. `pairing`: that command, which begins open when somebody is at it already.
+ */
+function AddComputer({ asking, onAsking, pairing }: { asking: ComputersAsking; onAsking: (now: ComputersAsking) => void; pairing: Pairing }) {
+  const [openAtFirst] = useState(() => !!(pairing.name || pairing.busy || pairing.created || pairing.focused.current));
+  const updates = useAsync(() => api.admin.updates(), []);
+  const { error, reload: askUpdates } = updates;
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(askUpdates, ASK_MS);
+    return () => clearTimeout(timer);
+  }, [error, askUpdates]);
+  const { download, seen, limited } = asking;
+  return (
+    <div className="oc-new">
+      <h4 className="oc-add">{tr('admin.workers.add')}</h4>
+      <ol className="oc-steps">
+        <li>
+          <p>{tr('admin.workers.join.install')}</p>
+          {download
+            ? <a className="btn" href={download.url}><Icon name="download" size={16} /> {tr('admin.workers.join.download', { version: download.version })}</a>
+            : <a className="btn" href={RELEASES_URL} target="_blank" rel="noreferrer"><Icon name="external" size={16} /> {tr('admin.workers.join.downloadPage')}</a>}
+        </li>
+        <li>
+          <p>{tr('admin.workers.join.connect')}</p>
+          {seen.map(({ name }, i) => <LineOf key={i} line={{ key: 'admin.workers.join.seen', vars: { name } }} />)}
+          {limited.map(({ address }) => <LineOf key={address} line={{ key: 'admin.workers.join.limited', vars: { address }, tone: 'warn' }} />)}
+        </li>
+      </ol>
+      <details className="oc-fold" open={openAtFirst}>
+        <summary>{tr('admin.workers.join.byCommand')}</summary>
+        <PairByCommand pairing={pairing} />
+      </details>
+      <div>
+        <SavedSwitch on={asking.mayAsk} save={async (on) => onAsking(await api.admin.letComputersAsk(on))} label={tr('admin.workers.join.mayAsk')} hint={tr('admin.workers.join.mayAskHint')} />
+        {/* (A server that updates itself has this switch on its Updates page.) */}
+        {updates.data && !updates.data.canSelfUpdate && (
+          <SavedSwitch on={updates.data.autoInstall} label={tr('admin.workers.join.updates')} hint={tr('admin.workers.join.updatesHint')}
+            save={async (on) => {
+              const { autoInstall } = (await api.admin.updateComputersAlone(on)).updates;
+              updates.setData((now) => now && { ...now, autoInstall });
+            }} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Server settings → Transcoding → Other computers, in both modes: which other computers convert films for this server, what each is doing
+ * and what it manages, whether it is to help, which new ones ask to, and how another one is added. Nothing here waits for "Save changes".
+ * `transcoding`: as it is set on the page. `onComputers`: what the rest of the page shows of them has changed.
+ */
+export function OtherComputers({ transcoding, onComputers }: { transcoding: ServerSettings['transcoding']; onComputers: (computers: TranscodeWorkerInfo[]) => void }) {
+  const { refreshSystem } = useApp();
+  const [computers, setComputers] = useState<TranscodeWorkerInfo[] | null>(null);
+  /** The server hasn't answered the last questions: so many, and why. */
+  const [failing, setFailing] = useState<{ times: number; error: unknown } | null>(null);
+  /** What the server says of new computers; null: nothing yet. */
+  const [asking, setAsking] = useState<ComputersAsking | null>(null);
+  /** It hasn't answered a question about them. Until it has answered one, a computer can be paired by the command all the same. */
+  const [askingFailed, setAskingFailed] = useState(false);
+  const asksNew = useRef<AskAgain<ComputersAsking> | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const asks = useRef<AskAgain<TranscodeWorkerInfo[]> | null>(null);
+  const shown = useRef<TranscodeWorkerInfo[] | null>(null);
+
+  const show = (now: TranscodeWorkerInfo[]) => {
+    const before = shown.current;
+    shown.current = now;
+    setComputers(now);
+    setFailing(null);
+    if (changedElsewhere(before, now)) onComputers(now);
+  };
+  useEffect(() => {
+    asks.current = askAgain(api.admin.workers, show, ASK_MS, (times, error) => setFailing({ times, error }));
+    return asks.current.stop;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const reload = () => asks.current?.again();
+  const pairing = usePairing(reload);
+  const changed = (c: TranscodeWorkerInfo) => asks.current?.newest((shown.current ?? []).map((x) => (x.id === c.id ? c : x)));
+  const gone = (id: string, focusLost: boolean) => {
+    asks.current?.newest((shown.current ?? []).filter((x) => x.id !== id));
+    // (Or the next Tab would begin at the top of the page.)
+    if (focusLost) heading.current?.focus({ preventScroll: true });
+  };
+  // What is said of an update names this server's version, and this page can be from before the server came to it. So it asks again when what is said changes,
+  // and when the server answers after it didn't: it can have come to another version meanwhile.
+  const updates = (computers ?? []).flatMap(({ id, update }) => (update ? `${id} ${update}` : [])).join();
+  const answers = !failing;
+  useEffect(() => {
+    if (updates && answers) void refreshSystem();
+  }, [updates, answers, refreshSystem]);
+
+  return (
+    <section className="oc">
+      <div>
+        <h3 ref={heading} tabIndex={-1} className="section-title">{tr('admin.workers.title')}</h3>
+        <p className="muted oc-intro">{tr(asking?.out ? 'admin.workers.introApp' : 'admin.workers.intro')}</p>
+      </div>
+      <ComputerRequests everyMs={ASK_MS} heading={heading} onApproved={reload} onAnswer={setAsking} onNoAnswer={() => setAskingFailed(true)} asks={asksNew} />
+      {computers !== null && failing && failing.times > 1 && (
+        <p className="oc-line oc-warn" role="status"><Icon name="alert" size={14} /> <span>{tr('admin.workers.noAnswer')}</span></p>
+      )}
+      {computers === null ? (failing ? <ErrorState message={whyNot(failing.error)} /> : <Spinner size={18} />) : computers.length === 0 ? <p className="muted">{tr('admin.workers.none')}</p>
+        : computers.map((c) => <Computer key={c.id} c={c} twice={twiceHere(c, computers)} removeQuestion={removeLines(c, computers).map(wordsOf).join(' ')} transcoding={transcoding} onChanged={changed} onGone={gone} reload={reload} />)}
+      {asking?.out ? <AddComputer asking={asking} onAsking={(now) => asksNew.current?.newest(now)} pairing={pairing} />
+        : (asking || askingFailed) && <PairByCommand title={tr('admin.workers.add')} pairing={pairing} />}
     </section>
   );
 }

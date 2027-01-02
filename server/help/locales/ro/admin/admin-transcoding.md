@@ -4,7 +4,7 @@ summary: Folosește placa video (GPU) sau alte calculatoare ca să convertești 
 section: admin
 audience: admin
 keywords: transcodare, transcoding, accelerare hardware, hardware acceleration, alte calculatoare, alt pc, worker, echilibrarea încărcării, placă video, gpu, intel, quick sync, qsv, vaapi, amd, nvidia, nvenc, videotoolbox, raspberry pi, detectează hardware-ul, detect hardware, hevc, av1, tone mapping, hdr, transcodări simultane, presetare, preset, docker, /dev/dri
-related: hwaccel-problems, admin-adaptive-streaming, why-transcoding
+related: admin-other-computers, hwaccel-problems, admin-adaptive-streaming, why-transcoding
 order: 6
 ---
 
@@ -41,10 +41,14 @@ Intrările țin minte placa după adresa PCI, așa că funcționează în contin
 
 ## Alte calculatoare {#other-computers}
 
-Alte calculatoare cu Windows, Linux sau Mac pot converti filme pentru acest server, cu sau fără placă video, atât în modul De bază, cât și în modul Avansat. Le găsești la **Alte calculatoare**, pe pagina de transcodare:
+Alte calculatoare cu Windows, Linux sau Mac pot converti filme pentru acest server, cu sau fără placă video, atât în modul De bază, cât și în modul Avansat. Le găsești la **Alte calculatoare**, pe pagina de transcodare.
 
-1. La **Adaugă alt calculator**, scrie un nume, apasă **Asociază** și copiază comanda afișată (cheia apare o singură dată).
-2. Pe celălalt calculator, instalează {{product}} și rulează acea comandă: `vibe worker --server http://your-server:port --key …` (`vibe.exe` pe Windows). Las-o să ruleze, de exemplu ca serviciu.
+**Un PC cu Windows:** instalează acolo Vibe Worker și aprobă-l. [Lasă alte calculatoare să ajute](help:admin-other-computers) arată fiecare pas. Apoi ajută *Automat*, iar în modul Avansat dispozitivele lui se adaugă singure la sfârșitul listei tale, întâi plăcile video.
+
+**Linux, un Mac sau Docker:** asociază calculatorul cu o comandă:
+
+1. La **Adaugă alt calculator**, deschide **Linux, Mac sau Docker: asociază cu o comandă**, scrie un nume, apasă **Asociază** și copiază comanda afișată (cheia apare o singură dată).
+2. Pe celălalt calculator, instalează {{product}} și rulează acea comandă: `vibe worker --server http://your-server:port --key …`. Las-o să ruleze, de exemplu ca serviciu.
 3. Calculatorul se conectează și își testează hardware-ul, ceea ce durează cam un minut.
 4. Alege la **Folosește-l** când să ajute. În modul Avansat, adaugă și dispozitivele lui în lista ta: sunt în lista **Placă video / metodă** a unei intrări, sub numele calculatorului.
 
@@ -54,7 +58,7 @@ Alte calculatoare cu Windows, Linux sau Mac pot converti filme pentru acest serv
 | **Doar când serverul e ocupat** | Primește un film doar când nimeni altcineva nu îl convertește lejer. |
 | **Niciodată** | Nu primește filme, nici în modul Avansat, orice ar fi în listă. |
 
-În modul De bază, un calculator nu primește filme până nu alegi una dintre primele două opțiuni. În modul Avansat, cele două diferă doar când **Echilibrarea încărcării** este pe *Automat*: altfel decide lista ta.
+În modul De bază, un calculator asociat cu o comandă nu primește filme până nu alegi una dintre primele două opțiuni. În modul Avansat, cele două diferă doar când **Echilibrarea încărcării** este pe *Automat*: altfel decide lista ta.
 
 - Pentru fiecare calculator, pagina arată ce face, cam câte filme poate converti simultan fiecare dintre dispozitivele lui și cât de rapidă este rețeaua până la acest server.
 - **Pune în pauză** lasă un calculator să se odihnească: nu mai primește filme noi până nu apeși **Continuă**. Filmele care pot schimba calculatorul fără oprire continuă în altă parte, dacă există loc, iar celelalte se termină acolo. Dacă {{product}} de pe acel calculator e prea vechi pentru asta, actualizează-l acolo.

@@ -4,7 +4,7 @@ summary: Use the GPU or other computers to convert video, find the right method 
 section: admin
 audience: admin
 keywords: transcoding, hardware acceleration, other computers, another pc, worker, load balancing, gpu, intel, quick sync, qsv, vaapi, amd, nvidia, nvenc, videotoolbox, raspberry pi, detect hardware, hevc, av1, tone mapping, hdr, concurrent transcodes, preset, docker, /dev/dri
-related: hwaccel-problems, admin-adaptive-streaming, why-transcoding
+related: admin-other-computers, hwaccel-problems, admin-adaptive-streaming, why-transcoding
 order: 6
 ---
 
@@ -41,10 +41,14 @@ Entries remember the card by its PCI address, so they keep working when render n
 
 ## Other computers
 
-Other Windows, Linux or Mac computers can convert films for this server, with or without a graphics card, in Basic mode and in Advanced mode. You find them under **Other computers** on the Transcoding page:
+Other Windows, Linux or Mac computers can convert films for this server, with or without a graphics card, in Basic mode and in Advanced mode. You find them under **Other computers** on the Transcoding page.
 
-1. Under **Add another computer**, type a name, press **Pair** and copy the command it shows (the key is shown only once).
-2. On the other computer, install {{product}} and run that command: `vibe worker --server http://your-server:port --key …` (`vibe.exe` on Windows). Keep it running, for example as a service.
+**A Windows PC:** install Vibe Worker there and approve it. [Let other computers help](help:admin-other-computers) shows each step. It then helps *Automatically*, and in Advanced mode its devices come to the end of your list by themselves, graphics cards first.
+
+**Linux, a Mac or Docker:** pair the computer with a command:
+
+1. Under **Add another computer**, open **Linux, Mac or Docker: pair with a command**, type a name, press **Pair** and copy the command it shows (the key is shown only once).
+2. On the other computer, install {{product}} and run that command: `vibe worker --server http://your-server:port --key …`. Keep it running, for example as a service.
 3. The computer connects and tests its hardware, which takes about a minute.
 4. Choose under **Use it** when it is to help. In Advanced mode, also add its devices to your list: they are in the **GPU / method** list of an entry, under the computer's name.
 
@@ -54,7 +58,7 @@ Other Windows, Linux or Mac computers can convert films for this server, with or
 | **Only when the server is busy** | It gets a film only when nobody else does it comfortably. |
 | **Never** | It gets no films, in Advanced mode too, whatever is in the list. |
 
-In Basic mode a computer gets no films until you choose one of the first two. In Advanced mode those two only differ when **Load balancing** is set to *Automatic*: otherwise your list decides.
+In Basic mode a computer that was paired with a command gets no films until you choose one of the first two. In Advanced mode those two only differ when **Load balancing** is set to *Automatic*: otherwise your list decides.
 
 - For each computer the page shows what it is doing, about how many films each of its devices manages at a time, and how fast the network to this server is.
 - **Pause** gives a computer a rest: it gets no new films until you press **Go on**. Films that can change computers without a stop go on elsewhere if there is room, the others finish there. If {{product}} on that computer is too old for this, update it there.

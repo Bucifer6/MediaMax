@@ -37,6 +37,7 @@ The service runs as the "vibe" user and keeps its data in /var/lib/vibe.
   Hardware transcoding (Intel/AMD):  sudo usermod -aG render,video vibe && sudo systemctl restart vibe
   Media folders must be readable by the vibe user.
   Firewall (if enabled):  sudo ufw allow 8484/tcp   or   sudo firewall-cmd --add-port=8484/tcp --permanent && sudo firewall-cmd --reload
+    The same for 8484/udp lets computers that are to help with converting find this server by themselves.
   Settings (port, folders): sudo systemctl edit vibe, then add e.g.
       [Service]
       Environment=VIBE_PORT=9000

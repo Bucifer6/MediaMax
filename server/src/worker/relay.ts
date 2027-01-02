@@ -99,10 +99,12 @@ class Shared {
   from: string | null = null;
   /** When a request last couldn't go out from it. */
   missedAt = -Infinity;
+  /** Nobody is asked for anything: the server isn't there, and whoever has its address by now may be somebody else. */
+  silent = false;
   private bytes = 0;
 
   /** @param runs those that are open. */
-  constructor(private readonly server: string, private readonly runs: ReadonlySet<RelayRun>) {}
+  constructor(public server: string, private readonly runs: ReadonlySet<RelayRun>) {}
 
   /** A request to the server that isn't sent yet, on a line of its own. */
   request(method: string, path: string, headers: http.OutgoingHttpHeaders): http.ClientRequest {
@@ -152,7 +154,7 @@ const always = (address: string): net.LookupFunction => (_name, options, found) 
 /** What the server says to a request. `code` and `message` are the words of its own refusals; a proxy before it has others. */
 interface Answer { status: number; code?: string; message?: string }
 
-function hear(answer: http.IncomingMessage, heard: (said: Answer) => void): void {
+export function hear(answer: http.IncomingMessage, heard: (said: Answer) => void): void {
   let text = '';
   answer.setEncoding('utf8').on('data', (d: string) => {
     if (text.length < LONGEST_REFUSAL) text += d;
@@ -227,12 +229,13 @@ class Reading {
     if (this.film?.isPaused()) {
       this.film.resume();
       this.line!.allow(relayTiming.stillMs);
-    } else if (!this.line && !this.pause) this.ask();
+    } else if (!this.line && !this.pause && !this.shared.silent) this.ask();
   }
 
-  /** The line it has is as good as gone. */
+  /** The line it has is as good as gone. Without one it may have waited for this. */
   newLine(): void {
-    this.line?.giveUp('the control connection has changed');
+    if (this.line) this.line.giveUp('the control connection has changed');
+    else this.goOn();
   }
 
   close(): void {
@@ -374,7 +377,8 @@ class Sending {
   }
 
   newLine(): void {
-    this.line?.giveUp('the control connection has changed');
+    if (this.line) this.line.giveUp('the control connection has changed');
+    else this.send();
   }
 
   close(): void {
@@ -401,7 +405,7 @@ class Sending {
 
   private send(): void {
     const upload = this.uploads[0];
-    if (this.closed || this.line || this.pause || !upload?.whole) return;
+    if (this.closed || this.line || this.pause || this.shared.silent || !upload?.whole) return;
     const { req, pieces, size } = upload;
     const line = this.shared.ask(req.method!, req.url!, { 'content-length': size, 'content-type': 'application/octet-stream' }, {
       open: () => write(0),
@@ -603,9 +607,18 @@ export class Relay {
   /**
    * The control connection is new (the server's address), or lost (null: what was known of it stays), and requests under way begin again.
    * @param from this computer's address on the new one: requests go out from it, as long as they can. Without it the system chooses.
+   * @param server where the server is from now on, as for start(). Without it, where it was.
    */
-  newLine(address: string | null, from: string | null = null): void {
+  newLine(address: string | null, from: string | null = null, server?: string): void {
     if (address !== null) [this.shared.address, this.shared.from, this.shared.missedAt] = [address, from, -Infinity];
+    if (server !== undefined) this.shared.server = trimBase(server);
+    this.shared.silent = false;
+    for (const run of this.runs) run.newLine();
+  }
+
+  /** The control connection is lost, and until the next one (newLine) nobody is asked for anything. What is under way waits, and goes on at its byte. */
+  askNobody(): void {
+    this.shared.silent = true;
     for (const run of this.runs) run.newLine();
   }
 

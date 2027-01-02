@@ -18,6 +18,7 @@ import type {
   CreateProfileRequest,
   CreateUserRequest,
   BandwidthReport,
+  ComputersAsking,
   DashboardStats,
   Device,
   DirectoryEntry,
@@ -41,6 +42,8 @@ type Ok = { ok: true };
 const enc = encodeURIComponent;
 /** So long may the server take to answer about the other computers. It has all of that in its memory. */
 const COMPUTERS_MS = 20_000;
+/** What is said of new computers for a server that doesn't know of any yet. */
+const NOBODY_ASKS: ComputersAsking = { out: false, mayAsk: false, requests: [], seen: [], limited: [], download: null };
 
 /** A request that is given up when its whole answer isn't there after `ms`: the client's own limit only holds until the answer begins. */
 async function requestWithin<T>(api: MediaMaxClient, ms: number, method: string, path: string, body?: unknown): Promise<T> {
@@ -121,6 +124,20 @@ export function adminApi(api: MediaMaxClient) {
       requestWithin<import('./types').TranscodeWorkerInfo>(api, COMPUTERS_MS, 'PATCH', `/admin/workers/${enc(id)}`, body),
     detectWorker: (id: string) => requestWithin<Ok>(api, COMPUTERS_MS, 'POST', `/admin/workers/${enc(id)}/detect`, {}),
     removeWorker: (id: string) => requestWithin<Ok>(api, COMPUTERS_MS, 'DELETE', `/admin/workers/${enc(id)}`),
+    /** It is asked to come to this server's version. */
+    bringUpToDate: (id: string) => requestWithin<Ok>(api, COMPUTERS_MS, 'POST', `/admin/workers/${enc(id)}/update`, {}),
+    /** The same setting as "Install updates automatically": this alone is sent, and the server keeps the others beside it. */
+    updateComputersAlone: (on: boolean) => requestWithin<ServerSettings>(api, COMPUTERS_MS, 'PUT', '/settings', { updates: { autoInstall: on } }),
+    /** (An older server answers 404. That is no failure: computers are paired there by the command, and none asks.) */
+    computersAsking: () =>
+      requestWithin<ComputersAsking>(api, COMPUTERS_MS, 'GET', '/admin/workers/asking').catch((e: unknown) => {
+        if (e instanceof ApiError && e.status === 404) return NOBODY_ASKS;
+        throw e;
+      }),
+    letComputersAsk: (on: boolean) => requestWithin<ComputersAsking>(api, COMPUTERS_MS, 'PUT', '/admin/workers/asking', { mayAsk: on }),
+    /** `id`, here and below: of the request (JoinRequest). */
+    approveComputer: (id: string) => requestWithin<import('./types').TranscodeWorkerInfo>(api, COMPUTERS_MS, 'POST', `/admin/workers/asking/${enc(id)}/approve`, {}),
+    declineComputer: (id: string) => requestWithin<Ok>(api, COMPUTERS_MS, 'POST', `/admin/workers/asking/${enc(id)}/decline`, {}),
     subtitleProviders: () => api.get<import('./types').SubtitleProviderInfo[]>('/admin/subtitles/providers'),
     subtitleTools: (refresh = false) => api.get<import('./types').SubtitleToolsReport>('/admin/subtitles/tools', refresh ? { refresh: '1' } : undefined),
     ocrStatus: (refresh = false) => api.get<import('./types').SubtitleOcrStatus>('/admin/subtitles/ocr', refresh ? { refresh: '1' } : undefined),

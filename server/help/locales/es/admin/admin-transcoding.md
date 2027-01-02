@@ -4,7 +4,7 @@ summary: Usa la GPU u otros equipos para convertir vídeo, encuentra el método 
 section: admin
 audience: admin
 keywords: transcodificación, transcoding, aceleración por hardware, hardware acceleration, otros equipos, otro pc, worker, balanceo de carga, gpu, tarjeta gráfica, intel, quick sync, qsv, vaapi, amd, nvidia, nvenc, videotoolbox, raspberry pi, detectar hardware, hevc, av1, mapeo de tonos, tone mapping, hdr, transcodificaciones simultáneas, preset, ajuste predefinido, docker, /dev/dri
-related: hwaccel-problems, admin-adaptive-streaming, why-transcoding
+related: admin-other-computers, hwaccel-problems, admin-adaptive-streaming, why-transcoding
 order: 6
 ---
 
@@ -41,10 +41,14 @@ Las entradas recuerdan la tarjeta por su dirección PCI, así que siguen funcion
 
 ## Otros equipos {#other-computers}
 
-Otros ordenadores con Windows, Linux o Mac pueden convertir películas para este servidor, con o sin tarjeta gráfica, tanto en el modo Básico como en el Avanzado. Están en **Otros equipos**, en la página de transcodificación:
+Otros ordenadores con Windows, Linux o Mac pueden convertir películas para este servidor, con o sin tarjeta gráfica, tanto en el modo Básico como en el Avanzado. Están en **Otros equipos**, en la página de transcodificación.
 
-1. En **Añadir otro equipo**, escribe un nombre, pulsa **Vincular** y copia el comando que aparece (la clave solo se muestra una vez).
-2. En el otro equipo, instala {{product}} y ejecuta ese comando: `vibe worker --server http://your-server:port --key …` (`vibe.exe` en Windows). Déjalo en marcha, por ejemplo como servicio.
+**Un PC con Windows:** instala allí Vibe Worker y apruébalo. [Deja que otros equipos ayuden](help:admin-other-computers) explica cada paso. Después ayuda *Automáticamente*, y en el modo Avanzado sus dispositivos se añaden solos al final de tu lista, primero las tarjetas gráficas.
+
+**Linux, un Mac o Docker:** vincula el equipo con un comando:
+
+1. En **Añadir otro equipo**, abre **Linux, Mac o Docker: vincular con un comando**, escribe un nombre, pulsa **Vincular** y copia el comando que aparece (la clave solo se muestra una vez).
+2. En el otro equipo, instala {{product}} y ejecuta ese comando: `vibe worker --server http://your-server:port --key …`. Déjalo en marcha, por ejemplo como servicio.
 3. El equipo se conecta y prueba su hardware, lo que tarda alrededor de un minuto.
 4. Elige en **Usarlo** cuándo debe ayudar. En el modo Avanzado, añade también sus dispositivos a tu lista: están en la lista **GPU / método** de una entrada, con el nombre del equipo.
 
@@ -54,7 +58,7 @@ Otros ordenadores con Windows, Linux o Mac pueden convertir películas para este
 | **Solo con el servidor ocupado** | Recibe una película solo cuando nadie más la convierte con holgura. |
 | **Nunca** | No recibe películas, tampoco en el modo Avanzado, esté lo que esté en la lista. |
 
-En el modo Básico, un equipo no recibe películas hasta que eliges una de las dos primeras opciones. En el modo Avanzado, esas dos solo se diferencian cuando **Balanceo de carga** está en *Automático*: si no, decide tu lista.
+En el modo Básico, un equipo vinculado con un comando no recibe películas hasta que eliges una de las dos primeras opciones. En el modo Avanzado, esas dos solo se diferencian cuando **Balanceo de carga** está en *Automático*: si no, decide tu lista.
 
 - De cada equipo, la página muestra qué está haciendo, cuántas películas a la vez puede convertir más o menos cada uno de sus dispositivos y lo rápida que es la red hasta este servidor.
 - **Pausar** da un descanso a un equipo: no recibe películas nuevas hasta que pulsas **Continuar**. Las películas que pueden cambiar de equipo sin detenerse siguen en otro sitio si hay hueco; las demás terminan allí. Si {{product}} en ese equipo es demasiado antiguo para eso, actualízalo allí.

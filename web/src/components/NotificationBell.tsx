@@ -9,7 +9,7 @@ import { relativeTime } from '../utils/format';
 import { t as tr } from '../i18n';
 
 /** The placeholder picture of a notification without artwork. */
-const KIND_ICON: Record<NotificationKind, IconName> = { 'new-episode': 'shows', 'new-movie': 'film', 'new-show': 'shows', 'new-album': 'music', 'new-book': 'book', request: 'inbox', issue: 'flag' };
+const KIND_ICON: Record<NotificationKind, IconName> = { 'new-episode': 'shows', 'new-movie': 'film', 'new-show': 'shows', 'new-album': 'music', 'new-book': 'book', request: 'inbox', issue: 'flag', computer: 'monitor' };
 
 /** Top-bar bell: unread count, a dropdown of recent notifications, live updates over the WebSocket. */
 export function NotificationBell() {

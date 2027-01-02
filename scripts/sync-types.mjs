@@ -40,6 +40,16 @@ for (const dest of ['web/src/admin/computerLines.ts', 'apps/mobile/src/admin/com
   copyFileSync('shared/src/computerLines.ts', dest);
   console.log(`Synced shared/src/computerLines.ts -> ${dest}`);
 }
+// What both go by when such a computer asks to help, or is to be added.
+for (const dest of ['web/src/admin/askToHelp.ts', 'apps/mobile/src/admin/askToHelp.ts']) {
+  copyFileSync('shared/src/askToHelp.ts', dest);
+  console.log(`Synced shared/src/askToHelp.ts -> ${dest}`);
+}
+// What the page of Vibe Worker is told by the program behind it, and what it can ask of it.
+for (const dest of ['server/src/worker/workerPage.ts', 'web/worker/workerPage.ts']) {
+  copyFileSync('shared/src/workerPage.ts', dest);
+  console.log(`Synced shared/src/workerPage.ts -> ${dest}`);
+}
 // One request at a time about something that an admin page shows, web and phone.
 for (const dest of ['web/src/admin/oneAtATime.ts', 'apps/mobile/src/admin/oneAtATime.ts']) {
   copyFileSync('shared/src/oneAtATime.ts', dest);

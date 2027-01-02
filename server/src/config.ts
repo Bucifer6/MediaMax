@@ -118,7 +118,7 @@ const dataDir = path.resolve(process.env.MEDIAMAX_DATA ?? defaultDataDir());
 process.env.CUDA_DEVICE_ORDER ??= 'PCI_BUS_ID';
 
 export const config = {
-  version: '1.0.68',
+  version: '1.0.69',
   port: Number(process.env.MEDIAMAX_PORT ?? process.env.PORT ?? 8484),
   host: process.env.MEDIAMAX_HOST ?? '0.0.0.0',
   dataDir: dir(dataDir),
@@ -127,7 +127,7 @@ export const config = {
   imageCacheDir: dir(path.join(dataDir, 'cache', 'images')),
   transcodeDir: dir(process.env.MEDIAMAX_TRANSCODE_DIR ?? path.join(dataDir, 'transcodes')),
   assetsDir: dir(path.join(dataDir, 'assets')),
-  logDir: dir(path.join(dataDir, 'logs')),
+  logDir: dir(process.env.MEDIAMAX_LOG_DIR ?? path.join(dataDir, 'logs')),
   recordingsDir: process.env.MEDIAMAX_RECORDINGS ?? path.join(dataDir, 'recordings'),
   webDir: process.env.MEDIAMAX_WEB_DIR ?? (standalone ? path.join(exeDir, 'web') : path.resolve(here, '../../web/dist')),
   /** Help Centre articles (Markdown, server/help in the repo; `help/` next to a standalone binary). */

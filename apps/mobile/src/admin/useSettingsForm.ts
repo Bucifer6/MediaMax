@@ -47,11 +47,11 @@ export function useSettingsForm() {
     await q.refresh();
   }, [q]);
   useEffect(() => {
-    // A pull-to-refresh with nothing edited takes the fresh copy.
+    // With nothing edited the page takes the newest copy, and so it does once nothing is edited any more: after Discard, or when a change was taken back by hand.
     if (q.data && orig && q.data !== orig && !dirty) {
       setOrig(q.data);
       setDraft(q.data);
     }
-  }, [q.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q.data, dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   return { q, orig, draft, setDraft, dirty, saving, save, discard, refresh };
 }

@@ -9,7 +9,7 @@ import {
 } from './hwaccel.js';
 import { doviMuxArgs, type DoviRemux } from './dovi.js';
 import { config } from '../config.js';
-import { getSettings, onTranscodingChange, transcodingUnchanged } from './settings.js';
+import { getSettings, onTranscodingChange, transcodingChanges, transcodingUnchanged } from './settings.js';
 import { logger } from '../util/log.js';
 import { httpReconnectArgs, sleep, REMOTE_PROTOCOLS } from '../util/misc.js';
 import { HttpError, retryLater } from '../util/errors.js';
@@ -264,6 +264,8 @@ export interface TranscodeOptions {
    * Which device a run uses is not decided by them. Omitted: the settings of the moment.
    */
   settings?: ServerSettings['transcoding'];
+  /** transcodingChanges() when `settings` were read, which can be long before this conversion begins: a further quality of a film in Auto. */
+  settingsSince?: number;
   /** Whose film it is, for making room (room.ts). Omitted: the conversion takes no part in that. */
   film?: FilmFor;
   /** Part length and speed setting, instead of the ones in the settings. */
@@ -1187,8 +1189,9 @@ interface NextMachine { pos: number; how: 'yes' | 'compare'; passed: number[] }
 
 /** A film job (see step()): its fixed values, what the players ask of it, and the run at work or the last one. */
 interface FilmState {
-  /** As they were when the film began. */
+  /** As they were when the film began, and transcodingChanges() then (undefined: it was given its settings without that). */
   readonly settings: ServerSettings['transcoding'];
+  readonly settingsSince: number | undefined;
   readonly limits: PartLimits;
   readonly parts: PartStore;
   /** Parts in the whole film as its file says (its playlist), and up to its real end once that is known (filmEnd). */
@@ -1397,6 +1400,8 @@ const LEAVES_AGAIN_MS = 30_000;
 const READ_AGAIN_MS = 5 * 60_000;
 /** How far past a run's newest part to look for new ones, again from each one found. */
 const NEW_PARTS = 5;
+/** Other programs leave less than this part of a helper's processor: then its converter can stand still without any fault of the card. */
+const TOO_BUSY = 0.1;
 /** The segment disk is full with less than this, or less than four parts' worth. */
 const DISK_FULL_BYTES = 32 * 1024 ** 2;
 /** Disks give out their room in blocks of this size, or of a multiple of it. */
@@ -1522,7 +1527,7 @@ export class TranscodeJob {
     const partsIn = (length: number) => Math.max(1, Math.ceil((length - opts.startSec) / seconds));
     const end = filmEnd(opts.input);
     this.film = isFilm(opts) ? {
-      settings, limits: filmTiming.limits(seconds), parts: new PartStore(this.dir, this.segmentExt),
+      settings, settingsSince: opts.settings ? opts.settingsSince : transcodingChanges(), limits: filmTiming.limits(seconds), parts: new PartStore(this.dir, this.segmentExt),
       planned: partsIn(opts.durationSec!), total: partsIn(Math.min(opts.durationSec!, end ?? Infinity)), endKnown: end !== null,
       asked: 0, askedAt: -Infinity, waiting: new Set(), wanted: true, isBack: false, placeUnknown: false, begun: false, done: false, runs: 0, remote: false, files: runFiles(),
       headers: new Set(), headerToCome: new Map(), headerOf: null, lostThere: 0, headerMissed: false, makers: new Map(), fits: new Map(),
@@ -3672,7 +3677,8 @@ export class TranscodeJob {
    * A second run in a row (`proc`) got stuck on this device. That took so long that no easier way is tried: the film goes on at the
    * next machine. A card has failed then, but only if the film can be read at that place, so that is tried first, for 1.5 s at most. If
    * that is slow, the same card gets another try. Of a film at an address nobody knows that; a file can be gone, or damaged there; and a
-   * worker can have waited for its network: then the film goes on elsewhere all the same, and the card isn't to blame.
+   * worker can have waited for its network, or its computer be too busy with other programs (TOO_BUSY): then the film goes on elsewhere all
+   * the same, and the card isn't to blame.
    */
   private stuckAgain(f: FilmState, proc: ProcLike, wanted: number) {
     const { entry, onCard, opts: { input, durationSec } } = this;
@@ -3682,7 +3688,8 @@ export class TranscodeJob {
     };
     if (!onCard) clearSuspects(input, cardsOf(entry.workerId), this.id);
     if (!onCard || !path.isAbsolute(input)) return goOn(wanted, false);
-    const cardFailed = this.canBeTheCard(proc, this.lostItsFilm(f, proc) || proc.waitsFor === 'network');
+    const tooBusy = !!entry.workerId && helperNow(entry.workerId).free < TOO_BUSY;
+    const cardFailed = !tooBusy && this.canBeTheCard(proc, this.lostItsFilm(f, proc) || proc.waitsFor === 'network');
     const stop = (f.fileTest = new AbortController());
     void readingOrGone(input, this.secondOf(f, f.made + 1), durationSec!, stop.signal).then((is) => {
       f.fileTest = null;
@@ -3977,14 +3984,15 @@ export class TranscodeJob {
   }
 
   /**
-   * What this film has just shown that it needs here: the next ones begin with it. Not when the transcoding settings were
-   * changed since it began, for it goes on with its own: that forgot everything (onTranscodingChange), and what it would
-   * teach is no longer true. Nor from an address: a provider that sends its film slowly looks just like a slow converter.
+   * What this film has just shown that it needs here: the next ones begin with it. Not when somebody has changed the transcoding
+   * settings since it began, for it goes on with its own: that forgot everything (onTranscodingChange), and what it would
+   * teach is no longer true. (When only this server has changed the list of Advanced mode, as devices come in or go, nothing was
+   * forgotten, and it teaches as ever.) Nor from an address: a provider that sends its film slowly looks just like a slow converter.
    */
   private remember(who: FilmFor, level: Partial<Level>) {
     const notPassedOn = (why: string) => log.debug(`Conversion ${this.id}: not passed on to the next films: ${why}`);
     if (!path.isAbsolute(this.opts.input)) return notPassedOn('it comes from an address, which may be what is slow');
-    if (!transcodingUnchanged(this.film!.settings)) return notPassedOn('the transcoding settings have changed since it began');
+    if (!transcodingUnchanged(this.film!.settings, this.film!.settingsSince)) return notPassedOn('the transcoding settings have changed since it began');
     const { device, size } = this;
     const kind = workKind(this.opts, this.hw, this.codec);
     const { running } = conversionsOn(device, who);
@@ -4017,7 +4025,7 @@ export class TranscodeJob {
     f.lent ||= lent;
     const { film, speed } = f.spare.measured;
     if (who.largest && f.wanted && film >= PLENTY_S && speed >= PLENTY_FOR_SIZE) who.largest = Math.max(who.largest, stepBack(size));
-    if (f.gaveBack || film < PLENTY_S || !transcodingUnchanged(f.settings)) return;
+    if (f.gaveBack || film < PLENTY_S || !transcodingUnchanged(f.settings, f.settingsSince)) return;
     const setting = f.faster && this.presetCounts ? plentyForSetting(this.preset) : null;
     let what: string;
     // (Not one that has been lowered once more since. In Auto it can be in this film that a larger size was too much, and the player

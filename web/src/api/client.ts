@@ -270,6 +270,9 @@ export function errorMessage(e: unknown): string {
   if (e instanceof ApiRequestError && e.code === 'worker_offline') return tr('admin.workers.notConnected');
   if (e instanceof ApiRequestError && e.code === 'worker_too_old') return tr('admin.workers.tooOldToPause');
   if (e instanceof ApiRequestError && e.code === 'worker_unknown') return tr('admin.workers.notPaired');
+  if (e instanceof ApiRequestError && e.code === 'worker_cant_update') return tr('admin.workers.update.cant');
+  // One that asks to help can be answered in another window while its request is on the page. (That it has gone ComputerRequests.tsx says, with its name.)
+  if (e instanceof ApiRequestError && e.code === 'request_approved') return tr('admin.workers.asks.approvedAlready');
   if (e instanceof Error) return e.message;
   return String(e);
 }

@@ -1,8 +1,10 @@
 // What Server settings → Transcoding → Other computers goes by (used by OtherComputers.tsx): one request at a time for each computer
 // (src/admin/oneAtATime.ts, the same in the phone app), when the rest of the page hears of a change (src/admin/computerCards.ts), and that a
-// request which nobody answers comes to an end (src/api/client.ts).
+// request which nobody answers comes to an end (src/api/client.ts). And what it goes by for those that ask to help (src/admin/askToHelp.ts, the same in the
+// phone app).
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type { HwDetectReport, TranscodeWorkerInfo } from '@mediamax/shared';
 
 const store = new Map<string, string>();
@@ -14,6 +16,7 @@ const store = new Map<string, string>();
 
 const { changedElsewhere } = await import('../src/admin/computerCards.ts');
 const { oneAtATime } = await import('../src/admin/oneAtATime.ts');
+const { requestIsGone, requestIsOver } = await import('../src/admin/askToHelp.ts');
 const { api } = await import('../src/api/endpoints.ts');
 const { ApiRequestError } = await import('../src/api/client.ts');
 
@@ -35,6 +38,15 @@ test('the rest of the page hears of a new name, connection, report or computer, 
 
   assert.deepEqual([changedElsewhere([garage], [garage, attic]), changedElsewhere([garage, attic], [garage])], [true, true], 'one more, one less');
   assert.deepEqual([changedElsewhere(null, []), changedElsewhere(null, [garage])], [true, true], 'the first answer');
+});
+
+test('which errors say that a request to help is over: the server\'s three, of which one says that it was approved; and the phone app goes by the same', () => {
+  const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
+  const codes = [...read('../../server/src/services/workers/asking.ts').matchAll(/'(request_\w+)'/g)].map(([, code]) => code!);
+  assert.deepEqual([...new Set(codes)].sort(), ['request_approved', 'request_gone', 'request_unknown']);
+  assert.deepEqual([codes.every(requestIsOver), codes.filter((code) => !requestIsGone(code))], [true, ['request_approved']]);
+  assert.deepEqual(['worker_unknown', 'network', ''].map(requestIsOver), [false, false, false]);
+  for (const copy of ['../src/admin/', '../../apps/mobile/src/admin/']) assert.equal(read(`${copy}askToHelp.ts`), read('../../shared/src/askToHelp.ts'), 'run npm run sync-types');
 });
 
 test('one request at a time: what is pressed meanwhile isn\'t sent, also not later; and it goes on when one has failed', async () => {
