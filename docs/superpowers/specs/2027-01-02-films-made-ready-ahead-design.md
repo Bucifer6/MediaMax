@@ -1,7 +1,6 @@
 # Ready films: films and episodes converted before somebody presses Play: design
 
-Date: 2027-01-02 · Status: written and checked by two readers, the way is decided by the owner, the details wait for
-their yes · Step 4 of 4
+Date: 2027-01-02 · Status: checked by two readers, approved by the owner on 2027-01-02 · Step 4 of 4
 (server fixes, Vibe Worker app, apps and workers elsewhere, **films made ready ahead**)
 
 Each thing here has one of three marks. **[owner]**: decided by the owner. **[shown]**: shown to the owner, who hasn't
