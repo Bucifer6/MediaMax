@@ -81,6 +81,7 @@ export const PAGES = {
 
   'approval: asking': approval({}),
   'approval: waiting': approval({ code: '482913' }),
+  'approval: waiting, at another server than before': approval({ code: '482913', insteadOf: 'Vibe at home' }, { server: HOLIDAY }),
   'approval: declined': approval({ ended: 'declined' }),
   'approval: expired': approval({ ended: 'expired' }),
   'approval: full': approval({ ended: 'full', againInMs: 170_000 }),
@@ -157,6 +158,7 @@ export const PAGES = {
   'done, only looking': looksOn(done({})),
   'status, only looking': looksOn(status({ films: 1 })),
   'status: removed, only looking': looksOn(status({ link: 'removed' })),
+  'status: posing, only looking': looksOn(status({ link: 'posing' })),
   'status: blocked, only looking': looksOn(away('blocked', 30_000)),
   'status: away, server too old, only looking': looksOn(away('serverTooOld', 30_000)),
   'status: away, not at home, only looking': looksOn(away('notHome', 30_000)),

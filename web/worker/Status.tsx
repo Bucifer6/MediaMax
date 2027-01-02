@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Spinner } from '../src/components/ui';
 import { t } from './i18n';
-import { statusLines } from './lines';
+import { filledOnStatus, statusLines } from './lines';
 import { asksAddress, Lines, ModeChoice, OnlyWhenUnused, useAddress, useAsksFirst, type StepProps } from './parts';
 
 export function Status({ page, press, pause }: StepProps) {
@@ -12,8 +12,8 @@ export function Status({ page, press, pause }: StepProps) {
   if (!status) return <Spinner />;
   /** Where a line has a button, the page has no second one. */
   const has = (what: string) => said.some(({ does }) => does?.some((button) => button.what === what));
-  // One button is filled at most: what is wrong comes first.
-  const main = has('askAgain') ? 'askAgain' : undefined;
+  // One button is filled at most.
+  const main = filledOnStatus(page);
   return (
     <>
       <Lines lines={lines} onAction={onAction} main={main}>{field(!main && !status.paused)}</Lines>

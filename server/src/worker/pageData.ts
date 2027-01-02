@@ -33,10 +33,11 @@ export function readKept(row: unknown): KeptPage {
 }
 
 /**
- * The last pairing, until its yes or until somebody has seen how it has ended. `at`: where it went; `typed`: what somebody has typed for that. `now`: what it has said last
- * (joining.ts), and when (`since`). `trying`: the line broke off when the server could approve already, so it is tried whether it has.
+ * The last pairing, until its yes or until somebody has seen how it has ended. `server`: whom somebody wanted to ask, and as soon as one has answered, that one, with its
+ * `key` (null: none has). `at`: where it went; `typed`: what somebody has typed for that. `now`: what it has said last (joining.ts), and when (`since`). `trying`: the line
+ * broke off when the server could approve already, so it is tried whether it has.
  */
-export interface Pairing { server: SeenServer; at: ServerAddress; typed: string | null; now: Joining | { state: 'trying' }; since: number }
+export interface Pairing { server: SeenServer; key: string | null; at: ServerAddress; typed: string | null; now: Joining | { state: 'trying' }; since: number }
 
 /** Where the page has it all from. */
 export interface PageParts {
@@ -312,6 +313,7 @@ export function workerPage(p: PageParts, access: 'view' | 'full', now = Date.now
   const [search, chosen, typed, after, heard] = [p.search(), p.chosen(), p.typed(), p.sleepAfterS(), p.leaveHeard()];
   const approval = pairing && approvalOf(pairing, p.version, now);
   const seen = (s: FoundServer) => seenServer(s, p.thisComputer);
+  const insteadOf = pairing?.key && paired && paired.key !== pairing.key ? paired.name : null;
   return {
     ...page,
     full: {
@@ -323,7 +325,7 @@ export function workerPage(p: PageParts, access: 'view' | 'full', now = Date.now
       search: search && { sinceMs: search.sinceMs, found: search.found.map(seen) },
       typed: typed && typed.seen === null ? { text: typed.text, problem: typed.problem } : null,
       confirm: approval?.confirm ?? (typed && typed.seen !== null ? { typed: typed.text, seen: typed.seen } : null),
-      pairing: approval && approval.pairing,
+      pairing: approval && { ...approval.pairing, ...(insteadOf !== null && { insteadOf }) },
       hardware: paired ? hardwareOf(p, now) : null,
     },
   };

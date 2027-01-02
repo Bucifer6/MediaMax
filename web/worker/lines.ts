@@ -128,7 +128,8 @@ export function approvalLines(p: WorkerPage): PageLine[] {
   // (It can be the wrong server that is asked, and nothing else on the page ends that.)
   const does = [BACK];
   if (!pairing?.code) return headline([{ ...asking(server), does }]);
-  return headline([{ key: 'worker.approval.waiting', does }, { key: 'worker.approval.how', vars: { server } }, { key: 'worker.approval.where' }]);
+  const another: PageLine[] = pairing.insteadOf === undefined ? [] : [{ key: 'worker.approval.another', vars: { before: pairing.insteadOf }, tone: 'warn' }];
+  return headline([{ key: 'worker.approval.waiting', does }, ...another, { key: 'worker.approval.how', vars: { server } }, { key: 'worker.approval.where' }]);
 }
 
 /* ----------------------------- the hardware test ----------------------------- */
@@ -231,7 +232,7 @@ function nowLines(p: WorkerPage, s: PageStatus): PageLine[] {
   const server = serverOf(p);
   switch (s.link) {
     case 'removed': case 'unknown': case 'posing':
-      return [{ key: `worker.status.${s.link}`, vars: { server }, tone: 'warn', does: [ASK_AGAIN, CHANGE_SERVER] }];
+      return [{ key: `worker.status.${s.link}`, vars: { server }, tone: 'warn', does: [ASK_AGAIN, CHANGE_SERVER] }, ...(s.link === 'posing' && full ? [{ key: 'worker.status.posingAsk' }] : [])];
     case 'twice':
       return [{ key: 'worker.status.twice', tone: 'warn', does: [{ key: 'worker.do.pairAnew', what: 'askAgain' }, CHANGE_SERVER] }];
     case 'versions':
@@ -256,6 +257,10 @@ function updateLines(update: PageStatus['update']): PageLine[] {
   const more = waits === 'films' ? [{ key: 'worker.status.updateFilms', vars: { version } }] : waits === 'admin' ? [{ key: 'worker.status.updateAdmin' }] : [];
   return [{ key: 'worker.status.updateReady', more }];
 }
+
+/** The button that is filled, for what is wrong comes first. Where the server may be another one none is: that is for somebody to look into before. */
+export const filledOnStatus = (p: WorkerPage): 'askAgain' | undefined =>
+  p.status?.link !== 'posing' && statusLines(p).some(({ does }) => does?.some(({ what }) => what === 'askAgain')) ? 'askAgain' : undefined;
 
 export function statusLines(p: WorkerPage): PageLine[] {
   const { status, full, version } = p;

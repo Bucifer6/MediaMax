@@ -8,7 +8,7 @@ import { es } from '../src/i18n/locales/es.ts';
 import { fr } from '../src/i18n/locales/fr.ts';
 import { it } from '../src/i18n/locales/it.ts';
 import { ro } from '../src/i18n/locales/ro.ts';
-import { approvalLines, detailLines, doneLines, hardwareLines, serverLines, statusLines, type PageLine } from '../worker/lines.ts';
+import { approvalLines, detailLines, doneLines, filledOnStatus, hardwareLines, serverLines, statusLines, type PageLine } from '../worker/lines.ts';
 import type { PageStatus, PageStep, WorkerPage } from '../worker/workerPage.ts';
 import { approval, BROKEN_CARD, CARD, hardware, PAGES, PROCESSOR, server, status } from './worker-states.ts';
 
@@ -83,6 +83,10 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'approval: waiting': [
     'Waiting for approval [Back]', 'On Vibe at home, an admin opens Admin → Overview and approves this computer. Both must show the same code.',
     'In a browser, or in the newest version of Vibe\'s phone app.',
+  ],
+  'approval: waiting, at another server than before': [
+    'Waiting for approval [Back]', 'This isn\'t the server that this computer has helped until now (Vibe at home). If you have set up your server anew, that is right. If you haven\'t, press Back.',
+    'On Holiday house, an admin opens Admin → Overview and approves this computer. Both must show the same code.', 'In a browser, or in the newest version of Vibe\'s phone app.',
   ],
   'approval: declined': [`Vibe at home said no. ${OVER}`],
   'approval: expired': [`Nobody approved it within 10 minutes. ${OVER}`],
@@ -159,7 +163,7 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'status: server too old': ['Vibe on Vibe at home is too old for Vibe Worker 1.0.71: update it first.'],
   'status: worker too old': ['Vibe Worker is too old for this server. Get the new one there under Other computers.'],
   'status: twice': ['Another computer uses the same pairing. Was this disk copied? [Pair this computer anew] [Change server]'],
-  'status: posing': [`Vibe at home was set up again, or another computer is posing as it. ${ANEW}`],
+  'status: posing': [`Vibe at home was set up again, or another computer is posing as it. ${ANEW}`, 'Press Ask again only if you have set up the server anew.'],
   'status: unknown': [`Vibe at home doesn't recognise this computer any more. ${ANEW}`],
   'status: removed': [`An admin has removed this computer. ${ANEW}`],
   'status: update waits for films': ['Converting 1 film', 'Update ready · Vibe 1.0.72 comes when no film is converted here.'],
@@ -173,6 +177,7 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'done, only looking': [LOOK],
   'status, only looking': ['Converting 1 film', LOOK],
   'status: removed, only looking': ['An admin has removed this computer.', LOOK],
+  'status: posing, only looking': ['Vibe at home was set up again, or another computer is posing as it.', LOOK],
   // (It isn't told where the server is.)
   'status: blocked, only looking': [AWAY, LOOK],
   'status: away, server too old, only looking': [AWAY, 'Vibe on Vibe at home is too old for Vibe Worker 1.0.71: update it first.', LOOK],
@@ -206,6 +211,12 @@ test('what a button does goes with it', () => {
   assert.deepEqual(does('hardware: card needs somebody signed in'), [['mode', { mode: 'background' }], ['mode', { mode: 'tray' }]]);
   assert.deepEqual(does('done'), ['forget']);
   for (const name of ['status: removed', 'status: unknown', 'status: posing', 'status: twice'] as const) assert.deepEqual(does(name), ['askAgain', 'forget'], name);
+});
+
+test('"Ask again" is the filled button where nothing speaks against it, and not where the server may be another one', () => {
+  const filled = (name: keyof typeof PAGES) => filledOnStatus(PAGES[name]);
+  for (const name of ['status: removed', 'status: unknown', 'status: twice'] as const) assert.equal(filled(name), 'askAgain', name);
+  for (const name of ['status: posing', 'status: ready', 'status: away', 'status: removed, only looking'] as const) assert.equal(filled(name), undefined, name);
 });
 
 test('why a card or everything fails goes with the line, as the hardware report has it', () => {

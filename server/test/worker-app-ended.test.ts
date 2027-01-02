@@ -30,18 +30,18 @@ const ENDS: Record<string, { to: 'ask' | 'open'; says?: object; closes?: number;
 };
 const says = (word: string) => ({ step, full }: WorkerPage) => step === 'approval' && (full!.pairing?.ended === word || full!.server?.problem === word);
 
-/** A server with this server's name and id, and with a key of its own, which knows no computer. What it was asked is in `heard`. */
-async function setUpAnew(t: TestContext, { to, says: last, closes: code, page }: (typeof ENDS)[string], on = 0) {
+/** A server with this server's name and id, or with others, and with a key of its own, which knows no computer. What it was asked is in `heard`. */
+async function setUpAnew(t: TestContext, { to, says: last, closes: code, page }: (typeof ENDS)[string], on = 0, { id, name } = { id: serverId(), name: 'Vibe' }) {
   const keys = newKeys();
   const heard: string[] = [];
   let over = () => {};
-  const port: number = await pretends({ after: (f: () => void) => t.after((over = f)) } as unknown as TestContext, (_req, res) => json(res, 200, { id: serverId(), name: 'Vibe', version: config.version, setupRequired: false }), (ws, tell) => ws.on('message', (raw) => {
+  const port: number = await pretends({ after: (f: () => void) => t.after((over = f)) } as unknown as TestContext, (_req, res) => json(res, 200, { id, name, version: config.version, setupRequired: false }), (ws, tell) => ws.on('message', (raw) => {
     const m = JSON.parse(String(raw)) as { type: 'link' | 'ask' | 'open'; key: string; nonce: string };
     heard.push(m.type);
-    if (m.type === 'link') return tell(saysWhoItIs(m, { id: serverId(), keys, address: `127.0.0.1:${port}`, state: 'unknown' }));
+    if (m.type === 'link') return tell(saysWhoItIs(m, { id, keys, address: `127.0.0.1:${port}`, state: 'unknown' }));
     if (m.type === 'open') tell({ type: 'waiting', forMs: 600_000 });
-    if (m.type !== to) return tell({ type: 'offer', v: 1, id: serverId(), name: 'Vibe', key: keys.publicKey, nonce: crypto.randomBytes(32).toString('base64url'), address: `127.0.0.1:${port}` });
-    if (page === 'elsewhere') return tell({ type: 'offer', v: 1, id: serverId(), name: 'Vibe', key: keys.publicKey, nonce: crypto.randomBytes(32).toString('base64url'), address: '192.168.1.20:8484' });
+    if (m.type !== to) return tell({ type: 'offer', v: 1, id, name, key: keys.publicKey, nonce: crypto.randomBytes(32).toString('base64url'), address: `127.0.0.1:${port}` });
+    if (page === 'elsewhere') return tell({ type: 'offer', v: 1, id, name, key: keys.publicKey, nonce: crypto.randomBytes(32).toString('base64url'), address: '192.168.1.20:8484' });
     if (last) tell(last);
     if (code) ws.close(code);
   }), on);
@@ -132,4 +132,25 @@ test('its server has moved and doesn\'t know it any more: "Ask again" goes to wh
     await pc.kill();
     saveApproved([]);
   }
+});
+
+/* ---------------------------------- whom it has asked ---------------------------------- */
+
+test('another server answers where its own was: beside the code stands the name of the one that has the request, and which one was there before', { timeout: 60_000 }, async (t) => {
+  const there = await another(t);
+  const pc = await helper(newHome(), { first: SOON, port: there.port });
+  const { paired } = pc.stored();
+  await there.closes();
+  const other = await setUpAnew(t, { to: 'open', page: '' }, there.port, { id: 'holiday', name: 'Holiday house' });
+  const before = await pc.page.is('that it has another key', (p) => p.status?.link === 'posing');
+  assert.equal(before.serverName, paired!.name);
+  await pc.page.press('askAgain');
+  await code(pc);
+  const { serverName, full } = await pc.page.state();
+  assert.deepEqual([serverName, full!.server!.name, full!.server!.id, full!.pairing!.insteadOf], ['Holiday house', 'Holiday house', 'holiday', paired!.name]);
+  assert.equal(full!.server!.url, `http://127.0.0.1:${there.port}`);
+  await pc.page.press('stop');
+  const after = await pc.page.state();
+  assert.deepEqual([after.serverName, after.full!.pairing, pc.stored().paired], [paired!.name, null, paired]);
+  assert.ok(other.heard.includes('open'));
 });

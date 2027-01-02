@@ -167,6 +167,7 @@ test('the line in the bell about a computer that asks to join names the page whe
 test('the page of Vibe Worker names the pages of Admin, and its own button, as each language calls them', () => {
   const named: Record<string, string[]> = {
     'nav.admin': ['worker.approval.how'], 'admin.overview.overview': ['worker.approval.how'], 'worker.do.changeServer': ['worker.problem.another'],
+    'worker.do.askAgain': ['worker.status.posingAsk'], 'worker.do.back': ['worker.approval.another'],
     'admin.workers.title': ['worker.problem.workerTooOld', 'worker.approval.off', 'worker.done.listed', 'worker.status.updateAdmin'],
   };
   for (const [code, cat] of Object.entries<Record<string, unknown>>({ en, ...CATALOGS })) {

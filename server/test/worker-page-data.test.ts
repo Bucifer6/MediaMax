@@ -44,7 +44,7 @@ const program = (link: LinkNow, more: Partial<WorkerProgram> = {}) => () => ({ l
 const CONNECTED = program({ state: 'connected' });
 /** One that is through with everything. */
 const helps = (more: Partial<PageParts> = {}) => parts({ kept: () => ({ name: 'Garage PC', at: 'status', setupAt: NOW }), paired: () => PAIRED, program: CONNECTED, report: () => report([processor(), CARD]), ...more });
-const pairing = (now: Pairing['now'], more: Partial<Pairing> = {}): (() => Pairing) => () => ({ server: SEEN, at: { url: SEEN.url, found: true }, typed: null, since: NOW, now, ...more });
+const pairing = (now: Pairing['now'], more: Partial<Pairing> = {}): (() => Pairing) => () => ({ server: SEEN, at: { url: SEEN.url, found: true }, typed: null, key: null, since: NOW, now, ...more });
 
 const full = (p: PageParts, now = NOW) => workerPage(p, 'full', now).full!;
 const statusOf = (more: Partial<PageParts>) => workerPage(helps(more), 'full', NOW).status!;
@@ -125,6 +125,8 @@ test('the paired server stands there as it is stored, with the version that it s
 test('a code is there for as long as it can be approved', () => {
   const waits = parts({ pairing: pairing({ state: 'waiting', code: '123456', until: NOW + MINUTE }) });
   assert.deepEqual(full(waits).pairing, { code: '123456', ended: null, againInMs: null });
+  const asked = (key: string | null, paired: typeof PAIRED | null) => full(parts({ paired: () => paired, pairing: pairing({ state: 'waiting', code: '123456', until: NOW + MINUTE }, { key }) })).pairing!.insteadOf;
+  assert.deepEqual([asked('k', PAIRED), asked('another', { ...PAIRED, name: 'Vibe from before' }), asked('another', null), asked(null, PAIRED)], [undefined, 'Vibe from before', undefined, undefined]);
   assert.equal(full(waits, NOW + MINUTE).pairing?.code, null);
   for (const state of ['asking', 'trying', 'declined', 'expired', 'off', 'brokenOff'] as const) assert.equal(full(parts({ pairing: pairing({ state }) })).pairing?.code, null, state);
   assert.equal(full(parts()).pairing, null);

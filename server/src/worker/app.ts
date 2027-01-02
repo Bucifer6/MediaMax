@@ -511,6 +511,9 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   const hears = (mine: Asking, says: Joining) => {
     if (pairing !== mine) return;
     Object.assign(mine, { now: says, since: Date.now() });
+    const asked = says.state === 'waiting' ? keys.askedServer() : null;
+    // (Where the paired server was another one can answer: whoever looks for its Admin has to know which one it is.)
+    if (asked) Object.assign(mine, { server: data.storedServer(asked, asked.id === mine.server.id ? mine.server.version : null), key: asked.key });
     if (says.state === 'approved') {
       [pairing, joins, testBegan, version] = [null, null, null, null];
       log.info(`${mine.server.name} has approved this computer`);
@@ -526,7 +529,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     endPairing();
     pairings++;
     typed = null;
-    const mine: Asking = { server: { ...server, checking: false, problem: null }, at, typed: text, anew, now: { state: 'asking' }, since: Date.now() };
+    const mine: Asking = { server: { ...server, checking: false, problem: null }, key: null, at, typed: text, anew, now: { state: 'asking' }, since: Date.now() };
     pairing = mine;
     if (anew) keys.renewIdentity();
     // (The line to the paired server is over from here on.)
@@ -846,7 +849,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   const asked = keys.askedServer({ over: true });
   if (asked) {
     if (asked.keys) keys.renewIdentity(asked.keys);
-    pairing = { server: data.storedServer(asked, null), at: asked.at, typed: asked.at.found ? null : asked.at.url, anew: !!asked.keys, now: { state: 'trying' }, since: Date.now() };
+    pairing = { server: data.storedServer(asked, null), key: asked.key, at: asked.at, typed: asked.at.found ? null : asked.at.url, anew: !!asked.keys, now: { state: 'trying' }, since: Date.now() };
   }
   lookAtAsked();
   settle();

@@ -64,7 +64,8 @@ export interface WorkerPage {
     typed: { text: string; problem: ServerProblem | null } | null;
     /** The server at the typed address names another one. */
     confirm: { typed: string; seen: string } | null;
-    pairing: { code: string | null; ended: 'declined' | 'expired' | 'full' | 'tooOften' | 'off' | 'brokenOff' | null; againInMs: number | null } | null;
+    /** `insteadOf`: the name of the server that is paired, when it is another one that has the request. Missing: it is that one, or none is paired. */
+    pairing: { code: string | null; insteadOf?: string; ended: 'declined' | 'expired' | 'full' | 'tooOften' | 'off' | 'brokenOff' | null; againInMs: number | null } | null;
     hardware: {
       test: 'running' | 'done' | 'unfinished' | 'broken';
       /** What the test has found, in English as the hardware report has it. The same with a card. */
