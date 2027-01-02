@@ -461,7 +461,8 @@ async function tryWatch(who, start, folder, { session, person, sleepAfterS }) {
     run('powercfg.exe', ['/change', 'standby-timeout-ac', String(sleepAfterS / 60)]);
     w = await newWorker(who, start, folder);
     const { at: _, ...hello } = w.heard[0];
-    expect(JSON.stringify(hello) === JSON.stringify({ type: 'hello', session, sleepNotice: true, sleepAfterS }), JSON.stringify(hello));
+    const known = /\bS-1-\S+/.test(reg('query', REGISTRY, '/v', 'TrayUser').stdout ?? '');
+    expect(JSON.stringify(hello) === JSON.stringify({ type: 'hello', session, sleepNotice: true, sleepAfterS, person: known }), JSON.stringify(hello));
     return JSON.stringify(hello);
   });
   if (!w) return;

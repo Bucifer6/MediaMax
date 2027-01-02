@@ -24,12 +24,18 @@ type Hardware = NonNullable<Full['hardware']>;
 /** mostMs: so long somebody waits for the test. againMs: how long after that it begins again. */
 export const testLimits = { mostMs: 180_000, againMs: 600_000 };
 
-/** What the program keeps of its page. `name`: '' until somebody has given it one. `at`: how far setup has come once a server is paired. `setupAt`: when it began. */
-export interface KeptPage { name: string; at: 'hardware' | 'done' | 'status'; setupAt: number | null }
-export const KEPT: KeptPage = { name: '', at: 'hardware', setupAt: null };
+/**
+ * What the program keeps of its page. `name`: '' until somebody has given it one. `at`: how far setup has come once a server is paired. `setupAt`: when it began. `mode`: the
+ * other way to run that somebody has chosen, until it is so or somebody takes that back.
+ */
+export interface KeptPage { name: string; at: 'hardware' | 'done' | 'status'; setupAt: number | null; mode: Full['mode'] | null }
+export const KEPT: KeptPage = { name: '', at: 'hardware', setupAt: null, mode: null };
 export function readKept(row: unknown): KeptPage {
-  const { name, at, setupAt }: { [member in keyof KeptPage]?: unknown } = objectOr(row);
-  return { name: typeof name === 'string' ? name : KEPT.name, at: at === 'done' || at === 'status' ? at : KEPT.at, setupAt: typeof setupAt === 'number' ? setupAt : KEPT.setupAt };
+  const { name, at, setupAt, mode }: { [member in keyof KeptPage]?: unknown } = objectOr(row);
+  return {
+    name: typeof name === 'string' ? name : KEPT.name, at: at === 'done' || at === 'status' ? at : KEPT.at, setupAt: typeof setupAt === 'number' ? setupAt : KEPT.setupAt,
+    mode: mode === 'background' || mode === 'tray' ? mode : KEPT.mode,
+  };
 }
 
 /**
@@ -48,10 +54,14 @@ export interface PageParts {
   /** It may help a server on this same computer (packaged.ts). */
   thisComputer: boolean;
   kept(): KeptPage;
+  /** How the program runs. */
+  started: Full['mode'];
   /** As somebody has chosen it, also while that isn't done yet. */
   mode(): Full['mode'];
-  /** Names the last choice of that: another word each time. null: nobody has chosen since the program started. */
+  /** Names the last choice of that: another word each time, and at each start for one that still waits. null: there is none. */
   choice(): string | null;
+  /** Whether setup knows whose icon is to see to that (Watch.person). null: that hasn't been said. */
+  person(): boolean | null;
   guest(): Pick<Guest, 'state' | 'busy' | 'rests' | 'remote'>;
   /** null: it doesn't search for the page. */
   search(): { sinceMs: number; found: FoundServer[] } | null;
@@ -317,7 +327,8 @@ export function workerPage(p: PageParts, access: 'view' | 'full', now = Date.now
   return {
     ...page,
     full: {
-      mode: p.mode(),
+      mode: p.started,
+      ...(p.mode() !== p.started && { modeWaits: p.person() === false ? 'setup' : 'person' }),
       server: pairing ? { ...pairing.server, problem: approval!.problem } : paired ? storedServer(paired, p.serverVersion()) : chosen && seen(chosen),
       onlyWhenUnused: p.guest().state.onlyWhenUnused,
       ...(heard !== null && { leaveHeard: heard }),
@@ -366,9 +377,8 @@ function sessionState(s: PageStatus | null): SessionAnswer['state'] {
   return s.update && !s.update.failed ? 'update' : 'ready';
 }
 
-/** `started`: how the program runs. */
-export function sessionAnswer(p: PageParts, started: Full['mode']): SessionAnswer {
-  const [paired, mode, { paused, onlyWhenUnused }] = [p.paired(), p.mode(), p.guest().state];
+export function sessionAnswer(p: PageParts): SessionAnswer {
+  const [paired, started, mode, { paused, onlyWhenUnused }] = [p.paired(), p.started, p.mode(), p.guest().state];
   const status = paired && statusNow(p);
   const state = sessionState(status);
   const message = state === 'removed' || state === 'unknown' || state === 'changed' ? state : status?.update?.failed ? 'update' : null;

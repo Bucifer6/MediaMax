@@ -104,6 +104,8 @@ Il programma di installazione chiede come deve funzionare Vibe Worker. Puoi camb
 - **Come servizio in background: aiuta dall'avvio di Windows**. Nessuno deve effettuare l'accesso. Va bene per la maggior parte dei PC.
 - **Come app accanto all'orologio: aiuta solo mentre hai effettuato l'accesso**. Scegli questo se la scheda video funziona solo così. La pagina lo dice quando è il caso.
 
+Se un amministratore lo cambia mentre la persona che lo ha configurato non ha effettuato l'accesso, per ora tutto resta com'è: la pagina dice che l'altro modo aspetta finché quella persona non accede e lo consente. Se non si sa chi sia quella persona, esegui di nuovo il programma di installazione di Vibe Worker e scegli lì.
+
 In entrambi i casi c'è un'icona accanto all'orologio. Windows può nasconderla dietro la piccola freccia. Fai clic sull'icona per aprire la pagina o per mettere in pausa. Se l'icona non c'è, apri **Vibe Worker** dal menu Start.
 
 Chiunque sia davanti al PC può vedere la pagina e premere **Metti in pausa**. Solo la persona che lo ha configurato può cambiare il resto, aprendolo dal menu Start. Se il programma di installazione ha chiesto la password di un altro account, quella persona è chi aveva effettuato l'accesso a Windows.

@@ -27,7 +27,7 @@ const settings = fs.mkdtempSync(path.join(os.tmpdir(), 'vibe-worker-pages-'));
 process.env.MEDIAMAX_DATA = settings;
 process.on('exit', () => fs.rmSync(settings, { recursive: true, force: true }));
 const files = path.join(root, 'web', 'worker', 'dist');
-const { approvalLines, doneLines, hardwareLines, serverLines, statusLines } = require('../web/worker/lines.ts');
+const { approvalLines, doneLines, hardwareLines, serverLines, serverOf, statusLines } = require('../web/worker/lines.ts');
 const { PAGES, approval, looksOn, server } = require('../web/test/worker-states.ts');
 const { lineText, codeText } = require('../web/src/admin/computerLines.ts');
 const { createTranslator } = require('../web/src/i18n/core.ts');
@@ -151,7 +151,8 @@ function expected(name, state, language) {
   const lines = LINES[state.step](state);
   const open = name in FIELD_OPEN;
   const does = lines.flatMap(({ does = [] }) => does);
-  const ofLines = does.filter(({ what }) => what !== 'mode' && !(open && what === 'address')).map(({ key }) => key);
+  // (Those of a choice are no buttons.)
+  const ofLines = lines.flatMap(({ does = [], picked }) => (picked ? [] : does)).filter(({ what }) => !(open && what === 'address')).map(({ key }) => key);
   /** One button for each thing: where a line has it, the page has no second one. */
   const further = (what, key) => (does.some((button) => button.what === what) ? [] : [key]);
   const connects = ofLines.filter((key) => key === 'app.connect.connect');
@@ -179,11 +180,11 @@ function expected(name, state, language) {
   const code = state.full?.pairing?.code;
   if (code) {
     texts.push(codeText(code));
-    names.push(t('worker.do.open', { server: 'Vibe at home' }));
+    names.push(t('worker.do.open', { server: serverOf(state) }));
   }
   const fields = state.step === 'welcome' && state.full ? [{ label: t('admin.workers.pairName'), value: state.name }] : open ? [{ label: t('worker.server.address'), value: FIELD_OPEN[name] }] : [];
   const choices = [
-    ...does.filter(({ what }) => what === 'mode').map(({ key, body }) => ({ label: t(key), on: body.mode === state.full.mode })),
+    ...lines.filter(({ picked }) => picked).flatMap(({ does, picked }) => does.map(({ key, body }) => ({ label: t(key), on: body.mode === picked }))),
     ...(state.step === 'hardware' && state.full ? [{ label: t('worker.hardware.onlyWhenUnused'), on: state.full.onlyWhenUnused }] : []),
     ...(ofLines.length && connects.length > 1 ? lines.filter(({ does }) => does?.some(({ what }) => what === 'connect')).map((line) => ({ label: lineText(line, t, String), on: false })) : []),
   ];
@@ -246,6 +247,8 @@ async function whatOpens(p, page, language, pictures, said) {
     ['hardware: card for 4K', 'common.details', ['NVIDIA NVENC', 'NVIDIA GeForce RTX 4070', 'Intel UHD Graphics 630', 'Intel Core i5-8500', t('admin.sessionText.software'), t('worker.hardware.processorFilms', { count: 2 }), t('admin.hardwareDetect.works'), t('admin.serverImport.failed'), 'No capable devices found']],
     ['hardware: broken', 'worker.do.why', ['No capable devices found']],
     ['status: ready', 'nav.settings', [t('worker.mode.title'), t('worker.mode.background'), t('worker.mode.tray'), t('worker.hardware.onlyWhenUnused')]],
+    ['status: the other way to run waits for somebody', 'nav.settings', [t('worker.mode.tray'), t('worker.mode.waitsPerson'), t('worker.do.leaveMode')]],
+    ['status: the other way to run, and nobody is known for that', 'nav.settings', [t('worker.mode.tray'), t('worker.mode.waitsSetup'), t('worker.do.leaveMode')]],
     ['done', 'worker.do.isntThere', [t('worker.leave.title', { server: 'Vibe at home' }), t('worker.leave.text'), t('worker.leave.yes'), t('player.cancel')], '.modal'],
   ];
   const open = async (name, button, texts, where, as = name) => {

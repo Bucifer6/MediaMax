@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Spinner } from '../src/components/ui';
 import { t } from './i18n';
-import { filledOnStatus, statusLines } from './lines';
+import { filledOnStatus, modeLines, MODES, statusLines } from './lines';
 import { asksAddress, Lines, ModeChoice, OnlyWhenUnused, useAddress, useAsksFirst, type StepProps } from './parts';
 
 export function Status({ page, press, pause }: StepProps) {
@@ -35,7 +35,8 @@ export function Status({ page, press, pause }: StepProps) {
         <div className="worker-settings">
           <OnlyWhenUnused on={full.onlyWhenUnused} press={press} />
           <h2>{t('worker.mode.title')}</h2>
-          <ModeChoice label={t('worker.mode.title')} mode={full.mode} background="worker.mode.background" tray="worker.mode.tray" press={press} />
+          <ModeChoice label={t('worker.mode.title')} of={MODES} picked={full.mode} press={press} />
+          <Lines lines={modeLines(full)} onAction={press} />
         </div>
       )}
     </>

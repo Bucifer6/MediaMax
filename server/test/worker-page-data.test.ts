@@ -36,14 +36,14 @@ const report = (methods: HwMethodResult[], more: Partial<HwDetectReport> = {}) =
 /** A program that knows nothing yet, but for what a test says. */
 const parts = (more: Partial<PageParts> = {}): PageParts => ({
   version: '1.0.71', startId: 'start1', hostname: 'GARAGE', thisComputer: false,
-  kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW }), mode: () => 'background', guest: () => ({ state: IDLE, busy: null, rests: false, remote: false }), search: () => null, chosen: () => null, typed: () => null,
+  kept: () => ({ name: 'Garage PC', at: 'hardware', setupAt: NOW, mode: null }), started: 'background', mode: () => 'background', person: () => null, guest: () => ({ state: IDLE, busy: null, rests: false, remote: false }), search: () => null, chosen: () => null, typed: () => null,
   pairing: () => null, paired: () => null, program: () => null, about: () => null, serverVersion: () => null, complete: () => true, report: () => null, detecting: () => false, testBegan: () => null, keptFromTest: () => false,
   remote: () => false, cardsThere: () => null, sleepAfterS: () => null, leaveHeard: () => null, updateFailed: () => null, choice: () => null, ...more,
 });
 const program = (link: LinkNow, more: Partial<WorkerProgram> = {}) => () => ({ link, lostMs: null, runs: [], testing: false, line: null, ...more });
 const CONNECTED = program({ state: 'connected' });
 /** One that is through with everything. */
-const helps = (more: Partial<PageParts> = {}) => parts({ kept: () => ({ name: 'Garage PC', at: 'status', setupAt: NOW }), paired: () => PAIRED, program: CONNECTED, report: () => report([processor(), CARD]), ...more });
+const helps = (more: Partial<PageParts> = {}) => parts({ kept: () => ({ name: 'Garage PC', at: 'status', setupAt: NOW, mode: null }), paired: () => PAIRED, program: CONNECTED, report: () => report([processor(), CARD]), ...more });
 const pairing = (now: Pairing['now'], more: Partial<Pairing> = {}): (() => Pairing) => () => ({ server: SEEN, at: { url: SEEN.url, found: true }, typed: null, key: null, since: NOW, now, ...more });
 
 const full = (p: PageParts, now = NOW) => workerPage(p, 'full', now).full!;
@@ -53,7 +53,7 @@ const statusOf = (more: Partial<PageParts>) => workerPage(helps(more), 'full', N
 
 test('the steps, in their order: a name, a server, its yes, the test, done, and the status from then on', () => {
   const step = (more: Partial<PageParts>) => workerPage(parts(more), 'full', NOW).step;
-  const nobody = () => ({ name: '', at: 'hardware' as const, setupAt: NOW });
+  const nobody = () => ({ name: '', at: 'hardware' as const, setupAt: NOW, mode: null });
   assert.equal(step({ kept: nobody }), 'welcome');
   assert.equal(step({ kept: nobody, pairing: pairing({ state: 'asking' }), paired: () => PAIRED }), 'welcome', 'nothing goes before the name');
   assert.equal(step({}), 'server');
@@ -61,8 +61,8 @@ test('the steps, in their order: a name, a server, its yes, the test, done, and 
   assert.equal(step({ pairing: pairing({ state: 'declined' }) }), 'approval', 'until somebody has seen it');
   assert.equal(step({ pairing: pairing({ state: 'trying' }) }), 'approval');
   assert.equal(step({ paired: () => PAIRED }), 'hardware');
-  for (const at of ['done', 'status'] as const) assert.equal(step({ paired: () => PAIRED, kept: () => ({ name: 'Garage PC', at, setupAt: NOW }) }), at);
-  assert.equal(step({ paired: () => PAIRED, kept: () => ({ name: 'Garage PC', at: 'status', setupAt: NOW }), pairing: pairing({ state: 'waiting', code: '123456', until: NOW + MINUTE }) }), 'approval', 'it asks its server again');
+  for (const at of ['done', 'status'] as const) assert.equal(step({ paired: () => PAIRED, kept: () => ({ name: 'Garage PC', at, setupAt: NOW, mode: null }) }), at);
+  assert.equal(step({ paired: () => PAIRED, kept: () => ({ name: 'Garage PC', at: 'status', setupAt: NOW, mode: null }), pairing: pairing({ state: 'waiting', code: '123456', until: NOW + MINUTE }) }), 'approval', 'it asks its server again');
 });
 
 test('"Continue" leads from the test to the status, and only from the step at which it was pressed', () => {
@@ -75,8 +75,8 @@ test('"Continue" leads from the test to the status, and only from the step at wh
 
 test('what is kept of the page is read as it was written, and something else counts as nothing', () => {
   assert.deepEqual(readKept(null), KEPT);
-  assert.deepEqual(readKept({ format: 1, name: 'Garage PC', at: 'done', setupAt: 5, later: true }), { name: 'Garage PC', at: 'done', setupAt: 5 });
-  assert.deepEqual(readKept({ format: 1, name: 7, at: 'elsewhere', setupAt: 'yesterday' }), KEPT);
+  assert.deepEqual(readKept({ format: 1, name: 'Garage PC', at: 'done', setupAt: 5, mode: 'tray', later: true }), { name: 'Garage PC', at: 'done', setupAt: 5, mode: 'tray' });
+  assert.deepEqual(readKept({ format: 1, name: 7, at: 'elsewhere', setupAt: 'yesterday', mode: 'both' }), KEPT);
 });
 
 test('the name is the computer\'s own until somebody gives it one', () => {
@@ -212,12 +212,12 @@ test('what keeps this computer from helping', () => {
 /* ---------------------------------- the icon ---------------------------------- */
 
 test('what the icon of a session is told: a word for each state, and the first that counts', () => {
-  const says = (more: Partial<PageParts> = {}) => sessionAnswer(helps(more), 'background');
+  const says = (more: Partial<PageParts> = {}) => sessionAnswer(helps(more));
   const guest = (state: Partial<GuestState>) => ({ guest: () => ({ state: { ...IDLE, ...state }, busy: null, rests: false, remote: false }) });
   const refused = (why: string) => ({ program: program({ state: 'refused', why } as LinkNow) });
   const about = (more: object) => ({ about: () => ({ type: 'about' as const, name: 'Garage PC', server: 'Vibe at home', version: '1.0.72', films: 0, othersHaveCard: false, ...more }) });
   assert.deepEqual(says(), { state: 'ready', films: 0, serverName: 'Vibe at home', paused: false, onlyWhenUnused: false, message: null, switchTo: null, choice: null, tryCards: false });
-  assert.deepEqual(sessionAnswer(parts(), 'background'), { state: 'setup', films: 0, serverName: null, paused: false, onlyWhenUnused: false, message: null, switchTo: null, choice: null, tryCards: false });
+  assert.deepEqual(sessionAnswer(parts()), { state: 'setup', films: 0, serverName: null, paused: false, onlyWhenUnused: false, message: null, switchTo: null, choice: null, tryCards: false });
 
   const states: [SessionAnswer['state'], Partial<PageParts>, SessionAnswer['message']?][] = [
     ['removed', { ...refused('removed'), complete: () => false }, 'removed'],
@@ -244,9 +244,9 @@ test('what the icon of a session is told: a word for each state, and the first t
 });
 
 test('somebody has chosen another way to run: the icon hears which, until it is so', () => {
-  const chosen = (mode: 'background' | 'tray', started: 'background' | 'tray') => sessionAnswer(helps({ mode: () => mode }), started).switchTo;
+  const chosen = (mode: 'background' | 'tray', started: 'background' | 'tray') => sessionAnswer(helps({ mode: () => mode, started })).switchTo;
   assert.deepEqual([chosen('background', 'background'), chosen('tray', 'background'), chosen('background', 'tray'), chosen('tray', 'tray')], [null, 'tray', 'background', null]);
-  assert.equal(sessionAnswer(helps({ mode: () => 'tray', choice: () => 'the second' }), 'background').choice, 'the second');
+  assert.equal(sessionAnswer(helps({ mode: () => 'tray', choice: () => 'the second' })).choice, 'the second');
 });
 
 test('what an icon reports is taken field by field, and only whole', () => {
@@ -263,9 +263,21 @@ test('what an icon reports is taken field by field, and only whole', () => {
 
 test('what is chosen for this computer, whether the server it has left knows that, and when it goes to sleep', () => {
   assert.deepEqual([null, true, false].map((heard) => full(parts({ leaveHeard: () => heard })).leaveHeard), [undefined, true, false]);
-  const p = full(helps({ mode: () => 'tray', guest: () => ({ state: { ...IDLE, onlyWhenUnused: true }, busy: null, rests: false, remote: false }), sleepAfterS: () => 1800 }));
-  assert.deepEqual([p.mode, p.onlyWhenUnused, p.sleepsAfterMin], ['tray', true, 30]);
+  const p = full(helps({ guest: () => ({ state: { ...IDLE, onlyWhenUnused: true }, busy: null, rests: false, remote: false }), sleepAfterS: () => 1800 }));
+  assert.deepEqual([p.mode, p.modeWaits, p.onlyWhenUnused, p.sleepsAfterMin], ['background', undefined, true, 30]);
   assert.deepEqual([null, 0, 20].map((s) => full(helps({ sleepAfterS: () => s })).sleepsAfterMin), [null, 0, 1]);
+});
+
+test('somebody has chosen another way to run: the page shows how it runs now, and what the other way waits for', () => {
+  const shown = (chosen: 'background' | 'tray', person: boolean | null, started: 'background' | 'tray' = 'background') => {
+    const { mode, modeWaits } = full(helps({ started, mode: () => chosen, person: () => person }));
+    return [mode, modeWaits];
+  };
+  assert.deepEqual(shown('tray', true), ['background', 'person']);
+  assert.deepEqual(shown('tray', null), ['background', 'person'], 'whether setup knows somebody hasn\'t been said yet');
+  assert.deepEqual(shown('tray', false), ['background', 'setup']);
+  assert.deepEqual(shown('background', true, 'tray'), ['tray', 'person']);
+  for (const mode of ['background', 'tray'] as const) assert.deepEqual(shown(mode, false, mode), [mode, undefined]);
 });
 
 /* ---------------------------------- the hardware test ---------------------------------- */
@@ -396,7 +408,7 @@ test('no device passes: that is said, with the reason', () => {
 test('a card that fails in the background is tried in the session of the person at setup, once; where it works there, that is offered', () => {
   const OTHER = method({ id: 'nvenc:1', deviceName: 'NVIDIA GeForce GTX 970', deviceKey: 'pci:0000:02:00.0', gpuIndex: 1, works: false, error: 'No capable devices found' });
   const failing = (...more: HwMethodResult[]) => report([processor(), FAILS, ...more]);
-  const asks = (more: Partial<PageParts>, started: 'background' | 'tray' = 'background') => sessionAnswer(helps(more), started).tryCards;
+  const asks = (more: Partial<PageParts>, started: 'background' | 'tray' = 'background') => sessionAnswer(helps({ ...more, started })).tryCards;
   assert.equal(asks({ report: () => failing() }), true);
   assert.equal(asks({ report: () => failing() }, 'tray'), false, 'there it runs in that session itself');
   assert.equal(asks({}), false, 'all cards work');

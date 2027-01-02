@@ -53,7 +53,29 @@ test('from the first start to "Ready", by what the page itself can press, with t
   await page.press('onlyWhenUnused', { on: true });
   await page.is('what was chosen', (p) => p.full.onlyWhenUnused);
   await page.press('mode', { mode: 'tray' });
-  await page.is('what was chosen, before it is so', (p) => p.full.mode === 'tray');
+  const waits = (p: { full: { mode: string; modeWaits?: string } }) => p.full.mode === 'background' && p.full.modeWaits === 'person';
+  await page.is('that the other way waits', waits);
+  assert.equal((await icon(pc, quiet)).switchTo, 'tray');
+
+  // Whoever is to see to it may first have to sign in, and for that somebody can have started the computer again.
+  const next = await pc.again();
+  await next.page.is('that it still waits', waits);
+  const { switchTo, choice } = await icon(next, quiet);
+  assert.ok(switchTo === 'tray' && choice, 'the icon hears of it');
+  await next.page.press('mode', { mode: 'background' });
+  assert.equal((await (await next.again()).page.state()).full!.modeWaits, undefined);
+});
+
+test('what was chosen is so after the next start: nothing waits any more', async () => {
+  const pc = await helper();
+  await pc.page.press('mode', { mode: 'tray' });
+  await pc.kill();
+  const tray = await computer(pc.its, { args: ['--tray'] });
+  const { mode, modeWaits } = (await tray.page.state()).full!;
+  assert.deepEqual([mode, modeWaits, (await icon(tray, quiet)).switchTo], ['tray', undefined, null]);
+  await tray.kill();
+  const back = await computer(pc.its);
+  assert.deepEqual([(await back.page.state()).full!.mode, (await icon(back, quiet)).switchTo], ['background', null]);
 });
 
 test('ended and started again at each step: it goes on where it was', async () => {

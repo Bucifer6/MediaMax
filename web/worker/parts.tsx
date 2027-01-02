@@ -1,5 +1,5 @@
 /** What the steps of Vibe Worker's page are made of, in the look of the server's own setup (SetupWizard.tsx). */
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { lineText } from '../src/admin/computerLines';
 import { MARK_FULL, MARK_VIEWBOX } from '../src/brand/art';
 import { Icon } from '../src/components/Icon';
@@ -7,13 +7,12 @@ import { LightField } from '../src/components/LightField';
 import { Field, Switch, useConfirm } from '../src/components/ui';
 import { hwText } from '../src/utils/hwText';
 import { t, type MessageKey } from './i18n';
-import { serverOf, type PageLine } from './lines';
+import { serverOf, type Mode, type ModeButton, type PageLine } from './lines';
 import type { PageAction, PageStep, WorkerPage } from './workerPage';
 
 /** Ends when the page shows what has come of it. */
 export type Press = (what: PageAction, body?: object) => Promise<void> | void;
 export interface StepProps { page: WorkerPage; press: Press; pause: (on: boolean) => void }
-type Mode = NonNullable<WorkerPage['full']>['mode'];
 
 const STEPS: { step: PageStep; label: MessageKey }[] = [
   { step: 'welcome', label: 'web.setupWizard.welcome' }, { step: 'server', label: 'worker.step.server' }, { step: 'approval', label: 'worker.step.approval' },
@@ -82,20 +81,18 @@ interface LinesProps {
   onAction: Press;
   /** The button that is filled. */
   main?: string;
-  /** How it runs now, for a line that lets somebody choose. */
-  mode?: Mode;
   /** Stands above the buttons of the headline, which come last: they are about all of it. */
   children?: ReactNode;
 }
-export function Lines({ lines, onAction, main, mode, children }: LinesProps) {
+export function Lines({ lines, onAction, main, children }: LinesProps) {
   return (
     <>
       {/* (Two servers can have the same line and the same problem.) */}
       {lines.map((line, i) => (
         <div key={`${i} ${line.key}`} className="worker-of-line">
           <Words line={line} />
-          {!line.strong && (mode && line.does?.some(({ what }) => what === 'mode')
-            ? <ModeChoice label={wordsOf(line)} mode={mode} background="worker.do.stayBackground" tray="worker.do.useCard" press={onAction} />
+          {!line.strong && (line.picked
+            ? <ModeChoice label={wordsOf(line)} of={line.does as ModeButton[]} picked={line.picked} press={onAction} />
             : <LineButtons line={line} onAction={onAction} main={main} />)}
         </div>
       ))}
@@ -138,14 +135,16 @@ export function useChosen<T>(is: T, choose: (value: T) => Promise<void> | void):
 }
 
 /** In the background, or beside the clock of somebody who is signed in: with the words of the place where it is asked. */
-export function ModeChoice({ label, mode, background, tray, press }: { label: string; mode: Mode; background: MessageKey; tray: MessageKey; press: Press }) {
-  const [picked, pick] = useChosen(mode, (to) => press('mode', { mode: to }));
+export function ModeChoice({ label, of, picked, press }: { label: string; of: ModeButton[]; picked: Mode; press: Press }) {
+  // (It can be asked at two places of a page.)
+  const name = useId();
+  const [now, pick] = useChosen(picked, (to) => press('mode', of.find(({ body }) => body.mode === to)!.body));
   return (
     <div role="radiogroup" aria-label={label} className="worker-choice">
-      {([['background', background], ['tray', tray]] as const).map(([value, key]) => (
-        <label key={value}>
-          <input type="radio" name="mode" checked={picked === value} onChange={() => pick(value)} />
-          <span>{t(key)}</span>
+      {of.map(({ key, body: { mode } }) => (
+        <label key={mode}>
+          <input type="radio" name={name} checked={now === mode} onChange={() => pick(mode)} />
+          <span>{t(key as MessageKey)}</span>
         </label>
       ))}
     </div>

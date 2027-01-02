@@ -185,8 +185,8 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
     kept = next;
   };
   const nameNow = () => kept.name || hostname;
-  let mode = started;
-  let choice: string | null = null;
+  /** The other way to run is waited for, perhaps since before this start. */
+  let choice = kept.mode === null || kept.mode === started ? null : parts.ids.newId();
   /** What the icon of the person at setup has said of the cards in its session. */
   let cardsThere: CardsThere | null = null;
 
@@ -608,7 +608,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   const stepNow = () => data.stepOf(kept, pairing, keys.pairedServer());
   const source: PageParts = {
     version: config.version, startId, hostname, thisComputer,
-    kept: () => kept, mode: () => mode, choice: () => choice, guest,
+    started, kept: () => kept, mode: () => kept.mode ?? started, choice: () => choice, person: () => watch.person, guest,
     search: () => (search?.how === 'page' ? { sinceMs: search.its.since(), found: search.its.found() } : null),
     chosen: () => chosen?.server ?? null, typed: () => typed, pairing: () => pairing, paired: keys.pairedServer,
     program: () => going?.program ?? null, about: () => about, serverVersion: () => version,
@@ -637,7 +637,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
       overRemote = guest().remote;
     }
     if (report?.going) await leaveForSleep();
-    return data.sessionAnswer(source, started);
+    return data.sessionAnswer(source);
   };
 
   const cards = (body: unknown) => {
@@ -758,7 +758,9 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
         return at ? keep({ at }) : undefined;
       }
       case 'mode':
-        if (body.mode === 'background' || body.mode === 'tray') [mode, choice] = [body.mode, parts.ids.newId()];
+        if (body.mode !== 'background' && body.mode !== 'tray') return;
+        keep({ mode: body.mode === started ? null : body.mode });
+        choice = parts.ids.newId();
         return;
       case 'forget': return forget();
     }
@@ -844,6 +846,7 @@ async function run(started: Mode, parts: Awaited<ReturnType<typeof loadParts>>):
   });
 
   if (!keys.pairedServer() && kept.setupAt === null) tryTo('When the setup began could not be stored', () => keep({ setupAt: Date.now() }));
+  if (kept.mode === started) tryTo('That it runs as chosen could not be stored', () => keep({ mode: null }));
   log.info(`Vibe Worker ${config.version} runs ${started === 'tray' ? 'in the tray' : 'in the background'}`);
 
   const asked = keys.askedServer({ over: true });

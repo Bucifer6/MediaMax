@@ -22,7 +22,8 @@
 //
 // The worker and --watch talk by lines, over input and output:
 //   in    awake 1|0 · films <pid>,<pid> · done sleep · done shutdown
-//   out   {"type":"hello","session":0,"sleepNotice":true,"sleepAfterS":1800}     sleepAfterS: on mains power, 0 = never, null = not known
+//   out   {"type":"hello","session":0,"sleepNotice":true,"sleepAfterS":1800,"person":true}
+//                                 sleepAfterS: on mains power, 0 = never, null = not known. person: setup knows who set this PC up
 //         {"type":"state","battery":false,"awake":true,"cpu":[[<pid>,<ms>]],"sessions":[[<id>,true|false|null]]}
 //                                 every 2 s. cpu: the processor time of each film's program. sessions: those that somebody uses,
 //                                 and whether they are locked (null = not known)
@@ -220,7 +221,7 @@ namespace Vibe.WorkerTray
             bool sleepNotice = Native.PowerRegisterSuspendResumeNotification(2, ref subscriber, out registered) == 0;
 
             Line.Say("{\"type\":\"hello\",\"session\":" + Line.Number(Process.GetCurrentProcess().SessionId) +
-                ",\"sleepNotice\":" + Line.Word(sleepNotice) + ",\"sleepAfterS\":" + SleepAfter() + "}");
+                ",\"sleepNotice\":" + Line.Word(sleepNotice) + ",\"sleepAfterS\":" + SleepAfter() + ",\"person\":" + Line.Word(Chosen.HasPerson) + "}");
 
             quit = QuitSignal.Make();
             if (quit != null) ThreadPool.RegisterWaitForSingleObject(quit, delegate { Line.Say("{\"type\":\"quit\"}"); }, null, Timeout.Infinite, true);
@@ -987,6 +988,8 @@ namespace Vibe.WorkerTray
         internal static bool Tray { get { return 0.Equals(Of("ServiceMode")); } }
         /// <summary>This is the person at setup, in whose session it runs as a tray app.</summary>
         internal static bool ByMe { get { return Me.Equals(Of("TrayUser")); } }
+        /// <summary>Somebody is known as that person. (Setup that SYSTEM has run knows nobody.)</summary>
+        internal static bool HasPerson { get { return !String.IsNullOrEmpty(Of("TrayUser") as string); } }
         internal static bool ForMe { get { return Tray && ByMe; } }
         internal static bool ForAnother { get { return Tray && !ByMe; } }
 

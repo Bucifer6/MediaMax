@@ -51,7 +51,10 @@ export interface WorkerPage {
   status: PageStatus | null;
   /** Always null with `view`. */
   full: null | {
+    /** How it runs now. */
     mode: 'background' | 'tray';
+    /** Somebody has chosen the other way, which waits. person: for whoever set this computer up to be signed in and to allow it. setup: for the setup program, for it isn't known who that was. */
+    modeWaits?: 'person' | 'setup';
     /** The one that is asked, or paired. */
     server: SeenServer | null;
     onlyWhenUnused: boolean;

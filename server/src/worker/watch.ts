@@ -39,7 +39,7 @@ export function keepsAwake(runs: WorkerRun[], lastEndedAt: number | null, now: n
 }
 
 /** What the program says. Its hello says more, which nobody needs here. */
-type Word = ({ type: 'state' } & WatchState) | { type: 'hello'; sleepAfterS: number | null } | { type: 'sleep' | 'wake' | 'shutdown' | 'quit' } | { type: 'error'; what: string; code: number };
+type Word = ({ type: 'state' } & WatchState) | { type: 'hello'; sleepAfterS: number | null; person?: boolean } | { type: 'sleep' | 'wake' | 'shutdown' | 'quit' } | { type: 'error'; what: string; code: number };
 
 /** The program, started again whenever it ends, and all that it says. */
 export class Watch {
@@ -52,6 +52,7 @@ export class Watch {
   private keeps = false;
   private pids = '';
   private sleepAfter: number | null = null;
+  private hasPerson: boolean | null = null;
 
   /**
    * `state`: every 2 s; null: the program is gone, or couldn't be started, so nothing is known until the next one. (Before the first word it is the same.) `sleep`,
@@ -79,6 +80,11 @@ export class Watch {
   /** After how many seconds without use Windows puts this computer to sleep, on mains power. 0: never; null: that isn't known. */
   get sleepAfterS(): number | null {
     return this.sleepAfter;
+  }
+
+  /** Whether setup knows who set this computer up. null: that hasn't been said. */
+  get person(): boolean | null {
+    return this.hasPerson;
   }
 
   close(): void {
@@ -139,7 +145,7 @@ export class Watch {
       return log.debug(`${PROGRAM} says something that means nothing: ${line}`);
     }
     switch (word.type) {
-      case 'hello': this.sleepAfter = word.sleepAfterS; break;
+      case 'hello': [this.sleepAfter, this.hasPerson] = [word.sleepAfterS, word.person ?? null]; break;
       case 'state': {
         const { battery, awake, cpu, sessions } = word;
         this.on.state({ battery, awake, cpu, sessions });

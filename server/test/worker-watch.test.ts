@@ -70,7 +70,9 @@ function watched(t: TestContext, { start = startCopy, goodbye = async () => {} }
 test('it is told each thing once, and says how the computer is', async (t) => {
   const w = watched(t);
   assert.equal(w.watch.sleepAfterS, null);
+  assert.equal(w.watch.person, null);
   await until('its first word', () => w.watch.sleepAfterS === 1800);
+  assert.equal(w.watch.person, true);
   w.watch.awake(false);
   w.watch.awake(true);
   w.watch.awake(true);

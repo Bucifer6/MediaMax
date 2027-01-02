@@ -111,6 +111,8 @@ export const PAGES = {
   'hardware: card fails, and nobody knows why': hardware({ cards: [{ ...BROKEN_CARD, error: null }] }),
   'hardware: card over Remote Desktop': hardware({ cards: [BROKEN_CARD], remote: true }, { mode: 'tray' }),
   'hardware: card needs somebody signed in': hardware({ cards: [BROKEN_CARD], cardNeedsDesktop: BROKEN_CARD.name }),
+  'hardware: the card is to be used, which waits for somebody': hardware({ cards: [BROKEN_CARD], cardNeedsDesktop: BROKEN_CARD.name }, { modeWaits: 'person' }),
+  'hardware: the card is to be used, and nobody is known for that': hardware({ cards: [BROKEN_CARD], cardNeedsDesktop: BROKEN_CARD.name }, { modeWaits: 'setup' }),
   'hardware: slow network': withCard({}, { networkMbps: 149 }),
   'hardware: battery': hardware({ test: 'running', processor: { ...PROCESSOR, fullHd: null }, fourKHdr: null, networkMbps: null, battery: true }),
   'hardware: unfinished': hardware({ test: 'unfinished', againInMs: 600_000, processor: { ...PROCESSOR, fullHd: null }, fourKHdr: null, networkMbps: null }),
@@ -151,6 +153,9 @@ export const PAGES = {
   'status: update waits for an admin': status({ update: { to: '1.0.72', waits: 'admin' } }),
   'status: update ready': status({ update: { to: '1.0.72', waits: null } }),
   'status: update failed': status({ update: { to: '1.0.72', waits: null, failed: true } }),
+
+  'status: the other way to run waits for somebody': status({}, { modeWaits: 'person' }),
+  'status: the other way to run, and nobody is known for that': status({}, { mode: 'tray', modeWaits: 'setup' }),
 
   'server, only looking': looksOn(server({})),
   'approval, only looking': looksOn(approval({ code: '482913' })),

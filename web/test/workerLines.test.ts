@@ -8,7 +8,7 @@ import { es } from '../src/i18n/locales/es.ts';
 import { fr } from '../src/i18n/locales/fr.ts';
 import { it } from '../src/i18n/locales/it.ts';
 import { ro } from '../src/i18n/locales/ro.ts';
-import { approvalLines, detailLines, doneLines, filledOnStatus, hardwareLines, serverLines, statusLines, type PageLine } from '../worker/lines.ts';
+import { approvalLines, detailLines, doneLines, filledOnStatus, hardwareLines, modeLines, serverLines, statusLines, type PageLine } from '../worker/lines.ts';
 import type { PageStatus, PageStep, WorkerPage } from '../worker/workerPage.ts';
 import { approval, BROKEN_CARD, CARD, hardware, PAGES, PROCESSOR, server, status } from './worker-states.ts';
 
@@ -53,6 +53,9 @@ const REST = 'Live TV and some other films are still converted on the server.';
 const LISTED = 'Vibe at home lists this computer under Other computers. [It isn\'t there]';
 const AWAY = 'Can\'t reach the server';
 const ANEW = '[Ask again] [Change server]';
+const USE_CARD = 'Intel UHD Graphics 630 works only while you are signed in to Windows. [Stay in the background and use the processor] [Use the card: help only while you are signed in]';
+const WAITS = 'The other way has been chosen. It begins when the person who set up Vibe Worker is signed in and allows it. [Leave it as it is]';
+const RUN_SETUP = 'The other way has been chosen, but it isn\'t known who could change that from here. Run the setup program again and choose it there. [Leave it as it is]';
 const LOOK = 'To change something, open Vibe Worker from the Start menu, signed in as the person who set it up.';
 
 const SAYS: Record<keyof typeof PAGES, string[]> = {
@@ -121,9 +124,10 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
     READY, BY_PROCESSOR, 'The graphics card can\'t be tested over Remote Desktop. Vibe Worker tests it when you sign in at the computer. Until then it converts with its processor.', OTHERS_4K, NETWORK,
   ],
   'hardware: card needs somebody signed in': [
-    READY, BY_PROCESSOR,
-    'Intel UHD Graphics 630 works only while you are signed in to Windows. [Stay in the background and use the processor] [Use the card: help only while you are signed in]', OTHERS_4K, NETWORK,
+    READY, BY_PROCESSOR, USE_CARD, OTHERS_4K, NETWORK,
   ],
+  'hardware: the card is to be used, which waits for somebody': [READY, BY_PROCESSOR, USE_CARD, WAITS, OTHERS_4K, NETWORK],
+  'hardware: the card is to be used, and nobody is known for that': [READY, BY_PROCESSOR, USE_CARD, RUN_SETUP, OTHERS_4K, NETWORK],
   'hardware: slow network': [READY, CARD_4K, 'Network to Vibe at home: 149 Mbit/s.', 'Large 4K films go to other computers or stay on the server. A cable helps.'],
   'hardware: battery': [PLUG_IN],
   'hardware: unfinished': ['Garage PC helps with what was tested so far.', 'It converts with its processor.', 'The test starts again in 10 minutes.'],
@@ -170,6 +174,9 @@ const SAYS: Record<keyof typeof PAGES, string[]> = {
   'status: update waits for an admin': ['Ready', 'Update ready · An admin can update it under Other computers.'],
   'status: update ready': ['Ready', 'Update ready'],
   'status: update failed': ['Ready', 'The update to 1.0.72 didn\'t work. It is tried again tomorrow.'],
+  // (That stands under "Settings", beside the choice.)
+  'status: the other way to run waits for somebody': ['Ready'],
+  'status: the other way to run, and nobody is known for that': ['Ready'],
 
   'server, only looking': [LOOK],
   'approval, only looking': [LOOK],
@@ -217,6 +224,15 @@ test('"Ask again" is the filled button where nothing speaks against it, and not 
   const filled = (name: keyof typeof PAGES) => filledOnStatus(PAGES[name]);
   for (const name of ['status: removed', 'status: unknown', 'status: twice'] as const) assert.equal(filled(name), 'askAgain', name);
   for (const name of ['status: posing', 'status: ready', 'status: away', 'status: removed, only looking'] as const) assert.equal(filled(name), undefined, name);
+});
+
+test('beside the choice of how it runs stands what the other way waits for, and the button that takes it back', () => {
+  const beside = (name: keyof typeof PAGES) => modeLines(PAGES[name].full!);
+  assert.deepEqual(shows(PAGES.welcome, 'en', beside('status: ready')), []);
+  for (const [name, text, mode] of [['status: the other way to run waits for somebody', WAITS, 'background'], ['status: the other way to run, and nobody is known for that', RUN_SETUP, 'tray']] as const) {
+    assert.deepEqual(shows(PAGES.welcome, 'en', beside(name)), [text]);
+    assert.deepEqual(beside(name)[0].does!.map(({ what, body }) => [what, body]), [['mode', { mode }]]);
+  }
 });
 
 test('why a card or everything fails goes with the line, as the hardware report has it', () => {

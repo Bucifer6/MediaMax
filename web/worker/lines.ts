@@ -15,7 +15,10 @@ type Hardware = NonNullable<Full['hardware']>;
 
 /** `why`: shows what the line has as its `error`. `details`: shows the hardware report. Everything else is asked of the program behind the page. */
 interface Button { key: string; what: PageAction | 'why' | 'details'; body?: object }
-export interface PageLine extends Line { does?: Button[]; strong?: true }
+export type Mode = Full['mode'];
+export interface ModeButton extends Button { body: { mode: Mode } }
+/** With `picked` its buttons are those of a choice between the ways to run, and this one is picked now. */
+export interface PageLine extends Line { does?: Button[]; picked?: Mode; strong?: true }
 
 /**
  * searchMs, awayMs: after so long without a server the page says what may be the cause. fourKHdr: a computer that converts such a film less than so many times as
@@ -148,13 +151,23 @@ function cardLine({ name: card, fullHd, fourKHdr }: Hardware['cards'][number]): 
   return { key: count ? 'worker.hardware.cardFilms' : 'worker.hardware.card', vars: { card, count }, tone: 'ok' };
 }
 
+/* ----------------------------- how it runs ----------------------------- */
+
+const modeButton = (key: string, mode: Mode): ModeButton => ({ key, what: 'mode', body: { mode } });
+/** The choice in the settings. */
+export const MODES: ModeButton[] = [modeButton('worker.mode.background', 'background'), modeButton('worker.mode.tray', 'tray')];
+/** What stands beside a choice of that: the other way was chosen, and isn't so yet. */
+export const modeLines = ({ mode, modeWaits }: Full): PageLine[] =>
+  (modeWaits ? [{ key: modeWaits === 'setup' ? 'worker.mode.waitsSetup' : 'worker.mode.waitsPerson', does: [modeButton('worker.do.leaveMode', mode)] }] : []);
+
 /** What is said of the cards that don't work. */
-function failingLines({ cards, cardNeedsDesktop, remote }: Hardware, mode: Full['mode']): PageLine[] {
+function failingLines({ cards, cardNeedsDesktop, remote }: Hardware, full: Full): PageLine[] {
+  const { mode } = full;
   const failing = cards.filter(({ works, name }) => !works && name !== cardNeedsDesktop);
   const needsDesktop: PageLine[] = cardNeedsDesktop === null ? [] : [{
     key: 'worker.hardware.cardNeedsDesktop', vars: { card: cardNeedsDesktop },
-    does: [{ key: 'worker.do.stayBackground', what: 'mode', body: { mode: 'background' } }, { key: 'worker.do.useCard', what: 'mode', body: { mode: 'tray' } }],
-  }];
+    does: [modeButton('worker.do.stayBackground', 'background'), modeButton('worker.do.useCard', 'tray')], picked: mode,
+  }, ...modeLines(full)];
   // (In the background it runs outside of what somebody sees over Remote Desktop, so there the test counts.)
   const untested = remote && mode === 'tray' && failing.length > 0;
   if (untested) return cards.some(({ works }) => works) ? needsDesktop : [...needsDesktop, { key: 'worker.hardware.remote' }];
@@ -181,7 +194,7 @@ export function hardwareLines(p: WorkerPage): PageLine[] {
     { key: unfinished ? 'worker.hardware.unfinished' : 'worker.hardware.ready', vars: { name } },
     ...works.map(cardLine),
     ...(h.processor && !works.length ? [processorLine(h.processor.fullHd)] : []),
-    ...failingLines(h, full.mode),
+    ...failingLines(h, full),
     ...(fourKHdr !== null && !manages4k ? [{ key: 'worker.hardware.hdrElsewhere' }] : []),
     ...(networkMbps === null ? [] : [{ key: 'worker.hardware.network', vars: { server: serverOf(p), mbps: Math.round(networkMbps) } }]),
     ...(networkMbps !== null && networkMbps < pageLimits.networkMbps && manages4k ? [{ key: 'worker.hardware.slowNetwork' }] : []),

@@ -23,7 +23,7 @@ export function HardwareTest({ page, press }: StepProps) {
   const canTest = !!full.hardware && full.hardware.test !== 'running' && !lines.some(({ does }) => does?.some(({ what }) => what === 'test'));
   return (
     <>
-      <Lines lines={lines} onAction={press} mode={full.mode} />
+      <Lines lines={lines} onAction={press} />
       {testing && <Spinner />}
       <OnlyWhenUnused on={full.onlyWhenUnused} press={press} />
       {/* The test goes on by itself. */}

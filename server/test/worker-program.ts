@@ -64,7 +64,7 @@ interface Refusal { status: number; error: string; message: string }
 export const COPY = `
   let [awake, films] = [false, []];
   const say = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
-  say({ type: 'hello', session: 0, sleepNotice: true, sleepAfterS: 1800 });
+  say({ type: 'hello', session: 0, sleepNotice: true, sleepAfterS: 1800, person: true });
   require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
     const [word, what = ''] = line.split(' ');
     if (word === 'awake') awake = what === '1';
