@@ -121,6 +121,21 @@ for (const { name: shell, missing } of shells) {
     assert.deepEqual(said, [`a link: ${link}`, 'nothing changed: True', 'left: done', link, 'elsewhere the same: True', 'a second name: X\\top\\second.txt has a second name at another place.', 'nothing changed: True', 'elsewhere the same: True']);
   });
 
+  test(`the program folder is closed to others with all that is in it, without a data folder as well (${shell})`, { skip }, () => {
+    const said = run('program', `
+      function Assert-OwnFolder { }
+      foreach ($data in '', "$here\\top\\one") {
+        New-Tree "$here\\top"
+        & icacls.exe "$here\\top" /grant "*$($UsersSid):(OI)(CI)F" /T /Q | Out-Null
+        Protect-ProgramFolder "$here\\top" $data
+        $list = Get-AccessSummary (New-Access (Get-Item -LiteralPath $here) @($closed + @(New-Rule $UsersSid 'ReadAndExecute')))
+        "as wanted: $((Get-Is "$here\\top") -eq $list), others may still change: $(@(Get-All "$here\\top" | Where-Object { $_ -match "$UsersSid [^;]*0x1f01ff" } | ForEach-Object { $_.Substring($here.Length + 1).Split(' ')[0] } | Sort-Object) -join ', ')"
+        Remove-Folder "$here\\top"
+      }
+    `);
+    assert.deepEqual(said, ['locked', 'as wanted: True, others may still change: ', 'locked', 'as wanted: True, others may still change: top\\one, top\\one\\b.txt, top\\one\\deep, top\\one\\deep\\c.txt']);
+  });
+
   test(`what was taken into the hand is changed, not what has its name by then (${shell})`, { skip }, () => {
     const said = run('exchange', `
       New-Tree "$here\\elsewhere"; New-Tree "$here\\top"

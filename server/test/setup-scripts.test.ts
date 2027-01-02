@@ -91,6 +91,33 @@ const skip = !powershell && 'no PowerShell here';
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-setup-scripts-'));
 after(() => removeAll(folder));
 
+test('without a data folder nothing in the program folder is left out of the lock, and with one only that', { skip }, () => {
+  for (const script of [setup, zip]) {
+    const file = path.join(folder, 'left-out.ps1');
+    fs.writeFileSync(file, `\uFEFF$ErrorActionPreference = 'Stop'\n${accounts(script).filter((l) => !l.startsWith('$Admins')).join('\n')}\n${[...functionsOf(script).values()].join('\n')}
+      function Write-Log { }
+      function Assert-OwnFolder { }
+      function Test-UnderProgramFiles { $false }
+      function Get-FullName($Dir) { "full $Dir" }
+      function New-Rule { }
+      function Get-Access { }
+      function Get-AccessSummary { }
+      function Get-ListText { }
+      # (What looks through the folder goes over the list of what is left out, so there has to be one: Use-Held.)
+      function Open-Target {
+        $held = [pscustomobject]@{ FullName = 'the program' }
+        $held | Add-Member ScriptMethod LookInside { if ($null -eq $args[0]) { throw 'no list' }; $script:but = "$($args[0].Count): $($args[0])" }
+        $held | Add-Member ScriptMethod SetList { }
+        $held | Add-Member ScriptMethod SetInside { if ($null -eq $args[2]) { throw 'no list' } }
+        $held | Add-Member ScriptMethod Dispose { } -PassThru
+      }
+      foreach ($data in '', 'data') { "$(Protect-ProgramFolder 'the program' $data), $but" }
+    `);
+    const run = spawnSync(powershell!, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' });
+    assert.deepEqual([run.stdout.trim().split(/\r?\n/), run.stderr], [['locked, 0: ', 'locked, 1: full data'], '']);
+  }
+});
+
 /** Folders with the lists that Windows gives for them: whose it is, and by account the rights,
     with "below" for what only counts for things made in there later, and "files" for what only counts for files made in there. */
 const FOLDERS: Record<string, { owner?: string; rules?: [string, number, string?][]; link?: true }> = {

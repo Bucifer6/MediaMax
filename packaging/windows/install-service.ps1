@@ -700,7 +700,7 @@ function Protect-ProgramFolder([string]$Dir, [string]$DataDir) {
   }
   $folder = Open-Target (Get-FullName $Dir)
   # Also when the folder itself is right already: a file in it may still have entries or an owner of its own.
-  try { Set-AllAccess $folder @((New-Rule $SystemSid 'FullControl'), (New-Rule $AdminsSid 'FullControl'), (New-Rule $UsersSid 'ReadAndExecute')) -But $(if ($DataDir) { Get-FullName $DataDir }) }
+  try { Set-AllAccess $folder @((New-Rule $SystemSid 'FullControl'), (New-Rule $AdminsSid 'FullControl'), (New-Rule $UsersSid 'ReadAndExecute')) -But @(if ($DataDir) { Get-FullName $DataDir }) }
   finally { $folder.Dispose() }
   return 'locked'
 }
